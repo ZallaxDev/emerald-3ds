@@ -1,0 +1,119 @@
+# Jirachi and Deoxys — installation & test guide
+
+Source-level event expansion for Pokémon Emerald 3DS, delivered as one patch,
+`patches/pokeemerald/0097-jirachi-and-aurora-ticket.patch` (the Jirachi
+track, and Deoxys's Aurora Ticket that follows it). Everything rides vanilla maps and the vanilla ferry
+flags.
+
+- **Shared gate for both: beat the Elite Four** (game clear).
+- Jirachi comes first: the Space Center scientist gives the Aurora Ticket
+  once Jirachi has been caught, or with a Jirachi in the party (traded in;
+  an egg never counts).
+- Every new text is translated for each language build: Spanish, French,
+  Italian, German and Japanese as `#if GAME_LANGUAGE` branches next to the
+  English, Brazilian Portuguese in its catalog (`tools/locales/pt_br`).
+  Item and move names come from the game's own tables (`bufferitemname`,
+  `buffermovename`).
+- The ticket giver re-issues on a full bag, and the ferry unlock rides the
+  vanilla `FLAG_ENABLE_SHIP_BIRTH_ISLAND` harbor flow.
+
+---
+
+## Install to the SD card
+
+Build from source (docs/DEVELOPMENT.md), then copy `Emerald3DS.3dsx`,
+`Emerald3DS.smdh` and `emerald3ds.pak` to `3ds/emerald3ds/` on the card, or
+with your ROM available:
+
+```
+python3 -m builder.emerald3ds_builder install --rom /path/to/baserom.gba \
+    --payload dist/payload --sd /Volumes/<YOUR_SD>
+```
+
+Boot from the Homebrew Launcher. Save before each event.
+
+---
+
+## 0. The Jirachi track — do this first
+
+*One briefing, one battle, one door — all in Meteor Falls.* Solrock lives
+in Meteor Falls itself, and at night (20:00 to 5:00 on the game's clock: the
+day-and-night cycle when it runs, else the cartridge's clock) every Solrock
+of its tables is met as **Lunatone**, at the same rate and levels. Steven's
+hint says so. You'll be revisiting the same caves.
+
+1. **Briefing** — post-League, talk to the scientist on **Mossdeep Space
+   Center 1F**. "Lately, the rocks are the ones talking" — he reports a faint
+   signal from deep in Meteor Falls and suggests Steven might know more.
+   This starts the quest.
+2. **Steven** — where he always is after the League: **Steven's Cave** in
+   Meteor Falls, at full strength. After the briefing, his post-battle line
+   (and his line when you talk to him again) ends with a hint: the Space
+   Center's signal "ebbs and flows like COSMIC POWER", and the sun-and-moon
+   marks on the wall down where the BAGON live. Once the door is open he is
+   gone from the cave.
+3. **The door** — the marks puzzle, in **Meteor Falls B1F 2R** (the BAGON
+   room, with the TM Dragon Claw). The marks are carved into the back wall
+   at **(5, 2)**, right above the TM's ball, but only once **both** the
+   briefing is heard and Steven is beaten (in either order); before that the
+   wall is plain rock, with nothing to interact with (no sound). Pick up the TM,
+   stand where the ball was, face up and press A (the inscription reads:
+   *"The sun goes first. The moon walks last. Let either wield the COSMIC
+   POWER."*).
+   The arrangement the door demands:
+   - **Solrock must lead the party** (slot 1),
+   - **Lunatone must be the last member** (slot 6),
+   - **either of the two** must know **COSMIC POWER** (both learn it by
+     level-up; party order: Solrock first, then fill, Lunatone sixth).
+   Pre-League the marks only show the hint; post-League, with the alignment
+   right, the stone rumbles, splits open, and reveals a **hidden chamber**.
+   Wrong arrangement → only the marks' text; rearrange and try again.
+4. **The chamber** — through the opening where the marks were: a small
+   cave with a **White Rock**. Interact: "It's a white rock… A faint warmth
+   pulses from within, like a heartbeat…", then JIRACHI's cry (the sound
+   only, as the REGIs) → **Jirachi battle (level 40)**.
+5. **Outcomes** — as the game's event legendaries (DEOXYS, MEW):
+   - **Caught** → the Space Center scientist pivots to recognizing Jirachi
+     and becomes Deoxys's ticket-giver (below).
+   - **Ran** → "The JIRACHI flew away!"; it is back the next time you enter
+     the chamber.
+   - **Knocked out** → gone until you beat the Elite Four again (the HALL OF
+     FAME brings it back, as it does DEOXYS and MEW).
+   Whenever Jirachi is not there, the rock only says "It's a white rock."
+6. **After** — the marks are gone, the opening has taken their place, and
+   there is nothing left to interact with.
+
+Verification checklist for the track: Steven's hint only after the
+briefing; the marks (and the door) only after the briefing and Steven's
+defeat; Steven gone from his cave once the door is open, and not back after
+talking to the scientist again; door only opens post-League with correct alignment; the alignment
+re-checks live at the moment you touch the marks; caught flag is what the
+Aurora Ticket keys on.
+
+---
+
+## 1. Deoxys · Aurora Ticket
+
+**Requires: Jirachi caught (or a Jirachi in the party, e.g. traded in).**
+
+1. Talk to the Space Center scientist (same NPC as the briefing). Once
+   Jirachi has been caught he hands you the **Aurora Ticket**, unlocking the
+   **Birth Island** ferry, whether or not it is with you (released or traded
+   away, it still counts); with Jirachi in the party he first relates the
+   resonance.
+2. **Lilycove Harbor** — the harbor's self-service flow recognizes the ticket
+   → ferry to **Birth Island**.
+3. Walk to the triangle and press it once — **Deoxys, level 30** appears.
+   Form follows your Emerald version (normal form).
+4. Repeat-visit check: the scientist then gives only his *reminder* line, no
+   duplicate ticket.
+
+## Quick cross-check table
+
+| Event | Where the ticket/contact | Requires | Battle site | Level |
+|-------|--------------------------|----------|-------------|-------|
+| Jirachi | Space Center briefing → Steven → Meteor Falls B1F 2R | League | Jirachi Chamber, White Rock | 40 |
+| Deoxys | Space Center scientist | Jirachi caught (or in party) | Birth Island | 30 |
+
+Keep a note of any hardware misbehavior by map + step — everything here is
+source-level and re-derives quickly.

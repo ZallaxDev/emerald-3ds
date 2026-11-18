@@ -1,0 +1,1363 @@
+diff --git a/data/event_scripts.s b/data/event_scripts.s
+index 4a2593c8b7ead4a6e9bde669ed7c32ff673d3eab..8b963a942a13fa6a090aec277c277484dd11f60a 100644
+--- a/data/event_scripts.s
++++ b/data/event_scripts.s
+@@ -450,6 +450,7 @@ gStdScripts_End::
+ 	.include "data/maps/TerraCave_End/scripts.inc"
+ 	.include "data/maps/AlteringCave/scripts.inc"
+ 	.include "data/maps/MeteorFalls_StevensCave/scripts.inc"
++	.include "data/maps/MeteorFalls_JirachiChamber/scripts.inc"
+ 	.include "data/scripts/shared_secret_base.inc"
+ 	.include "data/maps/BattleColosseum_2P/scripts.inc"
+ 	.include "data/maps/TradeCenter/scripts.inc"
+diff --git a/data/layouts/MeteorFalls_JirachiChamber/border.bin b/data/layouts/MeteorFalls_JirachiChamber/border.bin
+new file mode 100644
+index 0000000000000000000000000000000000000000..19d90667980ced4e6b00a744509ce6de9504511a
+--- /dev/null
++++ b/data/layouts/MeteorFalls_JirachiChamber/border.bin
+GIT binary patch
+literal 8
+LcmZQ%Vgy3~06YK<
+
+literal 0
+HcmV?d00001
+
+diff --git a/data/layouts/MeteorFalls_JirachiChamber/map.bin b/data/layouts/MeteorFalls_JirachiChamber/map.bin
+new file mode 100644
+index 0000000000000000000000000000000000000000..dbc25d59c64124f32dfe90a0a712ae9a2f8a3e16
+--- /dev/null
++++ b/data/layouts/MeteorFalls_JirachiChamber/map.bin
+GIT binary patch
+literal 608
+zcmajcu?~Vj3<ltI`6Vn4k}$H$Z8naEH$xLm7|>TxU)AG!%@r;=(}5PgYoQQ^zd<<T
+zfKxFVT)c8c*WehH^YR1YZM?l$LVAhWZ(QeVajJ;hU|vz`mDu)@S$&v!=ZBe{E3q>_
+z3rac>f8$iC^Iqv~h&9iZcC#DFm3^uwtg0cKux`n#)m9y9=vH^}3p<F>-A_m{;)<K8
+Nr|^epbth??5q@EUP51x+
+
+literal 0
+HcmV?d00001
+
+diff --git a/data/layouts/layouts.json b/data/layouts/layouts.json
+index b8d841f72bcc198d1721aad12e46c20b184bd16f..38c3b58b4fd9093c9b1fc3711fe69a615834d06d 100644
+--- a/data/layouts/layouts.json
++++ b/data/layouts/layouts.json
+@@ -4410,6 +4410,16 @@
+       "secondary_tileset": "gTileset_MysteryEventsHouse",
+       "border_filepath": "data/layouts/SootopolisCity_MysteryEventsHouse_1F_StairsUnblocked/border.bin",
+       "blockdata_filepath": "data/layouts/SootopolisCity_MysteryEventsHouse_1F_StairsUnblocked/map.bin"
++    },
++    {
++      "id": "LAYOUT_METEOR_FALLS_JIRACHI_CHAMBER",
++      "name": "MeteorFalls_JirachiChamber_Layout",
++      "width": 19,
++      "height": 16,
++      "primary_tileset": "gTileset_General",
++      "secondary_tileset": "gTileset_MeteorFalls",
++      "border_filepath": "data/layouts/MeteorFalls_JirachiChamber/border.bin",
++      "blockdata_filepath": "data/layouts/MeteorFalls_JirachiChamber/map.bin"
+     }
+   ]
+ }
+diff --git a/data/maps/MeteorFalls_B1F_2R/map.json b/data/maps/MeteorFalls_B1F_2R/map.json
+index 79a89874e95846856cea23e9f6bbaeac46843c7d..30b59045cc6467e7ecb7268dbf37e82a0da5e491 100644
+--- a/data/maps/MeteorFalls_B1F_2R/map.json
++++ b/data/maps/MeteorFalls_B1F_2R/map.json
+@@ -26,6 +26,20 @@
+       "trainer_sight_or_berry_tree_id": "0",
+       "script": "MeteorFalls_B1F_2R_EventScript_ItemTMDragonClaw",
+       "flag": "FLAG_ITEM_METEOR_FALLS_B1F_2R_TM_DRAGON_CLAW"
++    },
++    {
++      "graphics_id": "OBJ_EVENT_GFX_NINJA_BOY",
++      "x": 5,
++      "y": 2,
++      "elevation": 0,
++      "movement_type": "MOVEMENT_TYPE_INVISIBLE",
++      "movement_range_x": 0,
++      "movement_range_y": 0,
++      "trainer_type": "TRAINER_TYPE_NONE",
++      "trainer_sight_or_berry_tree_id": "0",
++      "script": "MeteorFalls_B1F_2R_EventScript_Marks",
++      "flag": "FLAG_HIDE_METEOR_FALLS_B1F_2R_JIRACHI_MARKS",
++      "local_id": "LOCALID_METEOR_FALLS_B1F_2R_JIRACHI_MARKS"
+     }
+   ],
+   "warp_events": [
+@@ -35,6 +49,13 @@
+       "elevation": 3,
+       "dest_map": "MAP_METEOR_FALLS_B1F_1R",
+       "dest_warp_id": "3"
++    },
++    {
++      "x": 5,
++      "y": 2,
++      "elevation": 0,
++      "dest_map": "MAP_METEOR_FALLS_JIRACHI_CHAMBER",
++      "dest_warp_id": "0"
+     }
+   ],
+   "coord_events": [],
+diff --git a/data/maps/MeteorFalls_B1F_2R/scripts.inc b/data/maps/MeteorFalls_B1F_2R/scripts.inc
+index a1d8d5b65c274352219bf04aa9ff40c29170ce7b..5e4ad36fe897f83afe4f06e68cb85ed0ec914394 100644
+--- a/data/maps/MeteorFalls_B1F_2R/scripts.inc
++++ b/data/maps/MeteorFalls_B1F_2R/scripts.inc
+@@ -1,3 +1,163 @@
+ MeteorFalls_B1F_2R_MapScripts::
++	map_script MAP_SCRIPT_ON_TRANSITION, MeteorFalls_B1F_2R_OnTransition
++	map_script MAP_SCRIPT_ON_LOAD, MeteorFalls_B1F_2R_OnLoad
+ 	.byte 0
+ 
++@ The marks are cut into the wall once the Space Center's briefing is heard
++@ and Steven beaten in his cave, and are gone once the door has taken their
++@ place. Only then is the wall there something to look at: the marks are an
++@ invisible object (as the MAGMA note on the Space Center's wall), so plain
++@ rock gives no sound when you press A on it.
++MeteorFalls_B1F_2R_OnTransition:
++	setflag FLAG_HIDE_METEOR_FALLS_B1F_2R_JIRACHI_MARKS
++	goto_if_set FLAG_JIRACHI_DOOR_OPEN, MeteorFalls_B1F_2R_EventScript_OnTransitionEnd
++	goto_if_unset FLAG_JIRACHI_QUEST_STARTED, MeteorFalls_B1F_2R_EventScript_OnTransitionEnd
++	goto_if_unset FLAG_DEFEATED_METEOR_FALLS_STEVEN, MeteorFalls_B1F_2R_EventScript_OnTransitionEnd
++	clearflag FLAG_HIDE_METEOR_FALLS_B1F_2R_JIRACHI_MARKS
++MeteorFalls_B1F_2R_EventScript_OnTransitionEnd:
++	end
++
++MeteorFalls_B1F_2R_OnLoad:
++	call_if_set FLAG_JIRACHI_DOOR_OPEN, MeteorFalls_B1F_2R_EventScript_OpenJirachiChamber
++	call_if_unset FLAG_HIDE_METEOR_FALLS_B1F_2R_JIRACHI_MARKS, MeteorFalls_B1F_2R_EventScript_ShowMarks
++	end
++
++MeteorFalls_B1F_2R_EventScript_ShowMarks:
++	setmetatile 5, 2, METATILE_MeteorFalls_JirachiMarks, TRUE
++	return
++
++MeteorFalls_B1F_2R_EventScript_OpenJirachiChamber:
++	setmetatile 5, 1, METATILE_MeteorFalls_CaveEntrance_Top, TRUE
++	setmetatile 4, 2, METATILE_MeteorFalls_CaveEntrance_Left, TRUE
++	setmetatile 5, 2, METATILE_MeteorFalls_CaveEntrance_Bottom, FALSE
++	setmetatile 6, 2, METATILE_MeteorFalls_CaveEntrance_Right, TRUE
++	return
++
++MeteorFalls_B1F_2R_EventScript_Marks::
++	lockall
++	goto_if_unset FLAG_SYS_GAME_CLEAR, MeteorFalls_B1F_2R_EventScript_MarksHint
++	specialvar VAR_RESULT, CheckJirachiCosmicAlignment
++	goto_if_eq VAR_RESULT, FALSE, MeteorFalls_B1F_2R_EventScript_MarksHint
++	buffermovename STR_VAR_1, MOVE_COSMIC_POWER
++	msgbox MeteorFalls_B1F_2R_Text_Marks, MSGBOX_DEFAULT
++	msgbox MeteorFalls_B1F_2R_Text_MarksResolve, MSGBOX_DEFAULT
++	waitse
++	playse SE_BANG
++	call MeteorFalls_B1F_2R_EventScript_OpenJirachiChamber
++	setflag FLAG_JIRACHI_DOOR_OPEN
++	setflag FLAG_HIDE_METEOR_FALLS_STEVENS_CAVE_STEVEN
++	setflag FLAG_HIDE_METEOR_FALLS_B1F_2R_JIRACHI_MARKS
++	removeobject LOCALID_METEOR_FALLS_B1F_2R_JIRACHI_MARKS
++	special DrawWholeMapView
++	msgbox MeteorFalls_B1F_2R_Text_DoorOpened, MSGBOX_DEFAULT
++	releaseall
++	end
++
++MeteorFalls_B1F_2R_EventScript_MarksHint::
++	buffermovename STR_VAR_1, MOVE_COSMIC_POWER
++	msgbox MeteorFalls_B1F_2R_Text_Marks, MSGBOX_DEFAULT
++	releaseall
++	end
++
++#if GAME_LANGUAGE == LANGUAGE_SPANISH
++MeteorFalls_B1F_2R_Text_Marks:
++	.string "Hay unas marcas antiguas talladas\n"
++	.string "en la roca: un círculo radiante\l"
++	.string "seguido de una luna creciente.\p"
++	.string "“El sol va primero.\n"
++	.string "La luna camina la última.\l"
++	.string "Que uno de ellos use {STR_VAR_1}.”$"
++#elif GAME_LANGUAGE == LANGUAGE_FRENCH
++MeteorFalls_B1F_2R_Text_Marks:
++	.string "D'anciennes marques sont gravées\n"
++	.string "dans la roche: un cercle radieux,\l"
++	.string "suivi d'un croissant de lune.\p"
++	.string "“Le soleil passe en premier.\n"
++	.string "La lune marche en dernier.\l"
++	.string "Que l'un d'eux use {STR_VAR_1}.”$"
++#elif GAME_LANGUAGE == LANGUAGE_ITALIAN
++MeteorFalls_B1F_2R_Text_Marks:
++	.string "Antichi segni sono incisi nella\n"
++	.string "roccia: un cerchio radioso,\l"
++	.string "seguito da una falce di luna.\p"
++	.string "“Il sole va per primo.\n"
++	.string "La luna cammina per ultima.\l"
++	.string "Che uno dei due usi {STR_VAR_1}.”$"
++#elif GAME_LANGUAGE == LANGUAGE_GERMAN
++MeteorFalls_B1F_2R_Text_Marks:
++	.string "Alte Zeichen sind tief in die\n"
++	.string "Felswand gehauen: ein strahlender\l"
++	.string "Kreis, gefolgt von einer Mondsichel.\p"
++	.string "“Die Sonne geht voran.\n"
++	.string "Der Mond geht als Letzter.\l"
++	.string "Einer von ihnen nutze {STR_VAR_1}.”$"
++#elif GAME_LANGUAGE == LANGUAGE_JAPANESE
++MeteorFalls_B1F_2R_Text_Marks:
++	.string "いわの　かべに　ふるい　しるしが\n"
++	.string "ふかく　きざまれている\p"
++	.string "かがやく　まると　それに　つづく\n"
++	.string "みかづき……\p"
++	.string "“たいようは　さきを　ゆき\n"
++	.string "つきは　さいごを　あゆむ\l"
++	.string "いずれかが　{STR_VAR_1}を　ふるえ”$"
++#else
++MeteorFalls_B1F_2R_Text_Marks:
++	.string "Ancient marks are cut deep into\n"
++	.string "the rock wall: a radiant circle,\l"
++	.string "followed by a crescent moon.\p"
++	.string "“The sun goes first.\n"
++	.string "The moon walks last.\l"
++	.string "Let either wield {STR_VAR_1}.”$"
++#endif
++
++#if GAME_LANGUAGE == LANGUAGE_SPANISH
++MeteorFalls_B1F_2R_Text_MarksResolve:
++	.string "Las marcas responden a tus POKéMON\n"
++	.string "con un retumbar sordo…$"
++#elif GAME_LANGUAGE == LANGUAGE_FRENCH
++MeteorFalls_B1F_2R_Text_MarksResolve:
++	.string "Les marques répondent à vos POKéMON\n"
++	.string "par un grondement sourd…$"
++#elif GAME_LANGUAGE == LANGUAGE_ITALIAN
++MeteorFalls_B1F_2R_Text_MarksResolve:
++	.string "I segni rispondono ai tuoi POKéMON\n"
++	.string "con un cupo rimbombo…$"
++#elif GAME_LANGUAGE == LANGUAGE_GERMAN
++MeteorFalls_B1F_2R_Text_MarksResolve:
++	.string "Die Zeichen antworten deinen\n"
++	.string "POKéMON mit einem dumpfen Grollen…$"
++#elif GAME_LANGUAGE == LANGUAGE_JAPANESE
++MeteorFalls_B1F_2R_Text_MarksResolve:
++	.string "しるしが　あなたの　ポケモンに\n"
++	.string "こたえるように　ひくく　ひびいた……$"
++#else
++MeteorFalls_B1F_2R_Text_MarksResolve:
++	.string "The marks answer the presence of\n"
++	.string "your POKéMON with a low rumble…$"
++#endif
++
++#if GAME_LANGUAGE == LANGUAGE_SPANISH
++MeteorFalls_B1F_2R_Text_DoorOpened:
++	.string "¡La roca se abrió y dejó ver una\n"
++	.string "cámara oculta al otro lado!$"
++#elif GAME_LANGUAGE == LANGUAGE_FRENCH
++MeteorFalls_B1F_2R_Text_DoorOpened:
++	.string "La roche s'est fendue et révèle\n"
++	.string "une salle cachée au-delà!$"
++#elif GAME_LANGUAGE == LANGUAGE_ITALIAN
++MeteorFalls_B1F_2R_Text_DoorOpened:
++	.string "La roccia si è spaccata, rivelando\n"
++	.string "una camera nascosta!$"
++#elif GAME_LANGUAGE == LANGUAGE_GERMAN
++MeteorFalls_B1F_2R_Text_DoorOpened:
++	.string "Der Fels hat sich gespalten und\n"
++	.string "gibt eine verborgene Kammer frei!$"
++#elif GAME_LANGUAGE == LANGUAGE_JAPANESE
++MeteorFalls_B1F_2R_Text_DoorOpened:
++	.string "いわが　われて\n"
++	.string "かくされた　へやが　あらわれた！$"
++#else
++MeteorFalls_B1F_2R_Text_DoorOpened:
++	.string "The stone split open, revealing\n"
++	.string "a hidden chamber beyond!$"
++#endif
+diff --git a/data/maps/MeteorFalls_JirachiChamber/map.json b/data/maps/MeteorFalls_JirachiChamber/map.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..66c69b398c936c570cce4e8767a971cac8ae3cf6
+--- /dev/null
++++ b/data/maps/MeteorFalls_JirachiChamber/map.json
+@@ -0,0 +1,37 @@
++{
++  "id": "MAP_METEOR_FALLS_JIRACHI_CHAMBER",
++  "name": "MeteorFalls_JirachiChamber",
++  "layout": "LAYOUT_METEOR_FALLS_JIRACHI_CHAMBER",
++  "music": "MUS_CAVE_OF_ORIGIN",
++  "region_map_section": "MAPSEC_METEOR_FALLS",
++  "requires_flash": false,
++  "weather": "WEATHER_NONE",
++  "map_type": "MAP_TYPE_UNDERGROUND",
++  "allow_cycling": true,
++  "allow_escaping": true,
++  "allow_running": true,
++  "show_map_name": true,
++  "battle_scene": "MAP_BATTLE_SCENE_NORMAL",
++  "connections": null,
++  "object_events": [],
++  "warp_events": [
++    {
++      "x": 9,
++      "y": 13,
++      "elevation": 3,
++      "dest_map": "MAP_METEOR_FALLS_B1F_2R",
++      "dest_warp_id": "1"
++    }
++  ],
++  "coord_events": [],
++  "bg_events": [
++    {
++      "type": "sign",
++      "x": 9,
++      "y": 8,
++      "elevation": 0,
++      "player_facing_dir": "BG_EVENT_PLAYER_FACING_ANY",
++      "script": "MeteorFalls_JirachiChamber_EventScript_WhiteRock"
++    }
++  ]
++}
+diff --git a/data/maps/MeteorFalls_JirachiChamber/scripts.inc b/data/maps/MeteorFalls_JirachiChamber/scripts.inc
+new file mode 100644
+index 0000000000000000000000000000000000000000..4869a6fea91145a99042a099e1dea42a88c9bd3a
+--- /dev/null
++++ b/data/maps/MeteorFalls_JirachiChamber/scripts.inc
+@@ -0,0 +1,100 @@
++MeteorFalls_JirachiChamber_MapScripts::
++	.byte 0
++
++@ As the game's event legendaries (DEOXYS, MEW): run from JIRACHI and it is
++@ back the next time you come in (FLAG_TEMP_1 holds it gone until then);
++@ knock it out and it is back after the next HALL OF FAME. Whenever it is not
++@ there, the rock is only a white rock.
++MeteorFalls_JirachiChamber_EventScript_WhiteRock::
++	lockall
++	goto_if_set FLAG_CAUGHT_JIRACHI, MeteorFalls_JirachiChamber_EventScript_ItsAWhiteRock
++	goto_if_set FLAG_DEFEATED_JIRACHI, MeteorFalls_JirachiChamber_EventScript_ItsAWhiteRock
++	goto_if_set FLAG_TEMP_1, MeteorFalls_JirachiChamber_EventScript_ItsAWhiteRock
++	msgbox MeteorFalls_JirachiChamber_Text_WhiteRock, MSGBOX_DEFAULT
++	waitse
++	playmoncry SPECIES_JIRACHI, CRY_MODE_ENCOUNTER
++	delay 40
++	waitmoncry
++	seteventmon SPECIES_JIRACHI, 40
++	setflag FLAG_SYS_CTRL_OBJ_DELETE
++	special BattleSetup_StartLegendaryBattle
++	waitstate
++	clearflag FLAG_SYS_CTRL_OBJ_DELETE
++	specialvar VAR_RESULT, GetBattleOutcome
++	goto_if_eq VAR_RESULT, B_OUTCOME_WON, MeteorFalls_JirachiChamber_EventScript_DefeatedJirachi
++	goto_if_eq VAR_RESULT, B_OUTCOME_RAN, MeteorFalls_JirachiChamber_EventScript_RanFromJirachi
++	goto_if_eq VAR_RESULT, B_OUTCOME_PLAYER_TELEPORTED, MeteorFalls_JirachiChamber_EventScript_RanFromJirachi
++	goto_if_eq VAR_RESULT, B_OUTCOME_MON_TELEPORTED, MeteorFalls_JirachiChamber_EventScript_RanFromJirachi
++	setflag FLAG_CAUGHT_JIRACHI
++	releaseall
++	end
++
++MeteorFalls_JirachiChamber_EventScript_DefeatedJirachi::
++	setflag FLAG_DEFEATED_JIRACHI
++	releaseall
++	end
++
++MeteorFalls_JirachiChamber_EventScript_RanFromJirachi::
++	setflag FLAG_TEMP_1
++	setvar VAR_0x8004, SPECIES_JIRACHI
++	bufferspeciesname STR_VAR_1, VAR_0x8004
++	msgbox gText_LegendaryFlewAway, MSGBOX_DEFAULT
++	releaseall
++	end
++
++MeteorFalls_JirachiChamber_EventScript_ItsAWhiteRock::
++	msgbox MeteorFalls_JirachiChamber_Text_ItsAWhiteRock, MSGBOX_DEFAULT
++	releaseall
++	end
++
++#if GAME_LANGUAGE == LANGUAGE_SPANISH
++MeteorFalls_JirachiChamber_Text_WhiteRock:
++	.string "Es una roca blanca…\p"
++	.string "Un leve calor late en su interior,\n"
++	.string "como un corazón…$"
++#elif GAME_LANGUAGE == LANGUAGE_FRENCH
++MeteorFalls_JirachiChamber_Text_WhiteRock:
++	.string "C'est un rocher blanc…\p"
++	.string "Une faible chaleur bat en lui,\n"
++	.string "comme un cœur…$"
++#elif GAME_LANGUAGE == LANGUAGE_ITALIAN
++MeteorFalls_JirachiChamber_Text_WhiteRock:
++	.string "È una roccia bianca…\p"
++	.string "Un debole calore pulsa al suo\n"
++	.string "interno, come un battito…$"
++#elif GAME_LANGUAGE == LANGUAGE_GERMAN
++MeteorFalls_JirachiChamber_Text_WhiteRock:
++	.string "Ein weißer Fels…\p"
++	.string "Eine leichte Wärme pulsiert darin,\n"
++	.string "wie ein Herzschlag…$"
++#elif GAME_LANGUAGE == LANGUAGE_JAPANESE
++MeteorFalls_JirachiChamber_Text_WhiteRock:
++	.string "しろい　いわだ……\p"
++	.string "なかから　かすかな　ぬくもりが\n"
++	.string "こどうの　ように　つたわってくる……$"
++#else
++MeteorFalls_JirachiChamber_Text_WhiteRock:
++	.string "It's a white rock…\p"
++	.string "A faint warmth pulses from\n"
++	.string "within, like a heartbeat…$"
++#endif
++
++#if GAME_LANGUAGE == LANGUAGE_SPANISH
++MeteorFalls_JirachiChamber_Text_ItsAWhiteRock:
++	.string "Es una roca blanca.$"
++#elif GAME_LANGUAGE == LANGUAGE_FRENCH
++MeteorFalls_JirachiChamber_Text_ItsAWhiteRock:
++	.string "C'est un rocher blanc.$"
++#elif GAME_LANGUAGE == LANGUAGE_ITALIAN
++MeteorFalls_JirachiChamber_Text_ItsAWhiteRock:
++	.string "È una roccia bianca.$"
++#elif GAME_LANGUAGE == LANGUAGE_GERMAN
++MeteorFalls_JirachiChamber_Text_ItsAWhiteRock:
++	.string "Ein weißer Fels.$"
++#elif GAME_LANGUAGE == LANGUAGE_JAPANESE
++MeteorFalls_JirachiChamber_Text_ItsAWhiteRock:
++	.string "しろい　いわだ$"
++#else
++MeteorFalls_JirachiChamber_Text_ItsAWhiteRock:
++	.string "It's a white rock.$"
++#endif
+diff --git a/data/maps/MeteorFalls_StevensCave/map.json b/data/maps/MeteorFalls_StevensCave/map.json
+index 69520324c690c1503e03e1431f752115b2247144..1a4751dbbcf58d295651858725d567cfc301e9f1 100644
+--- a/data/maps/MeteorFalls_StevensCave/map.json
++++ b/data/maps/MeteorFalls_StevensCave/map.json
+@@ -26,7 +26,7 @@
+       "trainer_type": "TRAINER_TYPE_NONE",
+       "trainer_sight_or_berry_tree_id": "0",
+       "script": "MeteorFalls_StevensCave_EventScript_Steven",
+-      "flag": "0"
++      "flag": "FLAG_HIDE_METEOR_FALLS_STEVENS_CAVE_STEVEN"
+     }
+   ],
+   "warp_events": [
+diff --git a/data/maps/MeteorFalls_StevensCave/scripts.inc b/data/maps/MeteorFalls_StevensCave/scripts.inc
+index de24d35124c8b0eb42dbe0f2281f12f9688606fd..78cc2e0e7d62619a608b41ac17cd798e07438ce6 100644
+--- a/data/maps/MeteorFalls_StevensCave/scripts.inc
++++ b/data/maps/MeteorFalls_StevensCave/scripts.inc
+@@ -16,6 +16,7 @@ MeteorFalls_StevensCave_EventScript_Steven::
+ 	trainerbattle_no_intro TRAINER_STEVEN, MeteorFalls_StevensCave_Text_StevenDefeat
+ 	msgbox MeteorFalls_StevensCave_Text_MyPredictionCameTrue, MSGBOX_DEFAULT
+ 	setflag FLAG_DEFEATED_METEOR_FALLS_STEVEN
++	call_if_set FLAG_JIRACHI_QUEST_STARTED, MeteorFalls_StevensCave_EventScript_CosmicHint
+ 	release
+ 	end
+ 
+@@ -23,9 +24,17 @@ MeteorFalls_StevensCave_EventScript_Defeated::
+ 	applymovement LOCALID_METEOR_FALLS_STEVEN, Common_Movement_FacePlayer
+ 	waitmovement 0
+ 	msgbox MeteorFalls_StevensCave_Text_MyPredictionCameTrue, MSGBOX_DEFAULT
++	call_if_set FLAG_JIRACHI_QUEST_STARTED, MeteorFalls_StevensCave_EventScript_CosmicHint
+ 	release
+ 	end
+ 
++@ The Space Center's signal (the Jirachi track): after his own lines, until
++@ the door opens; he is gone from the cave after that.
++MeteorFalls_StevensCave_EventScript_CosmicHint:
++	buffermovename STR_VAR_1, MOVE_COSMIC_POWER
++	msgbox MeteorFalls_StevensCave_Text_CosmicHint, MSGBOX_DEFAULT
++	return
++
+ MeteorFalls_StevensCave_Text_ShouldKnowHowGoodIAmExpectWorst:
+ 	.string "STEVEN: Oh, wow, {PLAYER}{KUN}.\n"
+ 	.string "I'm amazed you knew where to find me.\p"
+@@ -55,3 +64,109 @@ MeteorFalls_StevensCave_Text_MyPredictionCameTrue:
+ 	.string "… … … … … …\p"
+ 	.string "Fufufu, even I couldn't tell you that.$"
+ 
++
++#if GAME_LANGUAGE == LANGUAGE_SPANISH
++MeteorFalls_StevensCave_Text_CosmicHint:
++	.string "MÁXIMO: Ah, sí. Quizá también lo\n"
++	.string "hayas oído.\p"
++	.string "El CENTRO ESPACIAL capta una débil\n"
++	.string "señal en lo más hondo de la cascada.\p"
++	.string "La he analizado. No es simple\n"
++	.string "geología. Crece y mengua como\l"
++	.string "{STR_VAR_1}, el movimiento que\n"
++	.string "toma su fuerza del espacio.\p"
++	.string "Abajo, donde viven los BAGON, hay\n"
++	.string "unas marcas en la pared…\l"
++	.string "El sol y la luna.\p"
++	.string "De día, por estas cuevas flotan\n"
++	.string "SOLROCK. De noche, LUNATONE.\p"
++	.string "Lo que podría desear una piedra…\n"
++	.string "Ni yo sabría decírtelo.$"
++#elif GAME_LANGUAGE == LANGUAGE_FRENCH
++MeteorFalls_StevensCave_Text_CosmicHint:
++	.string "PIERRE: Ah, oui. Vous l'avez peut-\n"
++	.string "être entendu, vous aussi.\p"
++	.string "Le CENTRE SPATIAL capte un faible\n"
++	.string "signal au fond de ces cascades.\p"
++	.string "Je l'ai analysé. Ce n'est pas de la\n"
++	.string "simple géologie. Il va et vient\l"
++	.string "comme {STR_VAR_1}, la capacité\n"
++	.string "qui puise sa force dans l'espace.\p"
++	.string "En bas, là où vivent les DRABY, il y\n"
++	.string "a des marques sur la paroi…\l"
++	.string "Le soleil et la lune.\p"
++	.string "Le jour, des SOLAROC flottent dans\n"
++	.string "ces grottes. La nuit, des SÉLÉROC.\p"
++	.string "Ce qu'une pierre peut souhaiter…\n"
++	.string "Même moi, je ne saurais le dire.$"
++#elif GAME_LANGUAGE == LANGUAGE_ITALIAN
++MeteorFalls_StevensCave_Text_CosmicHint:
++	.string "ROCCO: Ah, sì. Forse l'hai sentito\n"
++	.string "anche tu.\p"
++	.string "Il CENTRO SPAZIALE rileva un debole\n"
++	.string "segnale dal fondo di queste cascate.\p"
++	.string "L'ho analizzato. Non è semplice\n"
++	.string "geologia. Cresce e cala come\l"
++	.string "{STR_VAR_1}, la mossa che trae\n"
++	.string "forza dallo spazio stesso.\p"
++	.string "Laggiù, dove vivono i BAGON, ci sono\n"
++	.string "dei segni sulla parete…\l"
++	.string "Il sole e la luna.\p"
++	.string "Di giorno, in queste grotte vagano\n"
++	.string "i SOLROCK. Di notte, i LUNATONE.\p"
++	.string "Cosa possa desiderare una pietra…\n"
++	.string "Neanche io saprei dirtelo.$"
++#elif GAME_LANGUAGE == LANGUAGE_GERMAN
++MeteorFalls_StevensCave_Text_CosmicHint:
++	.string "TROY: Ach ja. Vielleicht hast du es\n"
++	.string "auch schon gehört.\p"
++	.string "Das RAUMFAHRTZENTRUM empfängt ein\n"
++	.string "schwaches Signal tief aus den Fällen.\p"
++	.string "Ich habe es untersucht. Es ist keine\n"
++	.string "bloße Geologie. Es schwillt an und\l"
++	.string "ab wie {STR_VAR_1}, die Attacke,\n"
++	.string "die ihre Kraft aus dem All zieht.\p"
++	.string "Unten, wo die KINDWURM leben, gibt\n"
++	.string "es Zeichen an der Wand…\l"
++	.string "Die Sonne und der Mond.\p"
++	.string "Tagsüber schweben SONNFEL durch\n"
++	.string "diese Höhlen. Nachts LUNASTEIN.\p"
++	.string "Was sich ein Stein wohl wünscht…\n"
++	.string "Selbst ich kann es dir nicht sagen.$"
++#elif GAME_LANGUAGE == LANGUAGE_JAPANESE
++MeteorFalls_StevensCave_Text_CosmicHint:
++	.string "ダイゴ“ああ　そうだ\n"
++	.string "きみも　きいて　いるかも　しれないね\p"
++	.string "うちゅうセンターが　この　たきの\n"
++	.string "おくから　かすかな　しんごうを\l"
++	.string "とらえて　いるんだ\p"
++	.string "しらべて　みたけど　ただの\n"
++	.string "ちしつ　じゃない\p"
++	.string "うちゅうの　ちからを　あつめる　わざ\n"
++	.string "{STR_VAR_1}の　ように\l"
++	.string "つよく　なったり　よわく　なったり\p"
++	.string "タツベイが　すむ　ばしょの　かべに\n"
++	.string "しるしが　あるんだ……\l"
++	.string "たいようと　つきの　しるしが\p"
++	.string "ひるは　ソルロックが　ただよい\n"
++	.string "よるは　ルナトーンが　あらわれる\p"
++	.string "いしが　なにを　ねがうのか……\n"
++	.string "さすがの　ボクにも　わからないな$"
++#else
++MeteorFalls_StevensCave_Text_CosmicHint:
++	.string "STEVEN: Oh, yes. Perhaps you've\n"
++	.string "heard it too.\p"
++	.string "The SPACE CENTER registers a faint\n"
++	.string "signal from deep within these falls.\p"
++	.string "I've analyzed it. It is no mere\n"
++	.string "geology. It ebbs and flows like\l"
++	.string "{STR_VAR_1}, the move that draws\n"
++	.string "strength from space itself.\p"
++	.string "Down where the BAGON live, there are\n"
++	.string "marks on the wall…\l"
++	.string "The sun, and the moon.\p"
++	.string "By day, SOLROCK drift through these\n"
++	.string "caves. By night, LUNATONE.\p"
++	.string "What a stone might wish for,\n"
++	.string "even I couldn't tell you.$"
++#endif
+diff --git a/data/maps/MossdeepCity_SpaceCenter_1F/scripts.inc b/data/maps/MossdeepCity_SpaceCenter_1F/scripts.inc
+index 1aa501b2406b9d22e71b84bb487e85f8a094c3f5..8c023948b503def3054ed84baf283ba0ae5d63b8 100644
+--- a/data/maps/MossdeepCity_SpaceCenter_1F/scripts.inc
++++ b/data/maps/MossdeepCity_SpaceCenter_1F/scripts.inc
+@@ -90,10 +90,45 @@ MossdeepCity_SpaceCenter_1F_EventScript_Scientist::
+ 	lock
+ 	faceplayer
+ 	goto_if_eq VAR_MOSSDEEP_CITY_STATE, 2, MossdeepCity_SpaceCenter_1F_EventScript_ScientistMagma
++	goto_if_set FLAG_SYS_GAME_CLEAR, MossdeepCity_SpaceCenter_1F_EventScript_ScientistPostgame
+ 	msgbox MossdeepCity_SpaceCenter_1F_Text_RocketLaunchDemandsPerfection, MSGBOX_DEFAULT
+ 	release
+ 	end
+ 
++MossdeepCity_SpaceCenter_1F_EventScript_ScientistPostgame::
++	goto_if_set FLAG_CAUGHT_JIRACHI, MossdeepCity_SpaceCenter_1F_EventScript_ScientistDeoxysSignal
++	setvar VAR_0x8004, SPECIES_JIRACHI
++	specialvar VAR_RESULT, CheckSpeciesInParty
++	goto_if_eq VAR_RESULT, TRUE, MossdeepCity_SpaceCenter_1F_EventScript_ScientistDeoxysSignal
++	msgbox MossdeepCity_SpaceCenter_1F_Text_UnusualSignalBriefing, MSGBOX_DEFAULT
++	setflag FLAG_JIRACHI_QUEST_STARTED
++	release
++	end
++
++MossdeepCity_SpaceCenter_1F_EventScript_ScientistDeoxysSignal::
++	goto_if_set FLAG_AURORA_TICKET_GIVEN, MossdeepCity_SpaceCenter_1F_EventScript_ScientistDeoxysReminder
++	setvar VAR_0x8004, SPECIES_JIRACHI
++	specialvar VAR_RESULT, CheckSpeciesInParty
++	call_if_eq VAR_RESULT, TRUE, MossdeepCity_SpaceCenter_1F_EventScript_JirachiResonance
++	bufferitemname STR_VAR_1, ITEM_AURORA_TICKET
++	msgbox MossdeepCity_SpaceCenter_1F_Text_SecondSignal, MSGBOX_DEFAULT
++	giveitem ITEM_AURORA_TICKET
++	goto_if_eq VAR_RESULT, FALSE, Common_EventScript_ShowBagIsFull
++	setflag FLAG_ENABLE_SHIP_BIRTH_ISLAND
++	setflag FLAG_AURORA_TICKET_GIVEN
++	release
++	end
++
++MossdeepCity_SpaceCenter_1F_EventScript_JirachiResonance::
++	msgbox MossdeepCity_SpaceCenter_1F_Text_JirachiResonance, MSGBOX_DEFAULT
++	return
++
++MossdeepCity_SpaceCenter_1F_EventScript_ScientistDeoxysReminder::
++	bufferitemname STR_VAR_1, ITEM_AURORA_TICKET
++	msgbox MossdeepCity_SpaceCenter_1F_Text_SecondSignalReminder, MSGBOX_DEFAULT
++	release
++	end
++
+ MossdeepCity_SpaceCenter_1F_EventScript_ScientistMagma::
+ 	msgbox MossdeepCity_SpaceCenter_1F_Text_MagmaHaveSightsOnSpaceCenter, MSGBOX_DEFAULT
+ 	applymovement VAR_LAST_TALKED, Common_Movement_WalkInPlaceFasterRight
+@@ -327,6 +362,285 @@ MossdeepCity_SpaceCenter_1F_Text_CantStrollOnBeachWithMagma:
+ 	.string "With TEAM MAGMA around, I guess\n"
+ 	.string "strolls on the beach aren't safe.$"
+ 
++#if GAME_LANGUAGE == LANGUAGE_SPANISH
++MossdeepCity_SpaceCenter_1F_Text_UnusualSignalBriefing:
++	.string "Aquí perseguimos el espacio con\n"
++	.string "cohetes. Pero últimamente son las\l"
++	.string "rocas las que hablan.\p"
++	.string "Nuestros instrumentos captan una\n"
++	.string "débil señal de origen geológico.\l"
++	.string "Viene del fondo de la CASCADA METEORO.\p"
++	.string "Rocas del espacio, enterradas en\n"
++	.string "las rocas de nuestro mundo…\p"
++	.string "Se nos escapa. Somos científicos\n"
++	.string "de cohetes, no expertos en rocas.\p"
++	.string "¡Ojalá conociéramos a alguno!\n"
++	.string "¿MÁXIMO, tal vez? Iba a la cascada\l"
++	.string "a estudiar los estratos.$"
++#elif GAME_LANGUAGE == LANGUAGE_FRENCH
++MossdeepCity_SpaceCenter_1F_Text_UnusualSignalBriefing:
++	.string "Ici, on explore l'espace avec des\n"
++	.string "fusées. Mais ces temps-ci, ce sont\l"
++	.string "les roches qui parlent.\p"
++	.string "Nos instruments captent un faible\n"
++	.string "signal d'origine géologique.\l"
++	.string "Il vient du fond de la CASCADE MÉTÉORE.\p"
++	.string "Des roches venues de l'espace,\n"
++	.string "enfouies dans celles de notre monde…\p"
++	.string "Ça nous dépasse. On est experts en\n"
++	.string "fusées, pas en roches.\p"
++	.string "Si seulement on connaissait un expert!\n"
++	.string "PIERRE, peut-être? Il allait étudier\l"
++	.string "les strates de la cascade.$"
++#elif GAME_LANGUAGE == LANGUAGE_ITALIAN
++MossdeepCity_SpaceCenter_1F_Text_UnusualSignalBriefing:
++	.string "Qui inseguiamo lo spazio con i\n"
++	.string "razzi. Ma ultimamente sono le rocce\l"
++	.string "a parlare.\p"
++	.string "I nostri strumenti rilevano un\n"
++	.string "debole segnale di origine geologica.\l"
++	.string "Viene dal fondo delle CASCATE METEORA.\p"
++	.string "Rocce dallo spazio, sepolte nelle\n"
++	.string "rocce del nostro mondo…\p"
++	.string "È al di là di noi. Siamo esperti di\n"
++	.string "razzi, non di rocce.\p"
++	.string "Se solo conoscessimo un esperto!\n"
++	.string "ROCCO, forse? Era diretto alle\l"
++	.string "cascate per studiarne gli strati.$"
++#elif GAME_LANGUAGE == LANGUAGE_GERMAN
++MossdeepCity_SpaceCenter_1F_Text_UnusualSignalBriefing:
++	.string "Hier erforschen wir das All mit\n"
++	.string "Raketen. Doch neuerdings sind es\l"
++	.string "die Steine, die sprechen.\p"
++	.string "Unsere Instrumente empfangen ein\n"
++	.string "schwaches Signal aus dem Gestein.\l"
++	.string "Es kommt tief aus den METEORFÄLLEN.\p"
++	.string "Steine aus dem All, begraben in den\n"
++	.string "Steinen unserer eigenen Welt…\p"
++	.string "Das übersteigt uns. Wir sind\n"
++	.string "Raketenforscher, keine Steinkenner.\p"
++	.string "Wenn wir nur einen fragen könnten!\n"
++	.string "Vielleicht TROY? Er wollte in den\l"
++	.string "Fällen die Gesteinsschichten prüfen.$"
++#elif GAME_LANGUAGE == LANGUAGE_JAPANESE
++MossdeepCity_SpaceCenter_1F_Text_UnusualSignalBriefing:
++	.string "ここでは　ロケットで　うちゅうを\n"
++	.string "おいかけて　いるんだが\l"
++	.string "さいきんは　いしが　しゃべるんだ\p"
++	.string "けいきが　かすかな　しんごうを\n"
++	.string "とらえた　じめんの　なかからだ\l"
++	.string "りゅうせいのたきの　おくから　だよ\p"
++	.string "うちゅうから　きた　いしが\n"
++	.string "この　せかいの　いしに　うまってる……\p"
++	.string "ボクらには　わからない\n"
++	.string "ロケットの　せんもんか　だからね\p"
++	.string "いしに　くわしい　ひとが　いれば！\n"
++	.string "ダイゴさん　なら　どうだろう？\l"
++	.string "たきの　ちそうを　しらべに　いったよ$"
++#else
++MossdeepCity_SpaceCenter_1F_Text_UnusualSignalBriefing:
++	.string "We chase space here with rockets.\n"
++	.string "But lately, the rocks are the ones\l"
++	.string "talking.\p"
++	.string "Our instruments register a faint\n"
++	.string "signal, geological in origin.\l"
++	.string "It comes from deep in METEOR FALLS.\p"
++	.string "Rocks from space, buried in rocks\n"
++	.string "of our own world…\p"
++	.string "It's beyond us. We're rocket\n"
++	.string "scientists, not rock experts.\p"
++	.string "If only we knew one we could ask!\n"
++	.string "STEVEN, perhaps? He was headed\l"
++	.string "for the falls to study the strata.$"
++#endif
++
++#if GAME_LANGUAGE == LANGUAGE_SPANISH
++MossdeepCity_SpaceCenter_1F_Text_JirachiResonance:
++	.string "¡Tú… lo has atrapado!\n"
++	.string "¡El POKéMON de la cascada!\p"
++	.string "¡Mira los instrumentos! En cuanto\n"
++	.string "JIRACHI entró, la señal se\l"
++	.string "disparó.\p"
++	.string "JIRACHI es un deseo hecho de\n"
++	.string "espacio. Claro que oiría otra voz\l"
++	.string "que llega del vacío.$"
++#elif GAME_LANGUAGE == LANGUAGE_FRENCH
++MossdeepCity_SpaceCenter_1F_Text_JirachiResonance:
++	.string "Vous… vous l'avez capturé!\n"
++	.string "Le POKéMON de la cascade!\p"
++	.string "Regardez les instruments! Dès que\n"
++	.string "JIRACHI est entré, le signal a\l"
++	.string "bondi.\p"
++	.string "JIRACHI est un vœu fait d'espace.\n"
++	.string "Bien sûr qu'il entendrait une autre\l"
++	.string "voix venue du vide.$"
++#elif GAME_LANGUAGE == LANGUAGE_ITALIAN
++MossdeepCity_SpaceCenter_1F_Text_JirachiResonance:
++	.string "Tu… l'hai catturato!\n"
++	.string "Il POKéMON delle cascate!\p"
++	.string "Guarda gli strumenti! Appena\n"
++	.string "JIRACHI è entrato, il segnale è\l"
++	.string "schizzato in alto.\p"
++	.string "JIRACHI è un desiderio fatto di\n"
++	.string "spazio. Certo che sentirebbe un'altra\l"
++	.string "voce dal vuoto.$"
++#elif GAME_LANGUAGE == LANGUAGE_GERMAN
++MossdeepCity_SpaceCenter_1F_Text_JirachiResonance:
++	.string "Du… du hast es gefangen!\n"
++	.string "Das POKéMON aus den Fällen!\p"
++	.string "Sieh nur, die Instrumente! Kaum war\n"
++	.string "JIRACHI im Raum, schoss das Signal\l"
++	.string "in die Höhe.\p"
++	.string "JIRACHI ist ein Wunsch aus dem All.\n"
++	.string "Natürlich hört es eine andere\l"
++	.string "Stimme aus der Leere.$"
++#elif GAME_LANGUAGE == LANGUAGE_JAPANESE
++MossdeepCity_SpaceCenter_1F_Text_JirachiResonance:
++	.string "きみ……　つかまえたのか！\n"
++	.string "たきの　ポケモンを！\p"
++	.string "みてくれ　けいきを！\n"
++	.string "ジラーチが　へやに　はいった　とたん\l"
++	.string "しんごうが　はねあがった！\p"
++	.string "ジラーチは　うちゅうから　うまれた\n"
++	.string "ねがい　そのもの\l"
++	.string "べつの　こえが　きこえて　とうぜんだ$"
++#else
++MossdeepCity_SpaceCenter_1F_Text_JirachiResonance:
++	.string "You… you've caught it!\n"
++	.string "The POKéMON from the falls!\p"
++	.string "Look -- the instruments! The moment\n"
++	.string "JIRACHI entered the room, the signal\l"
++	.string "spiked.\p"
++	.string "JIRACHI is a wish made of space.\n"
++	.string "Of course it would hear another\l"
++	.string "voice from the void.$"
++#endif
++
++#if GAME_LANGUAGE == LANGUAGE_SPANISH
++MossdeepCity_SpaceCenter_1F_Text_SecondSignal:
++	.string "Hay una segunda señal. Mucho más\n"
++	.string "fuerte que la primera.\p"
++	.string "No viene de la CASCADA METEORO.\n"
++	.string "Viene del mar… de una isla que no\l"
++	.string "aparece en ninguna de nuestras\l"
++	.string "cartas.\p"
++	.string "Toma este {STR_VAR_1}. El ferry\n"
++	.string "del puerto de CALAGUA lo acepta.\p"
++	.string "Lo que sea que envió esa señal…\n"
++	.string "está esperando a que lo encuentren.$"
++#elif GAME_LANGUAGE == LANGUAGE_FRENCH
++MossdeepCity_SpaceCenter_1F_Text_SecondSignal:
++	.string "Il y a un second signal. Bien plus\n"
++	.string "fort que le premier.\p"
++	.string "Il ne vient pas de la CASCADE\n"
++	.string "MÉTÉORE. Il vient de la mer…\l"
++	.string "d'une île qui ne figure sur\l"
++	.string "aucune de nos cartes.\p"
++	.string "Prenez ce {STR_VAR_1}. Le ferry\n"
++	.string "du port de NÉNUCRIQUE l'accepte.\p"
++	.string "Ce qui a envoyé ce signal…\n"
++	.string "attend d'être découvert.$"
++#elif GAME_LANGUAGE == LANGUAGE_ITALIAN
++MossdeepCity_SpaceCenter_1F_Text_SecondSignal:
++	.string "C'è un secondo segnale. Molto più\n"
++	.string "forte del primo.\p"
++	.string "Non viene dalle CASCATE METEORA.\n"
++	.string "Viene dal mare… da un'isola che\l"
++	.string "non compare su nessuna delle\l"
++	.string "nostre carte.\p"
++	.string "Prendi questo {STR_VAR_1}. Il\n"
++	.string "traghetto di PORTO ALGHEPOLI lo\l"
++	.string "accetta.\p"
++	.string "Ciò che ha inviato quel segnale…\n"
++	.string "aspetta di essere trovato.$"
++#elif GAME_LANGUAGE == LANGUAGE_GERMAN
++MossdeepCity_SpaceCenter_1F_Text_SecondSignal:
++	.string "Es gibt ein zweites Signal. Viel\n"
++	.string "stärker als das erste.\p"
++	.string "Es kommt nicht aus den\n"
++	.string "METEORFÄLLEN. Es kommt vom Meer…\l"
++	.string "von einer Insel, die auf keiner\l"
++	.string "unserer Karten steht.\p"
++	.string "Nimm dieses {STR_VAR_1}. Die Fähre\n"
++	.string "im Hafen von SEEGRASULB CITY nimmt es.\p"
++	.string "Was auch immer dieses Signal\n"
++	.string "sendet… es wartet darauf, gefunden\l"
++	.string "zu werden.$"
++#elif GAME_LANGUAGE == LANGUAGE_JAPANESE
++MossdeepCity_SpaceCenter_1F_Text_SecondSignal:
++	.string "2つめの　しんごうが　ある\n"
++	.string "1つめより　ずっと　つよい\p"
++	.string "りゅうせいのたき　からじゃない\n"
++	.string "うみから……　ボクらの　ちずに\l"
++	.string "ない　しまから　とどいて　いるんだ\p"
++	.string "この　{STR_VAR_1}を　もっていって\n"
++	.string "ミナモの　みなとの　ふねに　のれる\p"
++	.string "しんごうを　おくった　なにかが……\n"
++	.string "みつけられるのを　まっている$"
++#else
++MossdeepCity_SpaceCenter_1F_Text_SecondSignal:
++	.string "There is a second signal. Far\n"
++	.string "stronger than the first.\p"
++	.string "It does not come from METEOR\n"
++	.string "FALLS. It comes from the sea --\l"
++	.string "from an island that appears on no\l"
++	.string "chart we hold.\p"
++	.string "Take this {STR_VAR_1}. The ferry\n"
++	.string "at LILYCOVE HARBOR honors it.\p"
++	.string "Whatever sent that signal… it is\n"
++	.string "waiting to be found.$"
++#endif
++
++#if GAME_LANGUAGE == LANGUAGE_SPANISH
++MossdeepCity_SpaceCenter_1F_Text_SecondSignalReminder:
++	.string "La segunda señal aún late, allá\n"
++	.string "en el mar.\p"
++	.string "El ferry del puerto de CALAGUA\n"
++	.string "acepta tu {STR_VAR_1}.\p"
++	.string "Una isla que no sale en ninguna\n"
++	.string "carta… y una voz del vacío.$"
++#elif GAME_LANGUAGE == LANGUAGE_FRENCH
++MossdeepCity_SpaceCenter_1F_Text_SecondSignalReminder:
++	.string "Le second signal bat toujours,\n"
++	.string "au large.\p"
++	.string "Le ferry du port de NÉNUCRIQUE\n"
++	.string "accepte votre {STR_VAR_1}.\p"
++	.string "Une île absente de nos cartes…\n"
++	.string "et une voix venue du vide.$"
++#elif GAME_LANGUAGE == LANGUAGE_ITALIAN
++MossdeepCity_SpaceCenter_1F_Text_SecondSignalReminder:
++	.string "Il secondo segnale pulsa ancora,\n"
++	.string "al largo.\p"
++	.string "Il traghetto di PORTO ALGHEPOLI\n"
++	.string "accetta il tuo {STR_VAR_1}.\p"
++	.string "Un'isola che non è su nessuna\n"
++	.string "carta… e una voce dal vuoto.$"
++#elif GAME_LANGUAGE == LANGUAGE_GERMAN
++MossdeepCity_SpaceCenter_1F_Text_SecondSignalReminder:
++	.string "Das zweite Signal pulsiert noch\n"
++	.string "immer, draußen auf dem Meer.\p"
++	.string "Die Fähre in SEEGRASULB CITY\n"
++	.string "nimmt dein {STR_VAR_1}.\p"
++	.string "Eine Insel, die auf keiner Karte\n"
++	.string "steht… und eine Stimme aus der Leere.$"
++#elif GAME_LANGUAGE == LANGUAGE_JAPANESE
++MossdeepCity_SpaceCenter_1F_Text_SecondSignalReminder:
++	.string "2つめの　しんごうは　いまも\n"
++	.string "うみの　むこうで　ないている\p"
++	.string "ミナモの　みなとの　ふねに\n"
++	.string "{STR_VAR_1}で　のれるよ\p"
++	.string "ちずに　ない　しま……\n"
++	.string "そして　うちゅうからの　こえ$"
++#else
++MossdeepCity_SpaceCenter_1F_Text_SecondSignalReminder:
++	.string "The second signal still pulses, out\n"
++	.string "at sea.\p"
++	.string "The ferry at LILYCOVE HARBOR\n"
++	.string "honors your {STR_VAR_1}.\p"
++	.string "An island that appears on no chart…\n"
++	.string "and a voice from the void.$"
++#endif
++
+ MossdeepCity_SpaceCenter_1F_Text_DidPokemonComeFromSpace:
+ 	.string "Some people claim that POKéMON came\n"
+ 	.string "from space. Could it be true?$"
+diff --git a/data/maps/map_groups.json b/data/maps/map_groups.json
+index 8a90679c8ddb91ec82025dd5fed9703526abdbbb..755d86d584df1b9d231dadbf784651e74eb6be03 100644
+--- a/data/maps/map_groups.json
++++ b/data/maps/map_groups.json
+@@ -429,7 +429,8 @@
+     "TerraCave_Entrance",
+     "TerraCave_End",
+     "AlteringCave",
+-    "MeteorFalls_StevensCave"
++    "MeteorFalls_StevensCave",
++    "MeteorFalls_JirachiChamber"
+   ],
+   "gMapGroup_IndoorDynamic": [
+     "SecretBase_RedCave1",
+diff --git a/data/scripts/hall_of_fame.inc b/data/scripts/hall_of_fame.inc
+index fc082870f729a090a4547722c9492cc9ea8c1339..7385991f14d5d9468b10fbe0bb65147ead416c91 100644
+--- a/data/scripts/hall_of_fame.inc
++++ b/data/scripts/hall_of_fame.inc
+@@ -30,6 +30,7 @@ EverGrandeCity_HallOfFame_EventScript_ResetDefeatedEventLegendaries::
+ 	clearflag FLAG_DEFEATED_DEOXYS
+ 	clearflag FLAG_DEFEATED_LUGIA
+ 	clearflag FLAG_DEFEATED_HO_OH
++	clearflag FLAG_DEFEATED_JIRACHI
+ 	return
+ 
+ EverGrandeCity_HallOfFame_EventScript_SetDesertUnderpassCommentReady::
+diff --git a/data/specials.inc b/data/specials.inc
+index 6f6f3b46e1e1734832ff748d274ad7fa78ca1a43..a37732f7117b1b48e758896ffaf657b2633fa2b6 100644
+--- a/data/specials.inc
++++ b/data/specials.inc
+@@ -543,3 +543,5 @@ gSpecials:
+ 	def_special LocalSession_Wait
+ 	def_special LocalSession_CanEnter
+ 	def_special LocalSession_Leave
++	def_special CheckJirachiCosmicAlignment
++	def_special CheckSpeciesInParty
+diff --git a/data/tilesets/secondary/meteor_falls/metatile_attributes.bin b/data/tilesets/secondary/meteor_falls/metatile_attributes.bin
+index 07e5458702f3f968f44fe2e67289be27c9ca62f8..d901910dfd9270350e651433d9c1da6e1cab08bb 100644
+GIT binary patch
+delta 12
+TcmdnTbckt#9U}{a0D}Mk7(4=)
+
+delta 7
+OcmX@aw2x_n9U}k>tO9fZ
+
+diff --git a/data/tilesets/secondary/meteor_falls/metatiles.bin b/data/tilesets/secondary/meteor_falls/metatiles.bin
+index 6a475ac61f2054a2dd12170730d2227dc41131bf..4a8003ca1c5d9a977244ae73d9c6f5bb919b8608 100644
+GIT binary patch
+delta 40
+wcmew$JV9i`2Tld%B$g!MB$1>G$rqC^C0|bVNcK#QNRCXtl6*D!TJrT|08F+KsQ>@~
+
+delta 7
+OcmbOr@<DjR2TlMDWCKwE
+
+diff --git a/data/tilesets/secondary/meteor_falls/tiles.png b/data/tilesets/secondary/meteor_falls/tiles.png
+index 9d47866bda95145240f1c1617ecb5da1d293c272..fa50fac0ea8ca985fd27ec23b6d00c1328b12f8d 100644
+GIT binary patch
+delta 6046
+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
+Y5-M;ERIdkM0000907*qoM6N<$f@R&R!~g&Q
+
+delta 5992
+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
+
+diff --git a/include/constants/flags.h b/include/constants/flags.h
+index 7b5c5edb453b56a964d85cfe194b017121c5fcbf..707bf6525ed2992c226fdc8f4e79ffba49714413 100644
+--- a/include/constants/flags.h
++++ b/include/constants/flags.h
+@@ -745,6 +745,17 @@
+ #define FLAG_UNUSED_0x2BA  0x2BA // Unused Flag
+ #define FLAG_UNUSED_0x2BB  0x2BB // Unused Flag
+ 
++// The postgame legendary events' own flags (the Jirachi track first), over
++// the unused block above.
++#define FLAG_JIRACHI_QUEST_STARTED          FLAG_UNUSED_0x264
++#define FLAG_HIDE_METEOR_FALLS_B1F_2R_JIRACHI_MARKS FLAG_UNUSED_0x271 // set while the wall shows no marks
++#define FLAG_CAUGHT_JIRACHI                 FLAG_UNUSED_0x269
++#define FLAG_DEFEATED_JIRACHI               FLAG_UNUSED_0x26A
++#define FLAG_JIRACHI_DOOR_OPEN              FLAG_UNUSED_0x26B
++
++// The tracks that follow it.
++#define FLAG_AURORA_TICKET_GIVEN            FLAG_UNUSED_0x265 // Deoxys
++
+ // Event Flags
+ #define FLAG_HIDE_ROUTE_101_BIRCH_STARTERS_BAG                      0x2BC
+ #define FLAG_HIDE_APPRENTICE                                        0x2BD
+@@ -776,7 +787,7 @@
+ #define FLAG_HIDE_MOSSDEEP_CITY_STEVENS_HOUSE_INVISIBLE_NINJA_BOY   0x2D7
+ #define FLAG_HIDE_PETALBURG_CITY_WALLYS_MOM                         0x2D8
+ 
+-#define FLAG_UNUSED_0x2D9                                           0x2D9 // Unused Flag
++#define FLAG_HIDE_METEOR_FALLS_STEVENS_CAVE_STEVEN                  0x2D9
+ 
+ #define FLAG_HIDE_LILYCOVE_FAN_CLUB_INTERVIEWER                     0x2DA
+ #define FLAG_HIDE_RUSTBORO_CITY_AQUA_GRUNT                          0x2DB
+diff --git a/include/constants/metatile_labels.h b/include/constants/metatile_labels.h
+index 3b63d80f8482885da784063b428cd4739a54f4bf..c82f0145f619777118e8de6bad62226f4ba4113c 100644
+--- a/include/constants/metatile_labels.h
++++ b/include/constants/metatile_labels.h
+@@ -356,6 +356,7 @@
+ #define METATILE_MeteorFalls_CaveEntrance_Left    0x24D
+ #define METATILE_MeteorFalls_CaveEntrance_Right   0x24F
+ #define METATILE_MeteorFalls_CaveEntrance_Top     0x246
++#define METATILE_MeteorFalls_JirachiMarks         0x2A0
+ 
+ // gTileset_Mossdeep
+ #define METATILE_Mossdeep_Door              0x2A1
+diff --git a/src/battle_setup.c b/src/battle_setup.c
+index d54b078426546cf31000903ba4f7be095f2bed73..4e942190ba899926ef1504c797717a57faa910a6 100644
+--- a/src/battle_setup.c
++++ b/src/battle_setup.c
+@@ -544,6 +544,9 @@ void BattleSetup_StartLegendaryBattle(void)
+     case SPECIES_MEW:
+         CreateBattleStartTask(B_TRANSITION_GRID_SQUARES, MUS_VS_MEW);
+         break;
++    case SPECIES_JIRACHI:
++        CreateBattleStartTask(B_TRANSITION_GRID_SQUARES, MUS_VS_MEW);
++        break;
+     }
+ 
+     IncrementGameStat(GAME_STAT_TOTAL_BATTLES);
+diff --git a/src/field_specials.c b/src/field_specials.c
+index 91e4b6a63af1b9cd3bb35bebadcaf226e8ae3c10..d00fbe2d981d106b1326943a72efd5c283cd8865 100644
+--- a/src/field_specials.c
++++ b/src/field_specials.c
+@@ -4276,3 +4276,37 @@ u8 Script_TryGainNewFanFromCounter(void)
+ {
+     return TryGainNewFanFromCounter(gSpecialVar_0x8004);
+ }
++
++// TRUE when the party is arranged for the Jirachi chamber: SOLROCK leads,
++// LUNATONE is sixth, and either knows COSMIC POWER (eggs never match:
++// MON_DATA_SPECIES_OR_EGG).
++u8 CheckJirachiCosmicAlignment(void)
++{
++    u32 i;
++    if (GetMonData(&gPlayerParty[0], MON_DATA_SPECIES_OR_EGG) != SPECIES_SOLROCK)
++        return FALSE;
++    if (GetMonData(&gPlayerParty[PARTY_SIZE - 1], MON_DATA_SPECIES_OR_EGG) != SPECIES_LUNATONE)
++        return FALSE;
++    for (i = 0; i < MAX_MON_MOVES; i++)
++    {
++        if (GetMonData(&gPlayerParty[0], MON_DATA_MOVE1 + i) == MOVE_COSMIC_POWER)
++            return TRUE;
++        if (GetMonData(&gPlayerParty[PARTY_SIZE - 1], MON_DATA_MOVE1 + i) == MOVE_COSMIC_POWER)
++            return TRUE;
++    }
++    return FALSE;
++}
++
++// TRUE when the given species (gSpecialVar_0x8004) is in the party; an egg
++// does not count (MON_DATA_SPECIES_OR_EGG is SPECIES_EGG for one).
++u8 CheckSpeciesInParty(void)
++{
++    u32 i;
++    u16 species = gSpecialVar_0x8004;
++    for (i = 0; i < PARTY_SIZE; i++)
++    {
++        if (GetMonData(&gPlayerParty[i], MON_DATA_SPECIES_OR_EGG) == species)
++            return TRUE;
++    }
++    return FALSE;
++}
+diff --git a/src/wild_encounter.c b/src/wild_encounter.c
+index 0ebe89992ae57d391041479ba88f8e12c4ea751f..add16ca26e9ab15ba2b843809af3a023068f1a5a 100644
+--- a/src/wild_encounter.c
++++ b/src/wild_encounter.c
+@@ -2,6 +2,7 @@
+ #ifdef PLATFORM_3DS
+ #include "3ds_extras.h" // optional settings (OPTIONS pages)
+ #include "3ds_encounters.h"
++#include "3ds_daynight.h"
+ #endif
+ #ifdef PORT_BRIDGE
+ #include "3ds_randomizer.h" // seeded species randomizer (off by default)
+@@ -28,6 +29,8 @@
+ #include "constants/items.h"
+ #include "constants/layouts.h"
+ #include "constants/weather.h"
++#include "constants/region_map_sections.h"
++#include "rtc.h"
+ 
+ extern const u8 EventScript_RepelWoreOff[];
+ 
+@@ -80,6 +83,32 @@ static bool8 IsAbilityAllowingEncounter(u8 level);
+ EWRAM_DATA static u8 sWildEncountersDisabled = 0;
+ EWRAM_DATA static u32 sFeebasRngValue = 0;
+ 
++// The hour of the game's clock: the port's day and night when it runs, else
++// the cartridge's clock.
++static u32 WildEncounterHour(void)
++{
++#ifdef PLATFORM_3DS
++    unsigned seconds, rate;
++
++    if (CtrDayNight_Active() && CtrDayNight_Time(&seconds, &rate))
++        return (seconds / 3600) % 24;
++#endif
++    RtcCalcLocalTime();
++    return gLocalTime.hours;
++}
++
++// METEOR FALLS at night (20:00 to 5:00, the followers' night): every SOLROCK
++// of its tables is met as LUNATONE, at the same rate and levels.
++static u16 NightSpecies(u16 species)
++{
++    u32 hour;
++
++    if (species != SPECIES_SOLROCK || gMapHeader.regionMapSectionId != MAPSEC_METEOR_FALLS)
++        return species;
++    hour = WildEncounterHour();
++    return (hour >= 20 || hour < 5) ? SPECIES_LUNATONE : species;
++}
++
+ #ifdef PORT_BRIDGE
+ // The species a wild Pokemon of the map's tables is met as (3ds_randomizer.h):
+ // itself unless the randomizer's wild setting is on. The Battle Pike and the
+@@ -93,9 +122,9 @@ static u16 WildSpecies(u16 species)
+         return species;
+     return CtrRandomizer_Species(CTR_RANDOMIZE_WILD, species);
+ }
+-#define WILD_SPECIES(species) WildSpecies(species)
++#define WILD_SPECIES(species) WildSpecies(NightSpecies(species))
+ #else
+-#define WILD_SPECIES(species) (species)
++#define WILD_SPECIES(species) NightSpecies(species)
+ #endif
+ 
+ #include "data/wild_encounters.h"
