@@ -1,4 +1,4 @@
-# Jirachi, Deoxys, Celebi, Mew and Latias/Latios — installation & test guide
+# Jirachi, Deoxys, Celebi, Mew, Latias/Latios, Lugia and Ho-Oh — installation & test guide
 
 Source-level event expansion for Pokémon Emerald 3DS, delivered as patches:
 `patches/pokeemerald/0097-jirachi-and-aurora-ticket.patch` (the Jirachi
@@ -7,7 +7,9 @@ track, and Deoxys's Aurora Ticket that follows it),
 Grande) and `patches/pokeemerald/0099-abandoned-ship-old-sea-map.patch`
 (the Old Sea Map in the Abandoned Ship, for Mew) and
 `patches/pokeemerald/0100-eon-ticket.patch` (Mom's letter with the Eon
-Ticket, for Latias or Latios). Everything rides vanilla maps and the vanilla ferry
+Ticket, for Latias or Latios) and
+`patches/pokeemerald/0101-mystic-ticket.patch` (the Weather Institute's
+Mystic Ticket, for Lugia and Ho-Oh). Everything rides vanilla maps and the vanilla ferry
 flags.
 
 - **Shared gate for both: beat the Elite Four** (game clear).
@@ -219,6 +221,28 @@ In a PC box it does not count.
    TICKET." Talking to her again, she is as she always is: no second
    ticket. A full bag: no ticket and no ferry yet; she tries again next
    time.
+
+## 5. Lugia and Ho-Oh · the Mystic Ticket (patch 0101)
+
+**Requires: game clear, the abnormal weather over (GROUDON and KYOGRE of
+this game caught or knocked out), and GROUDON, KYOGRE and RAYQUAZA in the
+party** (caught or traded in: where they came from does not matter).
+
+1. **The scientist** (Weather Institute 2F, Route 119) — after the League he
+   reports the drought or the heavy rain that leads to GROUDON or KYOGRE, as
+   in the game. Once both are done: "Abnormal weather conditions are no
+   longer being reported. Except for one reading I can't explain…" — a
+   silvery storm and a rainbow far out at sea; "If the three were ever
+   brought here together… Would the readings answer?" (the hint).
+2. **With the three in the party** — their cries, one after another: "Wh-
+   what?! The readings… They're answering your POKéMON! … NAVEL ROCK.
+   Perhaps this item may help you reach it." — the **MYSTIC TICKET**; this
+   enables the ferry (FLAG_ENABLE_SHIP_NAVEL_ROCK, as the ticket's
+   distribution did). A full bag: nothing yet, he tries again next time.
+3. **After it** — his own line: "Abnormal weather conditions are no longer
+   being reported…"
+4. **Lilycove Harbor** — the game's own: the ferry to **NAVEL ROCK**; LUGIA
+   down the path to the depths, HO-OH up to the summit, both level 70.
 
 ## Quick cross-check table
 
