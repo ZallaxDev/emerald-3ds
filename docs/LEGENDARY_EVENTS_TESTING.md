@@ -1,8 +1,10 @@
-# Jirachi and Deoxys — installation & test guide
+# Jirachi, Deoxys and Celebi — installation & test guide
 
-Source-level event expansion for Pokémon Emerald 3DS, delivered as one patch,
+Source-level event expansion for Pokémon Emerald 3DS, delivered as two patches:
 `patches/pokeemerald/0097-jirachi-and-aurora-ticket.patch` (the Jirachi
-track, and Deoxys's Aurora Ticket that follows it). Everything rides vanilla maps and the vanilla ferry
+track, and Deoxys's Aurora Ticket that follows it) and
+`patches/pokeemerald/0098-celebi-shrine.patch` (Celebi's shrine in Ever
+Grande). Everything rides vanilla maps and the vanilla ferry
 flags.
 
 - **Shared gate for both: beat the Elite Four** (game clear).
@@ -14,6 +16,8 @@ flags.
   English, Brazilian Portuguese in its catalog (`tools/locales/pt_br`).
   Item and move names come from the game's own tables (`bufferitemname`,
   `buffermovename`).
+- Celebi needs Jirachi too: caught once (or one in the party), for SWEET
+  SCENT in the shrine's meadow.
 - The ticket giver re-issues on a full bag, and the ferry unlock rides the
   vanilla `FLAG_ENABLE_SHIP_BIRTH_ISLAND` harbor flow.
 
@@ -108,12 +112,55 @@ Aurora Ticket keys on.
 4. Repeat-visit check: the scientist then gives only his *reminder* line, no
    duplicate ticket.
 
+## 2. Celebi · the shrine in Ever Grande's meadow (patch 0098)
+
+**Requires: game clear, and Jirachi caught (or one in the party) for the meadow to turn blue.**
+
+1. **The way in** — after the League, **Victory Road B1F** has a cave door in
+   the back wall north of its two STRENGTH boulders, at (33, 2) (plain rock
+   before). It opens on a long passage north; at its top end a ladder,
+   (4, 2)-(4, 3), climbs to a small chamber whose way out leads into Ever
+   Grande's walled meadow, out of a cave mouth at (8, 6) in the cliff above
+   it. The meadow can be reached no other way.
+2. **The meadow** — pink and orange flowers and, at (10-11, 16-18), a small
+   shrine: orange roof, stone walls on a platform, its doorway open. Before
+   the League Ever Grande is the game's own: no shrine, no cave mouth, no
+   grandmother. Facing the shrine: "It's an old shrine…".
+3. **The bloom** — once **Jirachi has been caught** (or with one in the
+   party, traded in; never an egg), use **SWEET SCENT** from the
+   field menu anywhere in the meadow: the screen slowly turns white, and
+   comes back with the meadow's flowers and the shrine's roof blue (its
+   posts stay orange). Without Jirachi, SWEET SCENT finds nothing, as
+   anywhere in a town; nor once Celebi is caught, or while it is knocked
+   out.
+4. **Celebi** — face the shrine's doorway from (10, 19) or (11, 19) while
+   the meadow is blue: CELEBI's cry, and the battle (level 40), with
+   Jirachi's intro and music.
+5. **After the battle**, however it ends, the screen turns white again and
+   the meadow and the shrine are orange as before ("It's an old shrine…").
+   **Caught**, done; **ran**, SWEET SCENT calls it again; **knocked out**,
+   again after the HALL OF FAME.
+6. **The grandmother** by the League's entrance, (20, 7), there after the
+   League, tells the shrine's story, and once the meadow has turned blue:
+   "So it was true… The flowers by the mountain briefly turned blue. The
+   guardian of the forest must be close."
+
+Verification checklist: Ever Grande unchanged before the League; the door only after it; the passage and the
+chamber join up both ways; SWEET SCENT without Jirachi (never caught, none in the party) does nothing; the
+bloom turns every flower of the meadow (not the League's) and the roof; the
+meadow and the roof stay blue after leaving, after a save and reset, until the
+battle; then orange again; the 3D shrine follows its tiles both ways (the
+voxel world's two models).
+
+---
+
 ## Quick cross-check table
 
 | Event | Where the ticket/contact | Requires | Battle site | Level |
 |-------|--------------------------|----------|-------------|-------|
 | Jirachi | Space Center briefing → Steven → Meteor Falls B1F 2R | League | Jirachi Chamber, White Rock | 40 |
 | Deoxys | Space Center scientist | Jirachi caught (or in party) | Birth Island | 30 |
+| Celebi | SWEET SCENT in Ever Grande's meadow (Victory Road B1F's door) | League; Jirachi caught (or in party) | Shrine in the meadow | 40 |
 
 Keep a note of any hardware misbehavior by map + step — everything here is
 source-level and re-derives quickly.
