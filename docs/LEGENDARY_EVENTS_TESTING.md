@@ -1,11 +1,13 @@
-# Jirachi, Deoxys, Celebi and Mew — installation & test guide
+# Jirachi, Deoxys, Celebi, Mew and Latias/Latios — installation & test guide
 
 Source-level event expansion for Pokémon Emerald 3DS, delivered as patches:
 `patches/pokeemerald/0097-jirachi-and-aurora-ticket.patch` (the Jirachi
 track, and Deoxys's Aurora Ticket that follows it),
 `patches/pokeemerald/0098-celebi-shrine.patch` (Celebi's shrine in Ever
 Grande) and `patches/pokeemerald/0099-abandoned-ship-old-sea-map.patch`
-(the Old Sea Map in the Abandoned Ship, the first half of Mew's track). Everything rides vanilla maps and the vanilla ferry
+(the Old Sea Map in the Abandoned Ship, for Mew) and
+`patches/pokeemerald/0100-eon-ticket.patch` (Mom's letter with the Eon
+Ticket, for Latias or Latios). Everything rides vanilla maps and the vanilla ferry
 flags.
 
 - **Shared gate for both: beat the Elite Four** (game clear).
@@ -196,6 +198,27 @@ OLD SEA MAP's ball stays taken; the storage room shows the hole after.
 8. **FARAWAY ISLAND** — the game's own: show the OLD SEA MAP to the ferry's
    sailor at LILYCOVE CITY's harbor; MR. BRINEY steps in and sails there.
    MEW (level 30) is chased through the island's tall grass.
+
+## 4. Latias / Latios · the Eon Ticket (patch 0100)
+
+**Requires: game clear, and the roaming EON POKéMON in the party** (LATIAS
+or LATIOS, whichever roams in this game: set by the television interview
+after the League).
+In a PC box it does not count.
+
+1. **Mom** (at home, Littleroot) — after the League, with the roaming one in
+   the party: a letter came, no name on it; the EON POKéMON cries ("Your
+   LATIAS seems to know something about it!"); the letter: its kin waits on
+   SOUTHERN ISLAND; inside, the **EON TICKET**. This enables the ferry
+   (FLAG_ENABLE_SHIP_SOUTHERN_ISLAND, as the ticket's distribution did).
+2. Without it in the party, Mom is as she always is (match call, healing).
+3. **Lilycove Harbor** — the game's own: show the EON TICKET to the ferry's
+   sailor, sail to **SOUTHERN ISLAND**; the other EON POKéMON waits in the
+   clearing, level 50, holding a SOUL DEW.
+4. Handing it over she ends: "The ferry in LILYCOVE CITY will take that EON
+   TICKET." Talking to her again, she is as she always is: no second
+   ticket. A full bag: no ticket and no ferry yet; she tries again next
+   time.
 
 ## Quick cross-check table
 
