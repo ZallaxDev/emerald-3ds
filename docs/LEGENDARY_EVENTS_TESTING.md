@@ -1,10 +1,11 @@
-# Jirachi, Deoxys and Celebi — installation & test guide
+# Jirachi, Deoxys, Celebi and Mew — installation & test guide
 
-Source-level event expansion for Pokémon Emerald 3DS, delivered as two patches:
+Source-level event expansion for Pokémon Emerald 3DS, delivered as patches:
 `patches/pokeemerald/0097-jirachi-and-aurora-ticket.patch` (the Jirachi
-track, and Deoxys's Aurora Ticket that follows it) and
+track, and Deoxys's Aurora Ticket that follows it),
 `patches/pokeemerald/0098-celebi-shrine.patch` (Celebi's shrine in Ever
-Grande). Everything rides vanilla maps and the vanilla ferry
+Grande) and `patches/pokeemerald/0099-abandoned-ship-old-sea-map.patch`
+(the Old Sea Map in the Abandoned Ship, the first half of Mew's track). Everything rides vanilla maps and the vanilla ferry
 flags.
 
 - **Shared gate for both: beat the Elite Four** (game clear).
@@ -153,6 +154,48 @@ battle; then orange again; the 3D shrine follows its tiles both ways (the
 voxel world's two models).
 
 ---
+
+## 3. Mew · the Old Sea Map in the Abandoned Ship (patch 0099)
+
+**Requires: game clear, and SURF and DIVE in the party** (one POKéMON or
+several; with the 3DS field-HM option on, the moves need not be known, as
+for SURF and DIVE anywhere).
+
+1. **The storage room** (B1F, behind the STORAGE KEY door): after the League
+   the floor by the far wall, (7, 2), is cracked, like SKY PILLAR's.
+   Without SURF or DIVE it holds: walk over it, nothing happens.
+2. **The fall** — with both moves, stepping on it, the floor breaks open
+   (the broken hole of step 7) and the player sinks through it as in
+   LAVARIDGE GYM (the ash puff, its sound) into **the flooded hold** below,
+   underwater, at its west end (1, 4).
+3. **The OLD SEA MAP** — an item ball at (7, 5) in the hold. Taking it
+   enables the ferry to FARAWAY ISLAND (the flag the map's distribution set).
+4. **Up** — the light water in a cross at the east end (centre (12, 4)) is
+   the only place to surface: it comes up in the **lower engine room's**
+   pool (9, 6). Diving in that pool goes back down to the hold.
+5. **The ladder** against the right wall (11, 1-2) climbs to the **upper
+   engine room**, by its hatch (13, 2).
+6. **The maze** — the deck's broken holes and handrails; an ESCAPE ROPE in
+   the top left pocket (2, 2). In the bottom left corner (1, 10) the floor
+   is cracked: stepping on it, it breaks into a hole (SKY PILLAR's, in the
+   engine room's floor) and the player falls through, as in SKY PILLAR,
+   back into the storage room, landing at (7, 6).
+7. **After** — with the OLD SEA MAP taken, the storage room's crack is a
+   broken hole (the cabins' breach): nothing more to step on. Without it,
+   the crack is still there and the loop can be done again.
+
+Distances: the rooms stack on one plan (the B1F corridors' coordinates):
+the storage crack over the hold's arrival, the hold's cross under the pool,
+the ladder under the hatch, the upper crack over the landing.
+
+Verification checklist: before the League the storage room is the game's
+own; the crack holds without SURF or without DIVE (an egg that knows them
+does not count); the hold cannot be surfaced from except at the cross; the
+OLD SEA MAP's ball stays taken; the storage room shows the hole after.
+
+8. **FARAWAY ISLAND** — the game's own: show the OLD SEA MAP to the ferry's
+   sailor at LILYCOVE CITY's harbor; MR. BRINEY steps in and sails there.
+   MEW (level 30) is chased through the island's tall grass.
 
 ## Quick cross-check table
 
