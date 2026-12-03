@@ -148,6 +148,51 @@ void CtrBottom_PreField(bool8 on)
     sPreField = on;
 }
 
+/*
+ * OPTION chosen on the main menu (main_menu.c, CB2_CtrOptionMenu): the OPTIONS
+ * page alone here, without the dock's sections or the field's header, while the
+ * game waits for it to close. Its rows read and write the save's options, so
+ * without the save blocks, or without the screen's graphics, there is no page
+ * to show: the menu is told at once that it is closed.
+ */
+static bool8 sMenuOptions;
+
+void CtrBottom_MenuOptions(bool8 on)
+{
+    sMenuOptions = on && sRes.ready && gSaveBlock2Ptr != NULL;
+    if (on && !sMenuOptions)
+        CtrLog_Write(CTR_LOG_ERROR, "bottom: no options page for the main menu");
+    if (sMenuOptions)
+        sOptFocus = 0;   /* the row the buttons are on, shown from the start here */
+}
+
+/*
+ * menu.c asks before putting a menu up: the modes whose screen draws the
+ * game's menus as buttons (3ds_bottom_fieldmenu.inc), the screen being up.
+ * The mode drawn is the one taken, not CurrentMode(), which is for the frame
+ * (it tells the bottom screen the field has been reached) and runs once in
+ * it; the game puts its menus up between two of those, when the mode drawn is
+ * the one the player is looking at.
+ */
+bool8 CtrMenu_ShownBelow(void)
+{
+    return sRes.ready
+        && (sShown.mode == MODE_OFF || sShown.mode == MODE_FIELD || sShown.mode == MODE_PAD);
+}
+
+/*
+ * The CANCEL plate of a menu of the game's drawn as buttons has the focus: no
+ * entry of the game's cursor stands on it, so the +Control Pad walks onto it
+ * (3ds_bottom_focus.inc, FieldMenuCancelKeys) and the game sees no buttons
+ * while it is there (CtrBottom_FilterKeys), its cursor left where it was.
+ */
+static bool8 sFmCancel;
+
+bool8 CtrBottom_MenuOptionsOpen(void)
+{
+    return sMenuOptions;
+}
+
 /* MODE_PAD was the last of the game's screens: whatever follows it short of the field is one too. */
 static bool8 sPadFollows;
 

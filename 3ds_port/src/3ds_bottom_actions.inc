@@ -252,6 +252,16 @@ static void Activate(u8 id, u8 mode)
     /* The buttons act as they are held (PadKeysHeld), not as a tap. */
     if (mode == MODE_PAD && !sShown.fm.count && !sShown.fl.count)
         return;
+    /* The OPTIONS page opened from the main menu: its own rows, and the plate
+     * that closes it in the room the dock would take. */
+    if (mode == MODE_OFF && sShown.menuOptions)
+    {
+        if (id == HIT_CANCEL)
+            CtrBottom_MenuOptions(FALSE);
+        else
+            ActivateOption(id);
+        return;
+    }
     /* A menu or a list of the game's waiting: its buttons are the only things to tap. */
     if ((mode == MODE_FIELD || mode == MODE_PAD || mode == MODE_OFF) && (sShown.fm.count || sShown.fl.count))
     {

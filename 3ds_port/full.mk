@@ -897,3 +897,13 @@ verify-voxel-vertex-pack: build/voxel_vertex_pack_test$(EXESUFFIX)
 build/voxel_vertex_pack_test$(EXESUFFIX): tests/voxel_vertex_pack_test.c src/voxel/voxel_vertex_pack.h src/voxel/voxel_mesh_builder.h
 	@mkdir -p $(@D)
 	$(HOSTCC) -std=c99 -O2 -Wall -Wextra -Werror -Iinclude -Isrc/voxel $< -lm -o $@
+
+.PHONY: verify-voxel-stage
+VERIFY_HOST_CHECKS += verify-voxel-stage
+verify-voxel-stage: build/voxel_stage_test$(EXESUFFIX)
+	./build/voxel_stage_test$(EXESUFFIX)
+
+build/voxel_stage_test$(EXESUFFIX): tests/voxel_stage_test.c src/voxel/voxel_stage.inc \
+		src/voxel/voxel_battle.h include/3ds_video.h include/ctr_battle_layout.h
+	@mkdir -p $(@D)
+	$(HOSTCC) -std=c99 -O2 -Wall -Wextra -Werror -Iinclude -Isrc/voxel $< -lm -o $@

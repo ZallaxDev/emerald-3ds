@@ -411,6 +411,7 @@ typedef struct
     u8 mode, screen, pressed, gender, inBattle;
     u8 title;                         /* MODE_OFF on the title screen */
     u8 dim;                           /* MODE_OFF from the main menu to the field: the idle backdrop */
+    u8 menuOptions;                   /* MODE_OFF with OPTION chosen on the main menu: that page alone */
     u16 enabled;                      /* bit per section */
     /* Whether the dock and the header are on screen (not under the game's
      * screen opened from a shop or the PC); in a battle's party menu or bag
@@ -509,6 +510,7 @@ typedef struct
     /* The game's own menu waiting for an answer in the field, as buttons (3ds_bottom_fieldmenu.inc). */
     struct CtrFieldMenuView fm;
     struct CtrFieldListView fl;
+    u8 fmCancel;            /* that menu's CANCEL plate walked onto with the buttons */
     /* The Berry Blender, over the controller (3ds_bottom_blender.inc). */
     struct CtrBlenderView bl;
     /* The contest's move choice, over the controller (3ds_bottom_contest.inc). */
@@ -1086,6 +1088,7 @@ void CtrBottom_SoftReset(void)
     sInGame = FALSE;
     sPreField = FALSE;
     sPadFollows = FALSE;
+    sMenuOptions = FALSE;
     memset(&sSession, 0, sizeof(sSession));
     memset(&sPlan, 0, sizeof(sPlan));
     sInjected = 0;
@@ -1214,8 +1217,11 @@ void CtrBottom_Frame(void)
      * card, SAVE, OPTIONS, the Nuzlocke tracker): the top screen points
      * down here meanwhile; with the top held too, the music a little
      * quieter. */
-    look = sFocus != FOCUS_NONE || sInside != INSIDE_NONE
-        || (mode == MODE_FIELD && sScreen >= SCR_CARD && sScreen < SCR_COUNT);
+    look = (sFocus != FOCUS_NONE || sInside != INSIDE_NONE
+            || (mode == MODE_FIELD && sScreen >= SCR_CARD && sScreen < SCR_COUNT))
+        /* Not for the OPTIONS page: it is the player's own screen, nothing of
+         * the game's being shown below, so the top screen is left alone. */
+        && sScreen != SCR_OPTION;
     CtrVideo_LookDown(look);
     CtrAudio_DuckMusic(hold || look);
     if (hold && mode != MODE_POKENAV && mode != MODE_STORAGE && mode != MODE_PARTY_MENU && mode != MODE_SUMMARY

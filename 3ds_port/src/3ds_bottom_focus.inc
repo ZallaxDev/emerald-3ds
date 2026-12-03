@@ -22,8 +22,8 @@ uint16_t CtrBottom_FilterKeys(uint16_t held)
      * (main.c reads it from them), and only that; not while the game
      * forbids the reset (a link save). */
     if ((held & CTR_SOFT_RESET_KEYS) == CTR_SOFT_RESET_KEYS && !gSoftResetDisabled)
-        return sFocus != FOCUS_NONE || sInside != INSIDE_NONE || sSwallow ? CTR_SOFT_RESET_KEYS : held;
-    return sFocus != FOCUS_NONE || sInside != INSIDE_NONE || sSwallow || sMapFly ? 0 : held;
+        return sFocus != FOCUS_NONE || sInside != INSIDE_NONE || sSwallow || sFmCancel ? CTR_SOFT_RESET_KEYS : held;
+    return sFocus != FOCUS_NONE || sInside != INSIDE_NONE || sSwallow || sMapFly || sFmCancel ? 0 : held;
 }
 
 /* Whether the dock is on screen: not in battle, not under the boxes or the
@@ -169,6 +169,55 @@ static void SaveKeys(u8 mode, u16 down)
     }
 }
 
+/*
+ * The CANCEL plate of a menu of the game's drawn as buttons, walked onto with
+ * the +Control Pad: DOWN from the last entry takes the cursor there (the
+ * game's own menu has no entry for it), A or B chooses it as a tap on it
+ * does, and any other direction gives it back to the entries. The game sees
+ * no buttons while it is there (CtrBottom_FilterKeys) and none of the presses
+ * that walk in or out, so its cursor stays where the player left it.
+ *
+ * TRUE while the plate has the focus: the dock is not walked meanwhile, there
+ * being a menu waiting on the area it would take.
+ */
+static u8 sFmCancelSerial;      /* the menu the plate took the focus on */
+
+static bool8 FieldMenuCancelKeys(u8 mode, u16 down)
+{
+    const struct CtrFieldMenuView *v = &sShown.fm;
+    bool8 plate = (mode == MODE_FIELD || mode == MODE_PAD || mode == MODE_OFF)
+               && v->count && !sShown.fl.count && !v->locked && !v->yesNo && !v->noCancel;
+
+    /* The menu it was on answered or gone. */
+    if (sFmCancel && (!plate || v->serial != sFmCancelSerial))
+        sFmCancel = FALSE;
+    if (!plate)
+        return FALSE;
+    if (!sFmCancel)
+    {
+        if (!(down & DPAD_DOWN) || v->cursor + 1 != v->count)
+            return FALSE;
+        sFmCancel = TRUE;
+        sFmCancelSerial = v->serial;
+        sSwallow = TRUE;        /* that DOWN is not also a move of the game's cursor */
+        PlaySE(SE_SELECT);
+        return TRUE;
+    }
+    if (down & (A_BUTTON | B_BUTTON))
+    {
+        sFmCancel = FALSE;
+        sSwallow = TRUE;
+        FieldMenuTap(HIT_FM_CANCEL);
+    }
+    else if (down & (DPAD_UP | DPAD_DOWN | DPAD_LEFT | DPAD_RIGHT))
+    {
+        sFmCancel = FALSE;
+        sSwallow = TRUE;
+        PlaySE(SE_SELECT);
+    }
+    return TRUE;
+}
+
 static void ProcessKeys(u8 mode)
 {
     const CtrInput *in = CtrInput_Get();
@@ -177,6 +226,17 @@ static void ProcessKeys(u8 mode)
 
     if (sSwallow && !(in->held & CTR_KEY_GAME) && !(in->physicalHeld & (CTR_KEY_X | CTR_KEY_Y)))
         sSwallow = FALSE;
+    /* The OPTIONS page opened from the main menu has no dock to take the focus
+     * from: its rows have the buttons from the start. B closes the page, which
+     * the game side does (main_menu.c, CB2_CtrOptionMenu), so it is kept from
+     * OptionKeys, which would send the focus to a dock that is not there. */
+    if (sMenuOptions)
+    {
+        OptionKeys(down & ~B_BUTTON);
+        return;
+    }
+    if (FieldMenuCancelKeys(mode, down))
+        return;
     if (!ColumnShown(mode))
     {
         if (sFocus != FOCUS_NONE || sInside != INSIDE_NONE)

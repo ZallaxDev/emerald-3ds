@@ -245,7 +245,17 @@ static void Render(const ViewState *s)
     sDst = sCanvas;
     sOX = 0;
 
-    if (s->mode == MODE_OFF && (s->fm.count || s->fl.count))
+    if (s->mode == MODE_OFF && s->menuOptions)
+    {
+        /* OPTION on the main menu: that page alone, no dock and no header. */
+        CopyCache(CACHE_MENU);
+        phase[1] = CtrPlatform_Ticks();
+        NameBackdrop();
+        DrawOptions(s);
+        DrawOptionsClose(s);
+        phase[2] = CtrPlatform_Ticks();
+    }
+    else if (s->mode == MODE_OFF && (s->fm.count || s->fl.count))
     {
         CopyCache(CACHE_MENU);
         phase[1] = CtrPlatform_Ticks();

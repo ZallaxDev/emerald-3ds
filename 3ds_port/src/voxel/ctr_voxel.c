@@ -9135,8 +9135,9 @@ static uint32_t InstanceSignature(void)
 /*
  * A battle's scenery is the world itself (3ds_video.c, RenderBattleWorld),
  * seen from a camera of its own: on the stage voxel_battle.c chooses near the
- * player, lower and closer than the field's (VOXEL_BATTLE_PITCH, _DISTANCE),
- * with nobody in it - the battle draws its own Pokemon and trainers, and the
+ * player, in the shot it chooses with it - lower and closer than the field's
+ * (VOXEL_BATTLE_PITCH, _DISTANCE), or closer still where a room is too small
+ * for that one - with nobody in it - the battle draws its own Pokemon and trainers, and the
  * sprites the billboards are decoded from are the battle's now. The camera
  * glides in from where the field left it while the intro slides its scenery
  * in, which is what that slide was on the GBA.
@@ -9165,8 +9166,13 @@ static uint32_t InstanceSignature(void)
 #define VOXEL_BATTLE_BARS_IN 18.0f
 /* An intro that never starts (a battle resumed without one): glide anyway. */
 #define VOXEL_BATTLE_INTRO_WAIT 150u
-/* The stage search's slice per frame (VoxelBattle_StepStage): 1023 cells,
- * then 169 spots. */
+/*
+ * The stage search's slice per frame (VoxelBattle_StepStage): the 1120 cells
+ * of the world it reads, then the spots it has to score whole - the ones a
+ * shot could really stand in. An open map's search comes out at three frames
+ * and the tightest room's at twenty (tests/voxel_stage_test.c), and no frame
+ * does more work than eight spots.
+ */
 #define VOXEL_BATTLE_STAGE_CELLS 32u
 #define VOXEL_BATTLE_STAGE_SPOTS 8u
 
@@ -9177,6 +9183,8 @@ static struct
     float searchMs, searchWorstMs;
     VoxelCamera field;
     float targetX, targetZ, ground;
+    /* The shot the stage search chose (VoxelBattle_StepStage). */
+    float pitch, distance;
     float shakeX, shakeY;
     CtrVoxelBattleIntro intro;
 } sBattle;
@@ -9193,6 +9201,10 @@ void CtrVoxel_BeginBattle(void)
     memset(&sBattle, 0, sizeof(sBattle));
     sBattle.on = true;
     sBattle.field = sCamera;
+    /* Until the stage is known the glide has not started, so these are not
+     * yet read; the battle's own shot is what they would be. */
+    sBattle.pitch = VOXEL_BATTLE_PITCH;
+    sBattle.distance = VOXEL_BATTLE_DISTANCE;
 }
 
 void CtrVoxel_EndBattle(void)
@@ -9261,8 +9273,8 @@ static void BattleCamera(void)
     x = from->targetX + (sBattle.targetX - from->targetX) * t;
     z = from->targetZ + (sBattle.targetZ - from->targetZ) * t;
     ground = from->ground + (sBattle.ground - from->ground) * t;
-    pitch = from->pitch + (VOXEL_BATTLE_PITCH - from->pitch) * t;
-    distance = from->distance + (VOXEL_BATTLE_DISTANCE - from->distance) * t;
+    pitch = from->pitch + (sBattle.pitch - from->pitch) * t;
+    distance = from->distance + (sBattle.distance - from->distance) * t;
     /* The crane: up over the world mid-flight, short of looking straight down. */
     pitch += VOXEL_BATTLE_CRANE * arc;
     if (pitch > VOXEL_BATTLE_CRANE_MAX && pitch > from->pitch)
@@ -10980,7 +10992,8 @@ bool CtrVoxel_Update(void)
                 VoxelBattle_BeginStage();
             sBattle.begun = true;
             sBattle.chosen = VoxelBattle_StepStage(VOXEL_BATTLE_STAGE_CELLS, VOXEL_BATTLE_STAGE_SPOTS,
-                                                   &sBattle.targetX, &sBattle.targetZ, &sBattle.ground);
+                                                   &sBattle.targetX, &sBattle.targetZ, &sBattle.ground,
+                                                   &sBattle.pitch, &sBattle.distance);
             ms = MsSince(searchStart);
             ++sBattle.searchFrames;
             sBattle.searchMs += ms;
