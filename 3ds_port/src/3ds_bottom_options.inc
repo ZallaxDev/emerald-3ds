@@ -684,6 +684,32 @@ static void DrawOptions(const ViewState *s)
     Plate(AREA_X, OPT_PANEL_Y, AREA_W, OPT_PANEL_H, sCreamPlate, PLATE_STATE_NORMAL);
     for (int i = 0; i < n; ++i)
         DrawOptionRow(s, i, &rows[i], options, voxel);
+#ifdef CTR_STEREO_BATTLE
+    /* The stereo group has three rows, leaving space for a persistent
+     * explanation. No modal dialog interrupts a battle or writes a save. */
+    if (CtrStereoBattle_TextureFailed())
+        for (int i = 0; i < n; ++i)
+            if (rows[i].extra && strcmp(rows[i].extra->key, "battle_mon_3d") == 0)
+            {
+                TextIn(Ascii(CTR_TEXT("3D POKÉMON: NOT ENOUGH MEMORY",
+                                      "POKÉMON 3D: MEMORIA INSUFICIENTE",
+                                      "POKÉMON 3D : MÉMOIRE INSUFFISANTE",
+                                      "POKÉMON 3D: MEMORIA INSUFFICIENTE",
+                                      "POKÉMON 3D: MEMÓRIA INSUFICIENTE",
+                                      "3D-POKÉMON: ZU WENIG SPEICHER",
+                                      "3D ポケモン: メモリが たりません")),
+                       AREA_X, OPT_ROW_Y(n), AREA_W, OPT_ROW_H, &sSmall, 'c', STYLE_INK, 6);
+                TextIn(Ascii(CTR_TEXT("USING 2D SPRITES - RESTART TO RETRY",
+                                      "SPRITES 2D - REINICIA PARA REINTENTAR",
+                                      "SPRITES 2D - REDÉMARRER POUR RÉESSAYER",
+                                      "SPRITE 2D - RIAVVIA PER RIPROVARE",
+                                      "SPRITES 2D - REINICIE PARA TENTAR",
+                                      "2D-SPRITES - NEUSTART ZUM VERSUCHEN",
+                                      "2Dで ひょうじ - さいきどうで リトライ")),
+                       AREA_X, OPT_ROW_Y(n + 1), AREA_W, OPT_ROW_H, &sSmall, 'c', STYLE_INK, 6);
+                break;
+            }
+#endif
 }
 
 /* The options' panel on screen, for a redraw of it alone. */

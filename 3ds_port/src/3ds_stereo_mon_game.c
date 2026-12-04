@@ -1,7 +1,7 @@
 /*
  * The stereoscopic Pokémon planes, game side (3ds_stereo_mon.h): the
  * battle's positions named for the compositor each frame, with the
- * pictures the game itself decoded, and CHEATS' 3D WILD ONLY.
+ * pictures the game itself decoded.
  */
 #include <string.h>
 
@@ -13,11 +13,6 @@
 #include "battle_anim.h"
 #include "battle_setup.h"
 #include "graphics.h"
-#include "random.h"
-#include "wild_encounter.h"
-#include "constants/map_groups.h"
-#include "constants/wild_encounter.h"
-#include "constants/map_types.h"
 #include "constants/battle.h"
 #include "constants/trainers.h"
 #include "constants/opponents.h"
@@ -26,7 +21,6 @@
 
 #include "port_platform.h"
 #include "3ds_platform.h"
-#include "3ds_extras.h"
 #include "3ds_log.h"
 #include "3ds_video.h"
 #include "3ds_stereo_mon.h"
@@ -216,16 +210,4 @@ static void BattleFrame(void)
                                 CTR_STEREO_BUFFER_FRAMES, monId, trainerId, ReferenceOf(position, 0, monId),
                                 ReferenceOf(position, 1, trainerId), playerId, backSheet, backFrames);
     }
-}
-
-uint16_t CtrStereoMonGame_WildSpecies(uint16_t species)
-{
-    unsigned count;
-    u16 pick;
-
-    if (!CtrExtras_Get("wild_3d") || !CtrStereoMon_Load()) return species;
-    count = CtrStereoMon_Count();
-    if (count == 0 || CtrStereoMon_Has(SpeciesToNationalPokedexNum(species))) return species;
-    pick = NationalPokedexNumToSpecies(CtrStereoMon_NationalAt(Random() % count));
-    return pick != SPECIES_NONE ? pick : species;
 }

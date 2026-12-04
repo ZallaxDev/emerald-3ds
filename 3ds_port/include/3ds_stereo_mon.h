@@ -167,13 +167,16 @@ void CtrStereoBattle_ClearBattlers(void);
 void CtrStereoBattle_Reserve(void);
 /* Whether the battle draws its Pokémon in 3D at all (OPTIONS' 3D BATTLE). */
 bool CtrStereoBattle_Enabled(void);
+/* Texture allocation failed for this process; expose the flat fallback in UI. */
+bool CtrStereoBattle_TextureFailed(void);
 /*
  * For the compositor (3ds_video.c), inside the Citro3D frame before anything
- * is drawn: finds this frame's Pokémon in OAM and composes their planes.
+ * is drawn, with this frame's effective slider (zero for a flat frame).
+ * Finds this frame's Pokémon in OAM and composes their planes.
  * Sets the bit of each OAM entry drawn as planes in `skip` (128 bits, as
  * OAM is indexed); returns how many. `memory` is the CtrVideoMemory bound.
  */
-unsigned CtrStereoBattle_Frame(const void *memory, bool battle, uint32_t skip[4]);
+unsigned CtrStereoBattle_Frame(const void *memory, bool battle, float slider, uint32_t skip[4]);
 /* The sprite of OAM entry `oam` drawn as planes this frame: its GBA
  * position (the GBA's own wrapping) and its priority. */
 bool CtrStereoBattle_Oam(unsigned oam, int *x, int *y, unsigned *priority);
@@ -193,11 +196,6 @@ void CtrStereoBattle_Draw(unsigned oam, float x, float y, float scale, float eye
                           bool smooth);
 
 /* ── Game side (3ds_stereo_mon_game.c) ────────────────────────────────── */
-
-/* The wild Pokémon to meet instead of `species` when CHEATS' 3D WILD ONLY is
- * on: one that has planes (so the 3D battle can be tried anywhere); else
- * `species` itself. Called by CreateWildMon (patch 0057). */
-uint16_t CtrStereoMonGame_WildSpecies(uint16_t species);
 
 /* Once per frame, after input is scanned and before the game reads its
  * keys (next to CtrBottom_Frame): the battle's positions named. */

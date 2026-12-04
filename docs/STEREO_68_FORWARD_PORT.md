@@ -369,3 +369,27 @@ feature isolation/pruning rules.
 acquire/release helpers. This fixes the 3DS toolchain's
 `-Werror=discarded-qualifiers` error in CI #946 without weakening
 cross-thread publication.
+
+
+## Maintainer review follow-up (4 December 2026)
+
+- Removed the unused wild-only species hook, its declaration and obsolete
+  includes. No gameplay selection patch is enabled.
+- Moved the frame preparation hook after the effective stereo route/slider
+  is known. A zero slider clears the prior OAM matches and skip mask before
+  returning, without matching sprites, allocating textures or composing.
+  Raising the slider resumes normal cache validation.
+- Texture allocation failure is exposed to OPTIONS → BATTLE → STEREO:
+  the toggle shows OFF, all three stereo controls are disabled, and a
+  persistent localized warning explains the 2D fallback and restart retry.
+  The saved preference is retained for a fresh launch; allocation is not
+  retried every frame after a failure.
+- Preserved the original source's explicit MIT notice and attribution in
+  [STEREO_68_LICENSE.md](STEREO_68_LICENSE.md) and `NOTICE.md`. The follow-up
+  commit also credits the original author with a `Co-authored-by` trailer.
+  Pack redistribution terms still need the original author's confirmation;
+  no binary pack or artwork is included or automatically downloaded.
+
+`STEREO_BATTLE=1` remains experimental; the build and runtime defaults stay
+OFF. Real-ROM dual-eye visual checks and physical Old/New 3DS testing remain
+outstanding and are required before merge. Host tests do not replace them.

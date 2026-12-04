@@ -360,6 +360,12 @@ const unsigned gCtrExtraCount = ARRAY_COUNT(gCtrExtras) - 1;
 
 int CtrExtras_Value(const CtrExtra *extra)
 {
+#ifdef CTR_STEREO_BATTLE
+    /* Keep the saved preference for the next launch, but report the actual
+     * flat fallback instead of a misleading ON after an allocation failure. */
+    if (strcmp(extra->key, "battle_mon_3d") == 0 && CtrStereoBattle_TextureFailed())
+        return 0;
+#endif
     int value = CtrSettings_GetInt(extra->key, extra->fallback);
 
     return value >= 0 && value < extra->count ? value : extra->fallback;

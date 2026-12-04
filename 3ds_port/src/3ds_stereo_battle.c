@@ -208,8 +208,13 @@ bool CtrStereoBattle_Enabled(void)
 {
     /* Persisted settings from another build must not activate a feature
      * with no valid plane packs. The default remains OFF. */
-    return CtrSettings_GetInt(ENABLED_KEY, 0) == 1
+    return !sTexFailed && CtrSettings_GetInt(ENABLED_KEY, 0) == 1
         && (CtrStereoMon_Load() || CtrStereoMon_BacksHeader() != NULL);
+}
+
+bool CtrStereoBattle_TextureFailed(void)
+{
+    return sTexFailed;
 }
 
 static void SlotsInit(void)
@@ -654,7 +659,7 @@ static unsigned Shown(Slot *s, const uint8_t *vram, int *frame, const Planes **p
     return SHOWS_NOTHING;
 }
 
-unsigned CtrStereoBattle_Frame(const void *memory, bool battle, uint32_t skip[4])
+unsigned CtrStereoBattle_Frame(const void *memory, bool battle, float slider, uint32_t skip[4])
 {
     const CtrVideoMemory *mem = memory;
     unsigned found = 0, active = 0, groups, base = 0;
@@ -664,7 +669,7 @@ unsigned CtrStereoBattle_Frame(const void *memory, bool battle, uint32_t skip[4]
     SlotsInit();
     memset(skip, 0, 4 * sizeof(uint32_t));
     for (unsigned i = 0; i < SLOTS; ++i) sSlots[i].oam = -1;
-    if (!battle || !CtrStereoBattle_Enabled() || !(mem->regs[0] & 0x1000) || !(mem->regs[0] & 0x40)) return 0;
+    if (slider == 0.0f || !battle || !CtrStereoBattle_Enabled() || !(mem->regs[0] & 0x1000) || !(mem->regs[0] & 0x40)) return 0;
 #ifdef CTR_STEREO_PROFILE
     StereoProfileBeginFrame();
     uint64_t profStart = svcGetSystemTick();

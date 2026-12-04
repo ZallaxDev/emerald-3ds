@@ -289,10 +289,6 @@ VIDEO_PIECE void FrameBegun(PresentFrame *f)
     }
     /* Before anything samples what the CPU wrote since the last frame. */
     TexCacheClear();
-#ifdef CTR_STEREO_BATTLE
-    /* Never skip a sprite without a successful validated plane match. */
-    sStereoMonCount = CtrStereoBattle_Frame(&sMemory, sBattle && !sTransition, sStereoMonSkip);
-#endif
     sUploadCommands = sAnimCommands = 0;
     sRenderReserve = sBattle ? RENDER_RESERVE_MOST : RENDER_RESERVE;
     Flat2D();
@@ -620,6 +616,12 @@ VIDEO_PIECE void FrameStereo(PresentFrame *f)
     f->dexTop = f->down && CtrDexTop_Active();
     if (f->dexTop) f->stereo = sTopRight && f->slider > 0.02f;
     else CtrDexTop_Idle();
+#ifdef CTR_STEREO_BATTLE
+    /* Use the latched, effective slider after the render route is known.
+     * Flat frames clear previous matches without composing any textures. */
+    sStereoMonCount = CtrStereoBattle_Frame(&sMemory, sBattle && !sTransition,
+                                           f->stereo ? f->slider : 0.0f, sStereoMonSkip);
+#endif
 }
 
 /* The planes' parallax ramp (sPlaneRamp): in while they are used, out
