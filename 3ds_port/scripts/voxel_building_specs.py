@@ -5871,6 +5871,69 @@ def flat_art(make):
     return parts
 
 
+
+# Ever Grande's shrine in the meadow west of the League (art 32 x 48, cells
+# 10-11, 16-18; drawn rows 12-46): a stone platform rows 36-45 (x 2-30) with
+# its lip row 46 (x 7-25), the walls rows 31-35 one pixel in on each side
+# (x 3-29) flush with it at z 46, and the roof: its lower course rows 21-30
+# full width (the eave's front row 30), the upper course rows 16-20 (x 5-27)
+# on up the same slope, and the gable rows 12-15 facing south, its ridge
+# running back. The city's script draws it after the League (setmetatile);
+# the meadow's flowers turn blue and the roof with them: the same shrine
+# drawn in its blue metatiles stands while the cells hold those.
+SHRINE_ORANGE = {(0, 0): 0x2A8, (1, 0): 0x2A9, (0, 1): 0x2AA, (1, 1): 0x2AB, (0, 2): 0x2AC, (1, 2): 0x2AD}
+SHRINE_BLUE = {(0, 0): 0x2AE, (1, 0): 0x2AF, (0, 1): 0x2B0, (1, 1): 0x2B1, (0, 2): 0x2B2, (1, 2): 0x2B3}
+
+
+def celebi_shrine():
+    """As deep as it is wide (its two cells of collision): the platform and
+    the walls run back to z 20-22. The drawn front stands as the drawing
+    projected - the lower roof course rows 21-30, the upper one rows 16-20 on
+    up its slope, the gable rows 12-15 (its foot down at the eave behind,
+    where the roof behind meets it) - and behind it a hipped roof laid in
+    courses of the drawing's own lit tiles (Littleroot's method) covers the
+    rest of the depth, never stretched."""
+    back = HipRoof(
+        "roof_back", 2, 30, zf=36, zb=20, y0=15,
+        fascia=Strip((30, 31), wrap=(3, 9)),
+        slope=Strip((22, 30), repeat=(22, 26), wrap=(3, 9)),
+        teeth=(22, 22), cap=(22, 22), pitch=38, run=2,
+        ridge_u=(2, 30), end_tile=Tile(3, 22, 9, 30), ridge=False)
+    return [
+        # its top the platform's own stone: one pixel of it shows beside the
+        # walls, where at 45 degrees the drawing has the ground
+        PlanPrism("platform", [(2, 20), (30, 20), (30, 46), (2, 46)], 0, 10, (4, 8, 46),
+                  top=Tile(4, 40, 9, 42)),
+        PlanPrism("lip", [(7, 46), (25, 46), (25, 47), (7, 47)], 0, 1, (8, 12, 47)),
+        PlanPrism("walls", [(3, 22), (29, 22), (29, 46), (3, 46)], 10, 15, (4, 8, 46)),
+        back,
+        SectionPrism("roof_low", [(46, 15), (46, 16), (41, 20), (36, 15)], 2, 30, (8, 12, 46)),
+        SectionPrism("roof_high", [(41, 20), (38.5, 22.5), (33.5, 17.5), (33.5, 15), (36, 15)], 5, 27, (8, 12, 40)),
+        # back to the roof behind's ridge (z 28): a cross gable, the hipped
+        # roof under it all along
+        PlatePrism("gable", [(11, 15), (21, 15), (21, 22.5), (16, 27.5), (11, 22.5)], 30, 38.5, (14, 18, 40)),
+    ]
+
+
+# What the shrine must reproduce exactly at 45 degrees: its drawn outline,
+# row by row (the roof behind rises past it, and the platform's ledge shows
+# beside the walls, where the drawing shows grass).
+SHRINE_EXACT = [(2, 36, 30, 48), (3, 31, 29, 36), (2, 21, 30, 31), (5, 16, 27, 21),
+                (15, 12, 17, 13), (14, 13, 18, 14), (13, 14, 19, 15), (12, 15, 20, 16)]
+
+
+def ever_grande_shrine(cells):
+    """Ever Grande as its script draws it after the League: the shrine in
+    the meadow, in these metatiles (the orange ones, or the blue while the
+    meadow is blue)."""
+    layout = LayoutArt("LAYOUT_EVER_GRANDE_CITY")
+    layout.blocks = list(layout.blocks)
+    for (i, j), mt in cells.items():
+        k = (16 + j) * layout.w + 10 + i
+        layout.blocks[k] = (layout.blocks[k] & ~0x3FF) | mt
+    return layout
+
+
 SPECS = [
     {
         "name": "littleroot_house_w",
@@ -6868,6 +6931,34 @@ SPECS = [
         "repeat_at": [(21, 8), (22, 8), (21, 9), (22, 9)],
         "parts_art": small_round("bush", Volume().dome(8, 9, 8, 6.5, 8.5)),
         "exact": [(0, 0, 16, 16)],
+    },
+    {
+        # the shrine in Ever Grande's meadow: see celebi_shrine(); drawn by
+        # the city's script after the League, it stands while the cell under
+        # its altar holds its orange metatile
+        "name": "celebi_shrine",
+        "layout": "LAYOUT_EVER_GRANDE_CITY",
+        "layout_art": ever_grande_shrine(SHRINE_ORANGE),
+        "placed": [("LAYOUT_EVER_GRANDE_CITY", 10, 16, 0x288)],
+        "rect": (10, 16, 2, 3),
+        "ground": [GRASS] + list(range(0x288, 0x290)),
+        "ground_px": True,
+        "when": (0, 2, SHRINE_ORANGE[(0, 2)]),
+        "parts_art": flat(celebi_shrine),
+        "exact": SHRINE_EXACT,
+    },
+    {
+        # the same shrine once the meadow is blue (its blue metatiles)
+        "name": "celebi_shrine_blue",
+        "layout": "LAYOUT_EVER_GRANDE_CITY",
+        "layout_art": ever_grande_shrine(SHRINE_BLUE),
+        "rect": (10, 16, 2, 3),
+        "ground": [GRASS] + list(range(0x290, 0x298)),
+        "ground_px": True,
+        "placed": [("LAYOUT_EVER_GRANDE_CITY", 10, 16, 0x290)],
+        "when": (0, 2, SHRINE_BLUE[(0, 2)]),
+        "parts_art": flat(celebi_shrine),
+        "exact": SHRINE_EXACT,
     },
     {
         # the Battle Frontier's Battle Dome: see battle_dome()
