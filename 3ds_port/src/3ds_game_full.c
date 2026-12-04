@@ -43,6 +43,10 @@
 #include "script_pokemon_util.h"
 #include "constants/species.h"
 #endif
+#ifdef CTR_TEST_EVOLUTION
+#include "evolution_scene.h"
+#include "constants/species.h"
+#endif
 #ifdef CTR_MEASURE_AID
 #include "script.h"
 #include "palette.h"
@@ -88,6 +92,7 @@
 #include "3ds_audio.h"
 #include "3ds_bottom.h"
 #include "3ds_dex_top.h"
+#include "3ds_extras.h"
 #include "3ds_field_terrain.h"
 #include "3ds_sprite_ids.h"
 
@@ -323,6 +328,13 @@ void CtrStageZoomed_SetVBlankCallback(IntrCallback callback)
     SetVBlankCallback(callback);
 }
 
+/* A stage scaled to cover the screen (ctr_gba_stage.h). */
+void CtrStageCovered_SetVBlankCallback(IntrCallback callback)
+{
+    RememberCallback(&sStage, callback, 3);
+    SetVBlankCallback(callback);
+}
+
 static void SetCentredCallback(IntrCallback callback, unsigned screen)
 {
     RememberCallback(&sCentred, callback, screen);
@@ -516,6 +528,7 @@ static void UpdateStage(void)
     CtrVideo_SetStage(!caughtMonPage && sStage.on);
     CtrVideo_SetStageFaded(!caughtMonPage && sStage.on && sStage.screen == 1);
     CtrVideo_SetStageZoomed(!caughtMonPage && sStage.on && sStage.screen == 2);
+    CtrVideo_SetStageCovered(!caughtMonPage && sStage.on && sStage.screen == 3);
     CtrVideo_SetCentred(caughtMonPage ? CTR_CENTRED_POKEDEX_CAUGHT
                                     : sCentred.on ? sCentred.screen : CTR_CENTRED_NONE);
     CtrVideo_SetBattle(!caughtMonPage && sBattle.on);
@@ -814,17 +827,14 @@ bool CtrGame_FieldPoison(void)
     return FldEffPoison_IsActive() != 0;
 }
 
-/* Called at AgbMain entry (cold boot and soft reset), and by the portable
- * new-game hook. The emulated GBA timer is not a running timer.
- * Scenarios retain their historical seed path so existing recordings replay.
- * This is a gameplay seed, not a cryptographic random number or a shiny boost.
- * A zero result and collisions are valid in the original 16-bit seed space. */
-u16 Port_RngSeed(u16 fallback)
+/* The console's timing folded into the original 16-bit seed space. The
+ * emulated GBA timer is not a running timer. This is a gameplay seed, not a
+ * cryptographic random number or a shiny boost. A zero result and collisions
+ * are valid in the original 16-bit seed space. */
+static u16 TimingSeed(void)
 {
     uint64_t seed;
 
-    if (CtrScenario_Active())
-        return fallback;
     seed = CtrPlatform_Ticks() ^ ((uint64_t)CtrPlatform_WallSeconds() + UINT64_C(0x9e3779b97f4a7c15));
     /* SplitMix64's finalizer folds high tick/time bits into the low seed bits. */
     seed = (seed ^ (seed >> 30)) * UINT64_C(0xbf58476d1ce4e5b9);
@@ -833,12 +843,24 @@ u16 Port_RngSeed(u16 fallback)
     return (u16)(seed ^ (seed >> 16) ^ (seed >> 32) ^ (seed >> 48));
 }
 
+/* Called at AgbMain entry (cold boot and soft reset). RANDOM BOOT SEED
+ * defaults to console timing. Turning it off restores Emerald's zero seed.
+ * Scenarios retain their historical seed so existing recordings replay. */
+u16 Port_RngSeed(u16 fallback)
+{
+    if (CtrScenario_Active() || CtrExtras_Get(CTR_BOOT_SEED_KEY) != 1)
+        return fallback;
+    return TimingSeed();
+}
+
 /* PORTABLE generates both trainer-ID halves from Random(). Reseed immediately
- * before that reachable path, but leave the existing scenario stream untouched. */
+ * before that reachable path, whatever the boot seed option says (the portable
+ * path has no GBA timer to take it from), but leave the existing scenario
+ * stream untouched. */
 void Port_ReseedForNewGame(void)
 {
     if (!CtrScenario_Active())
-        SeedRng(Port_RngSeed(0));
+        SeedRng(TimingSeed());
 }
 
 void CtrGame_Init(void)
@@ -916,10 +938,10 @@ void CtrGame_Init(void)
  */
 static void ReportTilemapFill(void)
 {
-    char text[128];
-    int used = 0;
+    char text[128] = "";
+    size_t used = 0;
 
-    for (unsigned bg = 1; bg <= 3 && used < (int)sizeof(text) - 24; ++bg)
+    for (unsigned bg = 1; bg <= 3 && used < sizeof(text) - 24; ++bg)
     {
         unsigned control = GetGpuReg(REG_OFFSET_BG0CNT + bg * 2);
         const u16 *map = (const u16 *)(VRAM_ + ((control >> 8) & 31) * 0x800);
@@ -930,7 +952,13 @@ static void ReportTilemapFill(void)
             if (map[i]) ++first;
             if (map[1024 + i]) ++second;
         }
-        used += snprintf(text + used, sizeof(text) - used, "BG%u %u/%u ", bg, first, second);
+        int written = snprintf(text + used, sizeof(text) - used, "BG%u %u/%u ", bg, first, second);
+        if (written < 0 || (size_t)written >= sizeof(text) - used)
+        {
+            text[used] = '\0';
+            break;
+        }
+        used += (size_t)written;
     }
     CtrLog_Write(CTR_LOG_VIDEO, "tilemap entries per screenblock: %s", text);
 }
@@ -1262,16 +1290,21 @@ static void MeasureAid(void)
     if (!sRead)
     {
         const char *save = CtrScenario_SavePath();
+        const char *slash = save == NULL ? NULL : strrchr(save, '/');
         char line[128];
         FILE *file = NULL;
         unsigned f, g, n, x, y;
 
         sRead = 1;
-        if (save != NULL && strlen(save) < sizeof(line) && strrchr(save, '/') != NULL)
+        if (slash != NULL && strlen(save) < sizeof(line))
         {
-            strcpy(line, save);
-            strcpy(strrchr(line, '/') + 1, "measure.txt");
-            file = fopen(line, "r");
+            size_t prefixSize = (size_t)(slash - save) + 1;
+            if (prefixSize <= sizeof(line) - sizeof("measure.txt"))
+            {
+                memcpy(line, save, prefixSize);
+                memcpy(line + prefixSize, "measure.txt", sizeof("measure.txt"));
+                file = fopen(line, "r");
+            }
         }
         if (file == NULL)
             file = fopen("sdmc:/3ds/emerald3ds/measure.txt", "r");
@@ -1672,6 +1705,20 @@ void CtrGame_WaitFrame(void)
             started = true;
             CreateScriptedWildMon(SPECIES_ZIGZAGOON, 5, 0);
             BattleSetup_StartScriptedWildBattle();
+        }
+    }
+#endif
+#ifdef CTR_TEST_EVOLUTION
+    /* Azahar aid (-DCTR_TEST_EVOLUTION=frame): the first party member evolves
+     * into Ivysaur's scene (species swapped for the sprite only) once the
+     * field is up at that frame. */
+    {
+        static bool started;
+
+        if (!started && sFrames >= CTR_TEST_EVOLUTION && gMain.callback2 == CB2_Overworld)
+        {
+            started = true;
+            BeginEvolutionScene(&gPlayerParty[0], SPECIES_IVYSAUR, TRUE, 0);
         }
     }
 #endif

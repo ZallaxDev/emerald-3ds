@@ -52,7 +52,7 @@ HOSTCC ?= gcc
 ROOT := ..
 SCRIPTS := ../tools/port_common
 EXESUFFIX := $(if $(filter Windows_NT,$(OS)),.exe,)
-SOURCES := src/main_3ds.c src/3ds_log.c src/3ds_platform.c src/3ds_input.c src/3ds_input_decode.c src/3ds_fs.c src/3ds_audio.c src/3ds_icons_ptbr.c
+SOURCES := src/main_3ds.c src/3ds_log.c src/3ds_platform.c src/3ds_input.c src/3ds_input_decode.c src/3ds_fs.c src/3ds_save_io.c src/3ds_audio.c src/3ds_icons_ptbr.c
 SOURCES += src/3ds_data.c src/3ds_pak.c src/3ds_settings.c src/3ds_prof.c src/3ds_gpumem.c src/3ds_scenario.c
 SOURCES += src/3ds_video.c src/3ds_video_decode.c src/3ds_bottom_screen.c
 # The OAM's draw list, published by the sprite engine (include/3ds_obj_list.h).
@@ -62,6 +62,8 @@ SOURCES += src/3ds_memcpy.c
 SOURCES += src/3ds_corner_art.c
 # The Pokédex on the top screen (include/3ds_dex_top.h).
 SOURCES += src/3ds_dex_top.c
+# A panel the bottom screen draws for the top one (include/3ds_top_panel.h).
+SOURCES += src/3ds_top_panel.c
 # Local wireless play (include/3ds_local.h).
 SOURCES += src/3ds_local.c
 SOURCES += src/3ds_daynight.c
@@ -159,6 +161,7 @@ GAMECFLAGS += -Wno-error=incompatible-pointer-types -Wno-error=int-conversion -W
 #   CTR_BOTTOM_CACHE_AUDIT  3ds_bottom_ui.c: a kept bottom screen is drawn anyway, a difference logged.
 #   CTR_SPRITE_ID_AUDIT     3ds_sprite_ids.c: logs a sprite that keeps its id with another template.
 #   CTR_TEST_BATTLE=frame   3ds_game_full.c: a wild Zigzagoon battle once the field is up at that frame.
+#   CTR_TEST_EVOLUTION=frame 3ds_game_full.c: the first party member's evolution scene once the field is up at that frame.
 #   CTR_MEASURE_AID         3ds_game_full.c: runs the warps and battles listed in measure.txt.
 #   CTR_TEST_EXT_PALETTE    3ds_game_full.c: Azahar check of the ext palettes with a party icon.
 #   PORT_HEAP_CHECK         ../src/malloc.c: CheckHeap walks the heap again.
@@ -318,7 +321,9 @@ pak: romfs/engine/abi.bin
 devdata: romfs/engine/abi.bin
 	"$(PYTHON)" $(SCRIPTS)/staging.py devdata --romfs romfs --out build/devdata
 
-verify: all verify-input
+VERIFY_HOST_CHECKS += verify-input
+
+verify: all verify-host
 	"$(PYTHON)" scripts/verify_build.py --devkitarm "$(DEVKITARM)" --stage 9 --video 1 --full 1
 
 .PHONY: verify-input
@@ -329,6 +334,30 @@ build/input_test.exe: tests/input_test.c src/3ds_input_decode.c include/3ds_inpu
 	@mkdir -p build
 	$(HOSTCC) -std=c99 -O2 -Wall -Wextra -Werror -Iinclude tests/input_test.c src/3ds_input_decode.c -o $@
 
+.PHONY: verify-list-view
+verify-list-view: build/list_view_test$(EXESUFFIX)
+	./build/list_view_test$(EXESUFFIX)
+
+build/list_view_test$(EXESUFFIX): tests/list_view_test.c include/3ds_list_view.inc
+	@mkdir -p build
+	$(HOSTCC) -std=c99 -O2 -Wall -Wextra -Werror -Iinclude tests/list_view_test.c -o $@
+
+.PHONY: verify-menu-view
+verify-menu-view: build/menu_view_test$(EXESUFFIX)
+	./build/menu_view_test$(EXESUFFIX)
+
+build/menu_view_test$(EXESUFFIX): tests/menu_view_test.c include/3ds_menu_view.inc
+	@mkdir -p build
+	$(HOSTCC) -std=c99 -O2 -Wall -Wextra -Werror -Iinclude tests/menu_view_test.c -o $@
+
+.PHONY: verify-naming-layout
+verify-naming-layout: build/naming_layout_test$(EXESUFFIX)
+	./build/naming_layout_test$(EXESUFFIX)
+
+build/naming_layout_test$(EXESUFFIX): tests/naming_layout_test.c include/3ds_naming_layout.h include/3ds_naming_kana.h
+	@mkdir -p build
+	$(HOSTCC) -std=c99 -O2 -Wall -Wextra -Werror -Iinclude tests/naming_layout_test.c -o $@
+
 .PHONY: verify-memcpy
 verify-memcpy: build/memcpy_test$(EXESUFFIX)
 	./build/memcpy_test$(EXESUFFIX)
@@ -337,15 +366,18 @@ build/memcpy_test$(EXESUFFIX): tests/memcpy_test.c src/3ds_memcpy.c
 	@mkdir -p build
 	$(HOSTCC) -std=c99 -O2 -Wall -Wextra -Werror tests/memcpy_test.c -o $@
 
-verify: verify-video
-verify: verify-memcpy
-verify: verify-daynight
-verify: verify-clock-store
-verify: verify-nuzlocke
-verify: verify-night-windows
-verify: verify-night-lamps
-verify: verify-encounters
-verify: verify-field-view verify-field-fade-hold verify-voxel-overlay-depth
+VERIFY_HOST_CHECKS += verify-video
+VERIFY_HOST_CHECKS += verify-memcpy
+VERIFY_HOST_CHECKS += verify-naming-layout
+VERIFY_HOST_CHECKS += verify-menu-view
+VERIFY_HOST_CHECKS += verify-list-view
+VERIFY_HOST_CHECKS += verify-daynight
+VERIFY_HOST_CHECKS += verify-clock-store
+VERIFY_HOST_CHECKS += verify-nuzlocke
+VERIFY_HOST_CHECKS += verify-night-windows
+VERIFY_HOST_CHECKS += verify-night-lamps
+VERIFY_HOST_CHECKS += verify-encounters
+VERIFY_HOST_CHECKS += verify-field-view verify-field-fade-hold verify-voxel-overlay-depth
 
 .PHONY: verify-field-fade-hold verify-voxel-overlay-depth
 verify-field-fade-hold:
@@ -354,31 +386,36 @@ verify-field-fade-hold:
 verify-voxel-overlay-depth:
 	"$(PYTHON)" tests/voxel_overlay_depth_test.py --cc "$(HOSTCC)"
 
+.PHONY: verify-overworld-grass
+VERIFY_HOST_CHECKS += verify-overworld-grass
+verify-overworld-grass:
+	"$(PYTHON)" -B tests/overworld_grass_test.py --cc "$(HOSTCC)" --tree $(ROOT)
+
 .PHONY: verify-logo-ptbr
-verify: verify-logo-ptbr
+VERIFY_HOST_CHECKS += verify-logo-ptbr
 verify-logo-ptbr:
 	"$(PYTHON)" tests/logo_ptbr_test.py --cc "$(HOSTCC)"
 
 .PHONY: verify-battle-hud-fill
-verify: verify-battle-hud-fill
+VERIFY_HOST_CHECKS += verify-battle-hud-fill
 verify-battle-hud-fill:
 	"$(PYTHON)" tests/battle_hud_fill_test.py --cc "$(HOSTCC)" --python "$(PYTHON)"
 
 .PHONY: verify-rng-seeding
-verify: verify-rng-seeding
+VERIFY_HOST_CHECKS += verify-rng-seeding
 .PHONY: verify-battle-speed
-verify: verify-battle-speed
+VERIFY_HOST_CHECKS += verify-battle-speed
 verify-battle-speed: build/battle_speed_test$(EXESUFFIX)
 	./build/battle_speed_test$(EXESUFFIX)
 
-build/battle_speed_test$(EXESUFFIX): tests/battle_speed_test.c src/3ds_settings.c include/3ds_platform.h
+build/battle_speed_test$(EXESUFFIX): tests/battle_speed_test.c tests/settings_host/3ds.h src/3ds_settings.c src/3ds_save_io.c include/3ds_platform.h include/3ds_save_io.h
 	@mkdir -p $(@D)
-	$(HOSTCC) -std=gnu99 -O2 -Wall -Wextra -Werror -Itests/settings_host -Iinclude $< -pthread -o $@
+	$(HOSTCC) -std=gnu99 -O2 -Wall -Wextra -Werror -Itests/settings_host -Iinclude $< src/3ds_save_io.c -pthread -o $@
 verify-rng-seeding:
 	"$(PYTHON)" tests/rng_seeding_test.py --cc "$(HOSTCC)"
 
 .PHONY: verify-bottom-taps
-verify: verify-bottom-taps
+VERIFY_HOST_CHECKS += verify-bottom-taps
 verify-bottom-taps:
 	"$(PYTHON)" tests/bottom_taps_test.py --cc "$(HOSTCC)"
 .PHONY: verify-field-view
@@ -396,7 +433,7 @@ verify-encounters: build/encounters_test.exe
 # Reads the decomp's maps and headers, so it needs the bootstrapped tree:
 # part of `verify` there, not of the standalone host tests
 .PHONY: verify-underwater-encounters
-verify: verify-underwater-encounters
+VERIFY_HOST_CHECKS += verify-underwater-encounters
 verify-underwater-encounters:
 	"$(PYTHON)" -B tests/underwater_encounters_test.py --tree $(ROOT)
 
@@ -425,17 +462,17 @@ verify-daynight: build/daynight_test.exe
 verify-clock-store: build/clock_store_test$(EXESUFFIX)
 	./build/clock_store_test$(EXESUFFIX)
 
-build/clock_store_test$(EXESUFFIX): tests/clock_store_test.c src/3ds_clock_store.c src/3ds_daynight.c src/3ds_pak.c include/3ds_clock_store.h include/3ds_daynight.h
+build/clock_store_test$(EXESUFFIX): tests/clock_store_test.c src/3ds_save_io.c src/3ds_clock_store.c src/3ds_daynight.c src/3ds_pak.c include/3ds_clock_store.h include/3ds_daynight.h include/3ds_save_io.h
 	@mkdir -p build
-	$(HOSTCC) -std=c99 -O2 -Wall -Wextra -Werror -Drename=CtrTestRename -Iinclude tests/clock_store_test.c src/3ds_clock_store.c src/3ds_daynight.c src/3ds_pak.c -lm -o $@
+	$(HOSTCC) -std=c99 -O2 -Wall -Wextra -Werror -Drename=CtrTestRename -Iinclude tests/clock_store_test.c src/3ds_save_io.c src/3ds_clock_store.c src/3ds_daynight.c src/3ds_pak.c -lm -o $@
 
 .PHONY: verify-nuzlocke
 verify-nuzlocke: build/nuzlocke_test$(EXESUFFIX)
 	./build/nuzlocke_test$(EXESUFFIX)
 
-build/nuzlocke_test$(EXESUFFIX): tests/nuzlocke_test.c src/3ds_nuzlocke_core.c src/3ds_nuzlocke_store.c include/3ds_nuzlocke_core.h include/3ds_nuzlocke_store.h
+build/nuzlocke_test$(EXESUFFIX): tests/nuzlocke_test.c src/3ds_save_io.c src/3ds_nuzlocke_core.c src/3ds_nuzlocke_store.c include/3ds_nuzlocke_core.h include/3ds_nuzlocke_store.h include/3ds_save_io.h
 	@mkdir -p build
-	$(HOSTCC) -std=c99 -O2 -Wall -Wextra -Werror -Drename=CtrTestRename -Iinclude tests/nuzlocke_test.c src/3ds_nuzlocke_core.c src/3ds_nuzlocke_store.c -o $@
+	$(HOSTCC) -std=c99 -O2 -Wall -Wextra -Werror -Drename=CtrTestRename -Iinclude tests/nuzlocke_test.c src/3ds_save_io.c src/3ds_nuzlocke_core.c src/3ds_nuzlocke_store.c -o $@
 
 build/daynight_test.exe: tests/daynight_test.c src/3ds_daynight.c include/3ds_daynight.h include/3ds_platform.h
 	@mkdir -p build
@@ -449,13 +486,13 @@ build/video_decode_test.exe: tests/video_decode_test.c src/3ds_video_decode.c in
 	@mkdir -p build
 	$(HOSTCC) -std=c99 -O2 -Wall -Wextra -Werror -Iinclude tests/video_decode_test.c src/3ds_video_decode.c -o $@
 
-verify: verify-randomizer
+VERIFY_HOST_CHECKS += verify-randomizer
 .PHONY: verify-randomizer
 verify-randomizer: build/randomizer_test$(EXESUFFIX)
 	./build/randomizer_test$(EXESUFFIX)
 
 # Hash guards and edit positions must match the complete patched English tree.
-verify: verify-randomizer-locales
+VERIFY_HOST_CHECKS += verify-randomizer-locales
 .PHONY: verify-randomizer-locales
 verify-randomizer-locales:
 	$(PYTHON) tests/randomizer_locale_test.py --tree $(ROOT)
@@ -464,7 +501,7 @@ build/randomizer_test$(EXESUFFIX): tests/randomizer_test.c src/3ds_randomizer_co
 	@mkdir -p build
 	$(HOSTCC) -std=c99 -O2 -Wall -Wextra -Werror -Iinclude tests/randomizer_test.c src/3ds_randomizer_core.c -o $@
 
-verify: verify-pak
+VERIFY_HOST_CHECKS += verify-pak
 .PHONY: verify-pak
 verify-pak: build/pak_test.exe tests/make_test_pak.py
 	./build/pak_test.exe build/test.pak $$("$(PYTHON)" tests/make_test_pak.py build/test.pak)
@@ -472,6 +509,17 @@ verify-pak: build/pak_test.exe tests/make_test_pak.py
 build/pak_test.exe: tests/pak_test.c src/3ds_pak.c include/3ds_pak.h
 	@mkdir -p build
 	$(HOSTCC) -std=c99 -O2 -Wall -Wextra -Werror -Iinclude tests/pak_test.c src/3ds_pak.c -o $@
+
+.PHONY: verify-host
+verify-host: $(VERIFY_HOST_CHECKS)
+
+# The checks may compile their own fixtures early, but they only run once
+# the full build's generated assets are ready. Package only after verify,
+# including its link audit, when CI asks for both goals in parallel.
+ifneq ($(filter verify,$(MAKECMDGOALS)),)
+$(VERIFY_HOST_CHECKS): | all
+release: | verify
+endif
 
 clean:
 	rm -rf build dist $(TARGET).elf $(TARGET).3dsx $(TARGET).smdh

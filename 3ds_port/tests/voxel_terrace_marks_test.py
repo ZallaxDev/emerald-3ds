@@ -261,6 +261,78 @@ def test_real_ledges():
     assert cell in auto["cells"].jumps and cell in c.jumps
 
 
+def test_under_and_below():
+    # what stands under a raised floor is the hand's: "under" on any cell,
+    # and a ground laid under it ("below") - a deck then, its layer in the
+    # relief's "UNDR" table, read back as written
+    import voxel_relief_fixes as vrf
+    lid = "LAYOUT_LAVARIDGE_TOWN"
+    auto = vt.solve_auto(lid)
+    c = auto["cells"]
+    cell = (10, 17)
+    top = auto["pieces"][cell][1]
+    zero = vt.zero_of(auto)
+    fixes = {"layouts": {lid: {"terraces": {"10,17": {
+        "level": (top - zero) // L + 2, "piece": "F", "under": "wall",
+        "below": {"level": (top - zero) // L, "piece": "S"}}}}}}
+    marks = vt.load_marks(c, fixes, zero=zero)
+    assert marks[cell]["under"] == "wall"
+    assert marks[cell]["below"] == {"level": top, "piece": "S"}, marks[cell]
+    sol = vt.finish(auto, marks)
+    assert sol["under"] == {cell: "wall"} and sol["below"] == {cell: marks[cell]["below"]}
+    rec = vt.records(sol)[cell]
+    assert rec[0] == "fill" and rec[5] & vt.THIN_DECK and not rec[5] & vt.BLOCK_WALLS, rec
+    assert rec[1] == top - L, rec
+    relief = {"layouts": {}, "variants": [], "cuts": {}, "edges": []}
+    vt.merge(sol, relief)
+    lay = vrf.layout_index(lid)
+    key = (lay,) + tuple(c.src[cell][1:])
+    tile, wall, grid = relief["under"][key]
+    base = relief["layouts"][lay]["base"]
+    assert [round(v) for v in grid[:5]] == [top - base] * 5 and [round(v) for v in grid[20:]] == [top - L - base] * 5
+    back = vrf.parse(vrf.pack(relief))
+    assert back["under"][key] == [tile, wall, [int(round(v)) for v in grid]], back["under"][key]
+    # merged again without the mark, the layer is gone
+    vt.merge(vt.finish(auto, {}), relief)
+    assert key not in relief["under"]
+    try:
+        vt.load_marks(c, {"layouts": {lid: {"terraces": {"10,17": {"below": {"level": 0, "piece": "Q"}}}}}}, zero=zero)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("an unknown piece below was taken")
+
+
+def test_open_air():
+    # the maps typed as caves that stand under the open sky: the fixes'
+    # "open_air" list, the relief's "OPEN" table (after "UNDR", before the
+    # tables the generator stamps last), read back as written
+    import reliefbin
+    import voxel_relief_fixes as vrf
+    top, deck = vrf.layout_index("LAYOUT_NAVEL_ROCK_TOP"), vrf.layout_index("LAYOUT_ABANDONED_SHIP_DECK")
+    shipped = vrf.load_fixes()
+    assert vrf.open_air_layouts(shipped) == {top}, shipped.get("open_air")
+    relief = {"layouts": {}, "variants": [], "cuts": {}, "edges": [],
+              "under": {(1, 2, 3): [5, 0xFFFF, [0] * 25]}}
+    vrf.apply(relief, {"layouts": {}, "open_air": ["LAYOUT_NAVEL_ROCK_TOP"]})
+    assert relief["open_air"] == {top}
+    blob = vrf.pack(relief)
+    assert list(reliefbin.tail_tables(blob)) == [b"UNDR", b"OPEN"], list(reliefbin.tail_tables(blob))
+    back = vrf.parse(blob)
+    assert back["open_air"] == {top} and deck not in back["open_air"]
+    assert back["under"] == relief["under"]
+    # taken off the list, it is off the file; no list, no table
+    vrf.apply(back, {"layouts": {}})
+    assert back["open_air"] == set() and b"OPEN" not in reliefbin.tail_tables(vrf.pack(back))
+    for bad in (["LAYOUT_NO_SUCH_PLACE"], ["MAP_NAVEL_ROCK_TOP"], "LAYOUT_NAVEL_ROCK_TOP", [7]):
+        try:
+            vrf.apply({"layouts": {}, "variants": [], "cuts": {}}, {"layouts": {}, "open_air": bad})
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("open_air %r was taken" % (bad,))
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

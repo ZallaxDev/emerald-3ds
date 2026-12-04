@@ -6,6 +6,7 @@
 #include "3ds_platform.h"
 #include "3ds_daynight.h"
 #include "3ds_data.h"
+#include "3ds_locale.h"
 #include "3ds_audio.h"
 #include "3ds_video.h"
 #include "3ds_assets.h"
@@ -298,8 +299,13 @@ void CtrPlatform_RequestExit(void) { sExit = true; }
 
 bool CtrPlatform_BeginFrame(void)
 {
+    /* The hang watch (3ds_log.h): APT may hold the loop for as long as the
+     * HOME menu or the lid does, and that is no hang. */
+    CtrLog_Mark(NULL);
     if (sExit || !aptMainLoop())
         return false;
+    CtrLog_Beat();
+    CtrLog_Mark("game");
     sWorkStart = svcGetSystemTick();
     CtrInput_Scan();
     const CtrInput *input = CtrInput_Get();
@@ -582,6 +588,8 @@ void CtrPlatform_EndFrame(void)
 
 void CtrPlatform_Shutdown(void)
 {
+    bool warmStopped;
+
     if (!sInitialized)
         return;
     sInitialized = false;
@@ -590,7 +598,7 @@ void CtrPlatform_Shutdown(void)
     /* The workers that read or write files first (the asset warm-up, then
      * those registered: the plate file's, the battle boxes'), each joined or
      * given up after a bound; the voxel stream stops with the video. */
-    CtrAssets_StopWarmup();
+    warmStopped = CtrAssets_StopWarmup();
     while (sStopCount != 0)
         sStops[--sStopCount]();
     CtrSettings_Shutdown();
@@ -599,13 +607,22 @@ void CtrPlatform_Shutdown(void)
     LocalLink_Shutdown();
     CtrVideo_Shutdown();
     CtrAudio_Shutdown();
-    /* Nothing reads game data past here: the pack is closed. */
-    CtrData_Shutdown();
-    CtrLog_Write(CTR_LOG_BOOT, "clean shutdown, platform frames=%llu", (unsigned long long)sFrames);
+    /* Give a slow asset read another chance while the other workers stop.
+     * Leave its data, filesystem and logger available if it outlasts exit. */
+    if (!warmStopped)
+        warmStopped = CtrAssets_StopWarmup();
+    if (warmStopped)
+    {
+        CtrData_Shutdown();
+        CtrLog_Write(CTR_LOG_BOOT, "clean shutdown, platform frames=%llu", (unsigned long long)sFrames);
+    }
     CtrScenario_Close();
     aptUnhook(&sAptHook);
-    CtrFs_Shutdown();
-    CtrLog_Close();
+    if (warmStopped)
+    {
+        CtrFs_Shutdown();
+        CtrLog_Close();
+    }
     gfxExit();
 }
 
@@ -626,7 +643,13 @@ void CtrPlatform_ShowDataError(const char *title, const char *detail)
         printf(" %.*s\n", length, line);
         line = end ? end + 1 : NULL;
     }
-    printf("\n\n Press START to exit.");
+    printf("\n\n %s", CTR_TEXT("Press START to exit.",
+                                "Press START to exit.",
+                                "Appuie sur START pour quitter.",
+                                "Premi START per uscire.",
+                                "Press START to exit.",
+                                "Press START to exit.",
+                                "Press START to exit."));
     while (aptMainLoop())
     {
         hidScanInput();

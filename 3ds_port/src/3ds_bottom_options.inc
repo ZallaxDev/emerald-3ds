@@ -49,9 +49,15 @@ static const OptRowDef sRowsUi[] = {
     GAME_ROW(OPT_SOUND, CTR_TEXT("SOUND", "SONIDO", "SON", "AUDIO", "SOM", "TON", "サウンド")),
     EXTRA_ROW("classic_menus"),
 };
+/* Opt-in browsers use a separate tab, leaving six-row groups intact. */
+static const OptRowDef sRowsLive[] = {
+    EXTRA_ROW("live_party"),
+    EXTRA_ROW("live_bag"),
+};
 static const OptRowDef sRowsSystem[] = {
     EXTRA_ROW("speed"),
     EXTRA_ROW("audio_clock"),
+    EXTRA_ROW(CTR_BOOT_SEED_KEY),
     GAME_ROW(OPT_FPS, CTR_TEXT("SHOW FPS", "MOSTRAR FPS", "AFFICH. FPS", "MOSTRA FPS", "MOSTRAR FPS", "FPS ZEIGEN", "FPS ひょうじ")),
 };
 static const OptRowDef sRows3d[] = {
@@ -135,11 +141,13 @@ static const OptRowDef sRowsItems[] = {
 /* The voxel world's picture beyond its camera (WORLD's 3D is full). */
 static const OptRowDef sRowsGraphics[] = {
     EXTRA_ROW("voxel_shadows"),
+    EXTRA_ROW("voxel_sprite_filter"),
 };
 
 static const OptGroupDef sGroupsGeneral[] = {
     GROUP(CTR_TEXT("INTERFACE", "INTERFAZ", "INTERFACE", "INTERFACCIA", "INTERFACE", "OBERFLÄCHE", "がめん"), sRowsUi),
     GROUP(CTR_TEXT("SYSTEM", "SISTEMA", "SYSTÈME", "SISTEMA", "SISTEMA", "SYSTEM", "システム"), sRowsSystem),
+    GROUP(CTR_TEXT("LIVE", "EN VIVO", "DIRECT", "LIVE", "AO VIVO", "LIVE", "ライブ"), sRowsLive),
     GROUP(CTR_TEXT("GRAPHICS", "GRÁFICOS", "GRAPHISMES", "GRAFICA", "GRÁFICOS", "GRAFIK", "グラフィック"), sRowsGraphics),
 };
 static const OptGroupDef sGroupsWorld[] = {
@@ -663,6 +671,24 @@ static void DrawOptions(const ViewState *s)
         DrawOptionRow(s, i, &rows[i], options, voxel);
 }
 
+/*
+ * The page opened from the main menu has no dock to leave it by: a plate in
+ * the room the dock would take closes it, as B does (CtrBottom_MenuOptions).
+ */
+#define OPT_CLOSE_Y (AREA_Y + AREA_H + 2)
+#define OPT_CLOSE_H 18
+
+static void DrawOptionsClose(const ViewState *s)
+{
+    bool8 pressed = s->pressed == HIT_CANCEL;
+    int oy = PlateEx(AREA_X, OPT_CLOSE_Y, AREA_W, OPT_CLOSE_H, pressed ? sEmerald : sCancelGrey,
+                     pressed ? PLATE_STATE_PRESSED : PLATE_STATE_NORMAL, 0, 30, 3, 0);
+
+    TextIn(Ascii(CTR_TEXT("CLOSE", "CERRAR", "FERMER", "CHIUDI", "FECHAR", "SCHLIESSEN", "とじる")), AREA_X, oy,
+           AREA_W, OPT_CLOSE_H, &sSmall, 'c', STYLE_WHITE, 3);
+    AddHit(AREA_X, OPT_CLOSE_Y, AREA_W, OPT_CLOSE_H, HIT_CANCEL);
+}
+
 /* The options' panel on screen, for a redraw of it alone. */
 static void OptionsPanelRect(int *x0, int *y0, int *x1, int *y1)
 {
@@ -778,8 +804,12 @@ static void OptionKeys(u16 down)
 
     if (down & B_BUTTON)
     {
+        /* B leaves the page: the map is the section again, as a tap on the
+         * dock's MAP button leaves it, with the focus on that button. The
+         * page the main menu opens is closed by the game side instead
+         * (main_menu.c, CB2_CtrOptionMenu), which keeps B from here. */
         sInside = INSIDE_NONE;
-        sFocus = SCR_OPTION;
+        sScreen = sFocus = SCR_MAP;
         PlaySE(SE_SELECT);
         return;
     }

@@ -50,12 +50,14 @@ steps are ledge too; a lip comes down to the ground where the ledge ends.
 """
 
 import argparse
+import bisect
 import collections
 import itertools
 import json
 import math
 import operator
 import os
+import re
 import shutil
 import struct
 import sys
@@ -90,7 +92,9 @@ def _hash64(o):
         m, n = int(o), 1
     else:
         raise TypeError("no portable hash for %r" % type(o).__name__)
-    h = (abs(m) % _P61) * pow(n, _P61 - 2, _P61) % _P61
+    h = abs(m) % _P61
+    if n != 1:
+        h = h * pow(n, _P61 - 2, _P61) % _P61
     if m < 0:
         h = -h
     return -2 if h == -1 else h
@@ -115,7 +119,8 @@ def _insert_clean(table, mask, key, h):
 def set_order(seq):
     """list(set(seq)) as 64-bit CPython orders it."""
     mask, table, used = 7, [None] * 8, 0
-    for key in seq:
+    # Duplicate insertions do not change the table or its resize history.
+    for key in dict.fromkeys(seq):
         h = _hash64(key)
         perturb = h & _M64
         i = perturb & mask
@@ -157,11 +162,16 @@ def set_order(seq):
 def commonest(seq):
     """max(set(seq), key=seq.count) with 64-bit CPython's tie-break, anywhere."""
     counts = collections.Counter(seq)
-    return max(set_order(seq), key=counts.__getitem__)
+    leaders = counts.most_common(2)
+    if leaders and (len(leaders) == 1 or leaders[0][1] > leaders[1][1]):
+        return leaders[0][0]
+    return max(set_order(counts), key=counts.__getitem__)
 
 
 import voxel_building as vb  # noqa: E402
+import voxel_cache
 import voxel_cells as vc  # noqa: E402
+from voxel_image import image_pixels  # noqa: E402
 import voxel_props  # noqa: E402
 import voxel_relief_fixes  # noqa: E402
 
@@ -432,7 +442,7 @@ _TERRACE_ART = {}
 def _drawing(img):
     """A tile's drawing without its palette: colours numbered as they come."""
     lab = {}
-    return tuple(lab.setdefault(p, len(lab)) for p in img.convert("RGB").getdata())
+    return tuple(lab.setdefault(p, len(lab)) for p in image_pixels(img.convert("RGB")))
 
 
 def alias_of(lid, layouts=ALIAS_LAYOUTS):
@@ -463,7 +473,7 @@ def alias_of(lid, layouts=ALIAS_LAYOUTS):
         if g is None:
             continue
         alias[m] = g
-        for a, b in zip(art.cell_image(m).convert("RGB").getdata(), ref.cell_image(g).convert("RGB").getdata()):
+        for a, b in zip(image_pixels(art.cell_image(m).convert("RGB")), image_pixels(ref.cell_image(g).convert("RGB"))):
             votes[a][b] += n
     # a boulder's head is drawn as a band's head turning the corner under a
     # rim is (093 is 06b's drawing): it is the boulder only where the map
@@ -545,6 +555,10 @@ def own_id(lid, m, layouts=ALIAS_LAYOUTS):
 def terrace_art(lid):
     """The layout's drawing as voxel_terraces reads it: layout_art, or the
     alias reading of an ALIAS_TERRACES map (the world's solve keeps its own)."""
+    if is_cave(lid):
+        if lid not in _TERRACE_ART:
+            _TERRACE_ART[lid] = CaveArt(lid)
+        return _TERRACE_ART[lid]
     if lid not in ALIAS_TERRACES:
         return layout_art(lid)
     if lid not in _TERRACE_ART:
@@ -565,7 +579,362 @@ def own_art(lid):
 
 def terrace_own_id(lid, m):
     """own_id for the terraces' reading (terrace_art)."""
+    if is_cave(lid):
+        art = terrace_art(lid)
+        art.cells       # (read: its pieces' own tiles)
+        if m in art.back:
+            return art.back[m]
+        # a wall of the General's the terraces stand (a band's side face, the
+        # face a fill stands on) where the cave drew no piece of that kind:
+        # the cave's own rock, never the General mountain's brown
+        if m < vb.NUM_PRIMARY and m in CAVE_WALLS and m not in art.drawn:
+            side = {CAVE_BAND_W: CAVE_BAND_E, CAVE_BAND_E: CAVE_BAND_W}.get(m)
+            for g in (side, CAVE_FACE, CAVE_BAND_W, CAVE_BAND_E):
+                if g in art.back:
+                    return art.back[g]
+        return m
     return own_id(lid, m, ALIAS_LAYOUTS | ALIAS_TERRACES)
+
+
+# -- caves read as the General's mountain -------------------------------------
+#
+# A cave's tileset draws its rock with tiles of its own, not the General's
+# recoloured (alias_of finds none), and draws the top of its rock with the
+# very tiles of its floor: what tells them apart is the collision. So a cave
+# is read cell by cell, blocked cells only, each as the General piece it
+# plays (voxel_terraces then counts it as any mountain):
+#
+#   drawn as light as the map's floor   a top (CAVE_TOP), or its rim
+#                                       (CAVE_RIM) where the cell north of it
+#                                       is walked, or a lip starts there
+#                                       (CaveArt.lips): the terrace's back;
+#                                       alone, walked round, a boulder
+#                                       (CAVE_LOOSE)
+#   drawn darker                        the rock's side, by the run of it the
+#                                       cell is in (_cave_side): down a column
+#                                       a band (CAVE_BAND_W/E) falling to the
+#                                       side walked, across a row a face
+#                                       (CAVE_FACE, one level a row), a lump a
+#                                       rock lying on the ground (CAVE_LOOSE)
+#   a bridge's deck (elevation 15)      voxel_terraces' cave decks: level
+#                                       between its banks, thin over the floor
+#                                       walked under it
+#   stairs of the cave's own, walked    the General's carved steps (CAVE_STEPS)
+#
+# The export writes the cave's own ids back (CaveArt.back: each piece as the
+# tile the map draws it with most), so the walls stand in the cave's rock.
+CAVE_TILESETS = {"gTileset_Cave", "gTileset_MeteorFalls"}
+# modelled by hand, cell by cell, in relief_fixes.json
+CAVE_BY_HAND = {"LAYOUT_METEOR_FALLS_1F_1R", "LAYOUT_RUSTURF_TUNNEL"}
+CAVE_TOP, CAVE_RIM, CAVE_FACE = 0x071, 0x06C, 0x07C
+CAVE_BAND_W, CAVE_BAND_E = 0x070, 0x072     # falling west (floor west of it), east
+CAVE_STEPS = 0x0E8
+CAVE_LOOSE = 0x0DF          # voxel_terraces.LOOSE: a rock lying on the ground, no level
+# each cave tileset's steps cut up a face (Victory Road's, Meteor Falls')
+CAVE_STAIRS = {"gTileset_Cave": {0x204}, "gTileset_MeteorFalls": {0x202}}
+BRIDGE_ELEVATION = 15       # a cell walked over and under: a bridge's deck
+# the General's walls voxel_terraces stands (faces, band sides): in a cave, its own
+CAVE_WALLS = {0x07c, 0x0a9, 0x079, 0x091, 0x070, 0x072, 0x073, 0x075, 0x088, 0x08a,
+              0x06b, 0x06d, 0x080, 0x082, 0x083, 0x084, 0x068, 0x06a, 0x0a2, 0x0a4}
+CAVE_DARK = 0.80           # darker than this share of the floor's light: the rock's side
+_CAVE_SIDES = {}
+
+
+def _secondary(lid):
+    e = next((e for e in vb._layouts_json() if e["id"] == lid), None)
+    return e and e.get("secondary_tileset")
+
+
+_UNDERGROUND = []
+
+
+def _underground():
+    """The layouts of the maps the game calls underground (map.json's
+    map_type), and of no other: Route 130 is drawn with the Cave tileset too."""
+    if not _UNDERGROUND:
+        import glob
+        kinds = collections.defaultdict(set)
+        for p in glob.glob(os.path.join(vb.ROOT, "data", "maps", "*", "map.json")):
+            m = json.load(open(p, encoding="utf-8"))
+            kinds[m.get("layout")].add(m.get("map_type"))
+        _UNDERGROUND.append({lid for lid, k in kinds.items() if k == {"MAP_TYPE_UNDERGROUND"}})
+    return _UNDERGROUND[0]
+
+
+def is_cave(lid):
+    """A cave read as the General's mountain (CAVE_TILESETS)."""
+    return lid not in CAVE_BY_HAND and _secondary(lid) in CAVE_TILESETS and lid in _underground()
+
+
+def _cave_blocked(art, x, y):
+    return (art.blocks[y * art.w + x] >> 10) & 3 != 0
+
+
+def _light(img):
+    px = [p for p in image_pixels(img.convert("RGB")) if p != (0, 0, 0)]
+    return sum(0.299 * r + 0.587 * g + 0.114 * b for r, g, b in px) / len(px) if px else 0.0
+
+
+def _cave_floor(art):
+    """The light of the map's floor: of its commonest walked tile (not water)."""
+    import voxel_cells as vc
+    beh = vc.behaviours()
+    water = {beh.get(k) for k in ("MB_POND_WATER", "MB_INTERIOR_DEEP_WATER", "MB_DEEP_WATER",
+                                   "MB_WATERFALL", "MB_SOOTOPOLIS_DEEP_WATER", "MB_OCEAN_WATER")}
+    roles = open_roles(art.id)
+    seen = collections.Counter(art.own_metatile(x, y) for y in range(art.h) for x in range(art.w)
+                               if not _cave_blocked(art, x, y) and roles.behaviour(x, y) not in water)
+    m = seen.most_common(1)[0][0] if seen else art.own_metatile(0, 0)
+    return _light(vb.LayoutArt.cell_image(art, m))
+
+
+def _cave_top(art, m, floor):
+    """A blocked tile drawn about as light as the floor: the rock's top
+    (darker, the rock's side). The colours alone do not tell: Victory Road
+    draws its faces in its floor's palette."""
+    return _light(vb.LayoutArt.cell_image(art, m)) >= CAVE_DARK * floor
+
+
+def _cave_loose(art, dark, rock, holds):
+    """The dark cells that are rocks lying on the ground: a cliff's face or
+    band hangs from a top (a light blocked cell), from the map's edge or
+    beside the rest of its face (`holds`: stairs cut in it); a lump of dark
+    rock no more than three cells either way touching none of them (a
+    boulder on the floor, Meteor Falls' cones of stalagmite) counts no
+    level. (A ridge's face between two floors is wider: Meteor Falls'
+    between its stairs and its curtains.)"""
+    loose, seen = set(), set()
+    for start in sorted(dark):
+        if start in seen:
+            continue
+        patch, todo, hangs = [], [start], False
+        seen.add(start)
+        while todo:
+            x, y = todo.pop()
+            patch.append((x, y))
+            for n in ((x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)):
+                if not (0 <= n[0] < art.w and 0 <= n[1] < art.h):
+                    hangs = True
+                elif n in dark:
+                    if n not in seen:
+                        seen.add(n)
+                        todo.append(n)
+                elif rock(*n) or holds(*n):
+                    hangs = True
+        xs, ys = [p[0] for p in patch], [p[1] for p in patch]
+        if not hangs and max(xs) - min(xs) < 3 and max(ys) - min(ys) < 3:
+            loose.update(patch)
+    return loose
+
+
+def _cave_side(art, dark, x, y, dry):
+    """The piece a dark blocked cell plays, read off the dark run it is in:
+    a run down a column is a band (falling towards the side walked on), a run
+    across a row a face; a lump (no more than two cells either way) with the
+    floor walked north of it, or a top north and south of it, is a rock
+    lying there (CAVE_LOOSE): drawn on the ground, it counts no level."""
+    def run(dx, dy):
+        n, i, j = 0, x + dx, y + dy
+        while (i, j) in dark:
+            n, i, j = n + 1, i + dx, j + dy
+        return n, (i, j)
+    w, wend = run(-1, 0)
+    e, eend = run(1, 0)
+    n, nend = run(0, -1)
+    s, send = run(0, 1)
+    h, v = w + e + 1, n + s + 1
+
+    def walked(c):
+        return 0 <= c[0] < art.w and 0 <= c[1] < art.h and not _cave_blocked(art, *c)
+
+    def light(c):
+        return 0 <= c[0] < art.w and 0 <= c[1] < art.h and c not in dark and _cave_blocked(art, *c)
+    # (the floor dry: a pool's rounded corner, rock with the water north of
+    # it, is the shore's cliff, not a rock lying in the pool)
+    if h <= 2 and v <= 2 and ((walked(nend) and dry(*nend)) or (light(nend) and light(send))):
+        return CAVE_LOOSE
+    if v > h:
+        if walked(wend) and not walked(eend):
+            return CAVE_BAND_W
+        if walked(eend) and not walked(wend):
+            return CAVE_BAND_E
+    return CAVE_FACE
+
+
+class CaveArt(vb.LayoutArt):
+    """A cave's drawing as the terraces read it: each blocked cell the
+    General piece it plays (see above), every other cell its own."""
+
+    def __init__(self, layout_id):
+        super().__init__(layout_id)
+        self.alias, self.colour = {}, {}
+        self._cells = None
+
+    def own_metatile(self, x, y):
+        return super().metatile(x, y)
+
+    def _read(self):
+        floor = _cave_floor(self)
+        roles = open_roles(self.id)
+        cells, used = {}, collections.defaultdict(collections.Counter)
+
+        def own(x, y):
+            # (the General's own tiles are read as they always are: the sea's
+            # rocks in Meteor Falls' pools are its props, its ledges ledges)
+            return self.own_metatile(x, y) >= vb.NUM_PRIMARY
+
+        # the floor walked, in one piece wherever it joins round a ledge
+        walk = {}
+        for y in range(self.h):
+            for x in range(self.w):
+                if (x, y) in walk or _cave_blocked(self, x, y):
+                    continue
+                todo, walk[(x, y)] = [(x, y)], (x, y)
+                while todo:
+                    i, j = todo.pop()
+                    for n in ((i - 1, j), (i + 1, j), (i, j - 1), (i, j + 1)):
+                        if (0 <= n[0] < self.w and 0 <= n[1] < self.h and n not in walk
+                                and not _cave_blocked(self, *n)):
+                            walk[n] = (x, y)
+                            todo.append(n)
+
+        def curtain(x, y):
+            # a ledge of the cave's own (Meteor Falls' curtains of
+            # stalactites, blocked, jumped down) between two levels: the
+            # floors before and behind it not joined round it - a whole row
+            # of face, one level, as the hand modelled 1F_1R.
+            # One the floor goes round is a ledge
+            # on level ground: the ledge's mound, as any ledge
+            if not (own(x, y) and roles.role_at(x, y) == "ledge"):
+                return False
+            ends = []
+            for d in (-1, 1):
+                j = y + d
+                while 0 <= j < self.h and own(x, j) and roles.role_at(x, j) == "ledge":
+                    j += d
+                ends.append(walk.get((x, j)))
+            return None in ends or ends[0] != ends[1]
+
+        def dry(x, y):
+            return roles.role_at(x, y) != "water"
+
+        def rock(x, y):
+            # (the water the terraces read by its role)
+            return (_cave_blocked(self, x, y) and own(x, y)
+                    and roles.role_at(x, y) not in ("ledge", "water"))
+        dark = set()
+        for y in range(self.h):
+            for x in range(self.w):
+                m = self.own_metatile(x, y)
+                if (rock(x, y) and m not in CAVE_STAIRS.get(self.secondary, ())
+                        and not _cave_top(self, m, floor)):
+                    dark.add((x, y))
+        stairs = CAVE_STAIRS.get(self.secondary, set())
+        loose = _cave_loose(self, dark, rock,
+                            lambda x, y: self.own_metatile(x, y) in stairs)
+        # lips: a top drawn with a dark line along its north edge (209, 355,
+        # 2db...). The cave tiles its rock's top with them row after row as
+        # texture, and draws with the same line a terrace a level over the
+        # one north of it: a row of lips is a terrace's back where it starts
+        # or ends against the rock's side (a band's head, a face's corner -
+        # Artisan Cave B1F's terraces up to the south-east, a lip from each
+        # band's head; Victory Road B2F's down to its lake). Walked or not
+        lipped = {}
+
+        def lip(x, y):
+            m = self.own_metatile(x, y)
+            if m not in lipped:
+                img = vb.LayoutArt.cell_image(self, m).convert("RGB")
+                px = [0.299 * r + 0.587 * g + 0.114 * b for r, g, b in image_pixels(img)]
+                rows = [sum(px[j * 16:(j + 1) * 16]) / 16 for j in range(16)]
+                lipped[m] = rows[0] < 0.7 * floor and sum(rows[4:]) / 12 >= 0.85 * floor
+            return lipped[m]
+        self._lips = set()
+        for y in range(1, self.h):
+            x = 0
+            while x < self.w:
+                if not (lip(x, y) and roles.role_at(x, y) != "water"):
+                    x += 1
+                    continue
+                run = [x]
+                while x + 1 < self.w and lip(x + 1, y) and roles.role_at(x + 1, y) != "water":
+                    x += 1
+                    run.append(x)
+                x += 1
+                # (its end against the rock's side: dark, or a strip's rounded
+                # head drawn light - any rock not lipped itself)
+                def side(i):
+                    return (i, y) in dark or (0 <= i < self.w and rock(i, y) and not lip(i, y))
+                if side(run[0] - 1) or side(run[-1] + 1):
+                    # (the rounded head it starts from, drawn light, is the
+                    # terrace's corner: its back too, or the terrace ran on
+                    # round it into the one behind - Artisan Cave B1F's)
+                    heads = [i for i in (run[0] - 1, run[-1] + 1)
+                             if (i, y) not in dark and side(i)]
+                    self._lips.update((i, y) for i in run + heads
+                                      if _cave_blocked(self, i, y - 1) and dry(i, y - 1))
+        for y in range(self.h):
+            for x in range(self.w):
+                m = self.own_metatile(x, y)
+                if m in CAVE_STAIRS.get(self.secondary, ()):
+                    g = CAVE_STEPS
+                elif curtain(x, y):
+                    g = CAVE_FACE
+                elif not rock(x, y):
+                    continue
+                elif (x, y) in loose:
+                    g = CAVE_LOOSE
+                elif (x, y) in dark:
+                    g = _cave_side(self, dark, x, y, dry)
+                elif all(0 <= i < self.w and 0 <= j < self.h and not _cave_blocked(self, i, j) and dry(i, j)
+                         for i, j in ((x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1))):
+                    # a light cell walked round on every side: a boulder, a
+                    # pillar, an ice rock standing on the floor, not a
+                    # terrace a cell wide
+                    g = CAVE_LOOSE
+                else:
+                    g = (CAVE_RIM if y > 0 and (not _cave_blocked(self, x, y - 1) or (x, y) in self._lips)
+                         else CAVE_TOP)
+                cells[(x, y)] = g
+        # a tile is drawn as one side of the rock wherever it stands: the
+        # band a run beside the floor reads it as is the band it is too where
+        # bands are drawn nested, one inside the other, with no floor beside
+        # them (Steven's Cave) - read across a row, each would be a face
+        sides = collections.defaultdict(collections.Counter)
+        for (x, y), g in cells.items():
+            if g in (CAVE_BAND_W, CAVE_BAND_E, CAVE_FACE):
+                sides[self.own_metatile(x, y)][g] += 1
+        for m, seen in sides.items():
+            w, e = seen[CAVE_BAND_W], seen[CAVE_BAND_E]
+            band = CAVE_BAND_W if w > e else CAVE_BAND_E
+            if max(w, e) >= 2 * min(w, e) + 2 and 4 * max(w, e) >= sum(seen.values()):
+                # (and a strip read falling the other way, where the floor
+                # beside it is on its high side: Victory Road B2F's 212 by
+                # its lake, falling east, read west - its top a level over
+                # the terrace it flanks)
+                for c, g in cells.items():
+                    if g in (CAVE_FACE, CAVE_BAND_W, CAVE_BAND_E) and c in dark and self.own_metatile(*c) == m:
+                        cells[c] = band
+        for (x, y), g in cells.items():
+            used[g][self.own_metatile(x, y)] += 1
+        self._cells = cells
+        self.back = {g: c.most_common(1)[0][0] for g, c in used.items()}
+        self.drawn = {self.own_metatile(x, y) for y in range(self.h) for x in range(self.w)}
+
+    @property
+    def cells(self):
+        if self._cells is None:
+            self._read()
+        return self._cells
+
+    @property
+    def lips(self):
+        """The cells, walked or not, a lip makes a terrace's back (_read)."""
+        self.cells
+        return self._lips
+
+    def metatile(self, x, y):
+        return self.cells.get((x, y), super().metatile(x, y))
 
 
 # ── mountains read off the drawing ──────────────────────────────────────────
@@ -905,20 +1274,23 @@ LOOSE_WEIGHT = 0.01  # a block nothing places: kept near its group's ground
 WORLD_ROOT = "LAYOUT_LITTLEROOT_TOWN"
 
 
-def map_links():
-    """[(a, b, direction, offset)]: every connection between two outdoor
-    layouts, as map.json states it (b is `direction` of a, shifted by
-    `offset`). A layout a script swaps in has its map's."""
-    root = vb.ROOT
-    maps_dir = os.path.join(root, "data", "maps")
+def map_topology():
+    """Outdoor connections and alternate layouts from one read of the maps."""
+    maps_dir = os.path.join(vb.ROOT, "data", "maps")
     layout_of, found = {}, []
+    outdoor = set()
     for name in sorted(os.listdir(maps_dir)):
         path = os.path.join(maps_dir, name, "map.json")
         if os.path.exists(path):
-            m = json.load(open(path, encoding="utf-8"))
-            layout_of[m.get("id")] = m.get("layout")
+            with open(path, encoding="utf-8") as f:
+                m = json.load(f)
+            layout = m.get("layout")
+            layout_of[m.get("id")] = layout
             found.append(m)
-    outdoor = vc.MapEvents().outdoor
+            if layout and m.get("map_type") in vc.OUTDOOR_MAP_TYPES:
+                outdoor.add(layout)
+    alternates = vc.alternate_layouts({m.get("layout") for m in found})
+    outdoor.update(alt for alt, base in alternates.items() if base in outdoor)
     links = set()
     for m in found:
         a = m.get("layout")
@@ -928,14 +1300,19 @@ def map_links():
             b = layout_of.get(c.get("map"))
             if b in outdoor and b != a and c.get("direction") in ("up", "down", "left", "right"):
                 links.add((a, b, c["direction"], c.get("offset", 0)))
-    for alt, base in vc.alternate_layouts().items():
+    for alt, base in alternates.items():
         if alt in outdoor:
             for (a, b, d, off) in list(links):
                 if a == base:
                     links.add((alt, b, d, off))
                 if b == base:
                     links.add((a, alt, d, off))
-    return sorted(links)
+    return sorted(links), alternates
+
+
+def map_links():
+    """Outdoor layout connections as (source, target, direction, offset)."""
+    return map_topology()[0]
 
 
 def _seam_cells(a, b, direction, offset, size):
@@ -964,12 +1341,14 @@ def _gauss_seidel(n, pairs, fixed, iterations=4000):
     for (a, b), (d, w) in pairs.items():
         adj[a].append((b, d, w))
         adj[b].append((a, -d, w))
+    # Weights do not change between sweeps. Keep the same node and
+    # neighbor order, floating-point sums and division.
+    active = [(r, neighbors, sum(w for _, _, w in neighbors))
+              for r, neighbors in enumerate(adj) if r not in fixed and neighbors]
     for _ in range(iterations):
         delta = 0.0
-        for r in range(n):
-            if r in fixed or not adj[r]:
-                continue
-            v = sum(w * (h[o] + d) for (o, d, w) in adj[r]) / sum(w for (_, _, w) in adj[r])
+        for r, neighbors, weight in active:
+            v = sum(w * (h[o] + d) for o, d, w in neighbors) / weight
             delta = max(delta, abs(v - h[r]))
             h[r] = v
         if delta < 0.001:
@@ -1361,7 +1740,7 @@ def drawn_canvas(name):
         # the object, and the relief reads what is under it, the cell's
         # lower layer - the sea, flat at the water's level, or the ground or
         # the terrace's top it lies on, read as any other
-        props = set(voxel_props.cells_in(entries[lid]))
+        props = set(voxel_props.cells_in(entries[lid])) | voxel_props.beam_cells(entries[lid])
         # in a map read off its drawing only now (alias_of), a ledge and
         # berry soil are ground, whatever rock they are drawn like: they
         # keep the shape they always had (Jagged Pass draws its ledges'
@@ -1402,7 +1781,7 @@ def drawn_canvas(name):
                     continue
                 tile_key = (L.secondary, m)     # a secondary tileset's ids are its own
                 if role == "water" and tile_key not in _ROCKY_WATER:
-                    px = list(A.cell_image(m).convert("RGB").getdata())
+                    px = list(image_pixels(A.cell_image(m).convert("RGB")))
                     _ROCKY_WATER[tile_key] = sum(1 for c in px if c in ROCK_ALL) >= ROCKY_WATER * len(px)
                 if drawn_as[0] != "face" and m not in FACE_SOUTH and ((role in FLAT_ROLES and (cx, cy) not in L.warps
                                              and not L.covers(m)
@@ -1489,25 +1868,26 @@ def drawn_canvas(name):
     # tops' colours and the tops with the faces'
     voted = [row[:] for row in kind]
     R = MAJORITY
-    # the votes are counted off running sums (top or rim, face) over the canvas
-    st = [[0] * (W + 1) for _ in range(H + 1)]
-    sf = [[0] * (W + 1) for _ in range(H + 1)]
+    # One summed-area table holds top/rim votes minus face votes. A
+    # positive sum still means top wins, and a tie still means face.
+    vote_by_kind = (0, 1, -1, 0, 1, 0, 0)  # GROUND through FREE
+    balance = [[0] * (W + 1) for _ in range(H + 1)]
     for y in range(H):
-        row = kind[y]
-        t = itertools.accumulate([k == TOP or k == RIM for k in row])
-        f = itertools.accumulate([k == FACE for k in row])
-        st[y + 1][1:] = map(operator.add, st[y][1:], t)
-        sf[y + 1][1:] = map(operator.add, sf[y][1:], f)
-    for y in range(H):
+        scores = itertools.accumulate(map(vote_by_kind.__getitem__, kind[y]))
+        balance[y + 1][1:] = map(operator.add, balance[y][1:], scores)
+    bounds = [(max(0, x - R), min(W, x + R + 1)) for x in range(W)]
+    # Find runs of pixels that can change without testing each ground
+    # pixel in Python. Rim pixels contribute votes but keep their kind.
+    rock_runs = re.compile(b"[" + re.escape(bytes((TOP, FACE, FLECK))) + b"]+")
+    for y, row in enumerate(kind):
         y0, y1 = max(0, y - R), min(H, y + R + 1)
-        row = kind[y]
-        for x in range(W):
-            if row[x] not in (TOP, FACE, FLECK):
-                continue
-            x0, x1 = max(0, x - R), min(W, x + R + 1)
-            t = st[y1][x1] - st[y0][x1] - st[y1][x0] + st[y0][x0]
-            f = sf[y1][x1] - sf[y0][x1] - sf[y1][x0] + sf[y0][x0]
-            voted[y][x] = TOP if t > f else FACE
+        above, below = balance[y0], balance[y1]
+        target = voted[y]
+        for run in rock_runs.finditer(bytes(row)):
+            for x in range(run.start(), run.end()):
+                x0, x1 = bounds[x]
+                net = below[x1] - above[x1] - below[x0] + above[x0]
+                target[x] = TOP if net > 0 else FACE
     return layouts, CW, CH, voted, blocked, side, flat, face_low
 
 
@@ -1811,6 +2191,113 @@ def split_wrapped(region, sizes, kind, side, south, W, H):
             return made
 
 
+def drawn_regions(kind, W, H, crosses):
+    """Label ground and top regions by horizontal runs of connected pixels."""
+    region = [[-1] * W for _ in range(H)]
+    sizes = []
+
+    def label_run(x, y, material, number):
+        kinds, labels = kind[y], region[y]
+        left = right = x
+        while (left > 0 and labels[left - 1] < 0 and kinds[left - 1] == material
+               and (left & 15 or crosses(left, y, left - 1, y))):
+            left -= 1
+        while (right + 1 < W and labels[right + 1] < 0 and kinds[right + 1] == material
+               and ((right + 1) & 15 or crosses(right, y, right + 1, y))):
+            right += 1
+        labels[left:right + 1] = [number] * (right - left + 1)
+        return left, right, y
+
+    # Row-major seeds give the same region numbers independently of the
+    # order in which a region's pixels are visited.
+    for y, (kinds, labels) in enumerate(zip(kind, region)):
+        for x, material in enumerate(kinds):
+            if material not in (GROUND, TOP) or labels[x] >= 0:
+                continue
+            number = len(sizes)
+            stack = [label_run(x, y, material, number)]
+            count = 0
+            while stack:
+                left, right, row = stack.pop()
+                count += right - left + 1
+                for other in (row + 1, row - 1):
+                    if not 0 <= other < H:
+                        continue
+                    adjacent_kinds, adjacent_labels = kind[other], region[other]
+                    across_seam = row // 16 != other // 16
+                    x = left
+                    while x <= right:
+                        if adjacent_labels[x] >= 0 or adjacent_kinds[x] != material:
+                            x += 1
+                        elif across_seam and not crosses(x, row, x, other):
+                            # The seam rule is shared by all 16 pixels of
+                            # these neighboring cells.
+                            x = (x // 16 + 1) * 16
+                        else:
+                            run = label_run(x, other, material, number)
+                            stack.append(run)
+                            x = run[1] + 1
+            sizes.append(count)
+    return region, sizes
+
+
+def drawn_region_widths(region, count):
+    """Count the distinct columns occupied by each labeled region."""
+    columns = [0] * count
+    for row in region:
+        start = 0
+        for label, group in itertools.groupby(row):
+            length = len(list(group))
+            if label >= 0:
+                columns[label] |= ((1 << length) - 1) << start
+            start += length
+    return [mask.bit_count() for mask in columns]
+
+
+_FACE_RUN = re.escape(bytes([FACE])) + b"+"
+_ROW_FACES = re.compile(_FACE_RUN)
+_COLUMN_DROPS = re.compile(_FACE_RUN + b"|" + re.escape(bytes([RIM])) + b"+")
+
+
+def drawn_drop_runs(kind, region, big, blocked, side, W, H):
+    """Collect the drops drawn between regions, in column then row order."""
+    runs = {}
+    # Process one compact byte column at a time. The pattern walks the
+    # pixels in native code and yields separate runs for faces and rims.
+    for x, column in enumerate(zip(*kind)):
+        for match in _COLUMN_DROPS.finditer(bytes(column)):
+            y0, y = match.span()
+            if y0 == 0 or y == H:
+                continue
+            a, b = region[y0 - 1][x], region[y][x]
+            if a < 0 or b < 0 or a == b or not (big[a] and big[b]):
+                continue
+            if column[y] == GROUND and blocked[y // 16][x // 16]:
+                continue  # its foot is behind a roof or a tree
+            if column[y0] == FACE:
+                if sum(side[j // 16][x // 16] != 0 for j in range(y0, y)) * 2 > y - y0:
+                    continue  # down a west or east face, not across a south one
+                drop = y - y0
+            else:
+                drop = -RIM_RISE
+            runs.setdefault((a, b), []).append(drop)
+
+    for y, row in enumerate(kind):
+        for match in _ROW_FACES.finditer(bytes(row)):
+            x0, x = match.span()
+            if x0 == 0 or x == W:
+                continue
+            turn = sum(side[y // 16][i // 16] for i in range(x0, x))
+            if abs(turn) * 2 <= x - x0:
+                continue
+            left, right = region[y][x0 - 1], region[y][x]
+            if left < 0 or right < 0 or left == right or not (big[left] and big[right]):
+                continue
+            pair = (right, left) if turn > 0 else (left, right)
+            runs.setdefault(pair, []).append(SIDE_RISE)
+    return runs
+
+
 def drawn_prepare(name):
     """What a group's drawing says, the pixels read and let go: its regions
     (terraces and ground), the drops between them, and per cell what it is
@@ -1818,29 +2305,16 @@ def drawn_prepare(name):
     and every map's seams together."""
     if name in _PREP:
         return _PREP[name]
-    cache = os.environ.get("VOXEL_RELIEF_CACHE")    # a developer's, between runs
+    cache = os.environ.get("VOXEL_RELIEF_CACHE")  # private developer cache
     if cache:
-        import hashlib, inspect, pickle
-        here = os.path.dirname(os.path.abspath(__file__))
-        # what the reading depends on: the constants, this function, the canvas, the cells
-        text = open(os.path.join(here, "gen_voxel_relief.py"), encoding="utf-8").read()
-        key = hashlib.sha1((text[:text.index("def find_drawn")]     # the constants
-                            + inspect.getsource(drawn_prepare) + inspect.getsource(drawn_canvas)
-                            + inspect.getsource(drawn_role) + repr(sorted(ROLE_REFERENCE.items()))
-                            + ((inspect.getsource(split_wrapped) + inspect.getsource(_neck)
-                                + inspect.getsource(_wrapped) + inspect.getsource(_rim_gaps)
-                                + inspect.getsource(_clusters)
-                                + repr((WRAP_DROP, WRAP_COLUMNS, WRAP_CUT, WRAP_POCKET, WRAP_REACH, WRAP_DEEP))
-                                + os.environ.get("NO_WRAP", "")) if name in WRAP_GROUPS else "")
-                            + open(os.path.join(here, "voxel_cells.py"), encoding="utf-8").read()
-                            + open(os.path.join(here, "voxel_props.py"), encoding="utf-8").read()
-                            ).encode("utf-8")).hexdigest()[:12]
-        path = os.path.join(cache, "prep_%s_%s.pickle" % (name, key))
-        if os.path.exists(path):
-            _PREP[name] = pickle.load(open(path, "rb"))
+        stamp = voxel_cache.fingerprint(vb.ROOT, PORT, voxel_relief_fixes.FIXES)
+        key = (stamp, name, WRAP_GROUPS, os.environ.get("NO_WRAP"))
+        path = os.path.join(cache, "prep_%s_%s.bin" % (name, stamp))
+        cached = voxel_cache.read(path, key)
+        if cached is not None:
             for lid in DRAWN[name]:
-                if lid not in _ART:
-                    layout_art(lid)
+                layout_art(lid)
+            _PREP[name] = dict(cached, layouts={lid: open_roles(lid) for lid in DRAWN[name]})
             return _PREP[name]
     members = DRAWN[name]
     layouts, CW, CH, kind, blocked, side, flat, face_low = drawn_canvas(name)
@@ -1854,8 +2328,6 @@ def drawn_prepare(name):
     W, H = CW * 16, CH * 16
 
     # regions
-    region = [[-1] * W for _ in range(H)]
-    sizes = []
     pier = _PIER[name]
 
     def apart(a, b, i, j):
@@ -1894,94 +2366,15 @@ def drawn_prepare(name):
         if v is None:
             v = crossing[key] = not apart(a, b, i, j) and not band_seam(a, b, i, j)
         return v
-    for y in range(H):
-        krow, rrow = kind[y], region[y]
-        for x in range(W):
-            k = krow[x]
-            if (k != GROUND and k != TOP) or rrow[x] >= 0:
-                continue
-            n = len(sizes)
-            stack, count = [(x, y)], 0
-            rrow[x] = n
-            while stack:
-                a, b = stack.pop()
-                count += 1
-                ra, ka = region[b], kind[b]
-                # west and east, in the row
-                if a + 1 < W and ra[a + 1] < 0 and ka[a + 1] == k and ((a + 1) & 15 or crosses(a, b, a + 1, b)):
-                    ra[a + 1] = n
-                    stack.append((a + 1, b))
-                if a > 0 and ra[a - 1] < 0 and ka[a - 1] == k and (a & 15 or crosses(a, b, a - 1, b)):
-                    ra[a - 1] = n
-                    stack.append((a - 1, b))
-                # south and north
-                if b + 1 < H and region[b + 1][a] < 0 and kind[b + 1][a] == k and ((b + 1) & 15 or crosses(a, b, a, b + 1)):
-                    region[b + 1][a] = n
-                    stack.append((a, b + 1))
-                if b > 0 and region[b - 1][a] < 0 and kind[b - 1][a] == k and (b & 15 or crosses(a, b, a, b - 1)):
-                    region[b - 1][a] = n
-                    stack.append((a, b - 1))
-            sizes.append(count)
+    region, sizes = drawn_regions(kind, W, H, crosses)
     cut_apart = set() if name not in WRAP_GROUPS else split_wrapped(region, sizes, kind, side,
                   {(cx, cy) for cy in range(CH) for cx in range(CW)
                               if (cx, cy) in face_low or metatile_at(cx, cy) in FACE_SOUTH}, W, H)
     # a strip of top a few pixels thick - the light lip between two faces
     # stacked one on the other - is part of the face, not a terrace
-    columns = [set() for _ in sizes]
-    for y in range(H):
-        row = region[y]
-        for x in range(W):
-            if row[x] >= 0:
-                columns[row[x]].add(x)
-    big = [s >= REGION_MIN and (s >= THIN * len(columns[n]) or n in cut_apart) for n, s in enumerate(sizes)]
-
-    # what the columns say: (upper, lower) -> drops
-    runs = {}
-    for x in range(W):
-        y = 0
-        while y < H:
-            k = kind[y][x]
-            if k not in (FACE, RIM):
-                y += 1
-                continue
-            y0 = y
-            while y < H and kind[y][x] == k:
-                y += 1
-            if y0 == 0 or y == H:
-                continue
-            a, b = region[y0 - 1][x], region[y][x]
-            if a < 0 or b < 0 or a == b or not (big[a] and big[b]):
-                continue
-            if kind[y][x] == GROUND and blocked[y // 16][x // 16]:
-                continue  # its foot is behind a roof or a tree: not all of it shows
-            if k == FACE and sum(side[j // 16][x // 16] != 0 for j in range(y0, y)) * 2 > y - y0:
-                continue  # down a west or east face, not across a south one
-            drop = y - y0 if k == FACE else -RIM_RISE
-            runs.setdefault((a, b), []).append(drop)
-
-    # across the rows: the west and east faces
-    for y in range(H):
-        x = 0
-        row = kind[y]
-        while x < W:
-            if row[x] != FACE:
-                x += 1
-                continue
-            x0 = x
-            while x < W and row[x] == FACE:
-                x += 1
-            if x0 == 0 or x == W:
-                continue
-            turn = sum(side[y // 16][i // 16] for i in range(x0, x))
-            if abs(turn) * 2 <= x - x0:
-                continue
-            left, right = region[y][x0 - 1], region[y][x]
-            if left < 0 or right < 0 or left == right or not (big[left] and big[right]):
-                continue
-            if turn > 0:
-                runs.setdefault((right, left), []).append(SIDE_RISE)
-            else:
-                runs.setdefault((left, right), []).append(SIDE_RISE)
+    widths = drawn_region_widths(region, len(sizes))
+    big = [s >= REGION_MIN and (s >= THIN * widths[n] or n in cut_apart) for n, s in enumerate(sizes)]
+    runs = drawn_drop_runs(kind, region, big, blocked, side, W, H)
 
     # a flight of two bands or more down a row, all turned the same way, is
     # as many levels between the terraces at its two ends - a gorge's walls
@@ -2112,8 +2505,7 @@ def drawn_prepare(name):
                 edges=edges)
     _PREP[name] = prep
     if cache:
-        os.makedirs(cache, exist_ok=True)
-        pickle.dump(prep, open(path, "wb"))
+        voxel_cache.write(path, key, {k: v for k, v in prep.items() if k != "layouts"})
     return prep
 
 
@@ -2956,10 +3348,10 @@ def awash(layout, mass, kind):
     for (x, y) in mass:
         for nx, ny in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
             if 0 <= nx < layout.w and 0 <= ny < layout.h and kind[ny][nx] == "water":
-                water.update(art.cell_image(art.metatile(nx, ny)).getdata())
+                water.update(image_pixels(art.cell_image(art.metatile(nx, ny))))
     same = total = 0
     for (x, y) in mass:
-        for p in art.cell_image(art.metatile(x, y)).getdata():
+        for p in image_pixels(art.cell_image(art.metatile(x, y))):
             total += 1
             same += p in water
     return total and same > total // 2
@@ -3197,19 +3589,35 @@ def _cut_mask(art, layout, x, y, rock_cells):
     """Rows of bits, 1 where cell (x, y) draws the ground behind its rock;
     None where nothing beside it is flat ground."""
     import voxel_sign_mask
+    palettes = art.__dict__.setdefault("_cut_ground_palettes", {})
     ground = set()
     for dy in (-1, 0, 1):
         for dx in (-1, 0, 1):
             nx, ny = x + dx, y + dy
             if (dx or dy) and 0 <= nx < layout.w and 0 <= ny < layout.h and (nx, ny) not in rock_cells:
-                img = art.cell_image(art.metatile(nx, ny)).convert("RGB")
-                ground.update(c for c in img.getdata() if c not in ROCK_ALL)
+                m = art.metatile(nx, ny)
+                if m not in palettes:
+                    img = art.cell_image(m).convert("RGB")
+                    palettes[m] = set(image_pixels(img)) - ROCK_ALL
+                ground.update(palettes[m])
     if not ground:
         return None
-    img = art.cell_image(art.metatile(x, y)).convert("RGB").load()
-    opaque = [(i, j) for j in range(16) for i in range(16) if img[i, j] not in ground]
-    rows = voxel_sign_mask.cutout_mask(opaque)
-    return [(~r) & 0xFFFF for r in rows]
+    # A metatile's pixel positions are fixed. Combine the masks for the
+    # colours present on nearby ground instead of scanning all 256 pixels.
+    by_metatile = art.__dict__.setdefault("_cut_colour_masks", {})
+    m = art.metatile(x, y)
+    if m not in by_metatile:
+        colours = collections.defaultdict(int)
+        for i, pixel in enumerate(image_pixels(art.cell_image(m).convert("RGB"))):
+            colours[pixel] |= 1 << i
+        by_metatile[m] = dict(colours)
+    empty = 0
+    for colour, mask in by_metatile[m].items():
+        if colour in ground:
+            empty |= mask
+    solid = ((1 << 256) - 1) ^ empty
+    outside = voxel_sign_mask.exterior_mask(solid, 16, 16)
+    return [(outside >> (y * 16)) & 0xFFFF for y in range(16)]
 
 
 def _lifted(grid, mask):
@@ -3282,46 +3690,84 @@ def plain_ground(art, layout, content, x, y, side=None, kind=None, half=False):
     `half`: only a tile that colour at least half over (voxel_terraces, a
     map read in its own colours: Route 114's dirt edged half in orange has
     fewer far colours than its plain dirt, flecked darker)."""
+    known = art.__dict__.setdefault("_plain", {})
+
     def main(m):
         """(its commonest colour, how many pixels of it, how many pixels are
         another colour altogether - a shore's few drops of the sea on a sand)
         Cached on the art: an id over 0x200 is its secondary tileset's own
         (keyed by the id alone, Route 114's Fallarbor tiles gave Pacifidlog
         its ground)."""
-        known = art.__dict__.setdefault("_plain", {})
         if m not in known:
-            px = list(art.cell_image(m).convert("RGB").getdata())
+            px = list(image_pixels(art.cell_image(m).convert("RGB")))
             c = commonest(px)
             foreign = sum(1 for p in px if sum(abs(p[i] - c[i]) for i in range(3)) > 150)
             known[m] = (c, px.count(c), foreign)
         return known[m]
     m0 = art.metatile(x, y)
     forced = kind is not None
-    if forced:
-        pass
-    elif side is None:
+    if not forced and side is None:
         kind = main(m0)[0]
-    else:
-        # a shore tile's commonest colour can be the sea beyond it: what the
-        # rock stands on is the ground at the edge the rock is on
-        im = art.cell_image(m0).convert("RGB")
-        part = [im.getpixel((i, j)) for j in range(16) for i in range(16) if _SIDE_PIXELS[side](i, j)]
-        kind = commonest(part)
+    elif not forced:
+        # A shore tile's commonest colour can be the sea beyond it. Sample
+        # the edge where the rock stands, once per tile and direction.
+        edges = art.__dict__.setdefault("_plain_ground_edges", {})
+        edge = (m0, side)
+        if edge not in edges:
+            im = art.cell_image(m0).convert("RGB")
+            part = [im.getpixel((i, j)) for j in range(16) for i in range(16) if _SIDE_PIXELS[side](i, j)]
+            edges[edge] = commonest(part)
+        kind = edges[edge]
+
+    # Quality outranks distance. In each row, find the closest available
+    # tile of the first usable quality, then compare the row winners.
+    rows = art.__dict__.setdefault("_plain_ground_quality_rows", {}).setdefault(layout.w, {})
     best = None
-    for dy in range(-24, 25):
-        for dx in range(-24, 25):
-            c = (x + dx, y + dy)
-            if c in content or not (0 <= c[0] < layout.w and 0 <= c[1] < layout.h):
+    for ny in range(max(0, y - 24), min(layout.h, y + 25)):
+        if ny not in rows:
+            by_colour = collections.defaultdict(lambda: collections.defaultdict(list))
+            for nx in range(layout.w):
+                m = art.metatile(nx, ny)
+                colour, pixels, foreign = main(m)
+                by_colour[colour][foreign, -pixels].append((nx, m))
+            rows[ny] = {colour: sorted(qualities.items()) for colour, qualities in by_colour.items()}
+        for quality, candidates in rows[ny].get(kind, ()):
+            if best is not None and quality > best[0][:2]:
+                break
+            if half and quality[1] > -128:
                 continue
-            m = art.metatile(*c)
-            if main(m)[0] != kind or (half and 2 * main(m)[1] < 256):
-                continue
-            k = (main(m)[2], -main(m)[1], abs(dx) + abs(dy))
-            if best is None or k < best[0]:
-                best = (k, m)
+            nearest = _nearest_plain_tile(candidates, content, x, ny)
+            if nearest is not None:
+                nx, m = nearest
+                k = (*quality, abs(nx - x) + abs(ny - y))
+                if best is None or k < best[0]:
+                    best = (k, m)
+                break
     if best:
         return best[1]
     return None if forced else art.metatile(x, y)
+
+
+def _nearest_plain_tile(candidates, content, x, y):
+    """Find the closest eligible column, breaking distance ties to the left."""
+    right = bisect.bisect_left(candidates, (x,))
+    left = right - 1
+    while left >= 0:
+        nx, _ = candidates[left]
+        if nx < x - 24:
+            break
+        if (nx, y) not in content:
+            break
+        left -= 1
+    left_tile = candidates[left] if left >= 0 and candidates[left][0] >= x - 24 else None
+    while right < len(candidates):
+        nx, m = candidates[right]
+        if nx > x + 24 or (left_tile is not None and nx - x >= x - left_tile[0]):
+            break
+        if (nx, y) not in content:
+            return nx, m
+        right += 1
+    return left_tile
 
 
 def _plain_tile(art, m):
@@ -3330,7 +3776,7 @@ def _plain_tile(art, m):
     # ledges' own reading of an aliased map) could reuse a freed one's id
     known = art.__dict__.setdefault("_plain_tile", {})
     if m not in known:
-        px = list(art.cell_image(m).convert("RGB").getdata())
+        px = list(image_pixels(art.cell_image(m).convert("RGB")))
         known[m] = sum(1 for p in px if p in ROCK_ALL) < len(px) // 10
     return known[m]
 
@@ -3342,7 +3788,7 @@ def _plain_background(art, m, mask, ground):
     rock does not cover them as a dark wedge on the sand - are gone."""
     img = art.cell_image(m).convert("RGB").load()
     g = art.cell_image(ground).convert("RGB")
-    gp = list(g.getdata())
+    gp = list(image_pixels(g))
     gc = commonest(gp)
     bg = [img[i, j] for j in range(16) for i in range(16) if (mask[j] >> i) & 1]
     if len(bg) < 8:
@@ -3376,7 +3822,7 @@ def _behind(art, layout, x, y, rock, mask=None, half=False, content=None, ignore
             for ny in (y - 1, y, y + 1):
                 for nx in (x - 1, x, x + 1):
                     if (nx, ny) != (x, y) and 0 <= nx < layout.w and 0 <= ny < layout.h:
-                        around += [p for p in art.cell_image(art.metatile(nx, ny)).convert("RGB").getdata()
+                        around += [p for p in image_pixels(art.cell_image(art.metatile(nx, ny)).convert("RGB"))
                                    if p not in ROCK_ALL and p not in ignore]
             # (a background of a few pixels in a colour the ground round the
             # cell has little of - under a quarter of its commonest - is the
@@ -4521,12 +4967,22 @@ def main():
     ap.add_argument("--preview", default=None)
     ap.add_argument("--layouts", default=None,
                     help="default: the solved maps and every map with a ledge")
-    ap.add_argument("--output", default=None)
+    output = ap.add_mutually_exclusive_group()
+    output.add_argument("--output", help="write the finished relief")
+    output.add_argument("--base-output", help="write only the terrain solve, before building-aware terraces")
+    ap.add_argument("--base-input", help="finish the terrain solve from --base-output; requires --output")
+    ap.add_argument("--terrace-jobs", type=int, default=1, help="workers for the final terrace solve")
     ap.add_argument("--at", default=None, help="x,z of the preview target")
     ap.add_argument("--proof", default=None,
                     help="directory: each drawn group's terraces over its drawing")
     args = ap.parse_args()
-    if args.layouts:
+    if args.terrace_jobs < 1:
+        ap.error("--terrace-jobs must be positive")
+    if args.base_input and (not args.output or args.layouts or args.preview or args.proof):
+        ap.error("--base-input requires --output and uses the layouts already in that input")
+    if args.base_input:
+        lids = []
+    elif args.layouts:
         lids = args.layouts.split(",")
     else:
         drawn = [l for members in DRAWN.values() for l in members]
@@ -4546,8 +5002,13 @@ def main():
         os.makedirs(args.proof, exist_ok=True)
         for name in DRAWN:
             print("proof:", proof(name, os.path.join(args.proof, "terraces_%s.png" % name)))
+    if args.base_output:
+        export(lids, args.base_output)
     if args.output:
-        export(lids, args.output)
+        if args.base_input:
+            shutil.copyfile(args.base_input, args.output)
+        else:
+            export(lids, args.output)
         # the export as the terraces read it (their reference: the world
         # placement they keep), for the voxel editor to solve its groups
         # against the same relief the build does
@@ -4556,7 +5017,7 @@ def main():
         # the mountains of the maps chosen so far, counted tile by tile
         # (voxel_terraces.py) over the solve, in the world it placed
         import voxel_terraces
-        voxel_terraces.apply_file(args.output)
+        voxel_terraces.apply_file(args.output, jobs=args.terrace_jobs)
         # the level a step seam gives up, as a slope across the open sea
         apply_sea_ramps(args.output)
         # no cut tile's ground in a pit under the ground beside it

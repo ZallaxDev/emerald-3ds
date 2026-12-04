@@ -242,7 +242,12 @@ const CtrExtra gCtrExtras[] =
     {CTR_EXTRAS_SCREEN(CTR_EXTRAS_OPTIONS, 1), CTR_TEXT("3D WORLD", "MUNDO 3D", "MONDE 3D", "MONDO 3D", "MUNDO 3D", "3D-WELT", "3D ワールド"), "voxel_stereo", 3, 0, sVoxelStereo, NULL, NULL, NULL},
     {CTR_EXTRAS_SCREEN(CTR_EXTRAS_OPTIONS, 1), CTR_TEXT("3D DEPTH", "PROFUNDIDAD 3D", "PROFONDEUR 3D", "PROFOND. 3D", "PROFUNDIDADE 3D", "3D-TIEFE", "3D おくゆき"), "voxel_depth", 7, 3, sVoxelDepths, NULL, NULL, NULL},
     {CTR_EXTRAS_SCREEN(CTR_EXTRAS_OPTIONS, 1), CTR_TEXT("SHADOW QUALITY", "CALIDAD DE SOMBRAS", "QUALITÉ OMBRES", "QUALITÀ OMBRE", "QUALID. SOMBRAS", "SCHATTENQUALITÄT", "かげの ひんしつ"), "voxel_shadows", 0, 0, sVoxelShadows, NULL, VoxelShadowsStep, VoxelShadowsText},
+    /* The voxel world's sprites sampled smoothly (ctr_voxel.c, voxel_entities.c,
+     * SPRITE FILTER): even pixels with the camera tilted, a little soft up close. */
+    {CTR_EXTRAS_SCREEN(CTR_EXTRAS_OPTIONS, 1), CTR_TEXT("SPRITE FILTER", "FILTRO DE SPRITES", "FILTRE SPRITES", "FILTRO SPRITE", "FILTRO SPRITES", "SPRITE-FILTER", "スプライト フィルター"), "voxel_sprite_filter", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},
     {CTR_EXTRAS_SCREEN(CTR_EXTRAS_OPTIONS, 1), CTR_TEXT("SPEED EFFECTS", "EFECTOS VELOC.", "EFFETS VITESSE", "EFFETTI VELOC.", "EFEITOS VELOC.", "TEMPO-EFFEKTE", "スピード こうか"), "battle_speed_fx", 2, 1, gCtrExtrasOffOn, NULL, NULL, NULL},
+    /* Keep console timing by default; OFF restores Emerald's zero boot seed. */
+    {CTR_EXTRAS_SCREEN(CTR_EXTRAS_OPTIONS, 1), CTR_TEXT("RANDOM BOOT SEED", "SEMILLA ALEATORIA", "GRAINE ALÉATOIRE", "SEME CASUALE", "SEMENTE ALEAT.", "ZUFALLSSTARTWERT", "きどうじの たね"), CTR_BOOT_SEED_KEY, 2, 1, gCtrExtrasOffOn, NULL, NULL, NULL},
     {CTR_EXTRAS_ENHANCEMENTS, CTR_TEXT("SPEED", "VELOC. JUEGO", "VITESSE", "VELOCITÀ", "VELOCIDADE", "TEMPO", "スピード"), "speed", 0, 0, NULL, NULL, SpeedStep, SpeedText},
     /* The game and the music keep real time on a slow frame; the sound
      * engine mixes on the DSP's clock (3ds_platform.c, 3ds_audio.c). */
@@ -289,6 +294,10 @@ const CtrExtra gCtrExtras[] =
      * draws them, in a window of the bottom screen, instead of the bottom
      * screen's own (3ds_bottom_game.inc). */
     {CTR_EXTRAS_SCREEN(CTR_EXTRAS_ENHANCEMENTS, 1), CTR_TEXT("CLASSIC MENUS", "MENÚS CLÁSICOS", "MENUS CLASSIQ.", "MENU CLASSICI", "MENUS CLÁSSICOS", "KLASS. MENÜS", "むかしの メニュー"), "classic_menus", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},
+    /* #202: browse the party on the lower screen while the field keeps running.
+     * Only ACTIONS hands off to the original party menu. Disabled by default. */
+    {CTR_EXTRAS_SCREEN(CTR_EXTRAS_ENHANCEMENTS, 1), CTR_TEXT("LIVE PARTY", "EQUIPO EN VIVO", "ÉQUIPE DIRECT", "SQUADRA LIVE", "EQUIPE AO VIVO", "TEAM LIVE", "ライブてもち"), "live_party", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},
+    {CTR_EXTRAS_SCREEN(CTR_EXTRAS_ENHANCEMENTS, 1), CTR_TEXT("LIVE BAG", "MOCHILA LIVE", "SAC EN DIRECT", "BORSA LIVE", "BOLSA AO VIVO", "BEUTEL LIVE", "ライブバッグ"), "live_bag", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},
     {CTR_EXTRAS_SCREEN(CTR_EXTRAS_ENHANCEMENTS, 1), CTR_TEXT("FOLLOWER", "ACOMPAÑANTE", "COMPAGNON", "COMPAGNO", "COMPANHEIRO", "BEGLEITER", "つれあるき"), "follower", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},
     /* Fly soars across the open sky between the climb into the cloud and
      * the descent, with the region's flying Pokémon (3ds_fly_sky.c); off,
@@ -338,5 +347,5 @@ bool CtrExtras_NeedsVoxel(const CtrExtra *extra)
 {
     /* SPEED EFFECTS: the voxel battle's entrance (video/bworld.inc). */
     return extra->values == sVoxelStereo || extra->values == sVoxelDepths || extra->values == sVoxelShadows
-        || strcmp(extra->key, "battle_speed_fx") == 0;
+        || strcmp(extra->key, "voxel_sprite_filter") == 0 || strcmp(extra->key, "battle_speed_fx") == 0;
 }

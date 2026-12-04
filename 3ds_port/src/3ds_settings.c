@@ -7,6 +7,9 @@
  * player expects from a console option. One "key=value" per line; unknown
  * keys are ignored, so older and newer builds can share the file.
  */
+#include <ctype.h>
+#include <errno.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -14,10 +17,12 @@
 #include "3ds_platform.h"
 #include "3ds_daynight.h"
 #include "3ds_data.h"
+#include "3ds_save_io.h"
 
 #define SETTINGS_FILE "settings.txt"
 /* Written first, then put in the file's place (WriteText). */
 #define SETTINGS_TEMP "settings.txt.tmp"
+#define SETTINGS_BACKUP "settings.txt.bak"
 
 /* The voxel overworld is opt-in: the classic 2D field is the default. */
 static bool sVoxel = false;
@@ -113,33 +118,72 @@ void CtrSettings_Defaults(void)
     sExtraCount = 0;
 }
 
+static bool EndOfValue(const char *end)
+{
+    while (isspace((unsigned char)*end))
+        ++end;
+    return *end == '\0';
+}
+
 /* One "key=value" line, from settings.txt or a measured scenario. */
 void CtrSettings_ApplyLine(const char *line)
 {
-    int value;
+    char key[sizeof(sExtra[0].key)];
+    size_t keyLength = strspn(line, "abcdefghijklmnopqrstuvwxyz0123456789_");
+    char *end;
 
-    if (strncmp(line, "voxel=", 6) == 0)
-        sVoxel = line[6] == '1';
-    else if (sscanf(line, "voxel_pitch=%d", &value) == 1)
+    if (keyLength == 0 || keyLength >= sizeof(key) || line[keyLength] != '=')
+        return;
+    memcpy(key, line, keyLength);
+    key[keyLength] = '\0';
+    const char *valueText = line + keyLength + 1;
+
+    errno = 0;
+    if (strcmp(key, "speed") == 0)
+    {
+        float speed = strtof(valueText, &end);
+        /* Keep rounding to the nearest half step, with a safe cast range. */
+        if (end != valueText && errno != ERANGE && EndOfValue(end)
+         && speed >= 0.0f && speed < sSpeeds[COUNT(sSpeeds) - 1] / 2.0f + 0.25f)
+            sSpeed = Find(sSpeeds, COUNT(sSpeeds), (int)(speed * 2.0f + 0.5f), sSpeed);
+        return;
+    }
+
+    long parsed = strtol(valueText, &end, 10);
+    if (end == valueText || errno == ERANGE || parsed < INT_MIN || parsed > INT_MAX || !EndOfValue(end))
+        return;
+    int value = (int)parsed;
+
+    if (strcmp(key, "voxel") == 0)
+    {
+        if (value == 0 || value == 1)
+            sVoxel = value == 1;
+    }
+    else if (strcmp(key, "voxel_pitch") == 0)
         sPitch = Find(sPitches, COUNT(sPitches), value, sPitch);
-    else if (sscanf(line, "voxel_zoom=%d", &value) == 1)
+    else if (strcmp(key, "voxel_zoom") == 0)
         sZoom = Find(sZooms, COUNT(sZooms), value, sZoom);
-    else if (sscanf(line, "voxel_blur=%d", &value) == 1)
+    else if (strcmp(key, "voxel_blur") == 0)
         sBlur = Find(sBlurs, COUNT(sBlurs), value == 1 ? 100 : value, sBlur);
-    else if (strncmp(line, "voxel_battle=", 13) == 0)
-        sVoxelBattle = line[13] == '1';
-    else if (strncmp(line, "fps=", 4) == 0)
-        sShowFps = line[4] == '1';
-    else if (strncmp(line, "run=", 4) == 0)
-        sRunAlways = line[4] == '1';
-    else if (strncmp(line, "speed=", 6) == 0)
-        sSpeed = Find(sSpeeds, COUNT(sSpeeds), (int)(strtof(line + 6, NULL) * 2 + 0.5f), sSpeed);
+    else if (strcmp(key, "voxel_battle") == 0)
+    {
+        if (value == 0 || value == 1)
+            sVoxelBattle = value == 1;
+    }
+    else if (strcmp(key, "fps") == 0)
+    {
+        if (value == 0 || value == 1)
+            sShowFps = value == 1;
+    }
+    else if (strcmp(key, "run") == 0)
+    {
+        if (value == 0 || value == 1)
+            sRunAlways = value == 1;
+    }
     else
     {
-        char key[sizeof(sExtra[0].key)];
-        int index;
-
-        if (sscanf(line, "%23[a-z0-9_]=%d", key, &value) == 2 && (index = ExtraIndex(key, true)) >= 0)
+        int index = ExtraIndex(key, true);
+        if (index >= 0)
             sExtra[index].value = value;
     }
 }
@@ -149,10 +193,11 @@ void CtrSettings_Load(void)
     FILE *file = CtrFs_OpenData(SETTINGS_FILE, "r");
     char line[64];
 
-    /* A power cut between WriteText's remove and rename leaves only the
-       temp file, complete. */
+    /* A complete staged file or the previous settings may survive a failed rename. */
     if (file == NULL)
         file = CtrFs_OpenData(SETTINGS_TEMP, "r");
+    if (file == NULL)
+        file = CtrFs_OpenData(SETTINGS_BACKUP, "r");
     if (file == NULL)
     {
         CtrLog_Write(CTR_LOG_FS, "settings: none yet, defaults (voxel=0 fps=0)");
@@ -180,29 +225,9 @@ static LightLock sSaveLock = 1;
 static char sSaveText[160 + EXTRA_KEYS * EXTRA_LINE_BYTES];
 static bool sSavePending, sSaveQuit;
 
-/* Into a temp file, then in place of the old one: rewritten in place, a power
- * cut mid-write lost every setting. FAT's rename does not replace, so the old
- * file goes first; until the rename, Load reads the temp file. */
 static void WriteText(const char *text)
 {
-    FILE *file = CtrFs_OpenData(SETTINGS_TEMP, "w");
-
-    if (file == NULL)
-    {
-        CtrLog_Write(CTR_LOG_ERROR, "settings: could not open %s", SETTINGS_TEMP);
-        return;
-    }
-    bool ok = fputs(text, file) >= 0;
-    if (fclose(file) != 0)
-        ok = false;
-    if (!ok)
-    {
-        CtrLog_Write(CTR_LOG_ERROR, "settings: write failed for %s", SETTINGS_TEMP);
-        remove(CTR_DATA_DIR SETTINGS_TEMP);
-        return;
-    }
-    remove(CTR_DATA_DIR SETTINGS_FILE);
-    if (rename(CTR_DATA_DIR SETTINGS_TEMP, CTR_DATA_DIR SETTINGS_FILE) != 0)
+    if (!CtrSave_Replace(SETTINGS_FILE, SETTINGS_TEMP, SETTINGS_BACKUP, text, strlen(text)))
         CtrLog_Write(CTR_LOG_ERROR, "settings: could not replace %s", SETTINGS_FILE);
 }
 
@@ -245,8 +270,14 @@ int CtrSettings_Text(char *text, unsigned size)
              "speed=%d%s\n",
              sVoxel ? 1 : 0, sPitches[sPitch], sZooms[sZoom], sBlurs[sBlur], sVoxelBattle ? 1 : 0,
              sShowFps ? 1 : 0, sRunAlways ? 1 : 0, sSpeeds[sSpeed] / 2, sSpeeds[sSpeed] & 1 ? ".5" : "");
-    for (int i = 0; i < sExtraCount && used >= 0 && used < (int)size; ++i)
-        used += snprintf(text + used, size - used, "%s=%d\n", sExtra[i].key, sExtra[i].value);
+    for (int i = 0; i < sExtraCount && used >= 0 && (unsigned)used < size; ++i)
+    {
+        int written = snprintf(text + used, size - (unsigned)used, "%s=%d\n",
+                               sExtra[i].key, sExtra[i].value);
+        if (written < 0)
+            return -1;
+        used += written;
+    }
     return used;
 }
 
@@ -258,7 +289,12 @@ static void Save(void)
     /* Settings and shutdown are submitted by the game thread. */
     if (sSaveQuit || sFrozen)
         return;
-    CtrSettings_Text(text, sizeof(text));
+    int length = CtrSettings_Text(text, sizeof(text));
+    if (length < 0 || (size_t)length >= sizeof(text))
+    {
+        CtrLog_Write(CTR_LOG_ERROR, "settings: could not serialize the complete file");
+        return;
+    }
     if (sSaver == NULL)
     {
         s32 priority = 0x30;
@@ -307,9 +343,14 @@ int CtrSettings_GetInt(const char *key, int fallback)
 
 void CtrSettings_SetInt(const char *key, int value)
 {
-    int index = ExtraIndex(key, true);
+    int index = ExtraIndex(key, false);
 
-    if (index < 0 || sExtra[index].value == value)
+    if (index >= 0 && sExtra[index].value == value)
+        return;
+    /* An explicit zero can override a nonzero default on a new key. */
+    if (index < 0)
+        index = ExtraIndex(key, true);
+    if (index < 0)
         return;
     if (strcmp(key, "clock_speed") == 0)
         CtrDayNight_Update();

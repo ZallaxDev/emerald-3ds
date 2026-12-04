@@ -17,6 +17,7 @@
 #include "3ds_tile_banks.h"
 #include "3ds_field_terrain.h"
 #include "3ds_dex_top.h"
+#include "3ds_top_panel.h"
 #include "3ds_corner_art.h"
 #include "3ds_data.h"
 #include "3ds_bottom.h"
@@ -257,8 +258,9 @@ void CtrVideo_Present(void)
 
     /* The frame's entry tick: its preparation, before FrameBegin. */
     f.entry = svcGetSystemTick();
+    CtrLog_Mark("present: prepare");
     FrameEntry(&f);
-    if (PresentHeld(&f)) return;
+    if (PresentHeld(&f)) { CtrLog_Mark("game"); return; }
     FrameHousekeeping();
     FrameView();
     FrameTrust();
@@ -268,11 +270,14 @@ void CtrVideo_Present(void)
      * pacing and swap: no gfxSwapBuffers/gspWaitForVBlank in this path. */
     f.waitStart = svcGetSystemTick();
     CtrVoxel_NoteFrameWait(f.waitStart);
+    CtrLog_Mark("present: FrameBegin, waiting for the GPU to finish the last frame");
     if (!C3D_FrameBegin(C3D_FRAME_SYNCDRAW))
     {
         sReport.waitMs = (svcGetSystemTick() - f.waitStart) * 1000.0f / SYSCLOCK_ARM11;
+        CtrLog_Mark("game");
         return;
     }
+    CtrLog_Mark("present: frame begun, palette");
     FrameBegun(&f);
     FrameDump();
     FrameDrops();
@@ -282,23 +287,31 @@ void CtrVideo_Present(void)
     UpdatePalette();
     PORT_PROF_END(palette, PORT_PROF_PALETTE);
     f.clear = FrameBackdrop();
+    CtrLog_Mark("present: voxel world update");
     FrameVoxel(&f);
+    CtrLog_Mark("present: battle world, stereo, route, HUD");
     FrameBattleWorld(&f);
     FrameStereo(&f);
     FramePlaneRamp(&f);
     FrameRoute(&f);
     FrameHud(&f);
     PORT_PROF_BEGIN(layers);
+    CtrLog_Mark("present: layers");
     FrameLayers(&f);
     PORT_PROF_END(layers, PORT_PROF_LAYERS);
     PORT_PROF_BEGIN(draw);
+    CtrLog_Mark("present: draw");
     FrameDraw(&f);
+    CtrLog_Mark("present: overlays");
     FrameOverlays(&f);
     PORT_PROF_END(draw, PORT_PROF_DRAW);
     PORT_PROF_BEGIN(frameEnd);
+    CtrLog_Mark("present: FrameEnd, handing the frame to the GPU");
     float gpuStartMs = FrameSubmit(f.start);
     PORT_PROF_END(frameEnd, PORT_PROF_FRAMEEND);
+    CtrLog_Mark("present: finish");
     FrameFinish(&f, gpuStartMs);
+    CtrLog_Mark("game");
 }
 
 const CtrVideoStats *CtrVideo_GetStats(void) { return &sStats; }
@@ -307,6 +320,7 @@ void CtrVideo_SetStage(bool stage) { sStageRequested = stage; }
 void CtrVideo_SetStageFaded(bool faded) { sStageFadedRequested = faded; }
 void CtrVideo_SetStageZoomed(bool zoomed) { sStageZoomedRequested = zoomed; }
 bool CtrVideo_StageZoomed(void) { return sStageZoomedRequested; }
+void CtrVideo_SetStageCovered(bool covered) { sStageCoveredRequested = covered; }
 void CtrVideo_SetCentred(unsigned screen) { sCentredRequested = screen < CTR_CENTRED_SCREENS ? screen : CTR_CENTRED_NONE; }
 void CtrVideo_SetBattle(bool battle) { sBattleRequested = battle; }
 void CtrVideo_SetTransition(bool transition) { sTransitionRequested = transition; }
