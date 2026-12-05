@@ -24,19 +24,19 @@
     Weather Institute's scientist gives the MYSTIC TICKET for Navel Rock,
     level 70.
   - Their texts are translated in every language build.
-- Wild Pokémon that run at the player: OPTIONS > FIELD > WILD CHASE (OFF,
-  SOME or ALL; SOME by default), with VISIBLE WILD on. A visible wild Pokémon
-  that notices the player within four tiles hops with the trainers' "!" and
-  their alarm sound, then runs at them; it gives up after ten seconds or eight
+- Aggressive visible wild Pokémon: OPTIONS > FIELD > WILD CHASE (OFF, SOME
+  or ALL; SOME by default), with VISIBLE WILD on. Some of them are aggressive:
+  one that notices the player within four tiles shows the trainers' "!" with
+  their alarm sound and runs at them; it gives up after ten seconds or eight
   tiles. Lowering the setting sends the chasers away. By @lordMagmoon (pull
   request #310); see `docs/WILD_CHASE.md`.
-- Title screen and main menu are the port's own screens, with their art.
+- Main menu: it is drawn on the port's own screens.
 - Save screen: the D-pad and A choose YES or NO with the buttons, the marked
   one glows round its own plate, and the D-pad leaves it alone while the field
   is busy.
 - Follower: it jumps the ledge behind the player.
-- 3D battle: the ground and the camera shot are chosen by what the room
-  leaves free.
+- 3D battle: the ground and the camera shot are placed better, by what the
+  room leaves free.
 - Voxel: Mt. Chimney's summit fades into its own dark rock at the map's edges,
   and the cable car's poles and cable, and the one-block rocks, stand in the
   world with volume instead of lying flat on the ground.
