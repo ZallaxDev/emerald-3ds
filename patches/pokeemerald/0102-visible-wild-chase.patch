@@ -1,11 +1,96 @@
 Emerald 3DS changes to pret/pokeemerald 76463dac15cad36aca5e2b3f6366abf9e53f814f: visible wild Pokemon that notice the player and run at them (OPTIONS > WILD CHASE)
 Applies after 0101-mystic-ticket.patch; apply with tools/bootstrap.py.
 
+diff --git a/include/trainer_see.h b/include/trainer_see.h
+index 641e05b8b..63cbcc05c 100644
+--- a/include/trainer_see.h
++++ b/include/trainer_see.h
+@@ -23,6 +23,7 @@ void TryPrepareSecondApproachingTrainer(void);
+ u8 FldEff_ExclamationMarkIcon(void);
+ u8 FldEff_QuestionMarkIcon(void);
+ u8 FldEff_HeartIcon(void);
++u8 CreateExclamationMarkOverSprite(u8 targetSpriteId);
+ u8 GetCurrentApproachingTrainerObjectEventId(void);
+ u8 GetChosenApproachingTrainerObjectEventId(u8 arrayId);
+ void PlayerFaceTrainerAfterBattle(void);
+diff --git a/src/trainer_see.c b/src/trainer_see.c
+index 309e75f62..923cd54f5 100644
+--- a/src/trainer_see.c
++++ b/src/trainer_see.c
+@@ -798,6 +798,60 @@ static void SpriteCB_TrainerIcons(struct Sprite *sprite)
+ #undef sYOffset
+ #undef sFldEffId
+ 
++/*
++ * Emerald 3DS: the trainers' exclamation mark over a sprite that is no object
++ * event (wild_encounter.c's visible wild Pokemon, WILD CHASE): the same hop
++ * over the top of it, gone when its animation ends or the sprite goes.
++ */
++#define sTarget     data[0]
++#define sYVelocity  data[3]
++#define sYOffset    data[4]
++
++static void SpriteCB_IconOverSprite(struct Sprite *sprite)
++{
++    struct Sprite *target = &gSprites[sprite->sTarget];
++
++    if (sprite->animEnded || !target->inUse)
++    {
++        DestroySprite(sprite);
++        return;
++    }
++    sprite->sYOffset += sprite->sYVelocity;
++    sprite->x = target->x;
++    sprite->y = target->y + target->centerToCornerVecY;
++    sprite->x2 = target->x2;
++    sprite->y2 = target->y2 + sprite->sYOffset;
++    if (sprite->sYOffset)
++        sprite->sYVelocity++;
++    else
++        sprite->sYVelocity = 0;
++}
++
++u8 CreateExclamationMarkOverSprite(u8 targetSpriteId)
++{
++    struct SpriteTemplate template = sSpriteTemplate_ExclamationQuestionMark;
++    u8 spriteId;
++
++    template.callback = SpriteCB_IconOverSprite;
++    spriteId = CreateSpriteAtEnd(&template, 0, 0, 0x53);
++    if (spriteId != MAX_SPRITES)
++    {
++        struct Sprite *sprite = &gSprites[spriteId];
++
++        sprite->oam.priority = 1;
++        sprite->coordOffsetEnabled = gSprites[targetSpriteId].coordOffsetEnabled;
++        sprite->sTarget = targetSpriteId;
++        sprite->sYVelocity = -5;
++        StartSpriteAnim(sprite, 0);
++        SpriteCB_IconOverSprite(sprite);
++    }
++    return spriteId;
++}
++
++#undef sTarget
++#undef sYVelocity
++#undef sYOffset
++
+ u8 GetCurrentApproachingTrainerObjectEventId(void)
+ {
+     if (gApproachingTrainerId == 0)
 diff --git a/src/wild_encounter.c b/src/wild_encounter.c
-index add16ca26..f973f46ee 100644
+index add16ca26..5775c83d9 100644
 --- a/src/wild_encounter.c
 +++ b/src/wild_encounter.c
-@@ -683,6 +683,21 @@ static u32 VisibleSetting(void)
+@@ -668,6 +668,7 @@ static bool8 AreLegendariesInSootopolisPreventingEncounters(void)
+ #include "port_platform.h"
+ #include "script.h"
+ #include "sound.h"
++#include "trainer_see.h"
+ #include "constants/field_effects.h"
+ #include "constants/pokemon_icon.h"
+ #include "constants/songs.h"
+@@ -683,6 +684,22 @@ static u32 VisibleSetting(void)
  }
  
  #define VISIBLE_MOST() sVisibleMost[VisibleSetting()]
@@ -16,6 +101,7 @@ index add16ca26..f973f46ee 100644
 +#define VW_CHASE_FRAMES 600      /* the longest it runs after the player */
 +#define VW_CHASE_LOST 8          /* it gives up beyond this */
 +#define VW_HOP 12                /* frames of the hop it notices with */
++#define VW_CRY_AFTER 8           /* its cry: once the alarm is over, at least this many frames on */
 +#define VW_CHASE_ONE_IN 3        /* SOME: one in this many */
 +
 +static u32 VisibleChaseSetting(void)
@@ -27,7 +113,7 @@ index add16ca26..f973f46ee 100644
  /* MANY: they are the only wild Pokemon met by walking or surfing. */
  #define VISIBLE_REPLACES_RANDOM() (VisibleSetting() == ARRAY_COUNT(sVisibleMost) - 1)
  
-@@ -703,6 +718,11 @@ struct VisibleWild
+@@ -703,6 +720,12 @@ struct VisibleWild
      bool8 active, water, shiny;
      bool8 hgss;                  /* on HGSS's overworld sprite (follower_mon.c), else its icon */
      bool8 vanishing;             /* shrinking away, gone at the end */
@@ -35,11 +121,12 @@ index add16ca26..f973f46ee 100644
 +    bool8 gaveUp;                /* it ran after the player and gave up: never again */
 +    bool8 chasing;
 +    u8 hop;                      /* frames left of the hop it noticed with */
++    u8 cry;                      /* frames until its cry, after the alarm (VisibleNotice); 0: none due */
 +    u16 chase;                   /* frames it has been running after the player */
      u8 spriteId;                 /* VW_NONE: none now (a field reset took it), made again on its tile */
      u8 matrix;                   /* its OAM matrix while it grows or shrinks, else 0xFF */
      u8 scaleTime, scaleFrames;   /* how far into growing or shrinking */
-@@ -719,6 +739,7 @@ static struct VisibleWild sVisible[VW_MAX];
+@@ -719,6 +742,7 @@ static struct VisibleWild sVisible[VW_MAX];
  static u8 sVisibleMapGroup = 0xFF, sVisibleMapNum = 0xFF;
  static bool8 sVisibleShifted;    /* the camera crossed into the next map (VisibleWild_CameraShift) */
  static u16 sVisibleSpawnTimer, sVisibleRetry;
@@ -47,16 +134,17 @@ index add16ca26..f973f46ee 100644
  static u32 sVisibleFrames, sVisibleLastFail, sVisibleLastOut;
  static const char *sVisibleFailReason;
  
-@@ -1124,6 +1145,8 @@ static void VisibleVanish(struct VisibleWild *v)
+@@ -1124,6 +1148,9 @@ static void VisibleVanish(struct VisibleWild *v)
          return;
      }
      v->vanishing = TRUE;
 +    v->chasing = FALSE;
 +    v->hop = 0;
++    v->cry = 0;
      v->dx = v->dy = 0;
      v->progress = 0;
      VisibleStartScale(v, VW_VANISH);
-@@ -1144,6 +1167,8 @@ static void VisiblePlace(struct VisibleWild *v)
+@@ -1144,6 +1171,8 @@ static void VisiblePlace(struct VisibleWild *v)
          if (v->scaleFrames == 0)
              FollowerMon_WildFace(sprite, v->faceX, v->faceY, v->progress != 0);
      }
@@ -65,7 +153,7 @@ index add16ca26..f973f46ee 100644
      /* Further down the screen, drawn over: by the objects' own rule, so the
       * grass it stands in (VisibleGrass) is drawn over its feet as over theirs,
       * and it goes behind or in front of the player as an object would. */
-@@ -1247,6 +1272,10 @@ static void VisibleTrySpawn(u16 headerId)
+@@ -1247,6 +1276,11 @@ static void VisibleTrySpawn(u16 headerId)
          v->dx = v->dy = 0;
          v->progress = 0;
          v->vanishing = FALSE;
@@ -73,10 +161,11 @@ index add16ca26..f973f46ee 100644
 +        v->gaveUp = FALSE;
 +        v->chasing = FALSE;
 +        v->hop = 0;
++        v->cry = 0;
          v->idle = VW_GROW + 30 + Random() % 90;
          v->sparkle = 0;
          if (!VisibleMakeSprite(v, VW_GROW))
-@@ -1325,20 +1354,48 @@ static void VisibleMove(struct VisibleWild *v, s16 px, s16 py, bool8 inWater)
+@@ -1325,20 +1359,48 @@ static void VisibleMove(struct VisibleWild *v, s16 px, s16 py, bool8 inWater)
  
      if (v->progress)
      {
@@ -129,7 +218,7 @@ index add16ca26..f973f46ee 100644
      tx = v->x + sSteps[dir][0];
      ty = v->y + sSteps[dir][1];
      if (tx == px && ty == py)
-@@ -1352,7 +1409,7 @@ static void VisibleMove(struct VisibleWild *v, s16 px, s16 py, bool8 inWater)
+@@ -1352,7 +1414,7 @@ static void VisibleMove(struct VisibleWild *v, s16 px, s16 py, bool8 inWater)
      }
      if (!VisibleTileFits(tx, ty, v->water) || VisibleAt(tx, ty, v) != NULL)
      {
@@ -138,7 +227,7 @@ index add16ca26..f973f46ee 100644
          return;
      }
      v->dx = v->faceX = sSteps[dir][0];
-@@ -1362,6 +1419,68 @@ static void VisibleMove(struct VisibleWild *v, s16 px, s16 py, bool8 inWater)
+@@ -1362,6 +1424,75 @@ static void VisibleMove(struct VisibleWild *v, s16 px, s16 py, bool8 inWater)
      VisibleGrass(v, tx, ty, FALSE);
  }
  
@@ -173,6 +262,9 @@ index add16ca26..f973f46ee 100644
 +
 +    if (v->hop)
 +        v->hop--;
++    /* The cry after the alarm, as a trainer's "!" comes before the battle. */
++    if (v->cry && (v->cry > 1 || !IsSEPlaying()) && --v->cry == 0)
++        PlayCry_Normal(v->species, 0);
 +    if (v->chasing)
 +    {
 +        if (++v->chase > VW_CHASE_FRAMES || VW_ABS(ddx) + VW_ABS(ddy) > VW_CHASE_LOST || v->water != inWater)
@@ -200,14 +292,18 @@ index add16ca26..f973f46ee 100644
 +        v->faceX = 0;
 +        v->faceY = ddy < 0 ? -1 : 1;
 +    }
++    /* Once, as it notices: the trainers' "!" over it, their alarm, then its cry. */
++    if (VisibleSpriteValid(v))
++        CreateExclamationMarkOverSprite(v->spriteId);
 +    PlaySE(SE_PIN);
++    v->cry = VW_CRY_AFTER;
 +    CtrLog_Write(CTR_LOG_GAME, "visible wild: species %u runs at the player", v->species);
 +}
 +
  /*
   * Into the next map (event_object_movement.c, as the objects' coordinates
   * shift with the camera): they keep walking where they were, in the new
-@@ -1548,6 +1667,26 @@ void VisibleWild_Update(void)
+@@ -1548,6 +1679,26 @@ void VisibleWild_Update(void)
          if (sVisible[i].active && !sVisible[i].vanishing)
              VisibleVanish(&sVisible[i]);
  
@@ -234,7 +330,7 @@ index add16ca26..f973f46ee 100644
      if (sVisibleRetry)
          sVisibleRetry--;
      for (i = 0; i < VW_MAX; i++)
-@@ -1585,19 +1724,21 @@ void VisibleWild_Update(void)
+@@ -1585,19 +1736,22 @@ void VisibleWild_Update(void)
                  continue;
              }
          }
@@ -247,7 +343,8 @@ index add16ca26..f973f46ee 100644
 +            VisibleNotice(v, player->currentCoords.x, player->currentCoords.y, inWater);
              // It walked into the player: a repel keeps it off, as it keeps random ones.
 -            if (touched && v->water == inWater && (v->idle != 0xFFFF || IsWildLevelAllowedByRepel(v->level)))
-+            if (idle && touched && v->water == inWater && (v->idle != 0xFFFF || IsWildLevelAllowedByRepel(v->level)))
++            // One that has just noticed the player hops with its "!" first.
++            if (idle && touched && !v->hop && v->water == inWater && (v->idle != 0xFFFF || IsWildLevelAllowedByRepel(v->level)))
              {
                  VisibleStartBattle(v);
                  return;
