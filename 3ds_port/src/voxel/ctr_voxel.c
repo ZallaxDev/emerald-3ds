@@ -156,6 +156,10 @@ typedef struct
      * UVs stay valid, only chunks that missed an id need building again. */
     uint32_t extension;
     bool extendPending;
+    /* Extension requests settled: a job begun and published or dropped, or
+     * none needed. A rebuild held back for the extension (JobHoldForAtlas)
+     * waits for the round after the one in flight, not for ever. */
+    uint32_t extendRounds;
     bool valid;
     VoxelAtlasMap map;
 } VoxelAtlasSlot;
@@ -804,6 +808,15 @@ typedef struct
     /* Built with ids its atlas lacked, against this extension of it. */
     bool uncovered;
     uint32_t atlasExtension;
+    /* A rebuild of it that met ids its atlas lacked, thrown away while this
+     * mesh stands (JobHoldForAtlas): the square is not asked for again until
+     * the atlas has grown, or its round has passed (DeferWaiting) - built
+     * against `deferExtension`, waiting for round `deferRound` from frame
+     * `deferFrame`. `deferSpent`: a wait that brought nothing new; the next
+     * build is published as it comes, holes and all. Both cleared by a build
+     * published into it (JobFinish). */
+    bool deferred, deferSpent;
+    uint32_t deferExtension, deferRound, deferFrame;
     /* Only the draft of the square (DraftChunk): its ground laid flat, drawn
      * until the real build replaces it. Always asked for again. */
     bool draft;
@@ -3657,6 +3670,9 @@ static bool AtlasJobBusy(void)
 
 static void AtlasJobCancel(void)
 {
+    /* (an extension dropped settles its round: nothing waits for it) */
+    if (sAtlasJob.slot != NULL && sAtlasJob.job.extend)
+        ++sAtlasJob.slot->extendRounds;
     if (sAtlasJob.job.active)
         VoxelAtlas_JobCancel(&sAtlasJob.job);
     sAtlasJob.slot = NULL;
@@ -3860,8 +3876,12 @@ static VoxelAtlasSlot *AcquireAtlas(const VoxelMapInstance *inst, bool mayEvict)
                 sAtlasJob.slot = hit;
                 sAtlasJob.forView = true; /* its chunks are missing tiles */
             }
-            else if (sAtlasJob.job.ok)
-                ++sAtlasExtensionsSkipped;
+            else
+            {
+                if (sAtlasJob.job.ok)
+                    ++sAtlasExtensionsSkipped;
+                ++hit->extendRounds; /* nothing to add, or no heap to add it */
+            }
         }
         return hit;
     }
@@ -4144,6 +4164,7 @@ static void RunAtlasJob(uint64_t started, float budget, bool inFrame)
          * that were waiting for this extension; existing UVs stay valid. */
         if (changed)
             ++slot->extension;
+        ++slot->extendRounds;
         CtrLog_Write(CTR_LOG_VIDEO, "VOXEL atlas for %d:%d extended to %u/%u slots%s",
                      job->mapGroup, job->mapNum, slot->map.used, VOXEL_ATLAS_MAX_SLOTS,
                      slot->map.overflowed ? " OVERFLOW" : "");
@@ -5200,6 +5221,7 @@ static BuildResult JobFinish(VoxelChunk *chunk)
     chunk->atlasGeneration = atlas->generation;
     chunk->atlasExtension = sJob.atlasExtension;
     chunk->uncovered = sBuilder.uncovered != 0;
+    chunk->deferred = chunk->deferSpent = false;
     chunk->count = sBuilder.count;
     chunk->terrainCount = sJob.terrainCount;
     chunk->buildingFirst = sJob.buildingFirst;
@@ -7167,6 +7189,38 @@ static bool BeltCoverSame(VoxelChunk *chunk, const ChunkSite *site)
 static unsigned sHashesLeft;
 
 /*
+ * The longest a square waits, its old mesh standing, for the extension a
+ * rebuild of it was held back for (JobHoldForAtlas). An extension lands in a
+ * few frames; one that never comes - no staging, the atlas jobs busy - must
+ * not keep a changed square unchanged on screen.
+ */
+#define VOXEL_DEFER_FRAMES 90u
+/* Squares of this walk waiting so: a walk that has any is not kept for the
+ * next frame (VisitView), since what ends a wait - frames, an extension's
+ * round settled with nothing new - is nothing the kept walk is keyed by. */
+static unsigned sVisitDeferred;
+
+/* Is the chunk's rebuild still held back for its atlas's extension? Once
+ * not, the square is asked for as any stale one is. */
+static bool DeferWaiting(VoxelChunk *chunk, const VoxelAtlasSlot *atlas)
+{
+    if (!chunk->deferred)
+        return false;
+    if (chunk->atlas == atlas && chunk->atlasGeneration == atlas->generation && atlas->valid
+     && !chunk->draft && !atlas->map.overflowed
+     && atlas->extension == chunk->deferExtension
+     && (int32_t)(atlas->extendRounds - chunk->deferRound) < 0
+     && sFrame - chunk->deferFrame < VOXEL_DEFER_FRAMES)
+        return true;
+    chunk->deferred = false;
+    /* Nothing new for it: the next build is published as it comes, so a
+     * square whose ids no extension will add waits once, not for ever. */
+    if (atlas->extension == chunk->deferExtension)
+        chunk->deferSpent = true;
+    return false;
+}
+
+/*
  * One square of the view or of the ring around it: drawn if it can be, asked
  * for if it has to be built.
  */
@@ -7277,6 +7331,15 @@ static void VisitSite(const ChunkSite *site, VoxelAtlasSlot *atlas,
             chunk->staleHash = hash;
             chunk->staleEpoch = sEpoch;
         }
+    }
+    /* A rebuild held back for its atlas (JobHoldForAtlas): the old mesh
+     * stands, and the square waits for the extension rather than being
+     * built again, missing the same ids, every frame meanwhile. */
+    if (chunk->deferred && DeferWaiting(chunk, atlas))
+    {
+        ++sVisitDeferred;
+        if (drawable)
+            stale = false;
     }
     if (stale)
     {
@@ -7709,6 +7772,7 @@ static unsigned VisitView(float playerX, float playerZ, unsigned *missing, bool 
             return VISIT_KEPT;
     }
 
+    sVisitDeferred = 0;
     for (unsigned i = 0; i < instances; ++i)
     {
         const VoxelMapInstance *inst = VoxelWorld_Instance(i);
@@ -7780,6 +7844,8 @@ static unsigned VisitView(float playerX, float playerZ, unsigned *missing, bool 
     if (!keyed)
         VisitKeyOf(&key, px0, py0, px1, py1, instances, atlases, inRing, belt);
     VisitRemember(&key, drawsBefore, *missing - missingBefore);
+    if (sVisitDeferred != 0)
+        sVisitMemo.valid = false; /* (see sVisitDeferred) */
     return VISIT_MADE;
 }
 
@@ -8377,6 +8443,51 @@ static bool JobSliceMayFinish(void)
 }
 
 /*
+ * A finished rebuild that met ids its atlas lacks - a metatile a script has
+ * just set (a wall dug open, a gym's floor switched), which has no slot until
+ * the atlas grows - would draw those cells as holes, the clear colour through
+ * them, for the frames until the extension lands and the square is built
+ * again. While the chunk's old mesh still stands it is kept instead: the
+ * build is thrown away before anything of it is uploaded, the extension asked
+ * for, and the square not asked for again until it lands (DeferWaiting).
+ * Published as before: a square with nothing of its own on screen (a hole, a
+ * draft), a cold mesh, an atlas that overflowed or is no longer the chunk's,
+ * and a chunk whose last wait brought nothing new (deferSpent).
+ */
+static unsigned sJobsHeld;
+
+static bool JobHoldForAtlas(void)
+{
+    VoxelChunk *chunk = sJob.chunk;
+    VoxelAtlasSlot *atlas = sJob.atlas;
+
+    if (sBuilder.uncovered == 0 || sJob.cold || chunk == NULL || !IsChunkOf(chunk, &sJob.site)
+     || chunk->draft || chunk->deferSpent || !atlas->valid || atlas->map.overflowed
+     || sJob.atlasGeneration != atlas->generation
+     || chunk->atlas != atlas || chunk->atlasGeneration != atlas->generation
+     || (sJob.site.border && !BeltCoverSame(chunk, &sJob.site)))
+        return false;
+    chunk->deferred = true;
+    chunk->deferExtension = sJob.atlasExtension;
+    /* the round after any extension already under way, which may have read
+     * the map before the ids this build met were set */
+    chunk->deferRound = atlas->extendRounds + 1u
+        + (AtlasJobBusy() && sAtlasJob.slot == atlas && sAtlasJob.job.extend ? 1u : 0u);
+    chunk->deferFrame = sFrame;
+    atlas->extendPending = true;
+    /* the kept walk asked for this square: not put back (see sVisitDeferred) */
+    sVisitMemo.valid = false;
+    ++sJobsHeld;
+    if (CTR_VOXEL_TRACE || sJobsHeld <= 16u)
+        CtrLog_Write(CTR_LOG_VIDEO, "VOXEL chunk %d,%d of %d:%d%s held for its atlas: "
+                     "%u cells missing ids (extension %lu, held %u)",
+                     sJob.site.cx, sJob.site.cy, sJob.site.inst->mapGroup, sJob.site.inst->mapNum,
+                     sJob.site.border ? " border" : "", sBuilder.uncovered,
+                     (unsigned long)sJob.atlasExtension, sJobsHeld);
+    return true;
+}
+
+/*
  * Slices of the running job and of the next ones, most urgent first, until
  * the budgets run out: `holeMs` for what the view is missing or has stale,
  * `aheadMs` for the prefetch ring. A finished job is uploaded only `inFrame`
@@ -8470,6 +8581,12 @@ static unsigned RunJobs(uint64_t started, float holeMs, float aheadMs, bool inFr
              * its slices would find nothing to do for the rest of the budget. */
             if (sJob.phase == JOB_STATICS && StaticBuildHeld())
                 break;
+            continue;
+        }
+        /* Finished, and missing ids its old mesh does not: kept back. */
+        if (JobHoldForAtlas())
+        {
+            sJob.active = false;
             continue;
         }
         if (!inFrame)
@@ -8885,12 +9002,12 @@ static void UpdateView(float playerX, float playerZ, bool cut)
     if (missing != 0 && sFrame - lastMissingLog >= 120u)
     {
         lastMissingLog = sFrame;
-        CtrLog_Write(CTR_LOG_VIDEO, "VOXEL stream frame=%lu missing=%u pending=%u phase=%d age=%lu estimate=%.2fms starts=%u cancels=%u wasted=%.1fms mesh=%.2f/%.2f visit=%.2fms atlasSkip=%u drafts=%u",
+        CtrLog_Write(CTR_LOG_VIDEO, "VOXEL stream frame=%lu missing=%u pending=%u phase=%d age=%lu estimate=%.2fms starts=%u cancels=%u wasted=%.1fms mesh=%.2f/%.2f visit=%.2fms atlasSkip=%u drafts=%u held=%u",
                      (unsigned long)sFrame, missing, sRequestCount, sJob.active ? sJob.phase : -1,
                      (unsigned long)(sJob.active ? sFrame - sJob.firstFrame : 0),
                      sJob.active ? PhaseCost(sJob.phase) : 0.0f,
                      sJobStarts, sJobCancels, sCancelledBuildMs, sInFrameBuildMs, holeMs, visitMs,
-                     sAtlasExtensionsSkipped, sDrafts);
+                     sAtlasExtensionsSkipped, sDrafts, sJobsHeld);
     }
     sViewReady = true;
 }
@@ -10981,7 +11098,10 @@ bool CtrVoxel_Update(void)
     if (mapChanged)
     {
         for (unsigned a = 0; a < VOXEL_ATLAS_SLOTS; ++a)
+        {
             sAtlases[a].extendPending = false;
+            ++sAtlases[a].extendRounds; /* (and none is waited for) */
+        }
         cut = !HandleMapChange(mapGroup, mapNum, smoothX, smoothZ);
         /* A battle on a map the field never drew: the field's camera is the
          * one the cut just placed on the player. */
