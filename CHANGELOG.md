@@ -47,11 +47,14 @@
   Union Room chat, have the keyboard on the bottom screen with touch, drawn
   again only where a key, the cursor or the text changed. The classic menus
   setting no longer applies to it.
-- Bottom screen: Easy Chat (phrase, groups or alphabet, words), the Berry
-  Blender (a big blend button, the rpm, the progress and each player's hits)
-  and the Contests' choice of a move (four plates with hearts and COMBO marks,
-  CANCEL and USE) are worked by touch, the game's own texts and rules as they
-  are.
+- Berry Blender: a new touch interface. While the bowl turns on the top
+  screen, the bottom screen shows who is blending and how each one is doing
+  (their berry and their best, good and missed hits), the revolutions now and
+  the best so far, how far the Pokéblock has got, and a button as large as the
+  screen leaves that the game reads as A while it is touched.
+- Bottom screen: Easy Chat (phrase, groups or alphabet, words) and the
+  Contests' choice of a move (four plates with hearts and COMBO marks, CANCEL
+  and USE) are worked by touch, the game's own texts and rules as they are.
 - Battle Factory: a new interface throughout. The rental is chosen on the
   bottom screen (three of six, swaps, SUMMARY and RENT, the game's own
   questions) and the Pokémon's card, with its sprite doubled, ability, item,
