@@ -9181,7 +9181,7 @@ SPECS += [{"name": n, "interior": {"layout": lid, "ground": [g], "pieces": own_s
 # floor's own (`modelled`), not the harbor's found again.
 
 AQUA_TANKS = {"1F": ((2, 16), (24, 19), (2, 23), (24, 24)), "B2F": ((17, 7), (21, 8), (25, 8), (28, 8))}
-AQUA_FACE, AQUA_RAIL = 27, 15
+AQUA_FACE, AQUA_RAIL, AQUA_KERB = 27, 15, 5
 AQUA_FLOOR = ("acb494", "839473", "dedec5", "6a7b41", "8bb4ac", "a4cdbd", "9c8b94", "628b83", "739c8b")
 AQUA_SEE = AQUA_FLOOR + ("526ad5", "29418b", "39529c", "6a83d5", "acc5e6", "8ba4de")
 AQUA_MAPS = {
@@ -9288,6 +9288,8 @@ def aqua_hideout(floor):
     # cell in from its corner post
     x0, y0 = longs[0][0], longs[0][1]
     bars = (x0 + 16, y0 + 3, x0 + 32, y0 + 10)
+    # and its kerb, the rows under the bars
+    kerb = (x0 + 16, y0 + 11, x0 + 32, y0 + 16)
     out += [piece("edge_rail_%d_%d" % (a // 16, b // 16), [(a, b, c, d)], AQUA_RAIL, through=True,
                   leave=AQUA_SEE)
             for (a, b, c, d) in longs]
@@ -9300,13 +9302,18 @@ def aqua_hideout(floor):
     # the one south stands - its drawing alone would start and end it that
     # much north of them. Of the 8 px strip it is drawn in, only the middle
     # four columns are the rail (dark, white, grey, dark: the long one's top
-    # rail); the two either side are its base on the floor (the long one's
-    # kerb), left drawn there
+    # rail); the two either side are its base, the long one's kerb: a solid
+    # kerb under it, KERB px tall, joined to theirs as the rail is (the
+    # pieces claim front first, so the rail takes its four, the kerb the
+    # rest)
     for ch, dx in (("[", 0), ("]", 8)):
-        out += [piece("edge_rail_%s_%d_%d" % ("w" if ch == "[" else "e", a // 16, b // 16),
-                      [(a + dx + 2, b, a + dx + 6, d)], AQUA_RAIL, through=True, leave=AQUA_SEE,
-                      side=bars, flank=True, back=b, foot=d + AQUA_RAIL)
-                for (a, b, c, d) in run_rects(runs_of(at(ch)))]
+        for (a, b, c, d) in run_rects(runs_of(at(ch))):
+            name = "%s_%d_%d" % ("w" if ch == "[" else "e", a // 16, b // 16)
+            out += [piece("edge_rail_" + name, [(a + dx + 2, b, a + dx + 6, d)], AQUA_RAIL,
+                          through=True, leave=AQUA_SEE, side=bars, flank=True, back=b,
+                          foot=d + AQUA_RAIL),
+                    piece("edge_kerb_" + name, [(a + dx, b, a + dx + 8, d)], AQUA_KERB,
+                          leave=AQUA_SEE, side=kerb, back=b, foot=d + AQUA_RAIL)]
     # the tanks with pipes and a control panel along the walls, each floor's
     # own (named as blocks: drawn alike, found from one floor in the other
     # they would stand twice)
