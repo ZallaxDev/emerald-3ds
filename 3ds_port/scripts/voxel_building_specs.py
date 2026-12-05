@@ -9298,10 +9298,13 @@ def aqua_hideout(floor):
     # frame with them: it runs back to the front of the one north (`back`)
     # and stands a railing's height south of its drawn end (`foot`), where
     # the one south stands - its drawing alone would start and end it that
-    # much north of them
+    # much north of them. Of the 8 px strip it is drawn in, only the middle
+    # four columns are the rail (dark, white, grey, dark: the long one's top
+    # rail); the two either side are its base on the floor (the long one's
+    # kerb), left drawn there
     for ch, dx in (("[", 0), ("]", 8)):
         out += [piece("edge_rail_%s_%d_%d" % ("w" if ch == "[" else "e", a // 16, b // 16),
-                      [(a + dx, b, a + dx + 8, d)], AQUA_RAIL, through=True, leave=AQUA_SEE,
+                      [(a + dx + 2, b, a + dx + 6, d)], AQUA_RAIL, through=True, leave=AQUA_SEE,
                       side=bars, flank=True, back=b, foot=d + AQUA_RAIL)
                 for (a, b, c, d) in run_rects(runs_of(at(ch)))]
     # the tanks with pipes and a control panel along the walls, each floor's
