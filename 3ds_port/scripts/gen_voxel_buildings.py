@@ -2799,6 +2799,13 @@ def interior_specs(spec, prepared=None):
         if pc.get("when"):
             # its cell in its rectangle: it moves with each place it stands
             extra["when"] = (pc["when"][0] - x0, pc["when"][1] - y0, pc["when"][2])
+        if pc.get("stand"):
+            # its cells, in its rectangle, and its top: the deck table's rows
+            # wherever it stands (export)
+            extra["stand"] = ([(cx - x0, cy - y0) for cy in range(y0, y0 + h)
+                               for cx in range(x0, x0 + w)
+                               if _inside(pc["shape"], cx * 16 + 8, cy * 16 + 8)],
+                              int(pc["base"] + pc["height"]))
         if pc.get("anim"):
             extra["live_map"] = live_map
         if pc.get("found"):
@@ -4541,7 +4548,8 @@ def export(models, path, *, placement_cache=None):
       layout, metatile; u8 quarters, 0: a metatile of the tileset that
       layout draws it from, less those quarters - see ground_variants),
       decks x 8 (u16 layout; u8 x, y, top, bottom, elevation, 0: a bridge's
-      deck over that cell, where walkers stand - see voxel_bridge.decks),
+      deck over that cell, where walkers stand - see voxel_bridge.decks - or
+      the top of a room piece stood on, `stand`),
       conditions x 6 (u16 placement, metatile; u8 x, y: the placement
       stands only while that cell of its rectangle holds that metatile - a
       room piece's `when`), spans x 12 (u16 model; i8 ax, ay, bx, by; i16
@@ -4743,6 +4751,12 @@ def export(models, path, *, placement_cache=None):
     decks = sorted((index_of[lid], y, x, top, bottom, gate)
                    for (lid, x, y, top, bottom, gate) in voxel_bridge.deck_table() + voxel_fortree.deck_table()
                    + voxel_props.beam_decks())
+    # (a room piece that is stood on, `stand`: its top under its cells,
+    # wherever it was found)
+    for (lid, index, px, py, *_) in found:
+        cells, top = models[index].spec.get("stand") or ((), 0)
+        decks += [(lid, py + j, px + i, top, top, 0) for (i, j) in cells]
+    decks.sort()
     head = MAGIC + struct.pack("<HHHHHHIHHHH", len(pages), len(models), len(page_models),
                                len(placements), len(heights), len(masks), nverts,
                                len(variants), len(decks), len(conditions), len(spans))
