@@ -48,11 +48,16 @@
   again only where a key, the cursor or the text changed. The classic menus
   setting no longer applies to it.
 - Bottom screen: Easy Chat (phrase, groups or alphabet, words), the Berry
-  Blender (a big blend button, the rpm, the progress and each player's hits),
-  the Contests' choice of a move (four plates with hearts and COMBO marks,
-  CANCEL and USE) and the Battle Factory's rental (choose three of six, swap,
-  with SUMMARY and RENT) are worked by touch, the game's own texts and rules
-  as they are.
+  Blender (a big blend button, the rpm, the progress and each player's hits)
+  and the Contests' choice of a move (four plates with hearts and COMBO marks,
+  CANCEL and USE) are worked by touch, the game's own texts and rules as they
+  are.
+- Battle Factory: a new interface throughout. The rental is chosen on the
+  bottom screen (three of six, swaps, SUMMARY and RENT, the game's own
+  questions) and the Pokémon's card, with its sprite doubled, ability, item,
+  nature, moves and team, is on the top screen.
+- Contests: the scene is enlarged on the top screen. Still being worked on, so
+  it may show faults.
 - Live Pokémon and Bag browsing while walking: the bottom screen's party and
   bag can be browsed in the field, each on its own switch in OPTIONS > GENERAL
   (issue #202). By @mkrieger95 (pull requests #297, and #271, #272 below).
