@@ -147,6 +147,24 @@ bool VoxelWorld_MapIsConnected(void);
  * map by map (GetMapClosedEdges, field_camera.c; CTR_FIELD_EDGE_*). */
 unsigned VoxelWorld_ClosedEdges(void);
 void VoxelWorld_GetPlayerWorldCoords(float *worldX, float *worldZ);
+/*
+ * A map whose sides fade to one colour (VoxelWorld_EdgeFade, CtrVoxel_Draw):
+ * the haze closes in towards each side named, from `start` tiles inside the
+ * map's edge, until at `full` tiles inside it nothing but the colour is left,
+ * and past it the colour is all there is - the backdrop's too. So the end of
+ * the map is never seen. rgb is 0xBBGGRR; 0 takes the map's own border
+ * colour; either is scaled by `bright` (0.5: half as light, same hue). The
+ * colour is lit as the ground is by the hour.
+ */
+typedef struct
+{
+    unsigned sides;   /* CTR_FIELD_EDGE_* (3ds_field_view.h) */
+    float start, full; /* tiles inside the edge: the fade begins, it is whole */
+    uint32_t rgb;
+    float bright;      /* the colour x this: under 1 towards black, same hue */
+} VoxelEdgeFade;
+/* The current map's, false for none (indoors, in a battle's world: none). */
+bool VoxelWorld_EdgeFade(VoxelEdgeFade *fade);
 void VoxelWorld_GetLocation(int *mapGroup, int *mapNum);
 /* Small renderer-facing classification of the original field weather state. */
 typedef enum {

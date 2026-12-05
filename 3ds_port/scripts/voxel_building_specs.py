@@ -7799,6 +7799,43 @@ SPECS = [
         "step": 2,
     },
     {
+        # Fallarbor's olive rock, a cell across, on Route 113's ash, the
+        # town's dirt and the Fossil Maniac's tunnel: a dome like the boulder
+        "name": "fallarbor_rock",
+        "props": "fallarbor_rock",
+        "ground": [0x279],
+        "rise": 1.0,
+        "step": 2,
+    },
+    {
+        # its three pebbles, one behind and two before it
+        "name": "fallarbor_pebbles",
+        "props": "fallarbor_pebbles",
+        "ground": [0x218],
+        "rise": 1.0,
+        "step": 2,
+    },
+    {
+        # The cable car's poles and cable, Route 112's and Mt. Chimney's,
+        # wherever they are drawn (voxel_cable.py): the poles on their feet,
+        # the cable hung from one to the next, the rock going on under both
+        "name": "cable_car",
+        "cable_car": True,
+        "ground": [0x271],
+    },
+] + [
+    # The caves' loose rocks, a cell each (voxel_props: the floor drawn
+    # round them in the same tile cut away), each a dome off its drawing on
+    # the cave's floor, in every palette the caves draw them in
+    {"name": name, "props": name, "ground": [ground], "rise": 1.0, "step": 2}
+    for name, ground in (("cave_rocks_brown", 0x201), ("cave_rocks_grey", 0x31B),
+                         ("cave_rocks_orange", 0x2DD), ("cave_rocks_dark", 0x2F5),
+                         ("cave_pebbles_brown", 0x201), ("cave_stone_back_brown", 0x201),
+                         ("cave_stone_front_brown", 0x201), ("cave_stone_back_dark", 0x2F5),
+                         ("cave_stone_front_dark", 0x2F5), ("cave_boulder_grey", 0x201),
+                         ("cave_moss_mound", 0x201))
+] + [
+    {
         "name": "devon_corporation",
         "layout": "LAYOUT_RUSTBORO_CITY",
         "rect": (7, 7, 10, 9),

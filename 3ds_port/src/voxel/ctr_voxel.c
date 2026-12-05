@@ -55,6 +55,7 @@
 #include "voxel_relief.h"
 #include "voxel_lighting.h"
 #include "voxel_sign.h"
+#include "3ds_field_view.h"
 #include "../../compat/port_prof.h"
 
 #define VOXEL_SHADER_PATH "romfs:/shaders/voxel.shbin"
@@ -201,6 +202,8 @@ static int sUniProjection = -1, sUniModelView = -1, sUniOrigin = -1;
 static int sUniShadeTint = -1, sUniTintDiff = -1, sUniGrade = -1, sUniFog = -1;
 static int sUniDappleU = -1, sUniDappleV = -1;
 static int sUniShadowU = -1, sUniShadowV = -1, sUniShadowW = -1, sUniShadowSel = -1;
+/* The map's edge (voxel.v.pica, EdgeFadePlace): -1 leaves it off. */
+static int sUniEdge = -1, sUniEdgeMul = -1, sUniEdgeAdd = -1;
 /* The tree crowns' brightness against the rest of the art, applied once as
  * the tree texture loads (BrightenCrowns). */
 #define VOXEL_TREE_BRIGHTNESS 1.12f
@@ -3058,7 +3061,10 @@ static void LoadPlainProgram(void)
      || shaderInstanceGetUniformLocation(vs, "grade") != sUniGrade
      || shaderInstanceGetUniformLocation(vs, "fog") != sUniFog
      || shaderInstanceGetUniformLocation(vs, "dappleU") != sUniDappleU
-     || shaderInstanceGetUniformLocation(vs, "dappleV") != sUniDappleV)
+     || shaderInstanceGetUniformLocation(vs, "dappleV") != sUniDappleV
+     || shaderInstanceGetUniformLocation(vs, "edge") != sUniEdge
+     || shaderInstanceGetUniformLocation(vs, "edgeMul") != sUniEdgeMul
+     || shaderInstanceGetUniformLocation(vs, "edgeAdd") != sUniEdgeAdd)
     {
         CtrLog_Write(CTR_LOG_ERROR, "VOXEL: the plain program's uniforms do not match, the full one is used");
         shaderProgramFree(&sPlainProgram);
@@ -3125,6 +3131,9 @@ bool CtrVoxel_Init(void)
     sUniShadowV = shaderInstanceGetUniformLocation(sProgram.vertexShader, "shadowV");
     sUniShadowW = shaderInstanceGetUniformLocation(sProgram.vertexShader, "shadowW");
     sUniShadowSel = shaderInstanceGetUniformLocation(sProgram.vertexShader, "shadowSel");
+    sUniEdge = shaderInstanceGetUniformLocation(sProgram.vertexShader, "edge");
+    sUniEdgeMul = shaderInstanceGetUniformLocation(sProgram.vertexShader, "edgeMul");
+    sUniEdgeAdd = shaderInstanceGetUniformLocation(sProgram.vertexShader, "edgeAdd");
     if (sUniProjection < 0 || sUniModelView < 0 || sUniOrigin < 0 || sUniShadeTint < 0
      || sUniTintDiff < 0 || sUniGrade < 0 || sUniFog < 0
      || sUniDappleU < 0 || sUniDappleV < 0
@@ -6010,6 +6019,9 @@ static int sFillOriginX, sFillOriginZ;
 /* The current map's own colour: its border block's, 0 while unknown. The
  * fill of a square whose map has no atlas yet, and the wide view's backdrop. */
 static uint32_t sMapFill;
+/* The map's edge colour as the last Draw cleared past its ground, 0 for a
+ * Draw without it (EdgeFadePlace, CtrVoxel_WideBackdrop). */
+static uint32_t sEdgeBackdrop;
 
 /* How far a square's centre stands from the camera's target, in tiles, the
  * larger of the two axes: the wide view's rings. */
@@ -8709,10 +8721,16 @@ static void UpdateView(float playerX, float playerZ, bool cut)
     sWideView = !warmup && !CtrVoxel_InBattle() && CameraHigh();
     sWideHolesLeft = 0;
     sFillCount = 0;
-    if (sWideView)
-        UpdateMapFill(VoxelWorld_Instance(0));
-    else
-        sMapFill = 0;
+    /* (and on a map that fades at its sides, whose colour it may be:
+     * EdgeFadeColour) */
+    {
+        VoxelEdgeFade edge;
+
+        if (sWideView || VoxelWorld_EdgeFade(&edge))
+            UpdateMapFill(VoxelWorld_Instance(0));
+        else
+            sMapFill = 0;
+    }
     VoxelWorld_SetMaterialView(sViewRect, VOXEL_MATERIAL_MARGIN);
     /* The atlas: what was composed after the last FrameEnd is uploaded now;
      * composing inside the frame is for the warm-up alone. No chunk of its
@@ -11218,6 +11236,13 @@ bool CtrVoxel_IsWarmingUp(void)
 
 bool CtrVoxel_WideBackdrop(uint32_t *rgba)
 {
+    /* A map fading at its sides: past its last ground, the colour it fades
+     * to (EdgeFadePlace), lit and faded as the haze is. */
+    if (sReady && sEdgeBackdrop != 0)
+    {
+        *rgba = sEdgeBackdrop;
+        return true;
+    }
     if (!sReady || !sWideView || sMapFill == 0)
         return false;
     *rgba = sMapFill;
@@ -11914,6 +11939,8 @@ typedef struct
                                   * 1 = a clear day's, 0 = none (GlitterHour, DrawGlitter) */
     float fireflies;             /* the night's fireflies, at their brightest: set by
                                   * LightFor from the weather's motes and the hour */
+    float edge;                  /* the most the map's edge haze takes (EdgeFadePlace):
+                                  * 1 on a map that fades at its sides outdoors, else 0 */
 } VoxelLight;
 
 #if CTR_VOXEL_LIGHTING
@@ -11937,6 +11964,7 @@ static VoxelLight LightMix(const VoxelLight *a, const VoxelLight *b, float t)
     out.hazeRamp += (b->hazeRamp - a->hazeRamp) * t;
     out.glitter += (b->glitter - a->glitter) * t;
     out.fireflies += (b->fireflies - a->fireflies) * t;
+    out.edge += (b->edge - a->edge) * t;
     return out;
 }
 
@@ -12118,6 +12146,8 @@ static VoxelLight BaseLightFor(bool indoor)
                          * is set here, one knob each (see GlitterHour for the hour's) */
                         1.00f,
                         /* no fireflies but at night (LightFor) */
+                        0.0f,
+                        /* no edge haze but where the map has one (EdgeFadeLight) */
                         0.0f};
 
 #if CTR_VOXEL_LIGHTING
@@ -12279,6 +12309,139 @@ static float GlitterHour(const CtrDayNightLight *cycle, bool *moon)
     return (night - sun) * VOXEL_GLITTER_MOON;
 }
 
+/*
+ * ── The map's edge ──────────────────────────────────────────────────────────
+ * A map with nothing worth seeing past its sides (VoxelWorld_EdgeFade) fades
+ * into one colour towards them, from a few tiles inside its edge, so that the
+ * world's end - the last chunks, the backdrop - is never seen as a cut. It is
+ * the distance haze's own mix (voxel.v.pica): on such a map the haze takes the
+ * edge's colour, and each vertex takes the more of the two hazes. The colour
+ * is lit as the ground is: the hour's sun and shade, averaged, and at night
+ * the moon's haze, which the distance fades to then anyway. The backdrop is
+ * cleared to it too (CtrVoxel_WideBackdrop), so past the last ground there is
+ * the same colour. Off in a battle's world, indoors and under the ground, and
+ * it goes with the swoop to the 2D field and under the high camera (the Fly's),
+ * whose view is wider than the map.
+ */
+static VoxelEdgeFade sEdgeFade;
+static bool sEdgeFadeOn;      /* this frame's light has it (EdgeFadeLight) */
+static float sEdgeFadeAmount; /* this Draw's share of it, 0-1 (EdgeFadePlace) */
+static float sEdgeMul[4], sEdgeAdd[4];
+static C3D_FVec sEdgeRows[2];
+
+/* The edge's colour, or the map's own, its border block's (sMapFill), as
+ * 0-1, scaled by its brightness. */
+static bool EdgeFadeColour(float rgb[3])
+{
+    uint32_t colour = sEdgeFade.rgb != 0 ? sEdgeFade.rgb : sMapFill & 0xFFFFFFu;
+
+    if (colour == 0)
+        return false;
+    for (unsigned c = 0; c < 3; ++c)
+        rgb[c] = Clamp((float)((colour >> (c * 8u)) & 255u) / 255.0f * sEdgeFade.bright, 0.0f, 1.0f);
+    return true;
+}
+
+static void EdgeFadeLight(VoxelLight *light, const CtrDayNightBlend *moon)
+{
+    float rgb[3];
+
+    sEdgeFadeOn = sUniEdge >= 0 && sUniEdgeMul >= 0 && sUniEdgeAdd >= 0
+               && VoxelWorld_EdgeFade(&sEdgeFade) && EdgeFadeColour(rgb);
+#if CTR_VOXEL_LIGHTING
+    if (VoxelWorld_Underground())
+        sEdgeFadeOn = false;
+#endif
+    light->edge = 0.0f;
+    if (!sEdgeFadeOn)
+        return;
+    for (unsigned c = 0; c < 3; ++c)
+    {
+        float lit = 0.5f * (light->sun[c] + light->shade[c]);
+
+        light->hazeRgb[c] = Clamp(rgb[c] * lit + moon->rgb[c] * moon->amount, 0.0f, 1.0f);
+    }
+    light->edge = 1.0f;
+}
+
+/*
+ * This Draw's sides, from the current map's edges and the Draw's model-view
+ * (sDrawModelView, the anchor's): its inverse's rows take a view-space
+ * position back to the world's, from the anchor, and each side's line rises
+ * from 0 at `start` tiles in to 1 at `full`. A side not named stays below 0.
+ * North and south go by the map's row a point is drawn at, not its world z:
+ * a point y tiles up stands (1 - lean) y further south (VoxelBuilder_StretchZ,
+ * the relief's own lean), so a summit past the north edge, ten levels up,
+ * reached back over the fade's start in z and left lines of half-hazed wall
+ * across the colour. Row = z - (1 - lean) y.
+ */
+static void EdgeFadePlace(void)
+{
+    const VoxelMapInstance *map = VoxelWorld_Instance(0);
+    float lo[2], hi[2], span, rise;
+    C3D_Mtx inverse;
+
+    sEdgeFadeAmount = 0.0f;
+    if (!sEdgeFadeOn || map == NULL || sBattle.on || CameraHigh())
+        return;
+    sEdgeFadeAmount = 1.0f - CtrVoxel_SwoopNeutral();
+    if (sEdgeFadeAmount <= 0.0f)
+        return;
+    Mtx_Copy(&inverse, &sDrawModelView);
+    if (fabsf(Mtx_Inverse(&inverse)) < 1e-12f)
+    {
+        sEdgeFadeAmount = 0.0f;
+        return;
+    }
+    sEdgeRows[0] = inverse.r[0];
+    rise = 1.0f - VoxelRelief_Lean();
+    sEdgeRows[1].x = inverse.r[2].x - rise * inverse.r[1].x;
+    sEdgeRows[1].y = inverse.r[2].y - rise * inverse.r[1].y;
+    sEdgeRows[1].z = inverse.r[2].z - rise * inverse.r[1].z;
+    sEdgeRows[1].w = inverse.r[2].w - rise * inverse.r[1].w;
+    lo[0] = (float)(map->originX - sDrawAnchorX);
+    hi[0] = lo[0] + (float)map->width;
+    lo[1] = (float)(map->originY - sDrawAnchorZ);
+    hi[1] = lo[1] + (float)map->height;
+    span = sEdgeFade.start - sEdgeFade.full;
+    if (span < 0.25f)
+        span = 0.25f;
+    for (unsigned axis = 0; axis < 2; ++axis)
+    {
+        unsigned low = axis ? CTR_FIELD_EDGE_NORTH : CTR_FIELD_EDGE_WEST;
+        unsigned high = axis ? CTR_FIELD_EDGE_SOUTH : CTR_FIELD_EDGE_EAST;
+        /* west / north: (lo + start - p) / span; east / south: (p - hi + start) / span */
+        float *mul = &sEdgeMul[axis * 2], *add = &sEdgeAdd[axis * 2];
+
+        mul[0] = mul[1] = 0.0f;
+        add[0] = add[1] = -1.0f;
+        if (sEdgeFade.sides & low)
+        {
+            mul[0] = -1.0f / span;
+            add[0] = (lo[axis] + sEdgeFade.start) / span;
+        }
+        if (sEdgeFade.sides & high)
+        {
+            mul[1] = 1.0f / span;
+            add[1] = (sEdgeFade.start - hi[axis]) / span;
+        }
+    }
+}
+
+/* fog.w and the edge's uniforms for a grade (SetGrade). */
+static float EdgeFadeUniforms(const VoxelLight *light)
+{
+    float most = light->edge * sEdgeFadeAmount;
+
+    if (most <= 0.0f)
+        return 0.0f;
+    C3D_FVUnifSet(GPU_VERTEX_SHADER, sUniEdge, sEdgeRows[0].x, sEdgeRows[0].y, sEdgeRows[0].z, sEdgeRows[0].w);
+    C3D_FVUnifSet(GPU_VERTEX_SHADER, sUniEdge + 1, sEdgeRows[1].x, sEdgeRows[1].y, sEdgeRows[1].z, sEdgeRows[1].w);
+    C3D_FVUnifSet(GPU_VERTEX_SHADER, sUniEdgeMul, sEdgeMul[0], sEdgeMul[1], sEdgeMul[2], sEdgeMul[3]);
+    C3D_FVUnifSet(GPU_VERTEX_SHADER, sUniEdgeAdd, sEdgeAdd[0], sEdgeAdd[1], sEdgeAdd[2], sEdgeAdd[3]);
+    return most;
+}
+
 static float sMoonlight;
 static uint32_t sMoonlightColour;
 
@@ -12348,6 +12511,7 @@ static VoxelLight LightFor(bool indoor)
             light.motes *= cycle->daylight;
         light.dappleLow = 1.0f +(light.dappleLow - 1.0f) * cycle->daylight;
         light.dappleHigh = 1.0f + (light.dappleHigh - 1.0f) * cycle->daylight;
+        EdgeFadeLight(&light, &moon);
         sOutdoorLight = light;
         sOutdoorLit = true;
     }
@@ -12419,7 +12583,8 @@ static void SetGrade(const VoxelLight *light)
     C3D_FVUnifSet(GPU_VERTEX_SHADER, sUniGrade, 1.0f / (1.0f - VOXEL_GRADE_SHADE_LOW),
                   -VOXEL_GRADE_SHADE_LOW / (1.0f - VOXEL_GRADE_SHADE_LOW), 0.0f, 0.0f);
     /* haze = (-viewZ - start) * scale = viewZ * -scale - start * scale */
-    C3D_FVUnifSet(GPU_VERTEX_SHADER, sUniFog, -fogScale, -fogStart * fogScale, light->haze, 0.0f);
+    C3D_FVUnifSet(GPU_VERTEX_SHADER, sUniFog, -fogScale, -fogStart * fogScale, light->haze,
+                  EdgeFadeUniforms(light));
 }
 
 /*
@@ -14686,10 +14851,31 @@ static void FadeTexEnv(const VoxelFade *fade, int stage)
     C3D_TexEnvColor(env, FadeColour(fade->amount, fade->rgb));
 }
 
+/*
+ * With the shadow map the world's alpha carries its shadow, which the blur
+ * pass takes off the picture after the world is drawn (ShadowTexEnv): over
+ * the haze too, so what the map's edge had faded to one colour still showed
+ * its walls' and its terraces' shadows through it. On a map with the edge
+ * haze, the haze takes the shadow away as it takes the colour:
+ *   alpha = a x (2 - (1 - haze)), clamped at 1
+ * an opaque texel's shadow (a from a half up) going as the haze comes and a
+ * clear texel (0) left for the alpha test to drop.
+ */
+static void HazeTakesShadow(int stage)
+{
+    C3D_TexEnv *env = C3D_GetTexEnv(stage);
+
+    C3D_TexEnvSrc(env, C3D_Alpha, GPU_PREVIOUS, GPU_PRIMARY_COLOR, GPU_PREVIOUS);
+    C3D_TexEnvOpAlpha(env, GPU_TEVOP_A_SRC_ALPHA, GPU_TEVOP_A_ONE_MINUS_SRC_ALPHA, GPU_TEVOP_A_SRC_ALPHA);
+    C3D_TexEnvFunc(env, C3D_Alpha, GPU_MULTIPLY_ADD);
+}
+
 /* Environments 3 and 4 for what is drawn next: the world's or a sprite's. */
 static void FadeFor(bool sprites)
 {
     HazeTexEnv(sprites ? SpriteHaze() : FadeColour(1.0f, sHazeRgb), 3);
+    if (!sprites && sShadowOn && sEdgeBackdrop != 0)
+        HazeTakesShadow(3);
     FadeTexEnv(sprites ? &sSpriteFade : &sWorldFade, 4);
 }
 
@@ -16683,6 +16869,9 @@ void CtrVoxel_Draw(C3D_RenderTarget *target, int eye)
     const VoxelMapInstance *current = VoxelWorld_Instance(0);
     bool indoor = current != NULL && current->indoor;
     VoxelLight light = LightFor(indoor), unlit = LightFor(true);
+    /* The sprites' cast shadows: ungraded, but gone into the map's edge haze
+     * as what they fall on is (EdgeFadePlace, HazeTakesShadow). */
+    VoxelLight castGrade = unlit;
     /* The swoop: the light towards neutral with the camera (VOXEL_SWOOP_NEUTRAL_START). */
     float neutral = CtrVoxel_SwoopNeutral();
     bool dapples;
@@ -16874,6 +17063,8 @@ void CtrVoxel_Draw(C3D_RenderTarget *target, int eye)
                        : (u32)CTR_GAME_WIDTH + VOXEL_SCISSOR_MARGIN, (u32)VOXEL_SURFACE_H);
     Mtx_Copy(&sDrawModelView, &view);
     Mtx_Translate(&sDrawModelView, (float)sDrawAnchorX, 0.0f, (float)sDrawAnchorZ, true);
+    EdgeFadePlace();
+    castGrade.edge = light.edge;
     sShadowOn = shadowMap && sShadowReady;
     sShadowColour = ShadowColour(&light);
     if (sShadowOn)
@@ -16905,6 +17096,15 @@ void CtrVoxel_Draw(C3D_RenderTarget *target, int eye)
     /* texture0 x graded colour (dappled), then the distance haze, then the fade. */
     PrepareFades();
     memcpy(sHazeRgb, light.hazeRgb, sizeof(sHazeRgb));
+    sEdgeBackdrop = 0;
+    if (light.edge * sEdgeFadeAmount > 0.0f)
+    {
+        float rgb[3];
+
+        for (int c = 0; c < 3; ++c)
+            rgb[c] = sHazeRgb[c] + (sWorldFade.rgb[c] - sHazeRgb[c]) * sWorldFade.amount;
+        sEdgeBackdrop = FadeColour(1.0f, rgb);
+    }
     TerrainTexEnv(dapples ? &light : NULL);
     FadeFor(false);
     C3D_TexEnvInit(C3D_GetTexEnv(5));
@@ -17086,7 +17286,7 @@ void CtrVoxel_Draw(C3D_RenderTarget *target, int eye)
         {
             C3D_TexEnv *castEnv;
 
-            SetGrade(&unlit);
+            SetGrade(&castGrade);
             SetModelView(sDynamicX, sDynamicZ);
             BindVertices(sDynamic);
             C3D_TexBind(0, &sSpriteAtlas);
@@ -17239,7 +17439,7 @@ void CtrVoxel_Draw(C3D_RenderTarget *target, int eye)
      */
     if (sShadowVertices != 0 && sSwoopShadows && !castMerged)
     {
-        SetGrade(&unlit);
+        SetGrade(&castGrade);
         C3D_TexBind(0, &sSpriteAtlas);
         C3D_AlphaTest(true, GPU_GREATER, 0);
         C3D_DepthTest(true, GPU_GREATER, GPU_WRITE_COLOR);

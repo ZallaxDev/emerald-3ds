@@ -26,6 +26,7 @@
 #include "constants/maps.h"
 #include "constants/metatile_behaviors.h"
 #include "port_platform.h"
+#include "3ds_field_view.h"
 
 #include "voxel_world.h"
 #include "voxel_who.h"
@@ -1197,6 +1198,37 @@ bool VoxelWorld_MapIsConnected(void)
 unsigned VoxelWorld_ClosedEdges(void)
 {
     return GetMapClosedEdges();
+}
+
+/*
+ * The maps that fade at their sides (VoxelEdgeFade): those with nothing past
+ * them worth showing, where the world would otherwise end in a cut. Mt
+ * Chimney's summit: its own rock's colour, darkened towards black, as though
+ * the mountain fell away too far below to see.
+ */
+static const struct
+{
+    u16 map;
+    VoxelEdgeFade fade;
+} sEdgeFadeMaps[] = {
+    { MAP_MT_CHIMNEY, { CTR_FIELD_EDGE_WEST | CTR_FIELD_EDGE_EAST | CTR_FIELD_EDGE_NORTH | CTR_FIELD_EDGE_SOUTH,
+                        5.0f, 1.0f, 0x000000, 0.45f } },
+};
+
+bool VoxelWorld_EdgeFade(VoxelEdgeFade *fade)
+{
+    u16 map;
+
+    if (gSaveBlock1Ptr == NULL || gMapHeader.mapLayout == NULL)
+        return false;
+    map = (gSaveBlock1Ptr->location.mapGroup << 8) | gSaveBlock1Ptr->location.mapNum;
+    for (unsigned i = 0; i < ARRAY_COUNT(sEdgeFadeMaps); ++i)
+        if (sEdgeFadeMaps[i].map == map)
+        {
+            *fade = sEdgeFadeMaps[i].fade;
+            return true;
+        }
+    return false;
 }
 
 /*

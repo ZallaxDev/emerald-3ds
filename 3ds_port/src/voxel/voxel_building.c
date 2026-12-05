@@ -4,8 +4,8 @@
  *
  * Layout (little endian):
  *   "VXB9", u16 pages, models, pageModels, placements, heightBytes, masks,
- *   u32 vertices, u16 variants, u16 decks, u16 conditions, u16 0 ("VXB8":
- *   no conditions, and neither field)
+ *   u32 vertices, u16 variants, u16 decks, u16 conditions, u16 spans
+ *   ("VXB8": no conditions, and neither field)
  *   pages       x 8:  u16 w, h; u32 file offset of its RGBA5551 texels (h
  *                     the rows it holds, whole tiles of 8: see TakePage;
  *                     h's bit 15: w*h L8 window-glass mask bytes follow
@@ -32,6 +32,12 @@
  *                     stands only while the cell (x, y) of its rectangle
  *                     holds that metatile: a beam a script switches on and
  *                     off (setmetatile), a switch it presses
+ *   spans x 12:       u16 model; i8 ax, ay, bx, by; i16 x0, x1; u16 0 - a
+ *                     model hung between two cells (a cable car's cable
+ *                     from one pole to the next): it stands on the cell
+ *                     (ax, ay) of its rectangle at its x0 (pixels), on
+ *                     (bx, by) at x1, and between them on both, by how far
+ *                     along it is (EmitSome)
  *   padding to 4, vertices x 24: float x, y, z, u, v, shade (tiles, relative
  *                     to the top-left cell; u, v in pixels of the model's own
  *                     drawing, or of its page for a placement's ground patches)
@@ -84,6 +90,11 @@ typedef struct
     uint32_t firstVertex, vertexCount, heights;
     bool isStatic;
     float top;      /* its tallest cell, tiles */
+    /* Hung between two cells of its rectangle (a spans record): the lift
+     * of (ax, ay) at x = x0 and of (bx, by) at x = x1, tiles. */
+    bool span;
+    int8_t ax, ay, bx, by;
+    float x0, x1;
 } BuildingModel;
 
 typedef struct
@@ -337,6 +348,7 @@ static bool TakeModel(unsigned i, const uint8_t *r)
     m->isStatic = (U32(r + 8) & 0x80000000u) != 0;
     m->heights = U32(r + 12);
     m->top = 0.0f;
+    m->span = false;
     /* Subtractive bounds: a sum of two u32s from the file can wrap. */
     return m->vertexCount <= sVertexCount && m->firstVertex <= sVertexCount - m->vertexCount
         && (unsigned)m->w * m->h <= sHeightBytes && m->heights <= sHeightBytes - (unsigned)m->w * m->h;
@@ -661,7 +673,7 @@ static bool ReadVertices(FILE *file)
 bool VoxelBuildings_Init(void)
 {
     uint8_t header[28], row[16];
-    unsigned conditions = 0;
+    unsigned conditions = 0, spans = 0;
     bool conditioned;
     long offset;
     FILE *file;
@@ -685,6 +697,7 @@ bool VoxelBuildings_Init(void)
         if (fread(header + 24, 1, 4, file) != 4)
             goto done;
         conditions = U16(header + 24);
+        spans = U16(header + 26);
     }
     sPageCount = U16(header + 4);
     sModelCount = U16(header + 6);
@@ -739,6 +752,23 @@ bool VoxelBuildings_Init(void)
         p->when = (uint16_t)U16(row + 2);
         p->whenX = row[4];
         p->whenY = row[5];
+    }
+    for (unsigned i = 0; i < spans; ++i)
+    {
+        BuildingModel *m;
+
+        if (fread(row, 1, 12, file) != 12 || U16(row) >= sModelCount)
+            goto done;
+        m = &sModels[U16(row)];
+        m->ax = (int8_t)row[2];
+        m->ay = (int8_t)row[3];
+        m->bx = (int8_t)row[4];
+        m->by = (int8_t)row[5];
+        m->x0 = (int16_t)U16(row + 6) / 16.0f;
+        m->x1 = (int16_t)U16(row + 8) / 16.0f;
+        /* drawn whole in every chunk it reaches: never a static mesh */
+        m->span = m->x1 != m->x0;
+        m->isStatic = m->isStatic && !m->span;
     }
     for (unsigned i = 0; i < sHeightBytes; ++i)
         if (sFootprints[i] != 0xFFFF && sFootprints[i] >= sMaskCount)
@@ -1765,6 +1795,7 @@ bool VoxelBuildings_EmitSome(VoxelBuilder *builder, const VoxelMapInstance *inst
         float wx = (float)(inst->originX + p[i].x);
         float wz = (float)(inst->originY + p[i].y);
         float su = 1.0f / page->w, sv = 1.0f / page->texHeight;
+        float spanLift, spanShift;
         /* The model, then this placement's own ground patches: the model's
          * uv are pixels of its drawing, placed on the page at (ox, oy). */
         const uint32_t first[2] = { m->firstVertex, p[i].extraFirst };
@@ -1781,6 +1812,23 @@ bool VoxelBuildings_EmitSome(VoxelBuilder *builder, const VoxelMapInstance *inst
                                              inst->originY + p[i].y + m->h - 1);
         builder->shift = VoxelRelief_CellShift(inst, inst->originX + p[i].x,
                                              inst->originY + p[i].y + m->h - 1);
+        /* Hung between two cells (a cable from pole to pole): it stands on
+         * the first at its x0, on the second at its x1, and between them
+         * on both by how far along it is - the lift, the depth and the lean
+         * of the ground each end stands on (StretchZ leans by the lift). */
+        if (m->span)
+        {
+            int ax = inst->originX + p[i].x + m->ax, ay = inst->originY + p[i].y + m->ay;
+            int bx = inst->originX + p[i].x + m->bx, by = inst->originY + p[i].y + m->by;
+
+            builder->lift = VoxelRelief_CellLift(inst, ax, ay);
+            builder->shift = VoxelRelief_CellShift(inst, ax, ay);
+            spanLift = VoxelRelief_CellLift(inst, bx, by) - builder->lift;
+            spanShift = VoxelRelief_CellShift(inst, bx, by) - builder->shift
+                      - VoxelRelief_Lean() * spanLift;
+        }
+        else
+            spanLift = spanShift = 0.0f;
         /* A static model is drawn from its own mesh: the chunk only notes
          * where (in its own frame, as VoxelBuilder_Tri would have put it). */
         /* (not one on a map's eased rows: only its vertices are drawn
@@ -1835,6 +1883,14 @@ bool VoxelBuildings_EmitSome(VoxelBuilder *builder, const VoxelMapInstance *inst
                 for (unsigned j = 0; j < step; ++j)
                 {
                     VertexAt(first[r] + k + j, &t[j]);
+                    if (r == 0 && m->span)
+                    {
+                        float f = (t[j].x - m->x0) / (m->x1 - m->x0);
+
+                        f = f < 0.0f ? 0.0f : f > 1.0f ? 1.0f : f;
+                        t[j].y += spanLift * f;
+                        t[j].z += spanShift * f;
+                    }
                     t[j].x += wx;
                     t[j].z += wz;
                     t[j].u = (ox[r] + t[j].u) * su;
