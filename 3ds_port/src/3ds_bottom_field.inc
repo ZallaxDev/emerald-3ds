@@ -1249,7 +1249,8 @@ static void DrawSave(const ViewState *s)
         }
     }
     if (s->saveStep == SAVE_DONE)
-        SaveButton(AREA_X + askW + 3, 2 * SAVE_BUTTON_W + 3, askY, askH, Ascii("OK"), sEmerald, TRUE, HIT_OK, s);
+        SaveButton(AREA_X + askW + 3, 2 * SAVE_BUTTON_W + 3, askY, askH,
+                   Ascii(CTR_TEXT("OK", "ACEPTAR", "OK", "OK", "OK", "OK", "けってい")), sEmerald, TRUE, HIT_OK, s);
     else
     {
         SaveButton(AREA_X + askW + 3, SAVE_BUTTON_W, askY, askH, gText_Yes, sEmerald, s->canSave, HIT_YES, s);
