@@ -2781,7 +2781,7 @@ def piece(name, shape, height, base=0, fill=None, leave=(), side=None, solid=Non
           back=None, card=False, top=None, foot=None, walls=(), cells=(), against=None,
           claim=(), through=False, round=None, legs=None, run=(), plan=None, skip=(),
           when=None, at=(), tiles=None, anim=None, ribbon=None, found=False, flat=False,
-          variants=False, posts=None, squash=None, turn=None):
+          variants=False, posts=None, squash=None, turn=None, flank=False):
     """`back`: the Z its top runs back to, where the cartridge's collision
     says it ends (or the wall it stands against); `against`: that wall's Z,
     where a top drawn deeper than the room in front of it stops, flat, the
@@ -2837,7 +2837,10 @@ def piece(name, shape, height, base=0, fill=None, leave=(), side=None, solid=Non
     `squash`: with "lathe", its plan that deep for its width (0.7 if not
     given; 1.0 round); `turn`: with "lathe", (sides, bands) - its polygon's
     sides and the rings up it, (16, 4) if not given, fewer for a plain
-    drum (the console's chunks hold so many triangles)."""
+    drum (the console's chunks hold so many triangles); `flank`: a railing
+    running down a column, drawn as its top line alone: its sides are one
+    plane of bars down its middle, its `side` tile (vb.Relief flank_tile,
+    as a town's railings), not its drawn edge carried along them."""
     return {"name": name, "shape": shape, "height": height, "base": base,
             "fill": fill, "leave": leave, "side": side, "solid": solid,
             "back": back, "card": card, "top": top, "foot": foot, "walls": walls,
@@ -2845,7 +2848,7 @@ def piece(name, shape, height, base=0, fill=None, leave=(), side=None, solid=Non
             "round": round, "legs": legs, "run": run, "plan": plan, "skip": skip,
             "when": when, "at": at, "tiles": tiles, "anim": anim, "ribbon": ribbon,
             "found": found, "flat": flat, "variants": variants, "posts": posts,
-            "squash": squash, "turn": turn}
+            "squash": squash, "turn": turn, "flank": flank}
 
 
 def own_shell(pieces):
@@ -9170,13 +9173,12 @@ SPECS += [{"name": n, "interior": {"layout": lid, "ground": [g], "pieces": own_s
 # lower than its cell, as rect_pieces stands it, or it would be all front.
 #
 # The railings stand 15 px, the harbor's and the shipyard's height (theirs
-# share its tiles, and their side railings stand here where two cells long
-# or more): the top rail's dark line is their top, the light line under it,
-# the bars and the kerb at their foot their front. A side railing's `side`
-# is the bars of a cell in the middle of the floor's first long railing (as
-# HARBOR_BARS), not its corner post; its long faces themselves, as the
-# harbor's, are still its drawn edge carried along them (Relief: a front
-# with gaps is not solid, its flanks projected).
+# share its tiles): the top rail's dark line is their top, the light line
+# under it, the bars and the kerb at their foot their front. A side railing
+# is drawn as its top line alone: it is one plane of bars down its middle
+# (`flank`), the bars of a cell in the middle of the floor's first long
+# railing (as HARBOR_BARS), not its corner post. All of them are the
+# floor's own (`modelled`), not the harbor's found again.
 
 AQUA_TANKS = {"1F": ((2, 16), (24, 19), (2, 23), (24, 24)), "B2F": ((17, 7), (21, 8), (25, 8), (28, 8))}
 AQUA_FACE, AQUA_RAIL = 27, 15
@@ -9289,14 +9291,14 @@ def aqua_hideout(floor):
     out += [piece("edge_rail_%d_%d" % (a // 16, b // 16), [(a, b, c, d)], AQUA_RAIL, through=True,
                   leave=AQUA_SEE)
             for (a, b, c, d) in longs]
-    # a west side railing two cells long or more is the harbor's or the
-    # shipyard's, found again (theirs share its tiles): those single cells
-    # long are the floor's own, and the east ones (mirrored) all are
+    # the side railings, west and east (mirrored), all the floor's own (the
+    # room's `modelled`): the harbor's and the shipyard's, which share their
+    # tiles, would bring their own room's floor under them
     for ch, dx in (("[", 0), ("]", 8)):
         out += [piece("edge_rail_%s_%d_%d" % ("w" if ch == "[" else "e", a // 16, b // 16),
                       [(a + dx, b, a + dx + 8, d)], AQUA_RAIL, through=True, leave=AQUA_SEE,
-                      side=bars)
-                for (a, b, c, d) in run_rects(runs_of(at(ch))) if ch == "]" or d - b == 16]
+                      side=bars, flank=True)
+                for (a, b, c, d) in run_rects(runs_of(at(ch)))]
     # the tanks with pipes and a control panel along the walls, each floor's
     # own (named as blocks: drawn alike, found from one floor in the other
     # they would stand twice)
@@ -9306,9 +9308,17 @@ def aqua_hideout(floor):
     return out
 
 
+def aqua_side_rails(floor):
+    """The side railings' cells, in the room's pixels: the room's `modelled`."""
+    rows = AQUA_MAPS[floor].strip("\n").split("\n")
+    return [rect for ch in "[]"
+            for rect in run_rects(runs_of([(x, y) for y, r in enumerate(rows)
+                                           for x, c in enumerate(r) if c == ch]))]
+
+
 SPECS += [{"name": "aqua_hideout_%s" % f.lower(),
            "interior": {"layout": "LAYOUT_AQUA_HIDEOUT_%s" % f, "ground": [0x228],
-                        "pieces": own_shell(aqua_hideout(f))}}
+                        "pieces": own_shell(aqua_hideout(f)), "modelled": aqua_side_rails(f)}}
           for f in ("1F", "B1F", "B2F")]
 
 

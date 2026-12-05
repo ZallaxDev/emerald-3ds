@@ -885,18 +885,24 @@ def register_piece(piece_spec, layout, art, hidden=(), loose=False, own=None):
                     "loose": loose and (len(pixels) >= LOOSE_PIXELS or piece_spec.get("found"))})
 
 
-def place_reused(layout, ground, pit=()):
+def place_reused(layout, ground, pit=(), modelled=()):
     """Stand the known furniture in `layout`; returns the pixels it draws and
     the cells it covers. `ground` None: a room nobody modelled, whose every
     other pixel the placements lay flat as ground patches. `pit`: the room's
     rectangles (x0, y0, x1, y1) that draw the floor below it (a balcony's
     well): what the room below has there is not stood at this floor's level,
-    it stays drawn."""
+    it stays drawn. `modelled`: rectangles the room's own pieces model, though
+    another room's are drawn alike there (a railing on another floor): what
+    that room has would bring its own floor with it."""
     pixels, cells = set(), set()
     painted = {cell & 0x3FF for cell in layout.blocks}
     for p, x, y, pts, exact in reuse_pieces(layout):
         if any(x0 <= u < x1 and y0 <= v < y1 for (u, v) in pts for (x0, y0, x1, y1) in pit):
             print("  reuse: %s not stood in %s at %d,%d: in its pit, the floor below"
+                  % (p["spec"]["name"], layout.id, x, y))
+            continue
+        if any(x0 <= u < x1 and y0 <= v < y1 for (u, v) in pts for (x0, y0, x1, y1) in modelled):
+            print("  reuse: %s not stood in %s at %d,%d: the room's own there"
                   % (p["spec"]["name"], layout.id, x, y))
             continue
         if exact:
@@ -2197,7 +2203,8 @@ def interior_specs(spec, prepared=None):
         return vart
     # the furniture an earlier room has modelled, standing here as it is:
     # its pixels are no piece's of this room's
-    reused, reused_cells = place_reused(layout, room["ground"][0], room.get("pit", ()))
+    reused, reused_cells = place_reused(layout, room["ground"][0], room.get("pit", ()),
+                                        room.get("modelled", ()))
     for (x, y) in reused:
         owner[y][x] = -1
     parts_of = {}
@@ -2728,7 +2735,9 @@ def interior_specs(spec, prepared=None):
                                        solid=solid, back=back, top_tile=top_tile,
                                        proj_back=not shell,
                                        against=pc.get("against") is not None,
-                                       see_through=bool(pc.get("through")))
+                                       see_through=bool(pc.get("through")),
+                                       flank_tile=side if pc.get("flank") else None,
+                                       flank_min=1)
                     parts = [vb.Lifted(relief, pc.get("base", 0)) if pc.get("base") else relief]
         for n, wall in enumerate(pc.get("walls", ())):
             # the room's side walls: edge on to the GBA camera, so drawn
