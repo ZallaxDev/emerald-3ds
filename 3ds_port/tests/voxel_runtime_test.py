@@ -654,6 +654,11 @@ static unsigned CtrVideo_VoxelUploadsLeft(void) { return VOXEL_CHUNK_UPLOADS_MAX
 static void EvictChunk(VoxelChunk *chunk) { (void)chunk; }
 static BuildResult finishResult = BUILD_OK;
 static BuildResult JobFinish(VoxelChunk *chunk) { (void)chunk; ++uploads; clockTicks += uploadTicks; return finishResult; }
+/* A finished rebuild missing ids its old mesh does not (JobHoldForAtlas):
+ * thrown away, nothing of it uploaded. */
+static bool holdForAtlas;
+static unsigned holds;
+static bool JobHoldForAtlas(void) { if (holdForAtlas) ++holds; return holdForAtlas; }
 static unsigned viewNoRoom;
 static void NoRoomForView(void) { ++viewNoRoom; }
 /* What AheadNoRoom reads of the arena, for its log line only. */
@@ -758,7 +763,16 @@ int main(void) {
     finishResult = BUILD_OK;
     Job(JOB_DONE, true); assert(Run(2.5f, true) == 1 && sAheadNoRoomBytes == 51 * sizeof(VoxelGpuVertex));
     Job(JOB_DONE, false); assert(Run(2.5f, true) == 1 && sAheadNoRoomBytes == 0 && sAheadSkipped == 0);
-    puts("PASS runtime jobs: view floor only after other work of the call and bounded, first slice of every call on the estimate, ahead and warm-up on the estimate, in-frame upload counted for a finishing slice, held static conversion ends the call, ahead upload with no room kept as the smallest size and forgotten on an ahead upload");
+    /* A rebuild held back for its atlas is dropped before any upload, in the
+     * frame or after it, and counts as nothing built; the next job, if one
+     * is queued, starts in the same call. */
+    holdForAtlas = true;
+    Job(JOB_DONE, true); assert(Run(2.5f, true) == 0 && uploads == 0 && holds == 1 && !sJob.active);
+    Job(JOB_DONE, true); assert(Run(2.5f, false) == 0 && uploads == 0 && holds == 2 && !sJob.active);
+    Job(JOB_DONE, true); queued = 1; queuedPhase = JOB_GROUND; queuedView = true; sliceTicks = 500;
+    Run(2.5f, true); assert(uploads == 0 && holds == 3 && queued == 0 && sJob.active && slicesRun >= 1);
+    holdForAtlas = false;
+    puts("PASS runtime jobs: view floor only after other work of the call and bounded, first slice of every call on the estimate, ahead and warm-up on the estimate, in-frame upload counted for a finishing slice, held static conversion ends the call, ahead upload with no room kept as the smallest size and forgotten on an ahead upload, a rebuild held for its atlas never uploaded");
     return 0;
 }
 '''
