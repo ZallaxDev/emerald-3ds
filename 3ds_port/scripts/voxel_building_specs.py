@@ -2781,7 +2781,7 @@ def piece(name, shape, height, base=0, fill=None, leave=(), side=None, solid=Non
           back=None, card=False, top=None, foot=None, walls=(), cells=(), against=None,
           claim=(), through=False, round=None, legs=None, run=(), plan=None, skip=(),
           when=None, at=(), tiles=None, anim=None, ribbon=None, found=False, flat=False,
-          variants=False, posts=None, squash=None, turn=None):
+          variants=False, posts=None, squash=None, turn=None, stand=False):
     """`back`: the Z its top runs back to, where the cartridge's collision
     says it ends (or the wall it stands against); `against`: that wall's Z,
     where a top drawn deeper than the room in front of it stops, flat, the
@@ -2837,7 +2837,10 @@ def piece(name, shape, height, base=0, fill=None, leave=(), side=None, solid=Non
     `squash`: with "lathe", its plan that deep for its width (0.7 if not
     given; 1.0 round); `turn`: with "lathe", (sides, bands) - its polygon's
     sides and the rings up it, (16, 4) if not given, fewer for a plain
-    drum (the console's chunks hold so many triangles)."""
+    drum (the console's chunks hold so many triangles); `stand`: its top is
+    stood on - whoever stands in its cells (a leader on a sofa, cells the
+    collision keeps the player off) stands on it, `base + height` up: deck
+    rows (gen_voxel_buildings: the deck table) wherever it stands."""
     return {"name": name, "shape": shape, "height": height, "base": base,
             "fill": fill, "leave": leave, "side": side, "solid": solid,
             "back": back, "card": card, "top": top, "foot": foot, "walls": walls,
@@ -2845,7 +2848,7 @@ def piece(name, shape, height, base=0, fill=None, leave=(), side=None, solid=Non
             "round": round, "legs": legs, "run": run, "plan": plan, "skip": skip,
             "when": when, "at": at, "tiles": tiles, "anim": anim, "ribbon": ribbon,
             "found": found, "flat": flat, "variants": variants, "posts": posts,
-            "squash": squash, "turn": turn}
+            "squash": squash, "turn": turn, "stand": stand}
 
 
 def own_shell(pieces):
@@ -5339,8 +5342,9 @@ def mossdeep_gym():
                               side=lambda x0, y0, x1, y1: (x0 + 4, y1 - 16, x0 + 10, y1 - 10))
     boxes = [piece("box_%d_%d" % c, cells_rects([c]), 8, leave=fl, solid=True)
              for c in ((5, 7), (8, 7), (8, 8), (3, 21), (7, 19), (9, 19))]
+    # (Tate and Liza stand on it: the deck table lifts them onto its top)
     sofa = piece("sofa", cells_rects([(22, 7), (23, 7), (24, 7), (25, 7), (22, 8), (25, 8)]),
-                 12, leave=fl)
+                 12, leave=fl, stand=True)
     return pieces + boxes + [sofa]
 
 
