@@ -647,7 +647,7 @@ void CtrPlatform_ShowDataError(const char *title, const char *detail)
                                 "Press START to exit.",
                                 "Appuie sur START pour quitter.",
                                 "Premi START per uscire.",
-                                "Press START to exit.",
+                                "Aperte START para sair.",
                                 "Press START to exit.",
                                 "Press START to exit."));
     while (aptMainLoop())

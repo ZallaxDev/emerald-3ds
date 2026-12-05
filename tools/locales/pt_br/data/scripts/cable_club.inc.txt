@@ -1,0 +1,14 @@
+# CLUBE SEM FIO: as mensagens da conexão local do 3DS (patch 0055).
+
+[CableClub_Text_LocalLooking] 40b84bf2d4
+Procurando jogadores por perto…$
+
+[CableClub_Text_LocalOtherBuild] 136cc85bdf
+O jogador por perto tem outra\n
+versão do jogo.\p
+Os dois aparelhos precisam ter a\n
+mesma versão para jogar juntos.$
+
+[CableClub_Text_LocalFailed] b78766118a
+Não foi possível iniciar a conexão\n
+sem fio. Ela está ativada?$
