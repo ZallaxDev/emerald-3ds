@@ -623,6 +623,17 @@ build/voxel_world_hash_test.exe: tests/voxel_world_hash_test.c src/voxel/voxel_w
 	$(HOSTCC) -std=gnu99 -O2 -DPORTABLE -DMODERN=1 -D__INTELLISENSE__ \
 		-iquote compat -iquote ../include -Isrc/voxel tests/voxel_world_hash_test.c -o $@
 
+# A script's shake of the 2D field on the voxel camera (VoxelCamera_Pan):
+# the same pixels on the picture.
+VERIFY_HOST_CHECKS += verify-voxel-camera-pan
+.PHONY: verify-voxel-camera-pan
+verify-voxel-camera-pan: build/voxel_camera_pan_test.exe
+	./build/voxel_camera_pan_test.exe
+
+build/voxel_camera_pan_test.exe: tests/voxel_camera_pan_test.c src/voxel/voxel_camera.c src/voxel/voxel_camera.h
+	@mkdir -p $(@D)
+	$(HOSTCC) -std=c99 -O2 -Wall -Wextra -Werror -Iinclude -Isrc/voxel tests/voxel_camera_pan_test.c -lm -o $@
+
 # The field's banks of other tilesets in 2D (3ds_tile_banks.h).
 VERIFY_HOST_CHECKS += verify-tile-banks
 .PHONY: verify-tile-banks

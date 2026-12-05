@@ -146,6 +146,9 @@ bool VoxelWorld_MapIsConnected(void);
 /* The edges of the current map (instance 0) where the camera stops, chosen
  * map by map (GetMapClosedEdges, field_camera.c; CTR_FIELD_EDGE_*). */
 unsigned VoxelWorld_ClosedEdges(void);
+/* The pan a script shakes the 2D field with, GBA pixels: right and down
+ * (GetScriptCameraPanning, field_camera.c). Zero but for those shakes. */
+void VoxelWorld_GetScriptPan(int *x, int *y);
 void VoxelWorld_GetPlayerWorldCoords(float *worldX, float *worldZ);
 /*
  * A map whose sides fade to one colour (VoxelWorld_EdgeFade, CtrVoxel_Draw):
