@@ -362,9 +362,11 @@ static void ComposeVoxelOverlay(void)
     if (weather) Layers(1u << 4 | 32u);
     BlendForget();
     /* Text windows and prompts must stay above the precipitation. */
-    sLayerOrigin = (sFieldBanner ? 0.0f : CTR_FIELD_UI_SHIFT) + (float)eyeShift;
+    sLayerOrigin = (sFieldBanner || WindowLightShown() ? 0.0f : CTR_FIELD_UI_SHIFT) + (float)eyeShift;
     /* With the blending: the orbs' light (DoOrbEffect) is this layer, tinted
-     * and laid over the map, and drawn without it the light hid the world. */
+     * and laid over the map, and drawn without it the light hid the world.
+     * Seen through its window, a circle (WindowLight), and not moved to the
+     * text band. */
     Layers(1u << 0 | 32u);
     sLayerOrigin = 0.0f;
     sOverlayEyeShift = eyeShift;
