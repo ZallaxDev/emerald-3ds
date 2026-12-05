@@ -37,6 +37,9 @@
 - Follower: it jumps the ledge behind the player.
 - 3D battle: the ground and the camera shot are placed better, by what the
   room leaves free.
+- Voxel: OPTIONS > SPRITE FILTER (off by default) smooths the NPCs, the
+  followers and the other sprites of the overworld, so they are no longer
+  pixelated on the console.
 - Voxel: Mt. Chimney's summit fades into its own dark rock at the map's edges,
   and the cable car's poles and cable, and the one-block rocks, stand in the
   world with volume instead of lying flat on the ground.
