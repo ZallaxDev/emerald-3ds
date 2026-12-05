@@ -37,6 +37,13 @@
 - Follower: it jumps the ledge behind the player.
 - 3D battle: the ground and the camera shot are placed better, by what the
   room leaves free.
+- Voxel: night. The moon lights the world: it casts its own faint, bluish
+  shadows and its shafts of light cross the night air, from the same place as
+  its glitter on the water. Fireflies drift low over the ground and glow in
+  turn (settings.txt `voxel_fireflies`, on by default).
+- Voxel: caves have a look of their own: the still, dark air with a fog and a
+  drifting dust instead of the sun's, with no sun rays, glitter or fireflies
+  (settings.txt `voxel_cave_veil`, on by default). Flash lights it as before.
 - Voxel: OPTIONS > SPRITE FILTER (off by default) smooths the NPCs, the
   followers and the other sprites of the overworld, so they are no longer
   pixelated on the console.
