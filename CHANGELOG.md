@@ -37,10 +37,51 @@
 - Follower: it jumps the ledge behind the player.
 - 3D battle: the ground and the camera shot are placed better, by what the
   room leaves free.
+- Bottom screen: the game's own menus as buttons. The menus the game waits on
+  (the Yes/No boxes and every other menu with a selection frame) and its
+  scrolling lists are offered as buttons on the bottom screen, and a tap
+  chooses as A would; the title menu and the professor's questions too. A
+  screen the bottom screen does not draw gets a controller (cross, A, B, L,
+  R, START, SELECT) held while touched.
+- Bottom screen: a touch keyboard. Naming a Pokémon or the player, and the
+  Union Room chat, have the keyboard on the bottom screen with touch, drawn
+  again only where a key, the cursor or the text changed. The classic menus
+  setting no longer applies to it.
+- Bottom screen: Easy Chat (phrase, groups or alphabet, words), the Berry
+  Blender (a big blend button, the rpm, the progress and each player's hits),
+  the Contests' choice of a move (four plates with hearts and COMBO marks,
+  CANCEL and USE) and the Battle Factory's rental (choose three of six, swap,
+  with SUMMARY and RENT) are worked by touch, the game's own texts and rules
+  as they are.
+- Live Pokémon and Bag browsing while walking: the bottom screen's party and
+  bag can be browsed in the field, each on its own switch in OPTIONS > GENERAL
+  (issue #202). By @mkrieger95 (pull requests #297, and #271, #272 below).
+- Area wild list: it shows the catch progress, and a tap on it filters the
+  list to the Pokémon not yet caught. By @mkrieger95 (pull requests #271,
+  #272).
+- Voxel: water shines. The sun's glitter plays on the water, shore cells
+  included, and at night the moon's, from its own place in the sky
+  (settings.txt `voxel_glitter`, on by default).
+- Voxel: the day and the night have a palette of their own: separate tints
+  for the sun, the shade and the haze through the day, moonlight at night, and
+  sun rays that follow the sun. Windows and glass doors of 53 outdoor models
+  glow at night and throw their light on the ground, and the night darkens
+  towards the edges of the screen and the far ground
+  (settings.txt `voxel_night_veil`). With SHADOW QUALITY HIGH a lit building
+  keeps its shadow.
 - Voxel: night. The moon lights the world: it casts its own faint, bluish
   shadows and its shafts of light cross the night air, from the same place as
   its glitter on the water. Fireflies drift low over the ground and glow in
   turn (settings.txt `voxel_fireflies`, on by default).
+- Voxel: tall grass stands up, its tufts on a card over the ground it grows on,
+  and the wild Pokémon cast shadows as the other sprites do. The sprites at
+  the sides of the screen keep their width. Past a map's edge the ground
+  follows the nearest outdoor map's edge, which mends the north corner of
+  Routes 120 and 121.
+- Voxel: Meteor Falls (1F and B1F, both rooms) is drawn from a hand-made
+  mesh, with far fewer triangles than its relief, and the rock of the caves
+  is read as the mountains outside are: rims, faces, steps, boulders,
+  built decks and spans.
 - Voxel: caves have a look of their own: the still, dark air with a fog and a
   drifting dust instead of the sun's, with no sun rays, glitter or fireflies
   (settings.txt `voxel_cave_veil`, on by default). Flash lights it as before.
