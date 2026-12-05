@@ -9298,11 +9298,13 @@ def aqua_hideout(floor):
             for (a, b, c, d) in longs]
     # the side railings, west and east (mirrored), all the floor's own (the
     # room's `modelled`): the harbor's and the shipyard's, which share their
-    # tiles, would bring their own room's floor under them
+    # tiles, would bring their own room's floor under them. Each runs back
+    # to the front of the long railing north of it (`back`), one frame with
+    # it as drawn: its drawn top alone would start a railing's height south
     for ch, dx in (("[", 0), ("]", 8)):
         out += [piece("edge_rail_%s_%d_%d" % ("w" if ch == "[" else "e", a // 16, b // 16),
                       [(a + dx, b, a + dx + 8, d)], AQUA_RAIL, through=True, leave=AQUA_SEE,
-                      side=bars, flank=True)
+                      side=bars, flank=True, back=b)
                 for (a, b, c, d) in run_rects(runs_of(at(ch)))]
     # the tanks with pipes and a control panel along the walls, each floor's
     # own (named as blocks: drawn alike, found from one floor in the other
