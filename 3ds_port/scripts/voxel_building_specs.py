@@ -2781,7 +2781,7 @@ def piece(name, shape, height, base=0, fill=None, leave=(), side=None, solid=Non
           back=None, card=False, top=None, foot=None, walls=(), cells=(), against=None,
           claim=(), through=False, round=None, legs=None, run=(), plan=None, skip=(),
           when=None, at=(), tiles=None, anim=None, ribbon=None, found=False, flat=False,
-          variants=False, posts=None, squash=None, turn=None):
+          variants=False, posts=None, squash=None, turn=None, flank=False):
     """`back`: the Z its top runs back to, where the cartridge's collision
     says it ends (or the wall it stands against); `against`: that wall's Z,
     where a top drawn deeper than the room in front of it stops, flat, the
@@ -2837,7 +2837,10 @@ def piece(name, shape, height, base=0, fill=None, leave=(), side=None, solid=Non
     `squash`: with "lathe", its plan that deep for its width (0.7 if not
     given; 1.0 round); `turn`: with "lathe", (sides, bands) - its polygon's
     sides and the rings up it, (16, 4) if not given, fewer for a plain
-    drum (the console's chunks hold so many triangles)."""
+    drum (the console's chunks hold so many triangles); `flank`: a railing
+    running down a column, drawn as its top line alone: its sides are one
+    plane of bars down its middle, its `side` tile (vb.Relief flank_tile,
+    as a town's railings), not its drawn edge carried along them."""
     return {"name": name, "shape": shape, "height": height, "base": base,
             "fill": fill, "leave": leave, "side": side, "solid": solid,
             "back": back, "card": card, "top": top, "foot": foot, "walls": walls,
@@ -2845,7 +2848,7 @@ def piece(name, shape, height, base=0, fill=None, leave=(), side=None, solid=Non
             "round": round, "legs": legs, "run": run, "plan": plan, "skip": skip,
             "when": when, "at": at, "tiles": tiles, "anim": anim, "ribbon": ribbon,
             "found": found, "flat": flat, "variants": variants, "posts": posts,
-            "squash": squash, "turn": turn}
+            "squash": squash, "turn": turn, "flank": flank}
 
 
 def own_shell(pieces):
@@ -9151,80 +9154,98 @@ SPECS += [{"name": n, "interior": {"layout": lid, "ground": [g], "pieces": own_s
 # The Aqua Hideout (#179), in the Facility tiles of Stern's Shipyard and the
 # harbor: its machines, desks, capsules, bins and crates are theirs, found
 # again (reuse_pieces). Its own: the partitions between its rooms - their
-# white tops and grey faces, 23 px, a piece to each rectangle of them, the
-# floor cut away round them (`leave`, as Sootopolis's gym) - the back walls,
-# the same partition with its top above the map's edge, and the railings
-# round its pools and channels: the long ones a cell deep, the side ones
-# half a cell, the floor and the water seen between their bars. The water,
-# its rock banks and the steps down into it stay drawn. Each floor's map:
-# `#` partition, `-` a long railing, `[` and `]` the west and east side
-# railings.
+# white tops and grey faces, a piece to each rectangle of them, the floor
+# cut away round them (`leave`, as Sootopolis's gym) - the back walls, the
+# same partition with its top above the map's edge, and the railings round
+# its pools and channels: the long ones a cell deep, the side ones half a
+# cell, the floor and the water seen between their bars. The water, its
+# rock banks and the steps down into it stay drawn. Each floor's map: `#`
+# partition, `-` a long railing, `[` and `]` the west and east side
+# railings, `:` beyond the room (the dark round it, a back wall drawn over
+# no collision): no floor.
+#
+# A partition's face is 27 px, from the light line at its top edge to its
+# foot; its top is white, as deep as its cells (`back`, their collision),
+# laid back there with its own white rows. Where the cell north of it is
+# floor, its top's front rows begin 4 px into that cell - the dark line and
+# the white the drawing puts there - as Dewford's blocks: on the floor they
+# read as a walkway between two walls. A run a single cell tall stands 4 px
+# lower than its cell, as rect_pieces stands it, or it would be all front.
+#
+# The railings stand 15 px, the harbor's and the shipyard's height (theirs
+# share its tiles): the top rail's dark line is their top, the light line
+# under it, the bars and the kerb at their foot their front. A side railing
+# is drawn as its top line alone: it is one plane of bars down its middle
+# (`flank`), the bars of a cell in the middle of the floor's first long
+# railing (as HARBOR_BARS), not its corner post. All of them are the
+# floor's own (`modelled`), not the harbor's found again.
 
 AQUA_TANKS = {"1F": ((2, 16), (24, 19), (2, 23), (24, 24)), "B2F": ((17, 7), (21, 8), (25, 8), (28, 8))}
+AQUA_FACE, AQUA_RAIL, AQUA_KERB = 27, 15, 5
 AQUA_FLOOR = ("acb494", "839473", "dedec5", "6a7b41", "8bb4ac", "a4cdbd", "9c8b94", "628b83", "739c8b")
 AQUA_SEE = AQUA_FLOOR + ("526ad5", "29418b", "39529c", "6a83d5", "acc5e6", "8ba4de")
 AQUA_MAPS = {
     "1F": """
-.....######################.
-.....#################.####.
-.#####....................#.
-.#####....................#.
-.#........................#.
-.#......------------......#.
-.#......[..........]......#.
-.#......[..........]......#.
-.#......------------......#.
-.#........................#.
-.#........................#.
-.#...--------..--------...#.
-.#...[................]...#.
-.#...[................]...#.
-.#...[................]...#.
-.#...[................]...#.
-.#...-................-...#.
-.#........................#.
-.#........................#.
-.#...-................-...#.
-.#...[................]...#.
-.#...[................]...#.
-.#...[................]...#.
-.#...[................]...#.
-.#...-................-...#.
-.#........................#.
-.#........................#.
-.#........................#.
-.#........................#.
-............................
+:::::######################:
+:::::#################.####:
+:#####....................#:
+:#####....................#:
+:#........................#:
+:#......------------......#:
+:#......[..........]......#:
+:#......[..........]......#:
+:#......------------......#:
+:#........................#:
+:#........................#:
+:#...--------..--------...#:
+:#...[................]...#:
+:#...[................]...#:
+:#...[................]...#:
+:#...[................]...#:
+:#...-................-...#:
+:#........................#:
+:#........................#:
+:#...-................-...#:
+:#...[................]...#:
+:#...[................]...#:
+:#...[................]...#:
+:#...[................]...#:
+:#...-................-...#:
+:#........................#:
+:#........................#:
+:#........................#:
+:#........................#:
+:..........................:
 """,
     "B1F": """
-.......###########################......###########
-.......#####.#####.##########.####......###########
-########......#..........#.......#......#.........#
-###.####......#..........#.......#......#.........#
-#.............#..........#.......#......#.........#
-#.............#..........#.......#......#.........#
-#.............####################......#---------#
-#.............####################......#[.......]#
-#.............#..........#.......#......#---------#
-#.............#..........#.......#......#.........#
-#.............#..........#.......#......#---------#
-#.............#..........#.......#......#[.......]#
-##########################.......#......#---------#
-##########################.......#......#.........#
-#........................#########......#---------#
-#........................#########......#[.......]#
-#---------------.................#......#---------#
-#[.............].................#......#.........#
-#[.............].................#......#.........#
-#---------------.................#......###########
-#................................#......###########
-#................................#.................
-##################################.................
-##################################.................
+:::::::###########################::::::###########
+:::::::#####.#####.##########.####::::::###########
+########......#..........#.......#::::::#.........#
+###.####......#..........#.......#::::::#.........#
+#.............#..........#.......#::::::#.........#
+#.............#..........#.......#::::::#.........#
+#.............####################::::::#---------#
+#.............####################::::::#[.......]#
+#.............#..........#.......#::::::#---------#
+#.............#..........#.......#::::::#.........#
+#.............#..........#.......#::::::#---------#
+#.............#..........#.......#::::::#[.......]#
+##########################.......#::::::#---------#
+##########################.......#::::::#.........#
+#........................#########::::::#---------#
+#........................#########::::::#[.......]#
+#---------------.................#::::::#---------#
+#[.............].................#::::::#.........#
+#[.............].................#::::::#.........#
+#---------------.................#::::::###########
+#................................#::::::###########
+#................................#:::::::::::::::::
+##################################:::::::::::::::::
+##################################:::::::::::::::::
 """,
     "B2F": """
-......########################...#
-......######.#####.###############
+::::::########################:::#
+::::::######.#####.###############
 #######.......#..................#
 ###.###.......#..................#
 #.....#.......#..................#
@@ -9254,21 +9275,45 @@ AQUA_MAPS = {
 def aqua_hideout(floor):
     rows = AQUA_MAPS[floor].strip("\n").split("\n")
     at = lambda ch: [(x, y) for y, r in enumerate(rows) for x, c in enumerate(r) if c == ch]
-    out = rect_pieces("partition", runs_of(at("#")), 23, leave=AQUA_FLOOR)
+
+    def lip(x0, y0, x1):
+        """4 px into the cell north, where that is floor (its top's lip)."""
+        return 4 if y0 and all(c == "." for c in rows[y0 // 16 - 1][x0 // 16:x1 // 16]) else 0
+
+    out = [piece("partition_%d_%d" % (x0 // 16, y0 // 16), [(x0, y0 - lip(x0, y0, x1), x1, y1)],
+                 min(AQUA_FACE, y1 - y0 - 4), back=y0, leave=AQUA_FLOOR)
+           for (x0, y0, x1, y1) in run_rects(runs_of(at("#")))]
     longs = run_rects(runs_of(at("-")))
-    # a side railing's long faces, which the drawing never shows: the bars of
-    # the floor's first long railing
+    # a side railing's side: the bars of the floor's first long railing, a
+    # cell in from its corner post
     x0, y0 = longs[0][0], longs[0][1]
-    bars = (x0 + 2, y0, x0 + 14, y0 + 8)
-    out += [piece("edge_rail_%d_%d" % (a // 16, b // 16), [(a, b, c, d)], 12, through=True, leave=AQUA_SEE)
+    bars = (x0 + 16, y0 + 3, x0 + 32, y0 + 10)
+    # and its kerb, the rows under the bars
+    kerb = (x0 + 16, y0 + 11, x0 + 32, y0 + 16)
+    out += [piece("edge_rail_%d_%d" % (a // 16, b // 16), [(a, b, c, d)], AQUA_RAIL, through=True,
+                  leave=AQUA_SEE)
             for (a, b, c, d) in longs]
-    # a west side railing two cells long or more is the harbor's or the
-    # shipyard's, found again (theirs share its tiles): those single cells
-    # long are the floor's own, and the east ones (mirrored) all are
+    # the side railings, west and east (mirrored), all the floor's own (the
+    # room's `modelled`): the harbor's and the shipyard's, which share their
+    # tiles, would bring their own room's floor under them. Only its top
+    # line is drawn, between the long railings north and south of it, one
+    # frame with them: it runs back to the front of the one north (`back`)
+    # and stands a railing's height south of its drawn end (`foot`), where
+    # the one south stands - its drawing alone would start and end it that
+    # much north of them. Of the 8 px strip it is drawn in, only the middle
+    # four columns are the rail (dark, white, grey, dark: the long one's top
+    # rail); the two either side are its base, the long one's kerb: a solid
+    # kerb under it, KERB px tall, joined to theirs as the rail is (the
+    # pieces claim front first, so the rail takes its four, the kerb the
+    # rest)
     for ch, dx in (("[", 0), ("]", 8)):
-        out += [piece("edge_rail_%s_%d_%d" % ("w" if ch == "[" else "e", a // 16, b // 16),
-                      [(a + dx, b, a + dx + 8, d)], 12, through=True, leave=AQUA_SEE, side=bars)
-                for (a, b, c, d) in run_rects(runs_of(at(ch))) if ch == "]" or d - b == 16]
+        for (a, b, c, d) in run_rects(runs_of(at(ch))):
+            name = "%s_%d_%d" % ("w" if ch == "[" else "e", a // 16, b // 16)
+            out += [piece("edge_rail_" + name, [(a + dx + 2, b, a + dx + 6, d)], AQUA_RAIL,
+                          through=True, leave=AQUA_SEE, side=bars, flank=True, back=b,
+                          foot=d + AQUA_RAIL),
+                    piece("edge_kerb_" + name, [(a + dx, b, a + dx + 8, d)], AQUA_KERB,
+                          leave=AQUA_SEE, side=kerb, back=b, foot=d + AQUA_RAIL)]
     # the tanks with pipes and a control panel along the walls, each floor's
     # own (named as blocks: drawn alike, found from one floor in the other
     # they would stand twice)
@@ -9278,9 +9323,17 @@ def aqua_hideout(floor):
     return out
 
 
+def aqua_side_rails(floor):
+    """The side railings' cells, in the room's pixels: the room's `modelled`."""
+    rows = AQUA_MAPS[floor].strip("\n").split("\n")
+    return [rect for ch in "[]"
+            for rect in run_rects(runs_of([(x, y) for y, r in enumerate(rows)
+                                           for x, c in enumerate(r) if c == ch]))]
+
+
 SPECS += [{"name": "aqua_hideout_%s" % f.lower(),
            "interior": {"layout": "LAYOUT_AQUA_HIDEOUT_%s" % f, "ground": [0x228],
-                        "pieces": own_shell(aqua_hideout(f))}}
+                        "pieces": own_shell(aqua_hideout(f)), "modelled": aqua_side_rails(f)}}
           for f in ("1F", "B1F", "B2F")]
 
 
