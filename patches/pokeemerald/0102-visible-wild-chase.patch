@@ -1,68 +1,82 @@
 Emerald 3DS changes to pret/pokeemerald 76463dac15cad36aca5e2b3f6366abf9e53f814f: visible wild Pokemon that notice the player and run at them (OPTIONS > WILD CHASE)
-Applies after 0092-touch-message-ack.patch; apply with tools/bootstrap.py.
+Applies after 0101-mystic-ticket.patch; apply with tools/bootstrap.py.
 
 diff --git a/src/wild_encounter.c b/src/wild_encounter.c
-index 2793170..17ada6b 100644
+index add16ca26..f973f46ee 100644
 --- a/src/wild_encounter.c
 +++ b/src/wild_encounter.c
-@@ -654,6 +654,26 @@ static u32 VisibleSetting(void)
+@@ -683,6 +683,21 @@ static u32 VisibleSetting(void)
  }
  
  #define VISIBLE_MOST() sVisibleMost[VisibleSetting()]
 +
-+/* WILD CHASE: none, one in three, or every one of them notices the player
-+ * near it and runs at them. */
++/* WILD CHASE: the setting only says how many of them may run at the player
++ * (none, one in three, all); one that does behaves alike in every setting. */
 +#define VW_NOTICE 4              /* tiles (across and along) it notices within */
 +#define VW_CHASE_FRAMES 600      /* the longest it runs after the player */
 +#define VW_CHASE_LOST 8          /* it gives up beyond this */
 +#define VW_HOP 12                /* frames of the hop it notices with */
++#define VW_CHASE_ONE_IN 3        /* SOME: one in this many */
 +
-+static bool8 VisibleRollAggressive(void)
++static u32 VisibleChaseSetting(void)
 +{
-+    switch (CtrExtras_Get("wild_chase"))
-+    {
-+    case 1:
-+        return Random() % 3 == 0;
-+    case 2:
-+        return TRUE;
-+    default:
-+        return FALSE;
-+    }
++    u32 setting = CtrExtras_Get("wild_chase");
++
++    return setting <= 2 ? setting : 0;
 +}
  /* MANY: they are the only wild Pokemon met by walking or surfing. */
  #define VISIBLE_REPLACES_RANDOM() (VisibleSetting() == ARRAY_COUNT(sVisibleMost) - 1)
  
-@@ -674,6 +694,10 @@ struct VisibleWild
+@@ -703,6 +718,11 @@ struct VisibleWild
      bool8 active, water, shiny;
      bool8 hgss;                  /* on HGSS's overworld sprite (follower_mon.c), else its icon */
      bool8 vanishing;             /* shrinking away, gone at the end */
-+    bool8 aggressive;            /* notices the player and runs at them (WILD CHASE) */
++    u8 chaseRoll;                /* rolled when it appears: SOME lets the 0s chase (VisibleMayChase) */
++    bool8 gaveUp;                /* it ran after the player and gave up: never again */
 +    bool8 chasing;
 +    u8 hop;                      /* frames left of the hop it noticed with */
 +    u16 chase;                   /* frames it has been running after the player */
      u8 spriteId;                 /* VW_NONE: none now (a field reset took it), made again on its tile */
      u8 matrix;                   /* its OAM matrix while it grows or shrinks, else 0xFF */
      u8 scaleTime, scaleFrames;   /* how far into growing or shrinking */
-@@ -1012,6 +1036,8 @@ static void VisiblePlace(struct VisibleWild *v)
+@@ -719,6 +739,7 @@ static struct VisibleWild sVisible[VW_MAX];
+ static u8 sVisibleMapGroup = 0xFF, sVisibleMapNum = 0xFF;
+ static bool8 sVisibleShifted;    /* the camera crossed into the next map (VisibleWild_CameraShift) */
+ static u16 sVisibleSpawnTimer, sVisibleRetry;
++static u8 sVisibleChaseSetting = 0xFF;  /* WILD CHASE as last seen (VisibleWild_Update) */
+ static u32 sVisibleFrames, sVisibleLastFail, sVisibleLastOut;
+ static const char *sVisibleFailReason;
+ 
+@@ -1124,6 +1145,8 @@ static void VisibleVanish(struct VisibleWild *v)
+         return;
+     }
+     v->vanishing = TRUE;
++    v->chasing = FALSE;
++    v->hop = 0;
+     v->dx = v->dy = 0;
+     v->progress = 0;
+     VisibleStartScale(v, VW_VANISH);
+@@ -1144,6 +1167,8 @@ static void VisiblePlace(struct VisibleWild *v)
          if (v->scaleFrames == 0)
              FollowerMon_WildFace(sprite, v->faceX, v->faceY, v->progress != 0);
      }
 +    /* The hop it notices the player with (VisibleNotice). */
 +    sprite->y2 = v->hop ? -(s16)((v->hop * (VW_HOP - v->hop)) / 9) : 0;
-     /* Further down the screen, drawn over: as the map's objects are. */
-     sprite->subpriority = 200 - ((sprite->y + 64) >> 1 & 0x7F);
- }
-@@ -1104,6 +1130,9 @@ static void VisibleTrySpawn(u16 headerId)
+     /* Further down the screen, drawn over: by the objects' own rule, so the
+      * grass it stands in (VisibleGrass) is drawn over its feet as over theirs,
+      * and it goes behind or in front of the player as an object would. */
+@@ -1247,6 +1272,10 @@ static void VisibleTrySpawn(u16 headerId)
          v->dx = v->dy = 0;
          v->progress = 0;
          v->vanishing = FALSE;
-+        v->aggressive = VisibleRollAggressive();
++        v->chaseRoll = Random() % VW_CHASE_ONE_IN;
++        v->gaveUp = FALSE;
 +        v->chasing = FALSE;
 +        v->hop = 0;
          v->idle = VW_GROW + 30 + Random() % 90;
          v->sparkle = 0;
          if (!VisibleMakeSprite(v, VW_GROW))
-@@ -1181,20 +1210,48 @@ static void VisibleMove(struct VisibleWild *v, s16 px, s16 py, bool8 inWater)
+@@ -1325,20 +1354,48 @@ static void VisibleMove(struct VisibleWild *v, s16 px, s16 py, bool8 inWater)
  
      if (v->progress)
      {
@@ -115,7 +129,7 @@ index 2793170..17ada6b 100644
      tx = v->x + sSteps[dir][0];
      ty = v->y + sSteps[dir][1];
      if (tx == px && ty == py)
-@@ -1208,7 +1265,7 @@ static void VisibleMove(struct VisibleWild *v, s16 px, s16 py, bool8 inWater)
+@@ -1352,7 +1409,7 @@ static void VisibleMove(struct VisibleWild *v, s16 px, s16 py, bool8 inWater)
      }
      if (!VisibleTileFits(tx, ty, v->water) || VisibleAt(tx, ty, v) != NULL)
      {
@@ -124,15 +138,34 @@ index 2793170..17ada6b 100644
          return;
      }
      v->dx = v->faceX = sSteps[dir][0];
-@@ -1216,6 +1273,49 @@ static void VisibleMove(struct VisibleWild *v, s16 px, s16 py, bool8 inWater)
-     v->progress = 1;
+@@ -1362,6 +1419,68 @@ static void VisibleMove(struct VisibleWild *v, s16 px, s16 py, bool8 inWater)
+     VisibleGrass(v, tx, ty, FALSE);
  }
  
++/* WILD CHASE: whether this one may run at the player under the given
++ * setting; read every frame, so a change of the setting counts at once. */
++static bool8 VisibleMayChaseUnder(const struct VisibleWild *v, u32 setting)
++{
++    if (v->gaveUp)
++        return FALSE;
++    switch (setting)
++    {
++    case 1:
++        return v->chaseRoll == 0;
++    case 2:
++        return TRUE;
++    default:
++        return FALSE;
++    }
++}
++
++#define VisibleMayChase(v) VisibleMayChaseUnder(v, VisibleChaseSetting())
++
 +/*
-+ * WILD CHASE: one that may (VisibleRollAggressive) notices the player within
++ * WILD CHASE: one that may (VisibleMayChase) notices the player within
 + * VW_NOTICE tiles, where it lives, with a hop and a cry of alarm, and runs at
 + * them; it gives up after VW_CHASE_FRAMES or beyond VW_CHASE_LOST tiles, and
-+ * strolls on, never to notice them again.
++ * strolls on, never to notice them again. The same in every setting.
 + */
 +static void VisibleNotice(struct VisibleWild *v, s16 px, s16 py, bool8 inWater)
 +{
@@ -145,13 +178,13 @@ index 2793170..17ada6b 100644
 +        if (++v->chase > VW_CHASE_FRAMES || VW_ABS(ddx) + VW_ABS(ddy) > VW_CHASE_LOST || v->water != inWater)
 +        {
 +            v->chasing = FALSE;
-+            v->aggressive = FALSE;
++            v->gaveUp = TRUE;
 +            if (!v->progress)
 +                v->idle = 120;
 +        }
 +        return;
 +    }
-+    if (!v->aggressive || v->progress || v->water != inWater || VW_ABS(ddx) + VW_ABS(ddy) > VW_NOTICE)
++    if (!VisibleMayChase(v) || v->progress || v->water != inWater || VW_ABS(ddx) + VW_ABS(ddy) > VW_NOTICE)
 +        return;
 +    v->chasing = TRUE;
 +    v->chase = 0;
@@ -174,12 +207,39 @@ index 2793170..17ada6b 100644
  /*
   * Into the next map (event_object_movement.c, as the objects' coordinates
   * shift with the camera): they keep walking where they were, in the new
-@@ -1439,19 +1539,21 @@ void VisibleWild_Update(void)
+@@ -1548,6 +1667,26 @@ void VisibleWild_Update(void)
+         if (sVisible[i].active && !sVisible[i].vanishing)
+             VisibleVanish(&sVisible[i]);
+ 
++    /* WILD CHASE lowered (to OFF above all): those that may no longer run at
++     * the player vanish, as the extra ones do when VISIBLE WILD is lowered,
++     * so none of them keeps running at the player. */
++    {
++        u32 chase = VisibleChaseSetting();
++
++        if (sVisibleChaseSetting != 0xFF && chase < sVisibleChaseSetting)
++        {
++            for (i = 0; i < VW_MAX; i++)
++            {
++                struct VisibleWild *v = &sVisible[i];
++
++                if (v->active && !v->vanishing && VisibleMayChaseUnder(v, sVisibleChaseSetting)
++                    && !VisibleMayChaseUnder(v, chase))
++                    VisibleVanish(v);
++            }
++        }
++        sVisibleChaseSetting = chase;
++    }
++
+     if (sVisibleRetry)
+         sVisibleRetry--;
+     for (i = 0; i < VW_MAX; i++)
+@@ -1585,19 +1724,21 @@ void VisibleWild_Update(void)
                  continue;
              }
          }
 -        else if (idle)
-+        else if (idle || ((v->chasing || v->aggressive) && !ArePlayerFieldControlsLocked() && !ScriptContext_IsEnabled()))
++        else if (idle || ((v->chasing || VisibleMayChase(v)) && !ArePlayerFieldControlsLocked() && !ScriptContext_IsEnabled()))
          {
              bool8 touched = v->idle == 0xFFFF
                  || (v->x == player->currentCoords.x && v->y == player->currentCoords.y && !v->progress);
