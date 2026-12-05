@@ -1200,6 +1200,15 @@ unsigned VoxelWorld_ClosedEdges(void)
     return GetMapClosedEdges();
 }
 
+void VoxelWorld_GetScriptPan(int *x, int *y)
+{
+    s16 horizontal, vertical;
+
+    GetScriptCameraPanning(&horizontal, &vertical);
+    *x = horizontal;
+    *y = vertical;
+}
+
 /*
  * The maps that fade at their sides (VoxelEdgeFade): those with nothing past
  * them worth showing, where the world would otherwise end in a cut. Mt

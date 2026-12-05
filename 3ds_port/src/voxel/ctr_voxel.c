@@ -11119,6 +11119,16 @@ bool CtrVoxel_Update(void)
     /* The Fly cinematic's high camera, on top of it too. */
     if (!sBattle.on && sFly.active)
         FlyCamera();
+    /* A script's shake of the field (SetCameraPanning: Sootopolis, the
+     * sealed chamber, Mirage Tower...), last and unsmoothed, so the world
+     * and its cards shake by as many pixels as the 2D picture does. */
+    if (!sBattle.on)
+    {
+        int panX, panY;
+
+        VoxelWorld_GetScriptPan(&panX, &panY);
+        VoxelCamera_Pan(&sCamera, (float)panX, (float)panY);
+    }
     if (sBattle.on)
     {
         if (!sBattle.chosen)

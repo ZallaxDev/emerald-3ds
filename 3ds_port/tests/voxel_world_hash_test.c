@@ -2,8 +2,9 @@
  * instances and compare its batched hash with its scalar raw-block reader. */
 #include <assert.h>
 #include <stdint.h>
-/* field_camera.h declares it for the 3DS build only (PLATFORM_3DS). */
+/* field_camera.h declares them for the 3DS build only (PLATFORM_3DS). */
 uint32_t GetMapClosedEdges(void);
+void GetScriptCameraPanning(int16_t *horizontal, int16_t *vertical);
 #include "../src/voxel/voxel_world.c"
 
 struct MapHeader gMapHeader;
@@ -93,6 +94,7 @@ const u16 *MapGridGetCameraBorderAt(int x, int y, u8 *index)
 const u16 *MapGridGetCameraBorderOf(u16 id, int x, int y, u8 *index)
 { (void)id; (void)x; (void)y; *index = 0; return NULL; }
 u32 GetMapClosedEdges(void) { return 0; }
+void GetScriptCameraPanning(s16 *horizontal, s16 *vertical) { *horizontal = *vertical = 0; }
 /* The layout swaps' conditions (sLayoutSwaps): no fixture map is one of theirs. */
 bool8 FlagGet(u16 id) { (void)id; return FALSE; }
 bool8 IsMirageIslandPresent(void) { return FALSE; }
