@@ -664,10 +664,10 @@ VERIFY_HOST_CHECKS += verify-voxel-world
 verify-voxel-world: build/voxel_world_hash_test.exe
 	./build/voxel_world_hash_test.exe
 
-build/voxel_world_hash_test.exe: tests/voxel_world_hash_test.c src/voxel/voxel_world.c src/voxel/voxel_world.h $(HOST_MAP_HEADERS)
+build/voxel_world_hash_test.exe: tests/voxel_world_hash_test.c src/voxel/voxel_world.c src/voxel/voxel_world.h include/3ds_field_view.h $(HOST_MAP_HEADERS)
 	@mkdir -p $(@D)
 	$(HOSTCC) -std=gnu99 -O2 -DPORTABLE -DMODERN=1 -D__INTELLISENSE__ \
-		-iquote compat -iquote ../include -Isrc/voxel tests/voxel_world_hash_test.c -o $@
+		-iquote compat -iquote ../include -Iinclude -Isrc/voxel tests/voxel_world_hash_test.c -o $@
 
 # A script's shake of the 2D field on the voxel camera (VoxelCamera_Pan):
 # the same pixels on the picture.
