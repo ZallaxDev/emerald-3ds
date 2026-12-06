@@ -32,6 +32,8 @@
 #define VOXEL_SWOOP_SHIFT_Z 0.4f
 /* The picture's width over its height (CTR_GAME_WIDTH, CTR_GAME_HEIGHT). */
 #define VOXEL_ASPECT (400.0f / 240.0f)
+/* Its height in pixels, a GBA pixel each on the field (CTR_GAME_HEIGHT). */
+#define VOXEL_PICTURE_HEIGHT 240.0f
 /*
  * How far the camera may stop short of the player at an edge, in parts of
  * its distance: up the picture, down it and to either side. The player walks
@@ -220,6 +222,42 @@ void VoxelCamera_Swoop(VoxelCamera *cam, float t)
     cam->targetX += cam->swoopX;
     cam->targetZ += cam->swoopZ;
     Place(cam);
+}
+
+void VoxelCamera_PixelGround(const VoxelCamera *cam, float *across, float *along)
+{
+    float pitch = cam->pitch * VOXEL_DEG_TO_RAD;
+    /* The eye's distance from the target along the line of sight: the
+     * picture's height there is twice it times the half field of view's
+     * tangent. At the swoop's top the projection is orthographic, of the
+     * extent the eye stands at (VoxelCamera_Swoop), so it holds there too. */
+    float sight = cam->distance / cosf(pitch);
+
+    *across = 2.0f * sight * tanf(cam->fov * 0.5f * VOXEL_DEG_TO_RAD) / VOXEL_PICTURE_HEIGHT;
+    /* (Never level: the pitch is the player's option, 34 degrees and up.) */
+    *along = *across / fmaxf(sinf(pitch), 0.1f);
+}
+
+void VoxelCamera_Pan(VoxelCamera *cam, float pixelsX, float pixelsY)
+{
+    float across, along, right, down, dx, dz;
+    float yaw = cam->yaw * VOXEL_DEG_TO_RAD;
+
+    if (pixelsX == 0.0f && pixelsY == 0.0f)
+        return;
+    VoxelCamera_PixelGround(cam, &across, &along);
+    /* Right on the picture and down it, on the ground: at yaw 0, looking
+     * north, east and south. */
+    right = pixelsX * across;
+    down = pixelsY * along;
+    dx = right * cosf(yaw) + down * sinf(yaw);
+    dz = down * cosf(yaw) - right * sinf(yaw);
+    cam->x += dx;
+    cam->z += dz;
+    cam->targetX += dx;
+    cam->targetZ += dz;
+    cam->swoopX += dx;
+    cam->swoopZ += dz;
 }
 
 void VoxelCamera_Frame(VoxelCamera *cam, float targetX, float targetZ, float ground,

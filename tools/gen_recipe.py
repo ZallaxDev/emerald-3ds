@@ -730,6 +730,62 @@ class Cover:
         return self.bitmap_ids[key]
 
 
+def voxel_inputs(decomp: Path, rom: bytes, cover: "Cover", vtree: dict,
+                 originals: dict[str, list] | None = None) -> list[dict]:
+    """The voxel generators' input files (vtree_manifest.binary_inputs) as
+    recipe entries, each rebuilt from the ROM: whole, LZ-compressed, or
+    covered by ROM copies. Literals are allowed only for what no retail ROM
+    has, and only where it can be told apart from the game's own data:
+
+    - the block data of an added layout (vtree_manifest.added_layout_blockdata);
+    - the tail a patch appends to a tileset whose original (`originals`,
+      vtree_manifest.tileset_originals) comes first in it unchanged: the
+      original is rebuilt from the ROM and only the tail may be literal;
+    - a palette filling a slot the original game leaves empty (all zero).
+
+    Anything else that does not come out of the ROM (an original layout a
+    patch changed, a change inside an original tileset) stops the run, so the
+    game's own data never ships as literal bytes."""
+    originals = originals or {}
+    inputs = []
+    lit_before, allowed = len(cover.literals), 0
+    added = vtree_manifest.added_layout_blockdata(vtree)
+    for rel in vtree_manifest.binary_inputs(decomp):
+        data = (decomp / rel).read_bytes()
+        crc = zlib.crc32(data) & 0xFFFFFFFF
+        ops, literal_ok = None, False
+        whole = rom.find(data) if data else -1
+        lz = decomp / (rel + ".lz")
+        if whole >= 0:
+            ops = [["C", whole, len(data)]]
+        elif lz.exists():
+            off = rom.find(lz.read_bytes())
+            if off >= 0 and rcp.lz77_decompress(rom, off) == data:
+                ops = [["Z", off]]
+        if ops is None:
+            head, start = [], 0
+            orig = originals.get(rel)
+            if rel in added:
+                literal_ok = True
+            elif orig and orig[0] in ("Z", "C"):
+                base = (rcp.lz77_decompress(rom, orig[1]) if orig[0] == "Z"
+                        else rom[orig[1]:orig[1] + orig[2]])
+                if base and len(data) > len(base) and data.startswith(base):
+                    head, start, literal_ok = [list(orig)], len(base), True
+            elif orig and orig[0] == "P":
+                literal_ok = not any(rom[orig[1]:orig[1] + 32])
+            tail, _, stats = cover.run(data[start:], None)
+            ops = head + tail
+            if stats["literal"]:
+                if not literal_ok:
+                    raise SystemExit("gen_recipe: voxel input %s is not in the ROM (%d literal bytes)"
+                                     % (rel, stats["literal"]))
+                allowed += stats["literal"]
+        inputs.append({"path": rel, "size": len(data), "crc": crc, "ops": ops})
+    if len(cover.literals) - lit_before > allowed:
+        raise SystemExit("gen_recipe: voxel inputs must not need literals")
+    return inputs
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--romfs", type=Path, required=True)
@@ -815,31 +871,16 @@ def main() -> None:
     if args.gba_elf:
         syms = vtree_manifest.gba_symbols(args.nm, args.gba_elf)
         out.vtree = vtree_manifest.metadata(args.decomp, syms)
-        missing = [m["folder"] for m in out.vtree["maps"] if m["rom"] is None]
-        missing += [l["id"] for l in out.vtree["layouts"] if "name" in l and l["rom"] is None]
+        # Entries without a ROM symbol must carry their own data (added
+        # layouts need width/height/tilesets; added maps need their events).
+        missing = [m["folder"] for m in out.vtree["maps"] if "rom" not in m and "layout" not in m]
+        missing += [l["id"] for l in out.vtree["layouts"] if "name" in l and "rom" not in l
+                    and "width" not in l]
         if missing:
-            raise SystemExit("gen_recipe: no ROM symbol for %s" % missing[:5])
-        lit_before = len(cover.literals)
-        for rel in vtree_manifest.binary_inputs(args.decomp):
-            data = (args.decomp / rel).read_bytes()
-            crc = zlib.crc32(data) & 0xFFFFFFFF
-            ops, stats = None, {"literal": 0}
-            whole = rom.find(data) if data else -1
-            lz = args.decomp / (rel + ".lz")
-            if whole >= 0:
-                ops = [["C", whole, len(data)]]
-            elif lz.exists():
-                off = rom.find(lz.read_bytes())
-                if off >= 0 and rcp.lz77_decompress(rom, off) == data:
-                    ops = [["Z", off]]
-            if ops is None:
-                ops, patches, stats = cover.run(data, None)
-            if stats["literal"]:
-                raise SystemExit("gen_recipe: voxel input %s is not in the ROM (%d literal bytes)"
-                                 % (rel, stats["literal"]))
-            out.inputs.append({"path": rel, "size": len(data), "crc": crc, "ops": ops})
-        if len(cover.literals) != lit_before:
-            raise SystemExit("gen_recipe: voxel inputs must not need literals")
+            raise SystemExit("gen_recipe: no ROM symbol or inline data for %s" % missing[:5])
+        originals = vtree_manifest.tileset_originals(
+            args.decomp, syms, vtree_manifest.gba_symbol_sizes(args.nm, args.gba_elf))
+        out.inputs = voxel_inputs(args.decomp, rom, cover, out.vtree, originals)
         print("gen_recipe: %d voxel generator inputs, %d maps, %d layouts"
               % (len(out.inputs), len(out.vtree["maps"]), len(out.vtree["layouts"])))
     out.literals = bytes(cover.literals)

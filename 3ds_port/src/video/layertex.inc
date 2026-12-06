@@ -133,6 +133,9 @@ static bool sLayerFailLogged;
  */
 static bool sStageWithoutPlanes;
 static bool sPlaneShrinkAsked;
+/* Before a plane goes: the voxel world's shadow map and atlases, which the
+ * stage does not show (voxvram.inc). */
+static bool StageTakesWorldVram(void);
 /* The overworld's ask for VRAM (CtrVideo_RequestPlaneRelease), for the frame
  * being prepared: the battle's surfaces, the layer textures and the OBJ
  * window of a screen that is gone give theirs back too (LayersPrepare,
@@ -351,7 +354,8 @@ static void LayersPrepare(void)
                  * goes before its planes (SceneYield). */
                 if ((!freed || !LayerCreate(bg, width, height))
                     && !(!sStage && ReleaseIdleSurfaces() && LayerCreate(bg, width, height))
-                    && !(sStage && SceneYield() && LayerCreate(bg, width, height)))
+                    && !(sStage && SceneYield() && LayerCreate(bg, width, height))
+                    && !(sStage && sBandsReady && StageTakesWorldVram() && LayerCreate(bg, width, height)))
                 {
                     if (sStage && sBandsReady)
                     {

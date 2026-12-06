@@ -42,7 +42,6 @@ _Static_assert(CTR_NAMING_ROWS * NAME_KEY_COLS <= HIT_NAME_TAB, "naming key hits
 #define NAME_KEYS_W 230
 #define NAME_BUTTONS_X 246
 #define NAME_BUTTONS_W 66
-#define NAME_DOCK_ROWS 36
 
 /* The pages as the tabs show them: the game's page numbers (0 symbols, 1 upper, 2 lower). */
 #define NAME_TABS 3
@@ -278,19 +277,21 @@ static void DrawNameButtons(const ViewState *s, bool8 live, bool8 hit)
     }
 }
 
-/* No dock on these screens: its band gives way to the backdrop's lattice, and the screen ends in a strip of its own, lower. */
+/* No dock on these screens: its band gives way to the backdrop carried on under
+ * the picture, and the screen ends in a strip of its own, lower. */
 static void NameBackdrop(void)
 {
-    int y0 = sClipY0 > H - NAME_DOCK_ROWS ? sClipY0 : H - NAME_DOCK_ROWS;
+    int y0 = sClipY0 > MENU_BAND_Y ? sClipY0 : MENU_BAND_Y;
 
     /* Plates made ahead (WarmScreens) draw nothing: the canvas is the shown screen's. */
     if (sPlateWarm)
         return;
-    /* The cache's dock band, in the part being drawn, from the lattice above it (the cache's own rows, so a
-     * part redrawn alone does not copy what is drawn on the canvas). */
-    if (sCache[CACHE_MENU] && y0 < sClipY1)
+    /* The band's own rows, drawn without the dock (menu.bin's second element),
+     * in the part being drawn: its rows are the ones that belong there, so no
+     * part of the backdrop is drawn twice and its lattice stays in step. */
+    if (y0 < sClipY1)
         for (int x = sClipX0; x < sClipX1; ++x)
-            memcpy(sDst + x * H + (H - sClipY1), sCache[CACHE_MENU] + x * H + (H - sClipY1) + NAME_DOCK_ROWS,
+            memcpy(sDst + x * H + (H - sClipY1), sMenuBand + x * MENU_BAND_ROWS + (H - sClipY1),
                    (sClipY1 - y0) * sizeof(u16));
     FillRect(0, H - 16, W, 16, PackRgb(18, 52, 40));
     FillRect(0, H - 16, W, 1, PackRgb(160, 224, 184));
