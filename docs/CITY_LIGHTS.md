@@ -118,7 +118,7 @@ happens after a push.
 3. In Petalburg, check house panes, Pokémon Center, mart and gym glass.
 4. In Rustboro, check original lamps, ground pools, apartment blocks, gym and
    Devon from multiple camera angles, zoom levels and with stereo on/off.
-5. Use SHOW CLOCK and 120X to observe a full sunset and dawn; pools and glass
+5. Use SHOW CLOCK SPEED and 120X to observe a full sunset and dawn; pools and glass
    must fade with the same effective time, without popping or detached rims.
 6. Change AUTO to OFF at night: new glow/pools disappear and legacy lighting
    returns. Re-enable AUTO and change speed without resetting the clock.

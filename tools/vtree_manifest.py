@@ -76,6 +76,60 @@ def binary_inputs(root: Path) -> list[str]:
     return ordered
 
 
+def new_map_metadata(root: Path, mj: dict) -> dict:
+    """The generator-facing view of an added map, from its own map.json (the
+    same shape read_map writes for the ROM's maps)."""
+    warps = []
+    for w in mj.get("warp_events") or []:
+        warps.append({"x": w["x"], "y": w["y"], "elevation": w["elevation"],
+                      "dest_map": w["dest_map"], "dest_warp_id": int(w["dest_warp_id"])})
+    signs = [{"type": "sign", "x": b["x"], "y": b["y"], "elevation": b["elevation"]}
+             for b in mj.get("bg_events") or [] if b.get("type") == "sign"]
+    return {"layout": mj["layout"], "map_type": mj["map_type"], "warp_events": warps,
+            "bg_events": signs, "connections": []}
+
+
+def gba_symbol_sizes(nm_tool: str, elf: Path) -> dict[str, int]:
+    """The size of each sized symbol of the original game's ELF."""
+    out = subprocess.check_output([nm_tool, "-S", "--defined-only", str(elf)], text=True, errors="ignore")
+    result: dict[str, int] = {}
+    for line in out.splitlines():
+        parts = line.split()
+        if len(parts) == 4 and parts[3] not in result:
+            result[parts[3]] = int(parts[1], 16)
+    return result
+
+
+def tileset_originals(root: Path, syms: dict[str, int], sizes: dict[str, int]) -> dict[str, list]:
+    """Where the original game holds each tileset input of this tree, by the
+    symbol that INCBINs it: tiles as an LZ77 stream ["Z", offset], metatiles
+    and their attributes as raw bytes ["C", offset, size], a palette as its
+    slot of the tileset's palette table ["P", offset]. A patch that extends a
+    tileset keeps that original as it is and appends to it (gen_recipe.py)."""
+    found: dict[str, list] = {}
+    graphics = (root / "src/data/tilesets/graphics.h").read_text(encoding="utf-8")
+    for name, path in re.findall(r'const u32 (gTilesetTiles_\w+)\[\]\s*=\s*INCBIN_U32\("([^"]+)\.lz"\)', graphics):
+        if name in syms:
+            found[path] = ["Z", syms[name]]
+    for name, body in re.findall(r"const u16 (gTilesetPalettes_\w+)\[\]\[16\]\s*=\s*\{(.*?)\};", graphics, re.S):
+        if name in syms:
+            for i, path in enumerate(re.findall(r'INCBIN_U16\("([^"]+)"\)', body)):
+                found[path] = ["P", syms[name] + 32 * i]
+    metatiles = (root / "src/data/tilesets/metatiles.h").read_text(encoding="utf-8")
+    for name, path in re.findall(r'const u16 (gMetatile\w+)\[\]\s*=\s*INCBIN_U16\("([^"]+)"\)', metatiles):
+        if name in syms and name in sizes:
+            found[path] = ["C", syms[name], sizes[name]]
+    return found
+
+
+def added_layout_blockdata(meta: dict) -> set[str]:
+    """The block data files of the layouts no retail ROM has (an entry of
+    metadata() without "rom"): the only voxel inputs whose bytes the recipe
+    may carry as literals."""
+    return {entry["blockdata_filepath"] for entry in meta["layouts"]
+            if "name" in entry and "rom" not in entry}
+
+
 def metadata(root: Path, syms: dict[str, int]) -> dict:
     meta: dict = {}
     text = (root / "src/data/tilesets/metatiles.h").read_text(encoding="utf-8")
@@ -93,15 +147,33 @@ def metadata(root: Path, syms: dict[str, int]) -> dict:
         item = {"id": entry["id"]}
         if "name" in entry:
             item.update(name=entry["name"], blockdata_filepath=entry["blockdata_filepath"],
-                        border_filepath=entry["border_filepath"], rom=syms.get(entry["name"]))
+                        border_filepath=entry["border_filepath"])
+            rom = syms.get(entry["name"])
+            if rom is not None:
+                item["rom"] = rom
+            else:
+                # A layout no retail ROM has (added content): the builders
+                # cannot read it from the ROM, so the recipe carries what the
+                # generators need (the blockdata ships among the inputs).
+                item.update(width=entry["width"], height=entry["height"],
+                            primary_tileset=entry["primary_tileset"],
+                            secondary_tileset=entry["secondary_tileset"])
         meta["layouts"].append(item)
     groups = json.loads((root / "data/maps/map_groups.json").read_text(encoding="utf-8"))
     meta["maps"] = []
     for g, group in enumerate(groups["group_order"]):
         for n, folder in enumerate(groups[group]):
             mj = json.loads((root / "data/maps" / folder / "map.json").read_text(encoding="utf-8"))
-            meta["maps"].append({"folder": folder, "id": mj["id"], "name": mj["name"],
-                                 "group": g, "num": n, "rom": syms.get(mj["name"])})
+            item = {"folder": folder, "id": mj["id"], "name": mj["name"],
+                    "group": g, "num": n}
+            rom = syms.get(mj["name"])
+            if rom is not None:
+                item["rom"] = rom
+            else:
+                # An added map: carry its generator-facing events from this
+                # tree (the same shape read_map writes from the ROM).
+                item.update(new_map_metadata(root, mj))
+            meta["maps"].append(item)
     types = (root / "include/constants/map_types.h").read_text(encoding="utf-8")
     meta["map_types"] = {int(v): k for k, v in re.findall(r"#define\s+(MAP_TYPE_\w+)\s+(\d+)", types)}
     meta["connection_directions"] = CONNECTION_DIRECTIONS

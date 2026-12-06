@@ -120,7 +120,7 @@ def check_binary(path, models, layouts, generator):
     data = path.read_bytes()
     assert data[:4] == b"VXB9"
     pages, count, page_models, placements, height_bytes, masks, vertices, variants, decks, \
-        conditions, _ = struct.unpack_from("<HHHHHHIHHHH", data, 4)
+        conditions, spans = struct.unpack_from("<HHHHHHIHHHH", data, 4)
     assert count == len(models)
     pages_offset = 28                   # VXB9: the header grew by the conditions count
     records_offset = pages_offset + pages * 8
@@ -129,7 +129,7 @@ def check_binary(path, models, layouts, generator):
     heights_offset = placements_offset + placements * 16
     vertex_offset = heights_offset + height_bytes + height_bytes % 2
     vertex_offset += height_bytes * 2 + masks * 32 + height_bytes + height_bytes % 2
-    vertex_offset += variants * 6 + decks * 8 + conditions * 6
+    vertex_offset += variants * 6 + decks * 8 + conditions * 6 + spans * 12
     vertex_offset = (vertex_offset + 3) & ~3
     assert vertex_offset + vertices * 24 <= len(data)
     town_index = next(index + 1 for index, entry in enumerate(layouts)

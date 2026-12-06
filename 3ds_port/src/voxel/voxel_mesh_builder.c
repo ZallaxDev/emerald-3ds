@@ -15,6 +15,7 @@
 #include <string.h>
 
 #include "voxel_mesh_builder.h"
+#include "voxel_who.h"
 #include "voxel_atlas.h"
 #include "voxel_tree.h"
 #include "voxel_lighting.h"
@@ -2916,9 +2917,57 @@ static bool EmitSteps(VoxelBuilder *b, const VoxelMapInstance *inst, int x, int 
 }
 
 /* One row of the ground pass over [x0,x1), already clipped to the instance. */
+/*
+ * A map modelled by hand (VoxelRelief_HasMesh): its row of cells is its
+ * mesh's triangles, each sampling its metatile from the atlas as the relief
+ * does. They are in the relief's own space and are leant as it is
+ * (`slope`, each vertex by its own height), so the south faces lean as the
+ * mountains' do; the drawing's own light is in the drawn ones.
+ */
+static void EmitMeshRow(VoxelBuilder *b, const VoxelMapInstance *inst, int x0, int x1, int y)
+{
+    const float lift = b->lift, shift = b->shift;
+
+    b->slope = true;
+    b->upright = false;
+    b->leanRef = NULL;
+    b->lift = 0.0f;
+    b->shift = 0.0f;
+    for (int x = x0; x < x1; ++x)
+    {
+        unsigned count;
+        const VoxelMeshTri *t = VoxelRelief_MeshCell(inst, x, y, &count);
+
+        for (unsigned k = 0; k < count; ++k, ++t)
+        {
+            float u0, v0, u1, v1;
+            VoxelVertex v[3];
+
+            if (!MetatileUV(b, t->metatile, &u0, &v0, &u1, &v1))
+                continue;
+            for (int i = 0; i < 3; ++i)
+                v[i] = (VoxelVertex){ inst->originX + t->p[i][0] / 256.0f, t->p[i][1] / 256.0f,
+                                      inst->originY + t->p[i][2] / 256.0f,
+                                      u0 + (u1 - u0) * (t->st[i][0] / 255.0f),
+                                      v0 + (v1 - v0) * (t->st[i][1] / 255.0f),
+                                      t->shade / 255.0f };
+            b->artShaded = (t->flags & VOXEL_MESH_DRAWN) != 0;
+            EmitLitTri(b, &v[0], &v[1], &v[2]);
+        }
+    }
+    b->artShaded = false;
+    b->lift = lift;
+    b->shift = shift;
+}
+
 void VoxelMesh_EmitGroundRow(VoxelBuilder *builder, const VoxelMapInstance *inst,
                              int x0, int x1, int y)
 {
+    if (VoxelRelief_HasMesh(inst))
+    {
+        EmitMeshRow(builder, inst, x0, x1, y);
+        return;
+    }
     /* the relief leans (voxel_relief.h); what stands on it does not */
     builder->slope = true;
     for (int x = x0; x < x1; ++x)
@@ -3605,8 +3654,15 @@ typedef struct
     uint32_t stamp;
     bool hasFill;
     VoxelEdgeFill fill;
+    /* ... and its levels, as a belt of water and as one of land
+     * (BorderWaterLevel, VoxelMesh_BorderLevel): each cell is asked for both
+     * by itself and by the four cells round it, at every face and again for
+     * its trees. Bit 0: known; bit 1: the answer. */
+    uint8_t water, land;
+    float waterLevel, waterShift, landLevel, landShift;
 } BeltMemo;
-static BeltMemo sBeltMemo[VOXEL_BELT_MEMO];
+static BeltMemo sBeltMemoOf[VOXEL_THREADS][VOXEL_BELT_MEMO];
+#define sBeltMemo (sBeltMemoOf[VOXEL_WHO])
 
 static const VoxelMapInstance *BeltOwnerFind(int x, int y, int *edgeX, int *edgeY);
 
@@ -3623,6 +3679,7 @@ static const BeltMemo *BeltLookup(int x, int y)
         return memo;
     memo->owner = BeltOwnerFind(x, y, &memo->edgeX, &memo->edgeY);
     memo->hasFill = memo->owner != NULL && VoxelRelief_EdgeFillAt(memo->owner, x, y, &memo->fill);
+    memo->water = memo->land = 0;
     memo->x = x;
     memo->y = y;
     memo->stamp = stamp;
@@ -3750,7 +3807,37 @@ bool VoxelMesh_BeltFill(int x, int y, VoxelEdgeFill *fill)
         && (fill->metatile < VOXEL_BELT_SECONDARY_ID || owner->secondaryTileset == ring->secondaryTileset);
 }
 
+static bool BorderWaterLevelFind(int x, int y, float *level, float *shift);
+
 static bool BorderWaterLevel(int x, int y, float *level, float *shift)
+{
+    BeltMemo *memo = (BeltMemo *)BeltLookup(x, y);
+    bool is;
+
+    if (memo == NULL)
+        return BorderWaterLevelFind(x, y, level, shift);
+    if (memo->water & 1u)
+    {
+        /* (level and shift are written only for a belt of water, as found) */
+        if (memo->water & 2u)
+        {
+            *level = memo->waterLevel;
+            *shift = memo->waterShift;
+        }
+        return (memo->water & 2u) != 0;
+    }
+    is = BorderWaterLevelFind(x, y, level, shift);
+    /* (the search read no other belt cell: the entry is still this cell's) */
+    if (is)
+    {
+        memo->waterLevel = *level;
+        memo->waterShift = *shift;
+    }
+    memo->water = (uint8_t)(1u | (is ? 2u : 0u));
+    return is;
+}
+
+static bool BorderWaterLevelFind(int x, int y, float *level, float *shift)
 {
     const VoxelMapInstance *ring = VoxelWorld_Instance(0), *owner;
     int ex, ey;
@@ -3820,10 +3907,64 @@ static bool sBorderFollowsEdge = true;
 
 void VoxelMesh_SetBorderFollowsEdge(bool on)
 {
+    /* (the levels kept were found under the other answer) */
+    if (on != sBorderFollowsEdge)
+        memset(sBeltMemoOf, 0, sizeof(sBeltMemoOf));
     sBorderFollowsEdge = on;
 }
 
+static bool BorderLevelFind(int x, int y, float *level, float *shift);
+
+/*
+ * How far a fill given a height stands in depth: as its map's edge cell
+ * (VoxelRelief_CellShift, the cell's middle), but where it lies west or east
+ * of the map in the cell's own row at a height of that cell's own - a row of
+ * face goes on past the edge as a step at its foot (the caves' fills,
+ * cave_pieces.edges) - where that height stands: at the face's middle the
+ * step stood half a level off the face it goes on from. A fill at a height
+ * the cell does not reach (Route 111's rock over its sand) is laid as ever.
+ */
+static float FillShift(const VoxelMapInstance *owner, int y, int ex, int ey, int top)
+{
+    const int16_t *g = VoxelRelief_Cell(owner, ex, ey);
+    const float shift = VoxelRelief_CellShift(owner, ex, ey);
+    int low, high;
+
+    if (g == NULL || ey != y)
+        return shift;
+    low = high = g[0];
+    for (int i = 1; i < VOXEL_RELIEF_SIDE * VOXEL_RELIEF_SIDE; ++i)
+    {
+        low = g[i] < low ? g[i] : low;
+        high = g[i] > high ? g[i] : high;
+    }
+    if (low == high || top < low || top > high)
+        return shift;
+    return shift + (float)(top - g[2 * VOXEL_RELIEF_SIDE + 2]) / 16.0f;
+}
+
+
 bool VoxelMesh_BorderLevel(int x, int y, float *level, float *shift)
+{
+    BeltMemo *memo = (BeltMemo *)BeltLookup(x, y);
+    bool is;
+
+    if (memo == NULL)
+        return BorderLevelFind(x, y, level, shift);
+    if (!(memo->land & 1u))
+    {
+        is = BorderLevelFind(x, y, level, shift);
+        memo->landLevel = *level;
+        memo->landShift = *shift;
+        memo->land = (uint8_t)(1u | (is ? 2u : 0u));
+        return is;
+    }
+    *level = memo->landLevel;
+    *shift = memo->landShift;
+    return (memo->land & 2u) != 0;
+}
+
+static bool BorderLevelFind(int x, int y, float *level, float *shift)
 {
     const VoxelMapInstance *ring = VoxelWorld_Instance(0), *owner;
     int ex, ey;
@@ -3847,7 +3988,7 @@ bool VoxelMesh_BorderLevel(int x, int y, float *level, float *shift)
     if (VoxelMesh_BeltFill(x, y, &fill) && fill.hasTop && !fill.water)
     {
         *level = (float)fill.top / 16.0f - (float)VOXEL_BORDER_COURSES + rebase;
-        *shift = VoxelRelief_CellShift(owner, ex, ey) + rebase;
+        *shift = FillShift(owner, y, ex, ey, fill.top) + rebase;
         return true;
     }
     if (!sBorderFollowsEdge)
@@ -3970,16 +4111,52 @@ static void EmitBorderNorth(VoxelBuilder *b, int x, int y, float low, float lowS
     }
 }
 
+/* How far a belt cell's block stands over its level: its courses
+ * (BeltStand), none for a tree's (drawn as sprites over its ground). */
+static float BeltSolid(int x, int y)
+{
+    return TreeBeltAt(x, y) ? 0.0f : (float)BeltStand(x, y);
+}
+
+/*
+ * A fill given a height, west or east of its map, stepping down to the row
+ * south of it: the step is the map's row of face there going on past the
+ * edge (the fills follow the edge cells' feet, so it stands where that face
+ * does), drawn with that cell's own tile - not the fill's ground stood on
+ * end, a dark band beside the cave's face - and lit as the map's drawing is
+ * (SHADE_TOP: a face that shows the map's own drawing, as a mesh's,
+ * gen_voxel_meshes.py). False where it is none of that.
+ */
+static bool BeltStepFaceUV(VoxelBuilder *builder, int x, int y, float *u0, float *v0, float *u1, float *v1)
+{
+    const VoxelMapInstance *owner;
+    VoxelEdgeFill fill;
+    int ex, ey;
+
+    if (!VoxelMesh_BeltFill(x, y, &fill) || !fill.hasTop || fill.water)
+        return false;
+    owner = VoxelMesh_BeltOwner(x, y + 1, &ex, &ey);
+    if (owner == NULL || ey != y + 1 || (x >= owner->originX && x < owner->originX + owner->width)
+     || VoxelWorld_GetInstanceAt(ex, ey) != owner)
+        return false;
+    return MetatileUV(builder, VoxelWorld_GetMetatileId(ex, ey), u0, v0, u1, v1);
+}
+
 /* The faces of a belt cell over a lower one beside it, west, east or south:
- * its own drawing from their level up to its own (a step along the belt
- * where the map's edge steps, or down to a belt of water); north, the wall
- * up from the top there (EmitBorderNorth). */
+ * its own drawing from the other's top up to its own (a step along the belt
+ * where the map's edge steps or its fills do), or down to a belt of water
+ * from its level (the courses over it are the column's own faces,
+ * VoxelMesh_EmitBorder); north, the wall up from the top there
+ * (EmitBorderNorth). Tops, not levels, beside land: two fills that stand
+ * their courses a level apart left the step between their tops open, the
+ * face drawn two courses under it (past Meteor Falls' west edge, where the
+ * cave's rock comes down a row of face at a time). */
 static void EmitBorderSteps(VoxelBuilder *builder, int x, int y, float level, float shift)
 {
     static const int kDir[3][2] = { {0, 1}, {1, 0}, {-1, 0} };
     float u0, v0, u1, v1, other, otherShift;
     float fu0, fv0, fu1, fv1;
-    const float stand = (float)BeltStand(x, y);
+    const float stand = (float)BeltStand(x, y), solid = BeltSolid(x, y);
     /* the faces' drawing, looked up at the first face: most cells have none */
     bool faced = false;
 
@@ -3989,13 +4166,18 @@ static void EmitBorderSteps(VoxelBuilder *builder, int x, int y, float level, fl
     for (int d = 0; d < 3; ++d)
     {
         int nx = x + kDir[d][0], ny = y + kDir[d][1];
+        float top = level;
 
         if (VoxelWorld_GetInstanceAt(nx, ny) != NULL)
             continue;
         /* (a belt of water beside it lies at its own level) */
         if (!BorderWaterLevel(nx, ny, &other, &otherShift))
+        {
             VoxelMesh_BorderLevel(nx, ny, &other, &otherShift);
-        if (other >= level - 0.05f)
+            other += BeltSolid(nx, ny);
+            top += solid;
+        }
+        if (other >= top - 0.05f)
             continue;
         if (!faced)
         {
@@ -4004,11 +4186,21 @@ static void EmitBorderSteps(VoxelBuilder *builder, int x, int y, float level, fl
                 fu0 = u0, fv0 = v0, fu1 = u1, fv1 = v1;
         }
         if (d == 0)
-            VoxelMesh_South(builder, (float)x, (float)y + shift, other, level, 0.0f, fu0, fv0, fu1, fv1);
+        {
+            float su0, sv0, su1, sv1, z = (float)y + shift + 1.0f;
+
+            if (BeltStepFaceUV(builder, x, y, &su0, &sv0, &su1, &sv1))
+                VoxelBuilder_Quad(builder, &(VoxelVertex){(float)x, other, z, su0, sv1, SHADE_TOP},
+                                  &(VoxelVertex){(float)x + 1.0f, other, z, su1, sv1, SHADE_TOP},
+                                  &(VoxelVertex){(float)x + 1.0f, top, z, su1, sv0, SHADE_TOP},
+                                  &(VoxelVertex){(float)x, top, z, su0, sv0, SHADE_TOP});
+            else
+                VoxelMesh_South(builder, (float)x, (float)y + shift, other, top, 0.0f, fu0, fv0, fu1, fv1);
+        }
         else if (d == 1)
-            VoxelMesh_East(builder, (float)x, (float)y + shift, other, level, 0.0f, fu0, fv0, fu1, fv1);
+            VoxelMesh_East(builder, (float)x, (float)y + shift, other, top, 0.0f, fu0, fv0, fu1, fv1);
         else
-            VoxelMesh_West(builder, (float)x, (float)y + shift, other, level, 0.0f, fu0, fv0, fu1, fv1);
+            VoxelMesh_West(builder, (float)x, (float)y + shift, other, top, 0.0f, fu0, fv0, fu1, fv1);
     }
     if (VoxelWorld_GetInstanceAt(x, y - 1) == NULL)
     {

@@ -20,11 +20,11 @@ for key in ("live_party", "live_bag"):
     assert re.search(rf'"{key}", 2, 0, gCtrExtrasOffOn', extras)
 rows = dict(re.findall(r'static const OptRowDef (sRows\w+)\[\] = \{(.*?)\n\};', options, re.S))
 groups = re.findall(r'static const OptGroupDef (sGroups\w+)\[\] = \{(.*?)\n\};', options, re.S)
-assert "sRowsLive" in rows
-assert len(re.findall(r'EXTRA_ROW\(', rows["sRowsLive"])) == 2
-assert any("sRowsLive" in body and name == "sGroupsGeneral" for name, body in groups)
+assert "sRowsMenus" in rows
+assert all(f'EXTRA_ROW("{key}")' in rows["sRowsMenus"] for key in ("live_party", "live_bag"))
+assert any("sRowsMenus" in body and name == "sGroupsGeneral" for name, body in groups)
 for name, body in rows.items():
-    assert len(re.findall(r'GAME_ROW\(|EXTRA_ROW\(|\{ROW_INFO', body)) <= 6, name
+    assert len(re.findall(r'GAME_ROW\(|EXTRA_ROW\(|CONFIRM_ROW\(|\{ROW_INFO', body)) <= 6, name
 for name, body in groups:
     assert len(re.findall(r'\bGROUP\(', body)) <= 4, name
 

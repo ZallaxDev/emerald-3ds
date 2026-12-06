@@ -265,7 +265,7 @@ diff --git a/src/follower_mon.c b/src/follower_mon.c
 new file mode 100644
 --- /dev/null
 +++ b/src/follower_mon.c
-@@ -0,0 +1,1638 @@
+@@ -0,0 +1,1673 @@
 +#include <stdio.h>
 +#include <stdlib.h>
 +#include <string.h>
@@ -1019,6 +1019,28 @@ new file mode 100644
 +    sFollower.queued++;
 +}
 +
++static u8 StepDirection(s16 dx, s16 dy)
++{
++    if (dx > 0)
++        return DIR_EAST;
++    if (dx < 0)
++        return DIR_WEST;
++    if (dy > 0)
++        return DIR_SOUTH;
++    return DIR_NORTH;
++}
++
++/*
++ * A step two tiles off with the ledge the player jumped in between: that and
++ * not a gap left behind by a wait, which is walked or settled by a teleport.
++ */
++static bool8 LedgeBetween(s16 x, s16 y, s16 dx, s16 dy)
++{
++    if ((dx != 0 && dy != 0) || abs(dx) + abs(dy) != 2)
++        return FALSE;
++    return GetLedgeJumpDirection(x + dx / 2, y + dy / 2, StepDirection(dx, dy)) != DIR_NONE;
++}
++
 +/* Starts the next queued step if the last one is over. */
 +static void Advance(struct ObjectEvent *follower)
 +{
@@ -1036,14 +1058,7 @@ new file mode 100644
 +    dy = step.y - follower->currentCoords.y;
 +    if (dx == 0 && dy == 0)
 +        return;
-+    if (dx > 0)
-+        dir = DIR_EAST;
-+    else if (dx < 0)
-+        dir = DIR_WEST;
-+    else if (dy > 0)
-+        dir = DIR_SOUTH;
-+    else
-+        dir = DIR_NORTH;
++    dir = StepDirection(dx, dy);
 +    if (abs(dx) + abs(dy) == 1)
 +    {
 +        /* Behind by more than this step: a little faster, to catch up. */
@@ -1054,9 +1069,9 @@ new file mode 100644
 +        ObjectEventSetHeldMovement(follower, WalkAction(speed, dir));
 +        gSprites[follower->spriteId].y2 = 0;   /* off the hover bob */
 +    }
-+    else if ((dx == 0 || dy == 0) && abs(dx) + abs(dy) == 2)
++    else if (LedgeBetween(follower->currentCoords.x, follower->currentCoords.y, dx, dy))
 +    {
-+        /* Where the player jumped a ledge. */
++        /* The ledge the player jumped: the two tiles in one jump of its own. */
 +        ObjectEventSetHeldMovement(follower, GetJump2MovementAction(dir));
 +    }
 +    else
@@ -1258,8 +1273,19 @@ new file mode 100644
 +        }
 +        else
 +        {
-+            Enqueue(follower, sFollower.lastX, sFollower.lastY, PlayerSpeed(player));
-+            FollowerStepped();
++            /* A ledge jump shifts the player twice, onto the ledge and then
++             * past it (event_object_movement.c, InitJump and UpdateJumpAnim),
++             * so each shift comes here as a step of its own. The ledge is no
++             * tile to walk onto, so the second one queues nothing: the
++             * follower holds the tile the player jumped from, and the
++             * player's next step queues the landing, two tiles off, which
++             * Advance makes a jump of its own (GetJump2MovementAction)
++             * behind the player as it walks away. */
++            if (GetLedgeJumpDirection(sFollower.lastX, sFollower.lastY, player->movementDirection) == DIR_NONE)
++            {
++                Enqueue(follower, sFollower.lastX, sFollower.lastY, PlayerSpeed(player));
++                FollowerStepped();
++            }
 +        }
 +        sFollower.lastX = player->currentCoords.x;
 +        sFollower.lastY = player->currentCoords.y;
@@ -1268,6 +1294,15 @@ new file mode 100644
 +    if (sFollower.door && player->invisible && sFollower.queued == 0 && !follower->heldMovementActive
 +     && abs(follower->currentCoords.x - player->currentCoords.x)
 +      + abs(follower->currentCoords.y - player->currentCoords.y) == 1)
++        Enqueue(follower, player->currentCoords.x, player->currentCoords.y, SPEED_NORMAL);
++    /* Standing still right past a ledge, no step of the player's is coming to
++     * queue the landing: it jumps down to the player's tile, as it waits
++     * there after a warp, rather than holding the top of the ledge. */
++    if (!hide && !sFollower.talking && !sFollower.door && sFollower.queued == 0
++     && !follower->heldMovementActive && ObjectEventCheckHeldMovementStatus(player) != 0
++     && LedgeBetween(follower->currentCoords.x, follower->currentCoords.y,
++                     player->currentCoords.x - follower->currentCoords.x,
++                     player->currentCoords.y - follower->currentCoords.y))
 +        Enqueue(follower, player->currentCoords.x, player->currentCoords.y, SPEED_NORMAL);
 +    if (!sFollower.talking)
 +        Advance(follower);

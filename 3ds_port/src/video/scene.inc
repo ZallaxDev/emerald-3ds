@@ -560,7 +560,7 @@ static unsigned SceneWindowHidden(void)
 {
     unsigned display = Reg(0), hidden = sObjWin.layers;
 
-    if (!SceneWindowApart() || sRegLine || LineWindows()) return 0;
+    if (!SceneWindowApart() || sRegLine || LineWindows() || WindowLightShown()) return 0;
     for (unsigned w = 0; w < 2; ++w)
         if (display & (0x2000u << w))
         {

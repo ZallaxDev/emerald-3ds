@@ -1,0 +1,9 @@
+# CATARATA DOS METEOROS: a câmara escondida da rocha branca.
+
+[MeteorFalls_JirachiChamber_Text_WhiteRock] bd7085415a
+É uma rocha branca…\p
+Um leve calor pulsa lá dentro,\n
+como um coração batendo…$
+
+[MeteorFalls_JirachiChamber_Text_ItsAWhiteRock] 23acb82f0d
+É uma rocha branca.$

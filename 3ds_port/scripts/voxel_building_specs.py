@@ -2781,7 +2781,7 @@ def piece(name, shape, height, base=0, fill=None, leave=(), side=None, solid=Non
           back=None, card=False, top=None, foot=None, walls=(), cells=(), against=None,
           claim=(), through=False, round=None, legs=None, run=(), plan=None, skip=(),
           when=None, at=(), tiles=None, anim=None, ribbon=None, found=False, flat=False,
-          variants=False, posts=None, squash=None, turn=None):
+          variants=False, posts=None, squash=None, turn=None, stand=False, flank=False):
     """`back`: the Z its top runs back to, where the cartridge's collision
     says it ends (or the wall it stands against); `against`: that wall's Z,
     where a top drawn deeper than the room in front of it stops, flat, the
@@ -2837,7 +2837,14 @@ def piece(name, shape, height, base=0, fill=None, leave=(), side=None, solid=Non
     `squash`: with "lathe", its plan that deep for its width (0.7 if not
     given; 1.0 round); `turn`: with "lathe", (sides, bands) - its polygon's
     sides and the rings up it, (16, 4) if not given, fewer for a plain
-    drum (the console's chunks hold so many triangles)."""
+    drum (the console's chunks hold so many triangles); `stand`: its top is
+    stood on - whoever stands in its cells (a leader on a sofa, cells the
+    collision keeps the player off) stands on it, `base + height` up: deck
+    rows (gen_voxel_buildings: the deck table) wherever it stands; `flank`:
+    a railing running down a column, drawn as its top line alone: its sides
+    are one plane of bars down its middle, its `side` tile (vb.Relief
+    flank_tile, as a town's railings), not its drawn edge carried along
+    them."""
     return {"name": name, "shape": shape, "height": height, "base": base,
             "fill": fill, "leave": leave, "side": side, "solid": solid,
             "back": back, "card": card, "top": top, "foot": foot, "walls": walls,
@@ -2845,7 +2852,7 @@ def piece(name, shape, height, base=0, fill=None, leave=(), side=None, solid=Non
             "round": round, "legs": legs, "run": run, "plan": plan, "skip": skip,
             "when": when, "at": at, "tiles": tiles, "anim": anim, "ribbon": ribbon,
             "found": found, "flat": flat, "variants": variants, "posts": posts,
-            "squash": squash, "turn": turn}
+            "squash": squash, "turn": turn, "stand": stand, "flank": flank}
 
 
 def own_shell(pieces):
@@ -5342,8 +5349,9 @@ def mossdeep_gym():
                               side=lambda x0, y0, x1, y1: (x0 + 4, y1 - 16, x0 + 10, y1 - 10))
     boxes = [piece("box_%d_%d" % c, cells_rects([c]), 8, leave=fl, solid=True)
              for c in ((5, 7), (8, 7), (8, 8), (3, 21), (7, 19), (9, 19))]
+    # (Tate and Liza stand on it: the deck table lifts them onto its top)
     sofa = piece("sofa", cells_rects([(22, 7), (23, 7), (24, 7), (25, 7), (22, 8), (25, 8)]),
-                 12, leave=fl)
+                 12, leave=fl, stand=True)
     return pieces + boxes + [sofa]
 
 
@@ -5898,6 +5906,69 @@ def flat_art(make):
         tex = Mound.with_ring(art, ())
         return [Grown(p, 2 * art.size[1]) for p in make(art)], tex
     return parts
+
+
+
+# Ever Grande's shrine in the meadow west of the League (art 32 x 48, cells
+# 10-11, 16-18; drawn rows 12-46): a stone platform rows 36-45 (x 2-30) with
+# its lip row 46 (x 7-25), the walls rows 31-35 one pixel in on each side
+# (x 3-29) flush with it at z 46, and the roof: its lower course rows 21-30
+# full width (the eave's front row 30), the upper course rows 16-20 (x 5-27)
+# on up the same slope, and the gable rows 12-15 facing south, its ridge
+# running back. The city's script draws it after the League (setmetatile);
+# the meadow's flowers turn blue and the roof with them: the same shrine
+# drawn in its blue metatiles stands while the cells hold those.
+SHRINE_ORANGE = {(0, 0): 0x2A8, (1, 0): 0x2A9, (0, 1): 0x2AA, (1, 1): 0x2AB, (0, 2): 0x2AC, (1, 2): 0x2AD}
+SHRINE_BLUE = {(0, 0): 0x2AE, (1, 0): 0x2AF, (0, 1): 0x2B0, (1, 1): 0x2B1, (0, 2): 0x2B2, (1, 2): 0x2B3}
+
+
+def celebi_shrine():
+    """As deep as it is wide (its two cells of collision): the platform and
+    the walls run back to z 20-22. The drawn front stands as the drawing
+    projected - the lower roof course rows 21-30, the upper one rows 16-20 on
+    up its slope, the gable rows 12-15 (its foot down at the eave behind,
+    where the roof behind meets it) - and behind it a hipped roof laid in
+    courses of the drawing's own lit tiles (Littleroot's method) covers the
+    rest of the depth, never stretched."""
+    back = HipRoof(
+        "roof_back", 2, 30, zf=36, zb=20, y0=15,
+        fascia=Strip((30, 31), wrap=(3, 9)),
+        slope=Strip((22, 30), repeat=(22, 26), wrap=(3, 9)),
+        teeth=(22, 22), cap=(22, 22), pitch=38, run=2,
+        ridge_u=(2, 30), end_tile=Tile(3, 22, 9, 30), ridge=False)
+    return [
+        # its top the platform's own stone: one pixel of it shows beside the
+        # walls, where at 45 degrees the drawing has the ground
+        PlanPrism("platform", [(2, 20), (30, 20), (30, 46), (2, 46)], 0, 10, (4, 8, 46),
+                  top=Tile(4, 40, 9, 42)),
+        PlanPrism("lip", [(7, 46), (25, 46), (25, 47), (7, 47)], 0, 1, (8, 12, 47)),
+        PlanPrism("walls", [(3, 22), (29, 22), (29, 46), (3, 46)], 10, 15, (4, 8, 46)),
+        back,
+        SectionPrism("roof_low", [(46, 15), (46, 16), (41, 20), (36, 15)], 2, 30, (8, 12, 46)),
+        SectionPrism("roof_high", [(41, 20), (38.5, 22.5), (33.5, 17.5), (33.5, 15), (36, 15)], 5, 27, (8, 12, 40)),
+        # back to the roof behind's ridge (z 28): a cross gable, the hipped
+        # roof under it all along
+        PlatePrism("gable", [(11, 15), (21, 15), (21, 22.5), (16, 27.5), (11, 22.5)], 30, 38.5, (14, 18, 40)),
+    ]
+
+
+# What the shrine must reproduce exactly at 45 degrees: its drawn outline,
+# row by row (the roof behind rises past it, and the platform's ledge shows
+# beside the walls, where the drawing shows grass).
+SHRINE_EXACT = [(2, 36, 30, 48), (3, 31, 29, 36), (2, 21, 30, 31), (5, 16, 27, 21),
+                (15, 12, 17, 13), (14, 13, 18, 14), (13, 14, 19, 15), (12, 15, 20, 16)]
+
+
+def ever_grande_shrine(cells):
+    """Ever Grande as its script draws it after the League: the shrine in
+    the meadow, in these metatiles (the orange ones, or the blue while the
+    meadow is blue)."""
+    layout = LayoutArt("LAYOUT_EVER_GRANDE_CITY")
+    layout.blocks = list(layout.blocks)
+    for (i, j), mt in cells.items():
+        k = (16 + j) * layout.w + 10 + i
+        layout.blocks[k] = (layout.blocks[k] & ~0x3FF) | mt
+    return layout
 
 
 SPECS = [
@@ -6899,6 +6970,34 @@ SPECS = [
         "exact": [(0, 0, 16, 16)],
     },
     {
+        # the shrine in Ever Grande's meadow: see celebi_shrine(); drawn by
+        # the city's script after the League, it stands while the cell under
+        # its altar holds its orange metatile
+        "name": "celebi_shrine",
+        "layout": "LAYOUT_EVER_GRANDE_CITY",
+        "layout_art": ever_grande_shrine(SHRINE_ORANGE),
+        "placed": [("LAYOUT_EVER_GRANDE_CITY", 10, 16, 0x288)],
+        "rect": (10, 16, 2, 3),
+        "ground": [GRASS] + list(range(0x288, 0x290)),
+        "ground_px": True,
+        "when": (0, 2, SHRINE_ORANGE[(0, 2)]),
+        "parts_art": flat(celebi_shrine),
+        "exact": SHRINE_EXACT,
+    },
+    {
+        # the same shrine once the meadow is blue (its blue metatiles)
+        "name": "celebi_shrine_blue",
+        "layout": "LAYOUT_EVER_GRANDE_CITY",
+        "layout_art": ever_grande_shrine(SHRINE_BLUE),
+        "rect": (10, 16, 2, 3),
+        "ground": [GRASS] + list(range(0x290, 0x298)),
+        "ground_px": True,
+        "placed": [("LAYOUT_EVER_GRANDE_CITY", 10, 16, 0x290)],
+        "when": (0, 2, SHRINE_BLUE[(0, 2)]),
+        "parts_art": flat(celebi_shrine),
+        "exact": SHRINE_EXACT,
+    },
+    {
         # the Battle Frontier's Battle Dome: see battle_dome()
         "name": "battle_dome",
         # a coarser grid for its round parts (2026-10-10: the console's
@@ -7736,6 +7835,43 @@ SPECS = [
         "rise": 1.0,
         "step": 2,
     },
+    {
+        # Fallarbor's olive rock, a cell across, on Route 113's ash, the
+        # town's dirt and the Fossil Maniac's tunnel: a dome like the boulder
+        "name": "fallarbor_rock",
+        "props": "fallarbor_rock",
+        "ground": [0x279],
+        "rise": 1.0,
+        "step": 2,
+    },
+    {
+        # its three pebbles, one behind and two before it
+        "name": "fallarbor_pebbles",
+        "props": "fallarbor_pebbles",
+        "ground": [0x218],
+        "rise": 1.0,
+        "step": 2,
+    },
+    {
+        # The cable car's poles and cable, Route 112's and Mt. Chimney's,
+        # wherever they are drawn (voxel_cable.py): the poles on their feet,
+        # the cable hung from one to the next, the rock going on under both
+        "name": "cable_car",
+        "cable_car": True,
+        "ground": [0x271],
+    },
+] + [
+    # The caves' loose rocks, a cell each (voxel_props: the floor drawn
+    # round them in the same tile cut away), each a dome off its drawing on
+    # the cave's floor, in every palette the caves draw them in
+    {"name": name, "props": name, "ground": [ground], "rise": 1.0, "step": 2}
+    for name, ground in (("cave_rocks_brown", 0x201), ("cave_rocks_grey", 0x31B),
+                         ("cave_rocks_orange", 0x2DD), ("cave_rocks_dark", 0x2F5),
+                         ("cave_pebbles_brown", 0x201), ("cave_stone_back_brown", 0x201),
+                         ("cave_stone_front_brown", 0x201), ("cave_stone_back_dark", 0x2F5),
+                         ("cave_stone_front_dark", 0x2F5), ("cave_boulder_grey", 0x201),
+                         ("cave_moss_mound", 0x201))
+] + [
     {
         "name": "devon_corporation",
         "layout": "LAYOUT_RUSTBORO_CITY",
@@ -9115,80 +9251,98 @@ SPECS += [
 # The Aqua Hideout (#179), in the Facility tiles of Stern's Shipyard and the
 # harbor: its machines, desks, capsules, bins and crates are theirs, found
 # again (reuse_pieces). Its own: the partitions between its rooms - their
-# white tops and grey faces, 23 px, a piece to each rectangle of them, the
-# floor cut away round them (`leave`, as Sootopolis's gym) - the back walls,
-# the same partition with its top above the map's edge, and the railings
-# round its pools and channels: the long ones a cell deep, the side ones
-# half a cell, the floor and the water seen between their bars. The water,
-# its rock banks and the steps down into it stay drawn. Each floor's map:
-# `#` partition, `-` a long railing, `[` and `]` the west and east side
-# railings.
+# white tops and grey faces, a piece to each rectangle of them, the floor
+# cut away round them (`leave`, as Sootopolis's gym) - the back walls, the
+# same partition with its top above the map's edge, and the railings round
+# its pools and channels: the long ones a cell deep, the side ones half a
+# cell, the floor and the water seen between their bars. The water, its
+# rock banks and the steps down into it stay drawn. Each floor's map: `#`
+# partition, `-` a long railing, `[` and `]` the west and east side
+# railings, `:` beyond the room (the dark round it, a back wall drawn over
+# no collision): no floor.
+#
+# A partition's face is 27 px, from the light line at its top edge to its
+# foot; its top is white, as deep as its cells (`back`, their collision),
+# laid back there with its own white rows. Where the cell north of it is
+# floor, its top's front rows begin 4 px into that cell - the dark line and
+# the white the drawing puts there - as Dewford's blocks: on the floor they
+# read as a walkway between two walls. A run a single cell tall stands 4 px
+# lower than its cell, as rect_pieces stands it, or it would be all front.
+#
+# The railings stand 15 px, the harbor's and the shipyard's height (theirs
+# share its tiles): the top rail's dark line is their top, the light line
+# under it, the bars and the kerb at their foot their front. A side railing
+# is drawn as its top line alone: it is one plane of bars down its middle
+# (`flank`), the bars of a cell in the middle of the floor's first long
+# railing (as HARBOR_BARS), not its corner post. All of them are the
+# floor's own (`modelled`), not the harbor's found again.
 
 AQUA_TANKS = {"1F": ((2, 16), (24, 19), (2, 23), (24, 24)), "B2F": ((17, 7), (21, 8), (25, 8), (28, 8))}
+AQUA_FACE, AQUA_RAIL, AQUA_KERB = 27, 15, 5
 AQUA_FLOOR = ("acb494", "839473", "dedec5", "6a7b41", "8bb4ac", "a4cdbd", "9c8b94", "628b83", "739c8b")
 AQUA_SEE = AQUA_FLOOR + ("526ad5", "29418b", "39529c", "6a83d5", "acc5e6", "8ba4de")
 AQUA_MAPS = {
     "1F": """
-.....######################.
-.....#################.####.
-.#####....................#.
-.#####....................#.
-.#........................#.
-.#......------------......#.
-.#......[..........]......#.
-.#......[..........]......#.
-.#......------------......#.
-.#........................#.
-.#........................#.
-.#...--------..--------...#.
-.#...[................]...#.
-.#...[................]...#.
-.#...[................]...#.
-.#...[................]...#.
-.#...-................-...#.
-.#........................#.
-.#........................#.
-.#...-................-...#.
-.#...[................]...#.
-.#...[................]...#.
-.#...[................]...#.
-.#...[................]...#.
-.#...-................-...#.
-.#........................#.
-.#........................#.
-.#........................#.
-.#........................#.
-............................
+:::::######################:
+:::::#################.####:
+:#####....................#:
+:#####....................#:
+:#........................#:
+:#......------------......#:
+:#......[..........]......#:
+:#......[..........]......#:
+:#......------------......#:
+:#........................#:
+:#........................#:
+:#...--------..--------...#:
+:#...[................]...#:
+:#...[................]...#:
+:#...[................]...#:
+:#...[................]...#:
+:#...-................-...#:
+:#........................#:
+:#........................#:
+:#...-................-...#:
+:#...[................]...#:
+:#...[................]...#:
+:#...[................]...#:
+:#...[................]...#:
+:#...-................-...#:
+:#........................#:
+:#........................#:
+:#........................#:
+:#........................#:
+:..........................:
 """,
     "B1F": """
-.......###########################......###########
-.......#####.#####.##########.####......###########
-########......#..........#.......#......#.........#
-###.####......#..........#.......#......#.........#
-#.............#..........#.......#......#.........#
-#.............#..........#.......#......#.........#
-#.............####################......#---------#
-#.............####################......#[.......]#
-#.............#..........#.......#......#---------#
-#.............#..........#.......#......#.........#
-#.............#..........#.......#......#---------#
-#.............#..........#.......#......#[.......]#
-##########################.......#......#---------#
-##########################.......#......#.........#
-#........................#########......#---------#
-#........................#########......#[.......]#
-#---------------.................#......#---------#
-#[.............].................#......#.........#
-#[.............].................#......#.........#
-#---------------.................#......###########
-#................................#......###########
-#................................#.................
-##################################.................
-##################################.................
+:::::::###########################::::::###########
+:::::::#####.#####.##########.####::::::###########
+########......#..........#.......#::::::#.........#
+###.####......#..........#.......#::::::#.........#
+#.............#..........#.......#::::::#.........#
+#.............#..........#.......#::::::#.........#
+#.............####################::::::#---------#
+#.............####################::::::#[.......]#
+#.............#..........#.......#::::::#---------#
+#.............#..........#.......#::::::#.........#
+#.............#..........#.......#::::::#---------#
+#.............#..........#.......#::::::#[.......]#
+##########################.......#::::::#---------#
+##########################.......#::::::#.........#
+#........................#########::::::#---------#
+#........................#########::::::#[.......]#
+#---------------.................#::::::#---------#
+#[.............].................#::::::#.........#
+#[.............].................#::::::#.........#
+#---------------.................#::::::###########
+#................................#::::::###########
+#................................#:::::::::::::::::
+##################################:::::::::::::::::
+##################################:::::::::::::::::
 """,
     "B2F": """
-......########################...#
-......######.#####.###############
+::::::########################:::#
+::::::######.#####.###############
 #######.......#..................#
 ###.###.......#..................#
 #.....#.......#..................#
@@ -9218,21 +9372,45 @@ AQUA_MAPS = {
 def aqua_hideout(floor):
     rows = AQUA_MAPS[floor].strip("\n").split("\n")
     at = lambda ch: [(x, y) for y, r in enumerate(rows) for x, c in enumerate(r) if c == ch]
-    out = rect_pieces("partition", runs_of(at("#")), 23, leave=AQUA_FLOOR)
+
+    def lip(x0, y0, x1):
+        """4 px into the cell north, where that is floor (its top's lip)."""
+        return 4 if y0 and all(c == "." for c in rows[y0 // 16 - 1][x0 // 16:x1 // 16]) else 0
+
+    out = [piece("partition_%d_%d" % (x0 // 16, y0 // 16), [(x0, y0 - lip(x0, y0, x1), x1, y1)],
+                 min(AQUA_FACE, y1 - y0 - 4), back=y0, leave=AQUA_FLOOR)
+           for (x0, y0, x1, y1) in run_rects(runs_of(at("#")))]
     longs = run_rects(runs_of(at("-")))
-    # a side railing's long faces, which the drawing never shows: the bars of
-    # the floor's first long railing
+    # a side railing's side: the bars of the floor's first long railing, a
+    # cell in from its corner post
     x0, y0 = longs[0][0], longs[0][1]
-    bars = (x0 + 2, y0, x0 + 14, y0 + 8)
-    out += [piece("edge_rail_%d_%d" % (a // 16, b // 16), [(a, b, c, d)], 12, through=True, leave=AQUA_SEE)
+    bars = (x0 + 16, y0 + 3, x0 + 32, y0 + 10)
+    # and its kerb, the rows under the bars
+    kerb = (x0 + 16, y0 + 11, x0 + 32, y0 + 16)
+    out += [piece("edge_rail_%d_%d" % (a // 16, b // 16), [(a, b, c, d)], AQUA_RAIL, through=True,
+                  leave=AQUA_SEE)
             for (a, b, c, d) in longs]
-    # a west side railing two cells long or more is the harbor's or the
-    # shipyard's, found again (theirs share its tiles): those single cells
-    # long are the floor's own, and the east ones (mirrored) all are
+    # the side railings, west and east (mirrored), all the floor's own (the
+    # room's `modelled`): the harbor's and the shipyard's, which share their
+    # tiles, would bring their own room's floor under them. Only its top
+    # line is drawn, between the long railings north and south of it, one
+    # frame with them: it runs back to the front of the one north (`back`)
+    # and stands a railing's height south of its drawn end (`foot`), where
+    # the one south stands - its drawing alone would start and end it that
+    # much north of them. Of the 8 px strip it is drawn in, only the middle
+    # four columns are the rail (dark, white, grey, dark: the long one's top
+    # rail); the two either side are its base, the long one's kerb: a solid
+    # kerb under it, KERB px tall, joined to theirs as the rail is (the
+    # pieces claim front first, so the rail takes its four, the kerb the
+    # rest)
     for ch, dx in (("[", 0), ("]", 8)):
-        out += [piece("edge_rail_%s_%d_%d" % ("w" if ch == "[" else "e", a // 16, b // 16),
-                      [(a + dx, b, a + dx + 8, d)], 12, through=True, leave=AQUA_SEE, side=bars)
-                for (a, b, c, d) in run_rects(runs_of(at(ch))) if ch == "]" or d - b == 16]
+        for (a, b, c, d) in run_rects(runs_of(at(ch))):
+            name = "%s_%d_%d" % ("w" if ch == "[" else "e", a // 16, b // 16)
+            out += [piece("edge_rail_" + name, [(a + dx + 2, b, a + dx + 6, d)], AQUA_RAIL,
+                          through=True, leave=AQUA_SEE, side=bars, flank=True, back=b,
+                          foot=d + AQUA_RAIL),
+                    piece("edge_kerb_" + name, [(a + dx, b, a + dx + 8, d)], AQUA_KERB,
+                          leave=AQUA_SEE, side=kerb, back=b, foot=d + AQUA_RAIL)]
     # the tanks with pipes and a control panel along the walls, each floor's
     # own (named as blocks: drawn alike, found from one floor in the other
     # they would stand twice)
@@ -9242,9 +9420,17 @@ def aqua_hideout(floor):
     return out
 
 
+def aqua_side_rails(floor):
+    """The side railings' cells, in the room's pixels: the room's `modelled`."""
+    rows = AQUA_MAPS[floor].strip("\n").split("\n")
+    return [rect for ch in "[]"
+            for rect in run_rects(runs_of([(x, y) for y, r in enumerate(rows)
+                                           for x, c in enumerate(r) if c == ch]))]
+
+
 SPECS += [{"name": "aqua_hideout_%s" % f.lower(),
            "interior": {"layout": "LAYOUT_AQUA_HIDEOUT_%s" % f, "ground": [0x228],
-                        "pieces": own_shell(aqua_hideout(f))}}
+                        "pieces": own_shell(aqua_hideout(f)), "modelled": aqua_side_rails(f)}}
           for f in ("1F", "B1F", "B2F")]
 
 

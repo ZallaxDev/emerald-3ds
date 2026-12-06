@@ -21,21 +21,29 @@ enum
 static void DrawFieldMenu(const ViewState *s)
 {
     const struct CtrFieldMenuView *v = &s->fm;
-    int n = v->count, cols = v->columns > 1 ? v->columns : n <= 5 ? 1 : n <= 10 ? 2 : 3, rows, room, bh, bw;
+    int n = v->count, cols = v->columns > 1 ? v->columns : n <= 5 ? 1 : n <= 10 ? 2 : 3, rows, room, bh, bw, top;
     bool8 cancel = !v->yesNo && !v->noCancel, locked = v->locked;
+    /* The buttons walked onto CANCEL: the lit one is that plate, not an entry,
+     * so there is one cursor on the screen and not two. */
+    bool8 onCancel = s->fmCancel && cancel && !locked;
 
-    if (v->yesNo || n == 2)
-        cols = 2;
     rows = (n + cols - 1) / cols;
     room = AREA_H - (cancel ? FM_CANCEL_H + FM_GAP : 0);
     bh = (room - (rows - 1) * FM_GAP) / rows;
     if (bh > 40)
         bh = 40;
     bw = (AREA_W - (cols - 1) * FM_GAP) / cols;
+    /* The buttons are a block in the middle of the area: as tall as it holds
+     * them when they fill it, centred in what is left when they do not (two
+     * entries, YES/NO), and every row centred across, the last one included
+     * when it has fewer buttons than the rest. */
+    top = AREA_Y + (room - rows * bh - (rows - 1) * FM_GAP) / 2;
     for (int i = 0; i < n; ++i)
     {
-        int c = i % cols, r = i / cols, x = AREA_X + c * (bw + FM_GAP), y = AREA_Y + r * (bh + FM_GAP), oy;
-        bool8 pressed = !locked && s->pressed == HIT_FM_ENTRY + i, lit = v->cursor == i;
+        int c = i % cols, r = i / cols, wide = n - r * cols < cols ? n - r * cols : cols;
+        int x = AREA_X + (AREA_W - wide * bw - (wide - 1) * FM_GAP) / 2 + c * (bw + FM_GAP);
+        int y = top + r * (bh + FM_GAP), oy;
+        bool8 pressed = !locked && s->pressed == HIT_FM_ENTRY + i, lit = v->cursor == i && !onCancel;
         Rgb colour = locked && !lit ? sOffGrey : v->yesNo && i != 0 ? sCancelGrey : sSlate;
 
         oy = Plate(x, y, bw, bh, pressed ? sEmerald : colour,
@@ -50,7 +58,7 @@ static void DrawFieldMenu(const ViewState *s)
         bool8 pressed = !locked && s->pressed == HIT_FM_CANCEL;
 
         oy = Plate(AREA_X, y, AREA_W, FM_CANCEL_H, pressed ? sEmerald : locked ? sOffGrey : sCancelGrey,
-                   pressed ? PLATE_STATE_PRESSED : PLATE_STATE_NORMAL);
+                   pressed ? PLATE_STATE_PRESSED : onCancel ? PLATE_STATE_FOCUS : PLATE_STATE_NORMAL);
         TextIn(Ascii(CTR_TEXT("CANCEL", "CANCELAR", "ANNULER", "ANNULLA", "CANCELAR", "ABBRECHEN", "やめる")), AREA_X, oy,
                AREA_W, FM_CANCEL_H, &sNormal, 'c', STYLE_WHITE, 4);
         if (!locked)

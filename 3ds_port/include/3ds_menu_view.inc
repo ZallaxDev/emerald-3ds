@@ -160,12 +160,17 @@ void CtrMenu_NotePrint(u8 windowId, u8 x, u8 y, const u8 *str)
 }
 
 // A menu is set up (menu.c, every InitMenu*): what is asked of the one before
-// is not asked of this.
+// is not asked of this. One the bottom screen offers as buttons is taken off
+// the top screen, where the game's own picture is, so that it is not seen a
+// second time there; what was printed into its window stays, which is how the
+// entries and the cursor are read (CtrFieldMenu_GetView).
 static void CtrMenu_NewMenu(void)
 {
     sCtrMenuSerial++;
     sCtrMenuLocked = FALSE;
     sCtrNoCancel = FALSE;
+    if (CtrMenu_ShownBelow())
+        CtrMenu_TakeOffTop(sMenu.windowId);
 }
 
 // A window is gone or whole again, and its number will serve another one. What
