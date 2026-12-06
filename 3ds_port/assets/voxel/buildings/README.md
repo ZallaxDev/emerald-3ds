@@ -493,6 +493,11 @@ What `interior_specs` builds against those faults
 Something lying on another piece is as tall as its edge, not its drawing:
 an open book on a desk is a pixel thick, its pages its top.
 
+Someone the game stands on a piece (Mossdeep's leaders on their sofa, in
+cells the collision keeps the player off) stands on its top: the piece says
+`stand=True`, and the deck table (VXB decks, as for the bridges) lifts
+whoever is in its cells `base + height` px, wherever the piece stands.
+
 ## Finding faults: the map against its drawing
 
 `scripts/voxel_engine_view.py gba LAYOUT OUT.png` draws the scene the console

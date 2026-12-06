@@ -318,9 +318,13 @@ void CtrMenu_PostEntry(s8 entry);
 void CtrMenu_PostAck(void);
 bool8 CtrMenu_YesNoOpen(void);
 
-/* The main menu is up with a saved game to continue (main_menu.c,
- * 0095-main-menu-top-card.patch): its trainer card is on the top screen. */
+/* The main menu is up (main_menu.c, 0095-main-menu-top-card.patch): the port's
+ * panel is the top screen for all of it, so none of the menu's own windows is
+ * ever seen there. */
 bool8 CtrMainMenu_CardUp(void);
+/* ... and it carries the saved game's trainer card, there being a game to
+ * continue; before a new game the panel is the backdrop alone. */
+bool8 CtrMainMenu_SavedGame(void);
 
 /* ------------------------------------------------------------ naming screen */
 
@@ -467,6 +471,12 @@ void CtrMenu_Hold(void);
 void CtrMenu_SetNoCancel(void);
 /* Every window is gone (InitWindows, FreeAllWindowBuffers): nothing printed is an entry any more. */
 void CtrMenu_ForgetAll(void);
+/* Whether a menu set up now is offered as those buttons: then its window is
+ * taken off the top screen, where the game's picture is, so that it is not
+ * seen a second time there (menu.c, CtrMenu_NewMenu). The menus of the game's
+ * own screens - the bag's, the party's, the boxes' - are not: those screens
+ * have buttons of their own here, and their picture is not the field's. */
+bool8 CtrMenu_ShownBelow(void);
 
 /* ------------------------------------------------------------ Berry Blender */
 
@@ -521,6 +531,64 @@ struct CtrContestView
 };
 
 bool8 CtrContest_GetView(struct CtrContestView *view);
+
+/* ------------------------------------------------------------ Contest: the contestants' boxes */
+
+#define CTR_CONTEST_BOXES 4
+#define CTR_CONTEST_TRAINER 8
+#define CTR_CONTEST_BOX_HEARTS 16   /* two lines of eight, as the GBA's box has room for */
+#define CTR_CONTEST_SLIDER_MAX 56   /* the heart's slide along its line, in GBA pixels */
+#define CTR_CONTEST_NO_SLIDER 0xFF
+#define CTR_CONTEST_CURTAIN 160     /* the curtain all the way down, in GBA lines */
+enum { CTR_CONTEST_HEART_NONE, CTR_CONTEST_HEART_RED, CTR_CONTEST_HEART_BLACK };
+enum
+{
+    CTR_CONTEST_SYMBOL_NONE,
+    CTR_CONTEST_SYMBOL_CIRCLE,
+    CTR_CONTEST_SYMBOL_WAVE,
+    CTR_CONTEST_SYMBOL_X,
+    CTR_CONTEST_SYMBOL_SWIRL,
+    CTR_CONTEST_SYMBOL_SQUARE,
+};
+/* nextTurn: 0 none shown, 1-4 the turn, CTR_CONTEST_NEXT_RANDOM the game's "?" */
+#define CTR_CONTEST_NEXT_RANDOM 5
+
+/*
+ * One contestant's box, as the GBA's right-hand column shows it: what the
+ * game drew on it (its hearts, stars and symbol are read from the layer it
+ * draws them on), where its heart slider is, its NEXT TURN mark, and whether
+ * its box is blinking for its turn or its Pokemon is on the stage.
+ */
+struct CtrContestBox
+{
+    u32 personality;
+    u16 species;
+    u8 nick[CTR_CONTEST_NICK];
+    u8 trainer[CTR_CONTEST_TRAINER];
+    u8 hearts[CTR_CONTEST_BOX_HEARTS];
+    u8 stars, symbol;
+    u8 slider;              /* 0..CTR_CONTEST_SLIDER_MAX, or CTR_CONTEST_NO_SLIDER */
+    u8 nextTurn;
+    bool8 player, blinking, performing;
+    u8 unused[3];           /* no padding: the bottom screen compares views with memcmp */
+};
+
+/*
+ * The contest hall's boxes in their rows, top to bottom, while its appeals
+ * run (CB2_ContestMain), and how far the curtain over them is down. The
+ * bottom screen draws them; the top keeps the stage (ctr_contest_layout.h).
+ */
+struct CtrContestBoard
+{
+    u8 state;               /* 0: no contest hall */
+    u8 round, rounds;       /* the appeal now, of how many */
+    u8 category, rank;      /* CONTEST_CATEGORY_*, CONTEST_RANK_* */
+    u8 curtain;             /* 0 up .. CTR_CONTEST_CURTAIN down */
+    u8 unused[2];
+    struct CtrContestBox box[CTR_CONTEST_BOXES];
+};
+
+bool8 CtrContest_GetBoard(struct CtrContestBoard *board);
 /* The contest is the screen running (its appeals and its results), from its first frame to its last. */
 bool8 CtrContest_Active(void);
 /* kind CTR_CONTEST_SELECT: move `value` of those shown; the others take no value. */

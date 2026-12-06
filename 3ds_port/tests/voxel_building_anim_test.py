@@ -93,6 +93,7 @@ def fountain_tris(blob, layout_index):
     nverts, nvar, ndecks = struct.unpack_from("<IHH", blob, 16)
     # VXB9: the placements' conditions, after VXB8's header and the decks
     nconds = struct.unpack_from("<H", blob, 24)[0] if blob[:4] == b"VXB9" else 0
+    nspans = struct.unpack_from("<H", blob, 26)[0] if blob[:4] == b"VXB9" else 0
     o = header_size(blob)
     # the height's top bit flags a page with window glass
     pages = [(w, h & 0x7FFF, off) for (w, h, off) in
@@ -107,7 +108,7 @@ def fountain_tris(blob, layout_index):
     o += o & 1
     o += hbytes * 2 + nmasks * 32 + hbytes
     o += o & 1
-    o += nvar * 6 + ndecks * 8 + nconds * 6
+    o += nvar * 6 + ndecks * 8 + nconds * 6 + nspans * 12
     o += (-o) & 3
     x, y = specs.FOUNTAIN_RECT
     pm = next(p[1] for p in places if p[0] == layout_index and (p[2], p[3]) == (x, y))

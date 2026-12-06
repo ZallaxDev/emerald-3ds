@@ -470,7 +470,7 @@ static unsigned SlotsRegionKey(unsigned r, unsigned k0, unsigned k1)
 
     if (region->target != sSlotTarget) return SLOTS_UNKEPT_SCENE;
     if (sObjWin.ready || sObjWinSlotted) return SLOTS_UNKEPT_OBJWIN;
-    if (sLineAlphaOn || sRegLine || LineWindows()) return SLOTS_UNKEPT_LINE;
+    if (sLineAlphaOn || sRegLine || LineWindows() || WindowLightShown()) return SLOTS_UNKEPT_LINE;
     if (k1 - k0 > SLOT_KEY_SLOTS) return SLOTS_UNKEPT_SIZE;
     memset(key->used, 0, sizeof(key->used));
     key->full = false;

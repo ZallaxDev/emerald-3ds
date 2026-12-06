@@ -91,6 +91,8 @@ static bool sStageZoomedRequested, sStageZoomed;
 /* A stage scaled to cover the screen (CtrVideo_SetStageCovered): drawn as a
  * magnified one, but filling the width instead of fitting the height. */
 static bool sStageCoveredRequested, sStageCovered;
+/* The contest hall (CtrVideo_SetStageContest): a magnified stage of its own. */
+static bool sStageContestRequested, sStageContest;
 static bool sCentred;
 static unsigned sCentredRequested, sCentredScreen;
 static bool sBattleRequested, sBattle;

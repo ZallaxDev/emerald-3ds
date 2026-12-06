@@ -1,0 +1,570 @@
+/*
+ * OPTIONS' help (included by 3ds_bottom_options.inc): what each of the port's
+ * options does, shown in a window by the ? before its row. The game's own
+ * options (text speed, frame, button mode, sound, battle scene and style)
+ * have none, as on the cartridge. An extra is named by its settings key, a
+ * port option of the game's list by its OPT_* row.
+ *
+ * The game's font: no ( ) ; " + =, no line breaks (the window wraps at
+ * spaces), Japanese in kana with spaces between phrases.
+ */
+
+typedef struct
+{
+    const char *key;   /* the extra's settings key, or NULL for a game row */
+    u8 game;           /* the game row (OPT_*) when key is NULL */
+    const char *text;
+} OptHelp;
+
+static const OptHelp sOptHelp[] = {
+    /* GENERAL > MENUS */
+    {"classic_menus", 0, CTR_TEXT(
+        "The party, bag, trainer card and Pokédex as the original game draws them, in a window on this screen. Off, this screen's own touch menus are used.",
+        "El equipo, la mochila, la ficha de entrenador y la Pokédex tal como los dibuja el juego original, en una ventana de esta pantalla. Desactivado, se usan los menús táctiles de esta pantalla.",
+        "L'équipe, le sac, la carte dresseur et le Pokédex tels que les dessine le jeu original, dans une fenêtre de cet écran. Désactivé, les menus tactiles de cet écran sont utilisés.",
+        "Squadra, borsa, scheda allenatore e Pokédex come li disegna il gioco originale, in una finestra di questo schermo. Disattivato, si usano i menu tattili di questo schermo.",
+        "Equipe, bolsa, ficha de treinador e Pokédex como o jogo original os desenha, numa janela desta tela. Desligado, são usados os menus de toque desta tela.",
+        "Team, Beutel, Trainerpass und Pokédex so, wie das Originalspiel sie zeichnet, in einem Fenster dieses Bildschirms. Aus: die eigenen Touch-Menüs dieses Bildschirms.",
+        "てもち バッグ トレーナーカード ずかんを もとの ゲームの がめんで この がめんに だします. オフなら タッチ せんようの メニューです.")},
+    {"live_party", 0, CTR_TEXT(
+        "The POKéMON screen shows your party without pausing the game, so you can keep walking. A Pokémon's actions open the original menu.",
+        "La pantalla POKéMON muestra tu equipo sin pausar el juego, así que puedes seguir andando. Las acciones de un Pokémon abren el menú original.",
+        "L'écran POKéMON montre votre équipe sans mettre le jeu en pause: vous pouvez continuer à marcher. Les actions d'un Pokémon ouvrent le menu original.",
+        "La schermata POKéMON mostra la squadra senza mettere in pausa il gioco: puoi continuare a camminare. Le azioni di un Pokémon aprono il menu originale.",
+        "A tela POKéMON mostra a equipe sem pausar o jogo, então você pode continuar andando. As ações de um Pokémon abrem o menu original.",
+        "Der POKéMON-Bildschirm zeigt dein Team, ohne das Spiel anzuhalten: Du kannst weiterlaufen. Die Aktionen eines Pokémon öffnen das Originalmenü.",
+        "ゲームを とめずに てもちを みられます. あるきながらでも だいじょうぶ. ポケモンの コマンドは もとの メニューで ひらきます.")},
+    {"live_bag", 0, CTR_TEXT(
+        "The BAG screen shows your items without pausing the game. Using an item opens the original bag.",
+        "La pantalla de la MOCHILA muestra tus objetos sin pausar el juego. Usar un objeto abre la mochila original.",
+        "L'écran du SAC montre vos objets sans mettre le jeu en pause. Utiliser un objet ouvre le sac original.",
+        "La schermata BORSA mostra gli strumenti senza mettere in pausa il gioco. Usare uno strumento apre la borsa originale.",
+        "A tela da BOLSA mostra seus itens sem pausar o jogo. Usar um item abre a bolsa original.",
+        "Der BEUTEL-Bildschirm zeigt deine Items, ohne das Spiel anzuhalten. Ein Item zu benutzen öffnet den Originalbeutel.",
+        "ゲームを とめずに バッグの どうぐを みられます. どうぐを つかうと もとの バッグが ひらきます.")},
+
+    /* GENERAL > SYSTEM */
+    {"speed", 0, CTR_TEXT(
+        "How fast the whole game runs: 1x is normal, up to 4x. On a New 3DS, ZL and ZR change it too.",
+        "Velocidad de todo el juego: 1x es la normal, hasta 4x. En una New 3DS también se cambia con ZL y ZR.",
+        "Vitesse de tout le jeu: 1x est normale, jusqu'à 4x. Sur New 3DS, ZL et ZR la changent aussi.",
+        "Velocità di tutto il gioco: 1x è normale, fino a 4x. Su New 3DS si cambia anche con ZL e ZR.",
+        "Velocidade de todo o jogo: 1x é a normal, até 4x. No New 3DS, ZL e ZR também a mudam.",
+        "Tempo des ganzen Spiels: 1x ist normal, bis 4x. Auf dem New 3DS auch mit ZL und ZR.",
+        "ゲーム ぜんたいの はやさです. 1x が ふつうで 4x まで. New 3DS では ZL と ZR でも かえられます.")},
+    {"audio_clock", 0, CTR_TEXT(
+        "Keeps the game and its music in real time when a frame runs late, with the sound mixed on the console's own clock. Leave it on unless the sound misbehaves.",
+        "Mantiene el juego y la música a tiempo real aunque un fotograma se retrase, con el sonido al ritmo del reloj de la consola. Déjalo activado salvo que el sonido falle.",
+        "Garde le jeu et la musique en temps réel même si une image prend du retard, le son suivant l'horloge de la console. Laissez-le activé sauf si le son pose problème.",
+        "Mantiene gioco e musica in tempo reale anche se un fotogramma è in ritardo, con il suono sull'orologio della console. Lascialo attivo salvo problemi audio.",
+        "Mantém o jogo e a música em tempo real mesmo quando um quadro atrasa, com o som no relógio do console. Deixe ligado, a não ser que o som falhe.",
+        "Hält Spiel und Musik in Echtzeit, auch wenn ein Bild zu spät kommt, der Ton folgt der Uhr der Konsole. Nur ausschalten, wenn der Ton Probleme macht.",
+        "がめんが おくれても ゲームと おんがくを ほんとうの じかんに あわせます. おとが おかしい ときだけ オフに してください.")},
+    {CTR_BOOT_SEED_KEY, 0, CTR_TEXT(
+        "Starts the game's random numbers from the console's timer when it boots and on a soft reset. Off, Emerald's fixed seed is used, as on the cartridge, for RNG manipulation.",
+        "Inicia los números aleatorios del juego con el temporizador de la consola al arrancar y al reiniciar. Desactivada, usa la semilla fija de Esmeralda, como el cartucho, útil para manipular la RNG.",
+        "Initialise les nombres aléatoires avec le minuteur de la console au démarrage et au redémarrage. Désactivée, la graine fixe d'Émeraude comme sur la cartouche, utile pour manipuler la RNG.",
+        "Inizializza i numeri casuali con il timer della console all'avvio e al riavvio. Disattivata, usa il seme fisso di Smeraldo come la cartuccia, utile per manipolare l'RNG.",
+        "Inicia os números aleatórios com o temporizador do console ao ligar e ao reiniciar. Desligada, usa a semente fixa do Esmeralda, como o cartucho, útil para manipular o RNG.",
+        "Startet die Zufallszahlen beim Einschalten und Neustart mit dem Timer der Konsole. Aus: der feste Startwert von Smaragd wie auf dem Modul, nützlich für RNG-Manipulation.",
+        "きどうと リセットの ときに ランダムの たねを ほんたいの タイマーで きめます. オフなら カートリッジと おなじ こていの たねです.")},
+    {NULL, OPT_FPS, CTR_TEXT(
+        "Shows the frames per second in a corner of the screen, to see how smoothly the game runs.",
+        "Muestra los fotogramas por segundo en una esquina de la pantalla, para ver lo fluido que va el juego.",
+        "Affiche les images par seconde dans un coin de l'écran, pour voir la fluidité du jeu.",
+        "Mostra i fotogrammi al secondo in un angolo dello schermo, per vedere quanto è fluido il gioco.",
+        "Mostra os quadros por segundo num canto da tela, para ver a fluidez do jogo.",
+        "Zeigt die Bilder pro Sekunde in einer Ecke, um zu sehen, wie flüssig das Spiel läuft.",
+        "1びょうの コマすうを がめんの すみに だします.")},
+
+    /* 3D > CAMERA */
+    {NULL, OPT_VOXEL, CTR_TEXT(
+        "Draws the overworld as a 3D voxel world instead of the original flat maps. The other options of this tab need it on.",
+        "Dibuja el mundo como un mundo 3D de vóxeles en lugar de los mapas planos originales. Las demás opciones de esta pestaña lo necesitan activado.",
+        "Affiche le monde en 3D, en voxels, au lieu des cartes plates originales. Les autres options de cet onglet en ont besoin.",
+        "Disegna il mondo in 3D a voxel invece delle mappe piatte originali. Le altre opzioni di questa scheda richiedono che sia attivo.",
+        "Desenha o mundo em 3D, com voxels, em vez dos mapas planos originais. As outras opções desta aba precisam dele ligado.",
+        "Zeigt die Oberwelt als 3D-Voxelwelt statt der flachen Originalkarten. Die anderen Optionen dieses Reiters brauchen es.",
+        "フィールドを もとの ひらたい マップの かわりに 3D の ボクセルで えがきます. この タブの ほかの せっていは これが ひつようです.")},
+    {NULL, OPT_VOXEL_PITCH, CTR_TEXT(
+        "The tilt of the 3D camera over the player. Change it to see more of the horizon or more from above.",
+        "La inclinación de la cámara 3D sobre el jugador. Cámbiala para ver más horizonte o más desde arriba.",
+        "L'inclinaison de la caméra 3D au-dessus du joueur. Changez-la pour voir plus d'horizon ou plus de dessus.",
+        "L'inclinazione della telecamera 3D sopra il giocatore. Cambiala per vedere più orizzonte o più dall'alto.",
+        "A inclinação da câmera 3D sobre o jogador. Mude para ver mais horizonte ou mais de cima.",
+        "Die Neigung der 3D-Kamera über dem Spieler. Ändern, um mehr Horizont oder mehr von oben zu sehen.",
+        "3D カメラの かたむきです. とおくまで みるか うえから みるかを かえられます.")},
+    {NULL, OPT_VOXEL_ZOOM, CTR_TEXT(
+        "How close the 3D camera is: a higher percentage brings it nearer to the player.",
+        "La distancia de la cámara 3D: un porcentaje mayor la acerca al jugador.",
+        "La distance de la caméra 3D: un pourcentage plus grand la rapproche du joueur.",
+        "La distanza della telecamera 3D: una percentuale più alta la avvicina al giocatore.",
+        "A distância da câmera 3D: uma porcentagem maior a aproxima do jogador.",
+        "Der Abstand der 3D-Kamera: Ein höherer Prozentwert bringt sie näher an den Spieler.",
+        "3D カメラの ちかさです. パーセントが おおきいほど ちかく なります.")},
+    {NULL, OPT_VOXEL_BLUR, CTR_TEXT(
+        "Blurs the far part of the 3D view, like a miniature photo. The percentage is its strength.",
+        "Desenfoca la parte lejana de la vista 3D, como una foto de maqueta. El porcentaje es su intensidad.",
+        "Floute la partie lointaine de la vue 3D, comme une photo de maquette. Le pourcentage est sa force.",
+        "Sfoca la parte lontana della vista 3D, come la foto di un plastico. La percentuale è l'intensità.",
+        "Desfoca a parte distante da vista 3D, como foto de maquete. A porcentagem é a intensidade.",
+        "Macht den fernen Teil des 3D-Bilds unscharf, wie ein Miniaturfoto. Der Prozentwert ist die Stärke.",
+        "3D の がめんの とおくを ぼかして ミニチュアの しゃしんの ように します. パーセントは つよさです.")},
+
+    /* 3D > PICTURE */
+    {"voxel_stereo", 0, CTR_TEXT(
+        "The 3D slider's depth in the 3D world. AUTO: only on a New 3DS, since an older 3DS would lose speed.",
+        "El efecto del regulador 3D en el mundo 3D. AUTO: solo en una New 3DS, porque una 3DS antigua iría más lenta.",
+        "L'effet du curseur 3D dans le monde 3D. AUTO: seulement sur New 3DS, une ancienne 3DS ralentirait.",
+        "L'effetto del cursore 3D nel mondo 3D. AUTO: solo su New 3DS, perché una 3DS vecchia rallenterebbe.",
+        "O efeito do controle 3D no mundo 3D. AUTO: só no New 3DS, pois um 3DS antigo ficaria lento.",
+        "Die Wirkung des 3D-Reglers in der 3D-Welt. AUTO: nur auf dem New 3DS, ein alter 3DS würde langsamer.",
+        "3D ボリュームで 3D の せかいを りったいに みせます. オートは New 3DS だけ オンです.")},
+    {"voxel_depth", 0, CTR_TEXT(
+        "How deep the 3D effect goes with the 3D slider all the way up.",
+        "Cuánta profundidad da el efecto 3D con el regulador 3D al máximo.",
+        "La profondeur de l'effet 3D avec le curseur 3D au maximum.",
+        "Quanta profondità dà l'effetto 3D con il cursore 3D al massimo.",
+        "Quanta profundidade o efeito 3D dá com o controle 3D no máximo.",
+        "Wie tief der 3D-Effekt bei ganz aufgedrehtem 3D-Regler wirkt.",
+        "3D ボリュームを いっぱいに した ときの おくゆきの ふかさです.")},
+    {"voxel_shadows", 0, CTR_TEXT(
+        "LOW: simple shadows. HIGH: shadows with the exact shape of what casts them, sharper but slower. A New 3DS starts on HIGH.",
+        "BAJA: sombras sencillas. ALTA: sombras con la forma exacta de lo que las proyecta, más nítidas pero más lentas. En una New 3DS empieza en ALTA.",
+        "BASSE: ombres simples. HAUTE: ombres à la forme exacte de ce qui les projette, plus nettes mais plus lentes. HAUTE par défaut sur New 3DS.",
+        "BASSA: ombre semplici. ALTA: ombre con la forma esatta di ciò che le proietta, più nitide ma più lente. ALTA di base su New 3DS.",
+        "BAIXA: sombras simples. ALTA: sombras com a forma exata do que as projeta, mais nítidas porém mais lentas. ALTA por padrão no New 3DS.",
+        "NIEDRIG: einfache Schatten. HOCH: Schatten in der genauen Form ihres Werfers, schärfer, aber langsamer. Auf dem New 3DS standardmäßig HOCH.",
+        "ひくい は かんたんな かげ. たかい は ものの かたちどおりの かげで きれいですが おもく なります.")},
+    {"voxel_sprite_filter", 0, CTR_TEXT(
+        "Smooths the characters and Pokémon of the 3D world so their pixels stay even with the camera tilted. A little softer up close.",
+        "Suaviza los personajes y Pokémon del mundo 3D para que sus píxeles se vean parejos con la cámara inclinada. De cerca se ven algo más suaves.",
+        "Lisse les personnages et Pokémon du monde 3D pour garder des pixels réguliers quand la caméra est inclinée. Un peu plus flous de près.",
+        "Leviga personaggi e Pokémon del mondo 3D perché i pixel restino uniformi con la telecamera inclinata. Da vicino un po' più morbidi.",
+        "Suaviza personagens e Pokémon do mundo 3D para os pixels ficarem uniformes com a câmera inclinada. De perto, um pouco mais suaves.",
+        "Glättet Figuren und Pokémon der 3D-Welt, damit ihre Pixel bei geneigter Kamera gleichmäßig bleiben. Aus der Nähe etwas weicher.",
+        "3D の せかいの キャラクターと ポケモンを なめらかに えがきます. ちかくでは すこし ぼやけます.")},
+
+    /* 3D > EFFECTS */
+    {NULL, OPT_VOXEL_BATTLE, CTR_TEXT(
+        "Battles take place over the 3D world around you instead of the original backgrounds.",
+        "Los combates se ven sobre el mundo 3D que te rodea en lugar de los fondos originales.",
+        "Les combats se déroulent sur le monde 3D qui vous entoure au lieu des décors originaux.",
+        "Le lotte si svolgono sul mondo 3D intorno a te invece degli sfondi originali.",
+        "As batalhas acontecem sobre o mundo 3D ao seu redor em vez dos fundos originais.",
+        "Kämpfe spielen in der 3D-Welt um dich herum, nicht vor den Originalhintergründen.",
+        "バトルを もとの はいけいの かわりに まわりの 3D の せかいで おこないます.")},
+    {"battle_speed_fx", 0, CTR_TEXT(
+        "The zoom blur and speed lines when a 3D battle starts. The rest of the entrance stays either way.",
+        "El desenfoque de zoom y las líneas de velocidad al empezar un combate 3D. El resto de la entrada se mantiene igual.",
+        "Le flou de zoom et les lignes de vitesse au début d'un combat 3D. Le reste de l'entrée ne change pas.",
+        "La sfocatura zoom e le linee di velocità all'inizio di una lotta 3D. Il resto dell'entrata resta uguale.",
+        "O desfoque de zoom e as linhas de velocidade ao começar uma batalha 3D. O resto da entrada continua igual.",
+        "Zoom-Unschärfe und Tempolinien beim Start eines 3D-Kampfs. Der Rest des Auftakts bleibt gleich.",
+        "3D バトルの はじまりの ズームの ぼかしと スピードせんです.")},
+    {"fly_enhanced", 0, CTR_TEXT(
+        "Fly in the 3D world. CLOUDS: the camera climbs into the clouds and comes down over the new place. FULL: you also see the flight across the sky, with flying Pokémon.",
+        "VUELO en el mundo 3D. NUBES: la cámara sube a las nubes y baja sobre el nuevo lugar. COMPLETO: además ves el viaje por el cielo, con Pokémon voladores.",
+        "VOL dans le monde 3D. NUAGES: la caméra monte dans les nuages et redescend sur le nouveau lieu. COMPLET: on voit aussi le voyage dans le ciel, avec des Pokémon volants.",
+        "VOLO nel mondo 3D. NUVOLE: la telecamera sale tra le nuvole e scende sul nuovo luogo. COMPLETO: vedi anche il viaggio nel cielo, con Pokémon volanti.",
+        "VOO no mundo 3D. NUVENS: a câmera sobe às nuvens e desce sobre o novo lugar. COMPLETO: você também vê a viagem pelo céu, com Pokémon voadores.",
+        "FLIEGEN in der 3D-Welt. WOLKEN: Die Kamera steigt in die Wolken und sinkt über dem neuen Ort. VOLL: Du siehst auch den Flug über den Himmel, mit fliegenden Pokémon.",
+        "3D の せかいの そらをとぶ です. くも は くもの なかを とおります. フル は そらの たびと とぶ ポケモンも みえます.")},
+
+    /* WORLD > FIELD */
+    {"visible_wild", 0, CTR_TEXT(
+        "Wild Pokémon appear where you can see them in grass and water, and touching one starts the battle. MANY: they are the only encounters when walking or surfing.",
+        "Los Pokémon salvajes aparecen a la vista en la hierba y el agua, y al tocarlos empieza el combate. MUCHOS: son los únicos encuentros al andar o surfear.",
+        "Les Pokémon sauvages apparaissent visibles dans l'herbe et l'eau, et le combat commence en les touchant. BEAUCOUP: ce sont les seules rencontres en marchant ou en surfant.",
+        "I Pokémon selvatici appaiono visibili nell'erba e nell'acqua e la lotta inizia toccandoli. MOLTE: sono gli unici incontri camminando o surfando.",
+        "Pokémon selvagens aparecem visíveis na grama e na água, e a batalha começa ao tocá-los. MUITOS: são os únicos encontros ao andar ou surfar.",
+        "Wilde Pokémon erscheinen sichtbar in Gras und Wasser, ein Kampf beginnt bei Berührung. VIELE: Sie sind die einzigen Begegnungen beim Laufen oder Surfen.",
+        "やせいの ポケモンが くさむらや みずに みえて ふれると バトルに なります. たくさん なら それだけが でます.")},
+    {"wild_chase", 0, CTR_TEXT(
+        "Visible wild Pokémon that notice you hop and run after you. SOME: one in three. ALL: every one.",
+        "Los Pokémon salvajes visibles que te ven dan un salto y te persiguen. ALGUNOS: uno de cada tres. TODOS: todos.",
+        "Les Pokémon sauvages visibles qui vous remarquent sautent et vous poursuivent. CERTAINS: un sur trois. TOUS: tous.",
+        "I Pokémon selvatici visibili che ti notano saltano e ti inseguono. ALCUNI: uno su tre. TUTTI: tutti.",
+        "Pokémon selvagens visíveis que notam você pulam e o perseguem. ALGUNS: um em cada três. TODOS: todos.",
+        "Sichtbare wilde Pokémon, die dich bemerken, hüpfen und verfolgen dich. EINIGE: jedes dritte. ALLE: alle.",
+        "みえる やせいの ポケモンが きづくと おいかけて きます. ときどき は 3びきに 1ぴき です.")},
+    {"follower", 0, CTR_TEXT(
+        "The first Pokémon of your party walks behind you.",
+        "El primer Pokémon de tu equipo camina detrás de ti.",
+        "Le premier Pokémon de votre équipe vous suit.",
+        "Il primo Pokémon della squadra cammina dietro di te.",
+        "O primeiro Pokémon da equipe anda atrás de você.",
+        "Das erste Pokémon deines Teams läuft hinter dir her.",
+        "てもちの せんとうの ポケモンが うしろを ついて あるきます.")},
+    {"run_indoors", 0, CTR_TEXT(
+        "Lets you run with the Running Shoes inside buildings and other places where the game normally does not.",
+        "Permite correr con las Deportivas dentro de edificios y en otros lugares donde el juego normalmente no deja.",
+        "Permet de courir avec les Chaussures de Sport dans les bâtiments et les autres lieux où le jeu l'interdit.",
+        "Permette di correre con le Scarpe da Corsa negli edifici e negli altri luoghi in cui il gioco non lo consente.",
+        "Permite correr com os Tênis de Corrida dentro de prédios e em outros lugares onde o jogo não deixa.",
+        "Erlaubt Rennen mit den Turbotretern in Gebäuden und an anderen Orten, wo das Spiel es sonst verbietet.",
+        "ランニングシューズで たてものの なかなど ふだん はしれない ところでも はしれます.")},
+    {"field_hms", 0, CTR_TEXT(
+        "A Pokémon that can learn an HM uses it in the field without knowing the move. You still need the HM and its badge.",
+        "Un Pokémon que pueda aprender una MO la usa fuera de combate sin conocer el movimiento. Sigues necesitando la MO y su medalla.",
+        "Un Pokémon qui peut apprendre une CS l'utilise hors combat sans connaître la capacité. Il faut toujours la CS et son badge.",
+        "Un Pokémon che può imparare una MN la usa fuori dalla lotta senza conoscere la mossa. Servono comunque la MN e la sua medaglia.",
+        "Um Pokémon que possa aprender uma MO a usa fora de batalha sem saber o golpe. Ainda é preciso ter a MO e a insígnia.",
+        "Ein Pokémon, das eine VM erlernen kann, setzt sie im Feld ein, ohne die Attacke zu kennen. VM und Orden sind weiter nötig.",
+        "ひでんわざを おぼえられる ポケモンが わざを しらなくても フィールドで つかえます. ひでんマシンと バッジは ひつようです.")},
+
+    /* WORLD > HELPERS */
+    {"map_encounters", 0, CTR_TEXT(
+        "Tapping the name under the MAP shows this area's wild Pokémon, a page for each way to meet them. Unseen ones are ???, caught ones have a Poké Ball.",
+        "Al tocar el nombre bajo el MAPA se ven los Pokémon salvajes de la zona, una página por cada forma de encontrarlos. Los no vistos son ???, los capturados llevan una Poké Ball.",
+        "Toucher le nom sous la CARTE montre les Pokémon sauvages de la zone, une page par façon de les trouver. Les non vus sont ???, les capturés ont une Poké Ball.",
+        "Toccando il nome sotto la MAPPA si vedono i Pokémon selvatici della zona, una pagina per modo di incontrarli. Quelli non visti sono ???, i catturati hanno una Poké Ball.",
+        "Tocar no nome sob o MAPA mostra os Pokémon selvagens da área, uma página para cada forma de encontrá-los. Os não vistos são ???, os capturados têm uma Poké Bola.",
+        "Ein Tipp auf den Namen unter der KARTE zeigt die wilden Pokémon des Gebiets, eine Seite je Art der Begegnung. Ungesehene sind ???, gefangene haben einen Ball.",
+        "マップの したの なまえに タッチすると この ばしょの やせいの ポケモンが みられます.")},
+    {"repel_steps", 0, CTR_TEXT(
+        "Shows under the MAP how many steps your Repel has left.",
+        "Muestra bajo el MAPA los pasos que le quedan al Repelente.",
+        "Affiche sous la CARTE les pas restants du Repousse.",
+        "Mostra sotto la MAPPA i passi rimasti del Repellente.",
+        "Mostra sob o MAPA os passos restantes do Repelente.",
+        "Zeigt unter der KARTE die restlichen Schritte des Schutzes.",
+        "マップの したに むしよけの のこりの ほすうを だします.")},
+    {"repel_prompt", 0, CTR_TEXT(
+        "When a Repel wears off, asks whether to use another one of the same kind.",
+        "Cuando se acaba un Repelente, pregunta si quieres usar otro igual.",
+        "Quand un Repousse s'arrête, propose d'en utiliser un autre du même type.",
+        "Quando un Repellente finisce, chiede se usarne un altro uguale.",
+        "Quando um Repelente acaba, pergunta se deseja usar outro igual.",
+        "Wenn ein Schutz endet, fragt das Spiel, ob du noch einen gleichen benutzen willst.",
+        "むしよけが きれた とき おなじ ものを また つかうか ききます.")},
+
+    /* WORLD > CLOCK */
+    {"day_night", 0, CTR_TEXT(
+        "AUTO: the light outdoors follows the hour of the game's clock, with dawn, dusk and night.",
+        "AUTO: la luz exterior sigue la hora del reloj del juego, con amanecer, atardecer y noche.",
+        "AUTO: la lumière extérieure suit l'heure de l'horloge du jeu, avec aube, crépuscule et nuit.",
+        "AUTO: la luce all'aperto segue l'ora dell'orologio del gioco, con alba, tramonto e notte.",
+        "AUTO: a luz ao ar livre segue a hora do relógio do jogo, com amanhecer, entardecer e noite.",
+        "AUTO: Das Licht draußen folgt der Uhrzeit des Spiels, mit Morgen, Abend und Nacht.",
+        "オートなら そとの あかるさが ゲームの とけいの じかんで かわります.")},
+    {"clock_speed", 0, CTR_TEXT(
+        "How fast the game's clock runs compared to real time. 24X: a whole day passes in an hour.",
+        "Lo rápido que corre el reloj del juego respecto al tiempo real. 24X: un día entero pasa en una hora.",
+        "La vitesse de l'horloge du jeu par rapport au temps réel. 24X: une journée passe en une heure.",
+        "Quanto corre l'orologio del gioco rispetto al tempo reale. 24X: un giorno intero passa in un'ora.",
+        "A velocidade do relógio do jogo em relação ao tempo real. 24X: um dia inteiro passa numa hora.",
+        "Wie schnell die Spieluhr im Vergleich zur echten Zeit läuft. 24X: ein ganzer Tag in einer Stunde.",
+        "ゲームの とけいの はやさです. 24X なら 1じかんで 1にち すぎます.")},
+    {"show_clock", 0, CTR_TEXT(
+        "Shows the game clock's speed, 1X to 120X, beside the time at the top of this screen, with or without DAY / NIGHT.",
+        "Muestra la velocidad del reloj del juego, de 1X a 120X, junto a la hora arriba en esta pantalla, con o sin DÍA / NOCHE.",
+        "Affiche la vitesse de l'horloge du jeu, de 1X à 120X, à côté de l'heure en haut de cet écran, avec ou sans JOUR / NUIT.",
+        "Mostra la velocità dell'orologio del gioco, da 1X a 120X, accanto all'ora in alto su questo schermo, con o senza GIORNO / NOTTE.",
+        "Mostra a velocidade do relógio do jogo, de 1X a 120X, ao lado da hora no alto desta tela, com ou sem DIA / NOITE.",
+        "Zeigt das Tempo der Spieluhr, 1X bis 120X, neben der Uhrzeit oben auf diesem Bildschirm, mit oder ohne TAG / NACHT.",
+        "この がめんの うえの じかんの よこに ゲームの とけいの はやさを だします.")},
+    {"timed_encounters", 0, CTR_TEXT(
+        "TIMED: the wild Pokémon change with the time of day, and some missing from Emerald come back. ORIGINAL: the game's own lists.",
+        "POR HORARIO: los Pokémon salvajes cambian según la hora del día y vuelven algunos que faltaban en Esmeralda. ORIGINAL: las listas del juego.",
+        "PAR HORAIRE: les Pokémon sauvages changent selon l'heure et certains absents d'Émeraude reviennent. ORIGINAL: les listes du jeu.",
+        "PER ORARIO: i Pokémon selvatici cambiano con l'ora del giorno e tornano alcuni assenti in Smeraldo. ORIGINALE: le liste del gioco.",
+        "POR HORÁRIO: os Pokémon selvagens mudam com a hora do dia e voltam alguns ausentes no Esmeralda. ORIGINAL: as listas do jogo.",
+        "NACH UHRZEIT: Wilde Pokémon wechseln mit der Tageszeit, einige in Smaragd fehlende kehren zurück. ORIGINAL: die Listen des Spiels.",
+        "じかんたい なら やせいの ポケモンが じかんで かわります. オリジナル は もとの ゲームと おなじです.")},
+    {"clock_notice", 0, CTR_TEXT(
+        "Shows a notice on the MAP when a save has no clock of its own and the 3DS clock is used instead. Tap it to hide it.",
+        "Muestra un aviso en el MAPA cuando una partida no tiene reloj propio y se usa el de la 3DS. Tócalo para ocultarlo.",
+        "Affiche un avis sur la CARTE quand une sauvegarde n'a pas d'horloge à elle et que celle de la 3DS est utilisée. Touchez-le pour le cacher.",
+        "Mostra un avviso sulla MAPPA quando un salvataggio non ha un suo orologio e si usa quello della 3DS. Toccalo per nasconderlo.",
+        "Mostra um aviso no MAPA quando um jogo salvo não tem relógio próprio e o do 3DS é usado. Toque nele para ocultar.",
+        "Zeigt einen Hinweis auf der KARTE, wenn ein Spielstand keine eigene Uhr hat und die 3DS-Uhr genutzt wird. Antippen zum Ausblenden.",
+        "セーブに とけいが なく 3DS の とけいを つかう とき マップに おしらせを だします.")},
+    {"clock_sync", 0, CTR_TEXT(
+        "Sets the game's clock to the 3DS clock and its speed back to 1X. Save the game to keep it.",
+        "Pone el reloj del juego en la hora de la 3DS y su velocidad otra vez en 1X. Guarda la partida para conservarlo.",
+        "Règle l'horloge du jeu sur celle de la 3DS et remet sa vitesse à 1X. Sauvegardez pour le garder.",
+        "Regola l'orologio del gioco su quello della 3DS e riporta la velocità a 1X. Salva per mantenerlo.",
+        "Acerta o relógio do jogo pelo do 3DS e volta a velocidade a 1X. Salve o jogo para manter.",
+        "Stellt die Spieluhr auf die 3DS-Uhr und ihr Tempo zurück auf 1X. Speichern, um es zu behalten.",
+        "ゲームの とけいを 3DS の とけいに あわせ はやさを 1X に もどします. セーブで ほぞんします.")},
+
+    /* GAME > RULES */
+    {"move_split", 0, CTR_TEXT(
+        "Each move is physical or special by itself, as from the fourth generation on, instead of by its type.",
+        "Cada movimiento es físico o especial por sí mismo, como desde la cuarta generación, y no según su tipo.",
+        "Chaque capacité est physique ou spéciale en elle-même, comme depuis la 4e génération, et non selon son type.",
+        "Ogni mossa è fisica o speciale di per sé, come dalla quarta generazione, e non in base al tipo.",
+        "Cada golpe é físico ou especial por si mesmo, como a partir da quarta geração, e não pelo tipo.",
+        "Jede Attacke ist für sich physisch oder speziell, wie ab der vierten Generation, nicht nach ihrem Typ.",
+        "わざの ぶつりと とくしゅが タイプでは なく わざごとに きまります. だい4せだいと おなじです.")},
+    {"ivs_evs", 0, CTR_TEXT(
+        "In a Pokémon's summary, tap its stats to see its IVs and EVs.",
+        "En el resumen de un Pokémon, toca sus características para ver sus IV y EV.",
+        "Dans le résumé d'un Pokémon, touchez ses stats pour voir ses IV et EV.",
+        "Nel riepilogo di un Pokémon, tocca le statistiche per vedere IV ed EV.",
+        "No resumo de um Pokémon, toque nos atributos para ver IVs e EVs.",
+        "In der Pokémon-Übersicht die Werte antippen, um IS und FP zu sehen.",
+        "ポケモンの ステータスに タッチすると こたいちと どりょくちが みられます.")},
+    {"infinite_tms", 0, CTR_TEXT(
+        "TMs are not used up when taught.",
+        "Las MT no se gastan al enseñarlas.",
+        "Les CT ne s'usent pas quand on les apprend.",
+        "Le MT non si consumano quando vengono insegnate.",
+        "As MTs não se gastam ao ensinar.",
+        "TMs werden beim Lehren nicht verbraucht.",
+        "わざマシンを つかっても なくなりません.")},
+
+    /* GAME > EXP */
+    {"exp_catch", 0, CTR_TEXT(
+        "Catching a wild Pokémon gives EXP as if you had defeated it.",
+        "Capturar un Pokémon salvaje da EXP como si lo hubieras derrotado.",
+        "Capturer un Pokémon sauvage donne de l'EXP. comme si vous l'aviez vaincu.",
+        "Catturare un Pokémon selvatico dà ESP. come se lo avessi sconfitto.",
+        "Capturar um Pokémon selvagem dá EXP como se o tivesse derrotado.",
+        "Das Fangen eines wilden Pokémon gibt EP, als hättest du es besiegt.",
+        "やせいの ポケモンを つかまえても たおした ときと おなじ けいけんちが もらえます.")},
+    {"exp_share", 0, CTR_TEXT(
+        "The whole party gets EXP from each battle. GEN VI: full EXP for those who fought, half for the rest. BALANCED: those who fought share the EXP, the rest share half.",
+        "Todo el equipo recibe EXP en cada combate. GEN. VI: EXP completa para quien luchó y la mitad para el resto. EQUILIBRADO: quienes lucharon reparten la EXP y el resto, la mitad.",
+        "Toute l'équipe gagne de l'EXP. à chaque combat. GÉN. VI: EXP. complète pour ceux qui ont combattu, moitié pour les autres. ÉQUILIBRÉ: les combattants se partagent l'EXP., les autres la moitié.",
+        "Tutta la squadra riceve ESP. in ogni lotta. GEN. VI: ESP. piena a chi ha lottato e metà agli altri. BILANCIATO: chi ha lottato divide l'ESP., gli altri ne dividono metà.",
+        "Toda a equipe ganha EXP em cada batalha. GER. VI: EXP completa para quem lutou e metade para o resto. EQUILIBRADO: quem lutou divide a EXP e o resto divide metade.",
+        "Das ganze Team erhält EP in jedem Kampf. GEN. VI: volle EP für Kämpfer, die Hälfte für den Rest. AUSGEWOGEN: Kämpfer teilen die EP, der Rest teilt die Hälfte.",
+        "バトルの けいけんちを てもち みんなが もらえます. だい6せだい は でた ポケモンに ぜんぶ ほかは はんぶん です.")},
+    {"trade_evo", 0, CTR_TEXT(
+        "Pokémon that evolve by trading evolve at level 40 instead.",
+        "Los Pokémon que evolucionan por intercambio evolucionan al nivel 40.",
+        "Les Pokémon qui évoluent par échange évoluent au niveau 40.",
+        "I Pokémon che si evolvono con lo scambio si evolvono al livello 40.",
+        "Pokémon que evoluem por troca evoluem no nível 40.",
+        "Pokémon, die sich durch Tausch entwickeln, entwickeln sich mit Level 40.",
+        "こうかんで しんかする ポケモンが レベル40で しんかします.")},
+
+    /* GAME > NUZLOCKE, RANDOMIZER */
+    {CTR_NUZLOCKE_KEY, 0, CTR_TEXT(
+        "Records your Nuzlocke challenge: the first encounter of each area and the fallen Pokémon, with the next level cap. Its menu is in the bottom bar.",
+        "Registra tu reto Nuzlocke: el primer encuentro de cada zona y los Pokémon caídos, con el siguiente nivel máximo. Su menú está en la barra de abajo.",
+        "Suit votre défi Nuzlocke: la première rencontre de chaque zone et les Pokémon tombés, avec le prochain niveau max. Son menu est dans la barre du bas.",
+        "Registra la sfida Nuzlocke: il primo incontro di ogni zona e i Pokémon caduti, con il prossimo livello massimo. Il suo menu è nella barra in basso.",
+        "Registra seu desafio Nuzlocke: o primeiro encontro de cada área e os Pokémon caídos, com o próximo nível máximo. O menu fica na barra de baixo.",
+        "Protokolliert deine Nuzlocke-Challenge: die erste Begegnung jedes Gebiets und gefallene Pokémon, mit der nächsten Level-Grenze. Das Menü ist in der unteren Leiste.",
+        "ナズロックの きろくです. ばしょごとの さいしょの であいと ひんしの ポケモンを きろくします. メニューは したの バーです.")},
+    {"rand_wild", 0, CTR_TEXT(
+        "Wild Pokémon are replaced by random species, chosen by the seed.",
+        "Los Pokémon salvajes se cambian por especies al azar, elegidas según la semilla.",
+        "Les Pokémon sauvages sont remplacés par des espèces aléatoires, selon la graine.",
+        "I Pokémon selvatici sono sostituiti da specie casuali, scelte in base al seme.",
+        "Os Pokémon selvagens são trocados por espécies aleatórias, escolhidas pela semente.",
+        "Wilde Pokémon werden durch zufällige Arten ersetzt, bestimmt durch den Seed.",
+        "やせいの ポケモンが シードで きまる ランダムな しゅるいに なります.")},
+    {"rand_starters", 0, CTR_TEXT(
+        "The three Pokémon Professor Birch offers are random species.",
+        "Los tres Pokémon que ofrece el Profesor Abedul son especies al azar.",
+        "Les trois Pokémon proposés par le Prof. Seko sont aléatoires.",
+        "I tre Pokémon offerti dal Prof. Birch sono casuali.",
+        "Os três Pokémon oferecidos pelo Professor Birch são aleatórios.",
+        "Die drei Pokémon von Professor Birk sind zufällig.",
+        "オダマキはかせの 3びきの ポケモンが ランダムに なります.")},
+    {"rand_trainers", 0, CTR_TEXT(
+        "Trainers use random species, chosen by the seed.",
+        "Los entrenadores usan especies al azar, elegidas según la semilla.",
+        "Les dresseurs utilisent des espèces aléatoires, selon la graine.",
+        "Gli allenatori usano specie casuali, scelte in base al seme.",
+        "Os treinadores usam espécies aleatórias, escolhidas pela semente.",
+        "Trainer setzen zufällige Arten ein, bestimmt durch den Seed.",
+        "トレーナーの ポケモンが シードで きまる ランダムな しゅるいに なります.")},
+    {"rand_seed", 0, CTR_TEXT(
+        "The number every random choice comes from: the same seed always gives the same species. Share it to play the same randomized game.",
+        "El número del que salen todas las elecciones al azar: la misma semilla da siempre las mismas especies. Compártela para jugar la misma partida aleatoria.",
+        "Le nombre dont viennent tous les choix aléatoires: la même graine donne toujours les mêmes espèces. Partagez-la pour jouer la même partie.",
+        "Il numero da cui nascono tutte le scelte casuali: lo stesso seme dà sempre le stesse specie. Condividilo per giocare la stessa partita.",
+        "O número de onde vêm todas as escolhas aleatórias: a mesma semente sempre dá as mesmas espécies. Compartilhe para jogar a mesma partida.",
+        "Die Zahl, aus der alle Zufallswahlen kommen: Derselbe Seed ergibt immer dieselben Arten. Teile ihn, um dasselbe Spiel zu spielen.",
+        "ランダムの もとに なる かずです. おなじ シードなら いつも おなじ ポケモンに なります.")},
+    {"rand_new_seed", 0, CTR_TEXT(
+        "Picks a new random seed.",
+        "Elige una semilla nueva al azar.",
+        "Choisit une nouvelle graine au hasard.",
+        "Sceglie un nuovo seme a caso.",
+        "Escolhe uma nova semente ao acaso.",
+        "Wählt einen neuen zufälligen Seed.",
+        "あたらしい シードを ランダムに きめます.")},
+
+    /* CHEATS */
+    {"encounter_rate", 0, CTR_TEXT(
+        "How often wild Pokémon appear in grass, caves and water. OFF: none at all.",
+        "Frecuencia de los Pokémon salvajes en la hierba, las cuevas y el agua. NO: ninguno.",
+        "Fréquence des Pokémon sauvages dans l'herbe, les grottes et l'eau. NON: aucun.",
+        "Frequenza dei Pokémon selvatici in erba, grotte e acqua. NO: nessuno.",
+        "Frequência de Pokémon selvagens na grama, cavernas e água. NENHUM: nenhum.",
+        "Wie oft wilde Pokémon in Gras, Höhlen und Wasser erscheinen. AUS: gar keine.",
+        "くさむら どうくつ みずで やせいの ポケモンが でる わりあいです. オフ なら でません.")},
+    {"shiny_odds", 0, CTR_TEXT(
+        "The chance that a wild Pokémon is shiny. The original is 1/8192.",
+        "Probabilidad de que un Pokémon salvaje sea variocolor. La original es 1/8192.",
+        "La chance qu'un Pokémon sauvage soit chromatique. L'originale est 1/8192.",
+        "La probabilità che un Pokémon selvatico sia shiny. L'originale è 1/8192.",
+        "A chance de um Pokémon selvagem ser shiny. A original é 1/8192.",
+        "Die Chance, dass ein wildes Pokémon schillernd ist. Original: 1/8192.",
+        "やせいの ポケモンが いろちがいに なる かくりつです. もとは 1/8192 です.")},
+    {"always_catch", 0, CTR_TEXT(
+        "Every Poké Ball thrown at a wild Pokémon catches it.",
+        "Toda Poké Ball lanzada a un Pokémon salvaje lo captura.",
+        "Chaque Poké Ball lancée sur un Pokémon sauvage le capture.",
+        "Ogni Poké Ball lanciata a un Pokémon selvatico lo cattura.",
+        "Toda Poké Bola lançada num Pokémon selvagem o captura.",
+        "Jeder Ball, der auf ein wildes Pokémon geworfen wird, fängt es.",
+        "やせいの ポケモンに なげた ボールで かならず つかまえられます.")},
+    {"instant_victory", 0, CTR_TEXT(
+        "As each turn starts an opponent faints, with EXP and money as usual. Not in link, recorded or Safari Zone battles.",
+        "Al empezar cada turno se debilita un rival, con EXP y dinero normales. No funciona en combates por cable, grabados ni en la Zona Safari.",
+        "Au début de chaque tour un adversaire est K.O., avec EXP. et argent normaux. Pas en combat en link, enregistré ni au Parc Safari.",
+        "All'inizio di ogni turno un avversario va K.O., con ESP. e soldi normali. Non nelle lotte in link, registrate o nella Zona Safari.",
+        "No início de cada turno um adversário desmaia, com EXP e dinheiro normais. Não vale em batalhas por cabo, gravadas ou na Zona Safári.",
+        "Zu Beginn jeder Runde wird ein Gegner besiegt, mit EP und Geld wie üblich. Nicht in Link-, aufgezeichneten oder Safari-Kämpfen.",
+        "ターンの はじめに あいてが ひんしに なります. けいけんちと おかねは ふつうに もらえます.")},
+    {"fast_eggs", 0, CTR_TEXT(
+        "With an Egg in your party, one hatches every 5 steps.",
+        "Con un Huevo en el equipo, eclosiona uno cada 5 pasos.",
+        "Avec un Oeuf dans l'équipe, un éclot tous les 5 pas.",
+        "Con un Uovo in squadra, se ne schiude uno ogni 5 passi.",
+        "Com um Ovo na equipe, um choca a cada 5 passos.",
+        "Mit einem Ei im Team schlüpft alle 5 Schritte eines.",
+        "てもちに タマゴが あると 5ほ ごとに かえります.")},
+    {"infinite_money", 0, CTR_TEXT(
+        "Your money is always back at the most you can carry.",
+        "Tu dinero vuelve siempre al máximo que puedes llevar.",
+        "Votre argent revient toujours au maximum possible.",
+        "I tuoi soldi tornano sempre al massimo possibile.",
+        "Seu dinheiro volta sempre ao máximo que pode levar.",
+        "Dein Geld steht immer wieder auf dem Höchstbetrag.",
+        "おかねが いつも さいだいに もどります.")},
+    {"dex_hoenn", 0, CTR_TEXT(
+        "Marks every Pokémon of the Hoenn Pokédex as seen and caught. Saving the game makes it permanent.",
+        "Marca todos los Pokémon de la Pokédex de Hoenn como vistos y capturados. Si guardas la partida, es permanente.",
+        "Marque tous les Pokémon du Pokédex de Hoenn comme vus et capturés. Sauvegarder le rend permanent.",
+        "Segna tutti i Pokémon del Pokédex di Hoenn come visti e catturati. Salvando diventa permanente.",
+        "Marca todos os Pokémon da Pokédex de Hoenn como vistos e capturados. Salvar o jogo torna permanente.",
+        "Markiert alle Pokémon des Hoenn-Pokédex als gesehen und gefangen. Nach dem Speichern ist es dauerhaft.",
+        "ホウエンずかんの ポケモンを ぜんぶ みつけて つかまえた ことに します. セーブすると もどせません.")},
+    {"dex_national_on", 0, CTR_TEXT(
+        "Unlocks the National Pokédex. Saving the game makes it permanent.",
+        "Desbloquea la Pokédex Nacional. Si guardas la partida, es permanente.",
+        "Débloque le Pokédex National. Sauvegarder le rend permanent.",
+        "Sblocca il Pokédex Nazionale. Salvando diventa permanente.",
+        "Desbloqueia a Pokédex Nacional. Salvar o jogo torna permanente.",
+        "Schaltet den Nationalen Pokédex frei. Nach dem Speichern ist es dauerhaft.",
+        "ぜんこくずかんを つかえるように します. セーブすると もどせません.")},
+    {"dex_national", 0, CTR_TEXT(
+        "Unlocks the National Pokédex and marks all its Pokémon as seen and caught. Saving the game makes it permanent.",
+        "Desbloquea la Pokédex Nacional y marca todos sus Pokémon como vistos y capturados. Si guardas la partida, es permanente.",
+        "Débloque le Pokédex National et marque tous ses Pokémon comme vus et capturés. Sauvegarder le rend permanent.",
+        "Sblocca il Pokédex Nazionale e segna tutti i suoi Pokémon come visti e catturati. Salvando diventa permanente.",
+        "Desbloqueia a Pokédex Nacional e marca todos os seus Pokémon como vistos e capturados. Salvar o jogo torna permanente.",
+        "Schaltet den Nationalen Pokédex frei und markiert alle Pokémon als gesehen und gefangen. Nach dem Speichern ist es dauerhaft.",
+        "ぜんこくずかんを つかえるように して ぜんぶ つかまえた ことに します. セーブすると もどせません.")},
+    {"give_pocket", 0, CTR_TEXT(
+        "The bag pocket to choose the item from.",
+        "El bolsillo de la mochila del que elegir el objeto.",
+        "La poche du sac où choisir l'objet.",
+        "La tasca della borsa da cui scegliere lo strumento.",
+        "O bolso da bolsa de onde escolher o item.",
+        "Die Beuteltasche, aus der das Item gewählt wird.",
+        "どうぐを えらぶ バッグの ポケットです.")},
+    {"give_item", 0, CTR_TEXT(
+        "The item you will receive.",
+        "El objeto que vas a recibir.",
+        "L'objet que vous allez recevoir.",
+        "Lo strumento che riceverai.",
+        "O item que você vai receber.",
+        "Das Item, das du erhältst.",
+        "もらう どうぐです.")},
+    {"give_count", 0, CTR_TEXT(
+        "How many you will receive. Key items come one at a time.",
+        "Cuántos vas a recibir. Los objetos clave se dan de uno en uno.",
+        "Combien vous allez en recevoir. Les objets rares viennent un par un.",
+        "Quanti ne riceverai. Gli strumenti base arrivano uno alla volta.",
+        "Quantos você vai receber. Itens chave vêm um de cada vez.",
+        "Wie viele du erhältst. Basis-Items gibt es nur einzeln.",
+        "もらう かずです. たいせつな どうぐは 1つずつ です.")},
+    {"give_now", 0, CTR_TEXT(
+        "Puts the chosen items in your bag, if there is room.",
+        "Mete los objetos elegidos en tu mochila, si caben.",
+        "Met les objets choisis dans votre sac, s'il y a de la place.",
+        "Mette gli strumenti scelti nella borsa, se c'è spazio.",
+        "Coloca os itens escolhidos na bolsa, se houver espaço.",
+        "Legt die gewählten Items in deinen Beutel, wenn Platz ist.",
+        "えらんだ どうぐを バッグに いれます.")},
+};
+
+#ifdef CTR_STEREO_BATTLE
+/* 3D > POKéMON (experimental, 3ds_stereo_battle.c). */
+static const OptHelp sOptHelpStereo[] = {
+    {"battle_mon_3d", 0, CTR_TEXT(
+        "EXPERIMENTAL. Battle Pokémon in depth planes for the 3D slider, from the depth data this build carries. Pokémon without data keep their flat sprite.",
+        "EXPERIMENTAL. Los Pokémon de los combates se dibujan en planos de profundidad para el regulador 3D, con los datos de profundidad de esta versión. Los que no tienen datos siguen planos.",
+        "EXPÉRIMENTAL. Les Pokémon en combat sont dessinés en plans de profondeur pour le curseur 3D, avec les données de profondeur de cette version. Ceux sans données restent plats.",
+        "SPERIMENTALE. I Pokémon in lotta sono disegnati su piani di profondità per il cursore 3D, con i dati di profondità di questa versione. Quelli senza dati restano piatti.",
+        "EXPERIMENTAL. Os Pokémon das batalhas são desenhados em planos de profundidade para o controle 3D, com os dados de profundidade desta versão. Os sem dados continuam planos.",
+        "EXPERIMENTELL. Pokémon im Kampf werden in Tiefenebenen für den 3D-Regler gezeichnet, aus den Tiefendaten dieser Version. Pokémon ohne Daten bleiben flach.",
+        "じっけんてき. バトルの ポケモンを 3D ボリュームで りったいに みせます. おくゆきの データが ない ポケモンは ひらたい ままです.")},
+    {"battle_plane_spread", 0, CTR_TEXT(
+        "How far apart the depth planes are: more pixels, deeper Pokémon.",
+        "Distancia entre los planos de profundidad: más píxeles, Pokémon más profundos.",
+        "L'écart entre les plans de profondeur: plus de pixels, Pokémon plus profonds.",
+        "La distanza tra i piani di profondità: più pixel, Pokémon più profondi.",
+        "A distância entre os planos de profundidade: mais pixels, Pokémon mais profundos.",
+        "Der Abstand der Tiefenebenen: mehr Pixel, tiefere Pokémon.",
+        "おくゆきの めんの あいだの はばです. おおきいほど ふかく みえます.")},
+    {"battle_plane_pivot", 0, CTR_TEXT(
+        "Where the planes sit against the screen: BEHIND it, AROUND it or IN FRONT of it.",
+        "Dónde quedan los planos respecto a la pantalla: DETRÁS, ALREDEDOR o DELANTE.",
+        "Où se placent les plans par rapport à l'écran: DERRIÈRE, AUTOUR ou DEVANT.",
+        "Dove stanno i piani rispetto allo schermo: DIETRO, INTORNO o DAVANTI.",
+        "Onde ficam os planos em relação à tela: ATRÁS, AO REDOR ou À FRENTE.",
+        "Wo die Ebenen zum Bildschirm liegen: DAHINTER, UMHER oder DAVOR.",
+        "めんを がめんの うしろ まわり まえの どこに おくかです.")},
+};
+static const char *const sStereoExperimental = CTR_TEXT("EXPERIMENTAL", "EXPERIMENTAL", "EXPÉRIMENTAL", "SPERIMENTALE",
+                                                        "EXPERIMENTAL", "EXPERIMENTELL", "じっけんてき");
+static const char *const sStereoNote = CTR_TEXT(
+    "Sprites adapted by the community: not every Pokémon has one yet. May hurt performance on Old 3DS.",
+    "Sprites adaptados por la comunidad: aún no están todos los Pokémon. Puede bajar el rendimiento en Old 3DS.",
+    "Sprites adaptés par la communauté: tous les Pokémon ne sont pas encore prêts. Peut ralentir une Old 3DS.",
+    "Sprite adattati dalla comunità: non ci sono ancora tutti i Pokémon. Può rallentare una Old 3DS.",
+    "Sprites adaptados pela comunidade: ainda não estão todos os Pokémon. Pode reduzir o desempenho no Old 3DS.",
+    "Von der Community angepasste Sprites: noch nicht alle Pokémon. Kann einen Old 3DS verlangsamen.",
+    "コミュニティが つくっている データで まだ すべての ポケモンは ありません. Old 3DS では おもく なる ことが あります.");
+#endif
+
+/* The windows' own words. */
+static const char *const sHelpCheatsOn = CTR_TEXT(
+    "You found the hidden CHEATS tab. Tap GENERAL seven times again to hide it.",
+    "Has descubierto la pestaña oculta TRUCOS. Toca GENERAL siete veces otra vez para ocultarla.",
+    "Vous avez trouvé l'onglet caché ASTUCES. Touchez GÉNÉRAL sept fois pour le cacher.",
+    "Hai scoperto la scheda nascosta TRUCCHI. Tocca GENERALE sette volte per nasconderla.",
+    "Você descobriu a aba oculta TRAPAÇAS. Toque em GERAL sete vezes para ocultá-la.",
+    "Du hast den versteckten Reiter CHEATS entdeckt. Tippe noch siebenmal auf ALLGEMEIN, um ihn zu verbergen.",
+    "かくれた チート タブを みつけました. もう いちど ぜんぱんに 7かい タッチすると かくれます.");
+static const char *const sHelpCheatsOff = CTR_TEXT(
+    "The CHEATS tab is hidden again. Cheats you turned on keep working.",
+    "La pestaña TRUCOS vuelve a estar oculta. Los trucos que activaste siguen funcionando.",
+    "L'onglet ASTUCES est de nouveau caché. Les astuces activées restent actives.",
+    "La scheda TRUCCHI è di nuovo nascosta. I trucchi attivati continuano a funzionare.",
+    "A aba TRAPAÇAS está oculta de novo. As trapaças ativadas continuam funcionando.",
+    "Der Reiter CHEATS ist wieder versteckt. Eingeschaltete Cheats bleiben aktiv.",
+    "チート タブを また かくしました. オンの チートは そのままです.");
+static const char *const sHelpConfirmTitle = CTR_TEXT("CANNOT BE UNDONE", "IRREVERSIBLE", "IRRÉVERSIBLE", "IRREVERSIBILE",
+                                                 "IRREVERSÍVEL", "UNUMKEHRBAR", "もとに もどせません");
+static const char *const sHelpConfirm = CTR_TEXT(
+    "This change to the Pokédex cannot be undone once you save the game. Continue?",
+    "Este cambio en la Pokédex no se puede deshacer si guardas la partida. ¿Continuar?",
+    "Ce changement du Pokédex ne pourra pas être annulé si vous sauvegardez. Continuer?",
+    "Questa modifica al Pokédex non si potrà annullare se salvi la partita. Continuare?",
+    "Esta mudança na Pokédex não poderá ser desfeita se você salvar o jogo. Continuar?",
+    "Diese Änderung am Pokédex lässt sich nach dem Speichern nicht rückgängig machen. Fortfahren?",
+    "セーブすると この ずかんの へんこうは もとに もどせません. よろしいですか?");
+static const char *const sHelpAccept = CTR_TEXT("ACCEPT", "ACEPTAR", "ACCEPTER", "ACCETTA", "ACEITAR", "OK", "OK");
+static const char *const sHelpCancel = CTR_TEXT("CANCEL", "CANCELAR", "ANNULER", "ANNULLA", "CANCELAR", "ABBRECHEN", "やめる");
+static const char *const sHelpClose = CTR_TEXT("CLOSE", "CERRAR", "FERMER", "CHIUDI", "FECHAR", "SCHLIESSEN", "とじる");

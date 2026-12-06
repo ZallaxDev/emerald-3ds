@@ -95,6 +95,27 @@ def build_tree(rom: bytes, recipe: Recipe, root: Path, progress=None) -> None:
                            code="recipe_unreadable") from exc
 
 
+def _added_layout(item: dict) -> dict:
+    """An added layout (no retail ROM has it): the recipe carries the fields
+    read_layout would read from the ROM."""
+    fields = {k: item.get(k) for k in ("width", "height", "primary_tileset", "secondary_tileset")}
+    if not all(type(fields[k]) is int and 0 < fields[k] <= 0x400 for k in ("width", "height")) \
+            or not all(isinstance(fields[k], str) for k in ("primary_tileset", "secondary_tileset")):
+        raise RecipeError("invalid added layout in voxel input recipe")
+    return fields
+
+
+def _added_map(item: dict) -> dict:
+    """An added map (no retail ROM has it): the recipe carries the fields
+    read_map would read from the ROM."""
+    record = {k: item.get(k) for k in ("layout", "map_type", "warp_events", "bg_events", "connections")}
+    if not isinstance(record["layout"], str) or not isinstance(record["map_type"], str) \
+            or not all(isinstance(record[k], list) and all(isinstance(e, dict) for e in record[k])
+                       for k in ("warp_events", "bg_events", "connections")):
+        raise RecipeError("invalid added map in voxel input recipe")
+    return record
+
+
 def _build_tree(rom: bytes, recipe: Recipe, root: Path, progress) -> None:
     meta = recipe.vtree
     if not meta or not recipe.inputs:
@@ -118,7 +139,10 @@ def _build_tree(rom: bytes, recipe: Recipe, root: Path, progress) -> None:
             layouts.append({"id": item["id"]})
             continue
         entry = {"id": item["id"], "name": item["name"]}
-        entry.update(read_layout(rom, item["rom"], tilesets))
+        if item.get("rom") is not None:
+            entry.update(read_layout(rom, item["rom"], tilesets))
+        else:
+            entry.update(_added_layout(item))
         for key in ("border_filepath", "blockdata_filepath"):
             if not valid_path(item[key]):
                 raise RecipeError("invalid %s in voxel layout" % key)
@@ -134,7 +158,10 @@ def _build_tree(rom: bytes, recipe: Recipe, root: Path, progress) -> None:
         if not valid_path(folder) or "/" in folder:
             raise RecipeError("invalid voxel map folder")
         record = {"id": item["id"], "name": item["name"]}
-        record.update(read_map(rom, item["rom"], meta))
+        if item.get("rom") is not None:
+            record.update(read_map(rom, item["rom"], meta))
+        else:
+            record.update(_added_map(item))
         path = root / "data" / "maps" / folder / "map.json"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(record, indent=2), encoding="utf-8")

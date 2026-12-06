@@ -13,10 +13,19 @@ def pieces_of(text):
 
 
 def read_bottom(path=SOURCE):
+    """The file with its pieces in place, and theirs in turn (a piece may
+    include another, as the options include their help)."""
     path = Path(path)
     text = path.read_text(encoding='utf-8')
     folder = path.parent
-    left_out = {piece.stem[len('3ds_bottom_'):] for piece in folder.glob('3ds_bottom_*.inc')} - set(pieces_of(text))
+    included = set()
+
+    def expand(line):
+        included.add(line[1])
+        return PIECE.sub(expand, (folder / f'3ds_bottom_{line[1]}.inc').read_text(encoding='utf-8'))
+
+    text = PIECE.sub(expand, text)
+    left_out = {piece.stem[len('3ds_bottom_'):] for piece in folder.glob('3ds_bottom_*.inc')} - included
     if left_out:
         raise ValueError(f'pieces {path.name} does not include: {sorted(left_out)}')
-    return PIECE.sub(lambda line: (folder / f'3ds_bottom_{line[1]}.inc').read_text(encoding='utf-8'), text)
+    return text

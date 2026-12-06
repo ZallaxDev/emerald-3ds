@@ -1,0 +1,220 @@
+diff --git a/data/maps/Route119_WeatherInstitute_2F/scripts.inc b/data/maps/Route119_WeatherInstitute_2F/scripts.inc
+index 818e355db2216a775c59102cd1fbaff7679691ba..3d7dee3ffd02610157fa4a6fa63ec166f742fe98 100644
+--- a/data/maps/Route119_WeatherInstitute_2F/scripts.inc
++++ b/data/maps/Route119_WeatherInstitute_2F/scripts.inc
+@@ -156,7 +156,49 @@ Route119_WeatherInstitute_2F_EventScript_LegendaryDefeated::
+ 	addvar VAR_0x8004, 1
+ 	return
+ 
++@ After the League, once GROUDON and KYOGRE no longer stir the weather, one
++@ reading is left that he cannot explain. With GROUDON, KYOGRE and RAYQUAZA
++@ in the party (caught, or traded in) the readings answer them: NAVEL ROCK,
++@ and the MYSTIC TICKET to sail there; without them, the hint. After the
++@ ticket, his own line again.
++Route119_WeatherInstitute_2F_EventScript_CheckWeatherTrio::
++	setvar VAR_RESULT, FALSE
++	goto_if_set FLAG_MYSTIC_TICKET_GIVEN, Common_EventScript_NopReturn
++	setvar VAR_0x8004, SPECIES_GROUDON
++	specialvar VAR_RESULT, CheckSpeciesInParty
++	goto_if_eq VAR_RESULT, FALSE, Common_EventScript_NopReturn
++	setvar VAR_0x8004, SPECIES_KYOGRE
++	specialvar VAR_RESULT, CheckSpeciesInParty
++	goto_if_eq VAR_RESULT, FALSE, Common_EventScript_NopReturn
++	setvar VAR_0x8004, SPECIES_RAYQUAZA
++	specialvar VAR_RESULT, CheckSpeciesInParty
++	return
++
++Route119_WeatherInstitute_2F_EventScript_ReadingsAnswer::
++	playmoncry SPECIES_GROUDON, CRY_MODE_NORMAL
++	waitmoncry
++	playmoncry SPECIES_KYOGRE, CRY_MODE_NORMAL
++	waitmoncry
++	playmoncry SPECIES_RAYQUAZA, CRY_MODE_NORMAL
++	waitmoncry
++	msgbox Route119_WeatherInstitute_2F_Text_ReadingsAnswer, MSGBOX_DEFAULT
++	giveitem ITEM_MYSTIC_TICKET
++	goto_if_eq VAR_RESULT, FALSE, Common_EventScript_ShowBagIsFull
++	setflag FLAG_ENABLE_SHIP_NAVEL_ROCK
++	setflag FLAG_MYSTIC_TICKET_GIVEN
++	release
++	end
++
+ Route119_WeatherInstitute_2F_EventScript_NoAbnormalWeather::
++	goto_if_set FLAG_MYSTIC_TICKET_GIVEN, Route119_WeatherInstitute_2F_EventScript_NoAbnormalWeatherAtAll
++	call Route119_WeatherInstitute_2F_EventScript_CheckWeatherTrio
++	goto_if_eq VAR_RESULT, TRUE, Route119_WeatherInstitute_2F_EventScript_ReadingsAnswer
++Route119_WeatherInstitute_2F_EventScript_StrangeReading::
++	msgbox Route119_WeatherInstitute_2F_Text_StrangeReading, MSGBOX_DEFAULT
++	release
++	end
++
++Route119_WeatherInstitute_2F_EventScript_NoAbnormalWeatherAtAll::
+ 	msgbox Route119_WeatherInstitute_2F_Text_NoAbnormalWeather, MSGBOX_DEFAULT
+ 	release
+ 	end
+@@ -324,3 +366,153 @@ Route119_WeatherInstitute_2F_Text_NoAbnormalWeather:
+ 	.string "The occasional rainfall is a blessing,\n"
+ 	.string "really.$"
+ 
++
++#if GAME_LANGUAGE == LANGUAGE_SPANISH
++Route119_WeatherInstitute_2F_Text_StrangeReading:
++	.string "Ya no se registran condiciones\n"
++	.string "meteorológicas anómalas.\p"
++	.string "Salvo una medición que no sé\n"
++	.string "explicar…\p"
++	.string "Mar adentro, una tormenta plateada\n"
++	.string "que sube y baja, y un arcoíris\l"
++	.string "que nunca se desvanece.\p"
++	.string "Dicen que GROUDON, KYOGRE y\n"
++	.string "RAYQUAZA dieron forma a la tierra,\l"
++	.string "el mar y el cielo de HOENN.\p"
++	.string "Si alguien trajera aquí a los\n"
++	.string "tres juntos…\p"
++	.string "¿Responderían las mediciones?$"
++#elif GAME_LANGUAGE == LANGUAGE_FRENCH
++Route119_WeatherInstitute_2F_Text_StrangeReading:
++	.string "On ne signale plus de conditions\n"
++	.string "météo anormales.\p"
++	.string "Sauf une mesure que je ne\n"
++	.string "m'explique pas…\p"
++	.string "Au large, une tempête argentée qui\n"
++	.string "monte et retombe, et un arc-en-ciel\l"
++	.string "qui ne s'efface jamais.\p"
++	.string "On dit que GROUDON, KYOGRE et\n"
++	.string "RAYQUAZA ont façonné la terre,\l"
++	.string "la mer et le ciel de HOENN.\p"
++	.string "Si un jour on les amenait ici\n"
++	.string "tous les trois…\p"
++	.string "Les mesures répondraient-elles?$"
++#elif GAME_LANGUAGE == LANGUAGE_ITALIAN
++Route119_WeatherInstitute_2F_Text_StrangeReading:
++	.string "Non si segnalano più condizioni\n"
++	.string "meteo anomale.\p"
++	.string "Tranne una rilevazione che non\n"
++	.string "so spiegare…\p"
++	.string "Al largo, una tempesta argentea\n"
++	.string "che sale e scende, e un arcobaleno\l"
++	.string "che non svanisce mai.\p"
++	.string "Si dice che GROUDON, KYOGRE e\n"
++	.string "RAYQUAZA abbiano plasmato terra,\l"
++	.string "mare e cielo di HOENN.\p"
++	.string "Se qualcuno li portasse qui\n"
++	.string "tutti e tre insieme…\p"
++	.string "Le rilevazioni risponderebbero?$"
++#elif GAME_LANGUAGE == LANGUAGE_GERMAN
++Route119_WeatherInstitute_2F_Text_StrangeReading:
++	.string "Es werden keine ungewöhnlichen\n"
++	.string "Wetterlagen mehr gemeldet.\p"
++	.string "Bis auf einen Messwert, den ich\n"
++	.string "mir nicht erklären kann…\p"
++	.string "Weit draußen auf dem Meer ein\n"
++	.string "silberner Sturm, der steigt und\l"
++	.string "fällt, und ein Regenbogen, der\l"
++	.string "nie verblasst.\p"
++	.string "Man sagt, GROUDON, KYOGRE und\n"
++	.string "RAYQUAZA formten Land, Meer und\l"
++	.string "Himmel von HOENN.\p"
++	.string "Wenn man die drei je zusammen\n"
++	.string "hierherbrächte…\p"
++	.string "Würden die Messwerte antworten?$"
++#elif GAME_LANGUAGE == LANGUAGE_JAPANESE
++Route119_WeatherInstitute_2F_Text_StrangeReading:
++	.string "いじょうきしょうの　ほうこくは\n"
++	.string "もう　なくなったよ\p"
++	.string "ただ　ひとつだけ　せつめいの\n"
++	.string "つかない　データが　あるんだ……\p"
++	.string "はるか　おきで　ぎんいろの　あらしが\n"
++	.string "おこっては　しずまり\l"
++	.string "きえない　にじが　かかっている\p"
++	.string "グラードン　カイオーガ　レックウザが\n"
++	.string "ホウエンの　だいちと　うみと　そらを\l"
++	.string "つくったと　いわれている\p"
++	.string "もし　その　3びきが　そろって\n"
++	.string "ここに　きたら……\p"
++	.string "データは　こたえて　くれるかな？$"
++#else
++Route119_WeatherInstitute_2F_Text_StrangeReading:
++	.string "Abnormal weather conditions are\n"
++	.string "no longer being reported.\p"
++	.string "Except for one reading I can't\n"
++	.string "explain…\p"
++	.string "Far out at sea, a silvery storm\n"
++	.string "that rises and falls, and a\l"
++	.string "rainbow that never fades.\p"
++	.string "They say GROUDON, KYOGRE and\n"
++	.string "RAYQUAZA shaped HOENN's land,\l"
++	.string "sea and sky.\p"
++	.string "If the three were ever brought\n"
++	.string "here together…\p"
++	.string "Would the readings answer?$"
++#endif
++
++#if GAME_LANGUAGE == LANGUAGE_SPANISH
++Route119_WeatherInstitute_2F_Text_ReadingsAnswer:
++	.string "¡¿Q-qué?! Las mediciones…\n"
++	.string "¡Responden a tus POKéMON!\p"
++	.string "La tormenta plateada y el arcoíris…\n"
++	.string "Están sobre la misma roca, mar\l"
++	.string "adentro: ¡la ROCA OMBLIGO!\p"
++	.string "Quizá este objeto te ayude a\n"
++	.string "llegar hasta allí.$"
++#elif GAME_LANGUAGE == LANGUAGE_FRENCH
++Route119_WeatherInstitute_2F_Text_ReadingsAnswer:
++	.string "Qu-quoi?! Les mesures…\n"
++	.string "Elles répondent à vos POKéMON!\p"
++	.string "La tempête argentée et l'arc-en-ciel…\n"
++	.string "Ils sont au-dessus du même rocher,\l"
++	.string "au large: le ROC NOMBRI!\p"
++	.string "Cet objet vous aidera peut-être\n"
++	.string "à l'atteindre.$"
++#elif GAME_LANGUAGE == LANGUAGE_ITALIAN
++Route119_WeatherInstitute_2F_Text_ReadingsAnswer:
++	.string "C-cosa?! Le rilevazioni…\n"
++	.string "Rispondono ai tuoi POKéMON!\p"
++	.string "La tempesta argentea e l'arcobaleno…\n"
++	.string "Sono sopra lo stesso scoglio, al\l"
++	.string "largo: il MONTE CORDONE!\p"
++	.string "Forse questo strumento ti aiuterà\n"
++	.string "a raggiungerlo.$"
++#elif GAME_LANGUAGE == LANGUAGE_GERMAN
++Route119_WeatherInstitute_2F_Text_ReadingsAnswer:
++	.string "W-was?! Die Messwerte…\n"
++	.string "Sie antworten deinen POKéMON!\p"
++	.string "Der silberne Sturm und der\n"
++	.string "Regenbogen… Sie stehen über dem\l"
++	.string "gleichen Felsen im Meer: NABELFELS!\p"
++	.string "Vielleicht hilft dir dieses Item,\n"
++	.string "dorthin zu gelangen.$"
++#elif GAME_LANGUAGE == LANGUAGE_JAPANESE
++Route119_WeatherInstitute_2F_Text_ReadingsAnswer:
++	.string "な……　なんだって！？\n"
++	.string "データが　きみの　ポケモンに\l"
++	.string "こたえている！\p"
++	.string "ぎんいろの　あらしと　にじは……\n"
++	.string "はるか　おきの　おなじ　いわの\l"
++	.string "うえに　ある！　へそのいわだ！\p"
++	.string "この　どうぐが　あれば\n"
++	.string "たどりつける　かも　しれない$"
++#else
++Route119_WeatherInstitute_2F_Text_ReadingsAnswer:
++	.string "Wh-what?! The readings…\n"
++	.string "They're answering your POKéMON!\p"
++	.string "The silver storm and the rainbow…\n"
++	.string "They're over the same rock,\l"
++	.string "far out at sea: NAVEL ROCK.\p"
++	.string "Perhaps this item may help you\n"
++	.string "reach it.$"
++#endif
+diff --git a/include/constants/flags.h b/include/constants/flags.h
+index 79a69e81577bd41bcbbe6805b98e0feaffe9ca03..88373326e82f0e8fb278748374cc3cd3d998788d 100644
+--- a/include/constants/flags.h
++++ b/include/constants/flags.h
+@@ -765,6 +765,7 @@
+ #define FLAG_ITEM_ABANDONED_SHIP_OLD_SEA_MAP FLAG_UNUSED_0x266 // the OLD SEA MAP in the flooded hold
+ #define FLAG_ITEM_ABANDONED_SHIP_ENGINE_ROOM_ESCAPE_ROPE FLAG_UNUSED_0x267 // the ESCAPE ROPE in the upper engine room
+ #define FLAG_EON_TICKET_GIVEN               FLAG_UNUSED_0x268 // Mom's letter: the EON TICKET
++#define FLAG_MYSTIC_TICKET_GIVEN            FLAG_UNUSED_0x270 // the Weather Institute: the MYSTIC TICKET
+ 
+ // Event Flags
+ #define FLAG_HIDE_ROUTE_101_BIRCH_STARTERS_BAG                      0x2BC

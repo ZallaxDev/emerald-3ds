@@ -130,6 +130,10 @@ struct CtrDexView { u8 state, national, data[300]; };
     for name in ('CTR_CONTEST_MOVES', 'CTR_CONTEST_NICK'):
         source += define(views, name)
     source += between(views, 'struct CtrContestView\n{', '};')
+    for name in ('CTR_CONTEST_BOXES', 'CTR_CONTEST_TRAINER', 'CTR_CONTEST_BOX_HEARTS'):
+        source += define(views, name)
+    source += between(views, 'struct CtrContestBox\n{', '};')
+    source += between(views, 'struct CtrContestBoard\n{', '};')
     source += between(views, 'struct CtrChatView\n{', '};')
     source += between(bottom, 'enum { SCR_MAP,', '};')
     source += between(bottom, 'enum { COL_Y = SCR_COUNT', '};')
@@ -141,6 +145,7 @@ struct CtrDexView { u8 state, national, data[300]; };
     source += between(bottom, '#define ENC_ROWS', '} EncRow;')
     for name in ('ENC_SHOWN', 'OPT_ROWS_SHOWN', 'NUZ_TEXT'):
         source += define(bottom, name)
+    source += between(bottom, "/* What the contest's board animates", '} ContestAnim;')
     source += between(bottom, '/* Everything a redraw reads.', '} ViewState;')
     source += between(bottom, 'enum { NATIVE_NONE,', '};')
     source += between(bottom, 'enum\n{\n    HIT_NONE = 0xFF,', '};')
@@ -277,6 +282,13 @@ static u8 BattleCursorHit(const ViewState *s,u8 cursor) {(void)s;return cursor;}
     source += '#define RectAddPlate RectAddPlateReal\n'
     source += (ROOT / 'src/3ds_bottom_keys_dirty.inc').read_text(encoding='utf-8')
     source += '#undef RectAddPlate\n'
+    # The contest's boxes and curtain (3ds_bottom_contest.inc), the parts ContestDirty redraws.
+    for name in ('CB_X', 'CB_W', 'CB_H', 'CB_Y0', 'CB_STEP', 'CB_ICON_X', 'CB_ICON_Y', 'CB_HEARTS_X', 'CB_HEARTS_Y',
+                 'CB_HEART_STEP', 'CB_STARS_RIGHT', 'CB_SYMBOL_X', 'CB_SYMBOL_Y', 'CB_TRACK_X0', 'CB_TRACK_X1',
+                 'CB_TRACK_Y', 'CB_BADGE_Y', 'CONTEST_CURTAIN_H'):
+        source += define(bottom, name)
+    for name in ('static int ContestBoxY(', 'static void ContestBoxBounds(', 'static bool8 ContestDirty('):
+        source += function(bottom, name)
     source += function(bottom, 'static bool8 DirtyRect(').replace('RectAddPlate(r,', 'RectAddPlate((void *)r,')
     source += r'''
 static void Extras(ViewState *s) {
@@ -559,6 +571,32 @@ static void TestKeyboardDirty(void) {
      b=a;b.ch.length=1;b.ch.text[0]=7;assert(DirtyRect(&b,&busy,&r)&&Inside(r,8,CHAT_ENTRY_Y,170,CHAT_ENTRY_Y+CHAT_ENTRY_H));
      b=a;b.ch.page=1;assert(!DirtyRect(&b,&busy,&r));}
 }
+/* The contest's boxes: a part of one box, the curtain down to its lower place; the move choice or a wipe, all. */
+static void TestContestDirty(void) {
+    static ViewState a,b;
+    Rect r;
+    memset(&a,0,sizeof(a));
+    a.mode=MODE_PAD;a.screen=SCR_COUNT;a.pressed=HIT_NONE;
+    a.cb.state=1;a.cb.round=2;a.cb.rounds=5;
+    for(int i=0;i<CTR_CONTEST_BOXES;++i){a.cb.box[i].species=1+i;a.cb.box[i].slider=10;}
+    a.ca.curtainY=-CONTEST_CURTAIN_H;
+    b=a;assert(DirtyRect(&b,&a,&r)&&!(r.x0<r.x1));
+    /* The second box's slider: its track, inside its plate, clear of the others. */
+    b=a;b.cb.box[1].slider=20;assert(DirtyRect(&b,&a,&r));
+    assert(Inside(r,CB_X+CB_TRACK_X0,ContestBoxY(1)+CB_TRACK_Y,CB_X+CB_TRACK_X1,ContestBoxY(1)+CB_TRACK_Y+2));
+    assert(r.y0>=ContestBoxY(1)&&r.y1<=ContestBoxY(1)+CB_H);
+    /* A box lit for its turn: its plate with its ring. */
+    b=a;b.ca.lit[3]=1;assert(DirtyRect(&b,&a,&r));
+    {int x0,y0,x1,y1;ContestBoxBounds(3,&x0,&y0,&x1,&y1);assert(Inside(r,x0,y0,x1,y1)&&r.y0>=y0);}
+    /* The curtain coming down: from the top to its lower edge and shadow. */
+    b=a;b.ca.curtainY=-100;assert(DirtyRect(&b,&a,&r)&&r.y0==0&&r.y1==-100+CONTEST_CURTAIN_H+2&&r.x0==0&&r.x1==W);
+    /* Another appeal: the strip. */
+    b=a;b.cb.round=3;assert(DirtyRect(&b,&a,&r)&&Inside(r,0,H-16,W,H));
+    /* The move choice up, a wipe going on, or anything else: the whole screen. */
+    b=a;b.co.state=1;assert(!DirtyRect(&b,&a,&r));
+    b=a;b.ca.wipe=3;assert(!DirtyRect(&b,&a,&r));
+    b=a;b.bl.state=1;assert(!DirtyRect(&b,&a,&r));
+}
 static void TestDirty(void) {
     ViewState a=Field(SCR_MAP),b;
     Rect r;
@@ -655,10 +693,11 @@ int main(void) {
     TestBlit();
     TestDirty();
     TestKeyboardDirty();
+    TestContestDirty();
     TestMark();
     puts("PASS bottom screen: wild list tables/timed grass/methods/pages of rows/Altering Cave, seen-only masking, "
          "taps and clock banner gating; dock and header layout; copies round the game's window; partial redraws "
-         "(clock, Repel, held button and title, focus, options panel and tabs, native views, the keyboards' key, cursor and text) and whole-redraw fallbacks; the mark moving alone, zoomed too, never on the Fly map");
+         "(clock, Repel, held button and title, focus, options panel and tabs, native views, the keyboards' key, cursor and text, the contest's boxes and curtain) and whole-redraw fallbacks; the mark moving alone, zoomed too, never on the Fly map");
 }
 '''
     (ROOT / 'build').mkdir(exist_ok=True)
