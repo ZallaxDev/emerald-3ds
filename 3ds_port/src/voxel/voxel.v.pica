@@ -38,11 +38,21 @@
 ; so a lit surface does not shadow itself, while one the sun does not reach -
 ; which the map cannot change, and where the sun's ray enters what shades the
 ; ground - stays where it is and the shadow keeps to the foot of its caster.
+;
+; The map's edge (CtrVoxel_Draw, VoxelWorld_EdgeFade): where a map has nothing
+; worth seeing past its sides, the haze also closes in towards them, to its
+; colour, so the cut never shows. Only while fog.w (the most it takes) is
+; above 0; otherwise skipped. edge[0] and edge[1] take the view-space position
+; back to the world's x and z (from the Draw's anchor), and each side's share
+; is a line along them, the largest kept:
+;   side   = (x, x, z, z) * edgeMul + edgeAdd          west, east, north, south
+;   haze   = max(haze, clamp(max(side), 0, fog.w))
 
 .fvec projection[4], modelView[4], origin
 .fvec shadeTint, tintDiff, grade, fog
 .fvec dappleU, dappleV
 .fvec shadowU, shadowV, shadowW, shadowSel
+.fvec edge[2], edgeMul, edgeAdd
 
 ; x: position scale, y: shade scale, z: 0, w: 1
 .constf ctrVoxelConst(0.001953125, 0.00006103515625, 0.0, 1.0)
@@ -128,6 +138,21 @@
 	add r5, fog.yyyy, r5
 	max r5, zeros, r5
 	min r5, fog.zzzz, r5
+
+	; the map's edge, when it is on (fog.w > 0)
+	mov r12, fog.wwww
+	cmp zeros, lt, lt, r12
+	ifc cmp.x
+		dp4 r12.xy, edge[0], r1
+		dp4 r12.zw, edge[1], r1
+		mul r12, edgeMul, r12
+		add r12, edgeAdd, r12
+		max r12, r12.xyxy, r12.zwzw
+		max r12, r12.xxxx, r12.yyyy
+		max r12, zeros, r12
+		min r12, fog.wwww, r12
+		max r5, r5, r12
+	.end
 	add outclr.w, ones, -r5
 
 	end

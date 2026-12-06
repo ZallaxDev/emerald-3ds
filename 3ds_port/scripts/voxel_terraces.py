@@ -68,6 +68,7 @@ import gen_voxel_relief as gr  # noqa: E402
 import voxel_building as vb  # noqa: E402
 from voxel_image import image_pixels  # noqa: E402
 import voxel_props  # noqa: E402
+import voxel_cable  # noqa: E402
 import voxel_relief_fixes as vrf  # noqa: E402
 
 LEVEL = 16
@@ -3384,7 +3385,7 @@ def ledge_lip(lid):
     ground round it to tell the lip from - Route 112's two cells deep, the
     same tile twice) has its tile's, as another ledge of the map shows it."""
     if lid not in _LIPS:
-        art = vb.LayoutArt(lid) if gr.alias_of(lid) else gr.layout_art(lid)
+        art = voxel_cable.plain(vb.LayoutArt(lid)) if gr.alias_of(lid) else gr.layout_art(lid)
         cells, lip = gr.ledge_lip(gr.open_roles(lid), art)
         lip = dict(lip)
         shape, bare = {}, []

@@ -43,6 +43,10 @@
 #include "script_pokemon_util.h"
 #include "constants/species.h"
 #endif
+#ifdef CTR_TEST_EVOLUTION
+#include "evolution_scene.h"
+#include "constants/species.h"
+#endif
 #ifdef CTR_MEASURE_AID
 #include "script.h"
 #include "palette.h"
@@ -87,7 +91,11 @@
 #include "3ds_assets.h"
 #include "3ds_audio.h"
 #include "3ds_bottom.h"
+#ifdef CTR_STEREO_BATTLE
+#include "3ds_stereo_mon.h"
+#endif
 #include "3ds_dex_top.h"
+#include "3ds_extras.h"
 #include "3ds_field_terrain.h"
 #include "3ds_sprite_ids.h"
 
@@ -330,6 +338,13 @@ void CtrStageCovered_SetVBlankCallback(IntrCallback callback)
     SetVBlankCallback(callback);
 }
 
+/* The contest hall (ctr_gba_stage.h, ctr_contest_layout.h). */
+void CtrStageContest_SetVBlankCallback(IntrCallback callback)
+{
+    RememberCallback(&sStage, callback, 4);
+    SetVBlankCallback(callback);
+}
+
 static void SetCentredCallback(IntrCallback callback, unsigned screen)
 {
     RememberCallback(&sCentred, callback, screen);
@@ -524,6 +539,7 @@ static void UpdateStage(void)
     CtrVideo_SetStageFaded(!caughtMonPage && sStage.on && sStage.screen == 1);
     CtrVideo_SetStageZoomed(!caughtMonPage && sStage.on && sStage.screen == 2);
     CtrVideo_SetStageCovered(!caughtMonPage && sStage.on && sStage.screen == 3);
+    CtrVideo_SetStageContest(!caughtMonPage && sStage.on && sStage.screen == 4);
     CtrVideo_SetCentred(caughtMonPage ? CTR_CENTRED_POKEDEX_CAUGHT
                                     : sCentred.on ? sCentred.screen : CTR_CENTRED_NONE);
     CtrVideo_SetBattle(!caughtMonPage && sBattle.on);
@@ -822,17 +838,14 @@ bool CtrGame_FieldPoison(void)
     return FldEffPoison_IsActive() != 0;
 }
 
-/* Called at AgbMain entry (cold boot and soft reset), and by the portable
- * new-game hook. The emulated GBA timer is not a running timer.
- * Scenarios retain their historical seed path so existing recordings replay.
- * This is a gameplay seed, not a cryptographic random number or a shiny boost.
- * A zero result and collisions are valid in the original 16-bit seed space. */
-u16 Port_RngSeed(u16 fallback)
+/* The console's timing folded into the original 16-bit seed space. The
+ * emulated GBA timer is not a running timer. This is a gameplay seed, not a
+ * cryptographic random number or a shiny boost. A zero result and collisions
+ * are valid in the original 16-bit seed space. */
+static u16 TimingSeed(void)
 {
     uint64_t seed;
 
-    if (CtrScenario_Active())
-        return fallback;
     seed = CtrPlatform_Ticks() ^ ((uint64_t)CtrPlatform_WallSeconds() + UINT64_C(0x9e3779b97f4a7c15));
     /* SplitMix64's finalizer folds high tick/time bits into the low seed bits. */
     seed = (seed ^ (seed >> 30)) * UINT64_C(0xbf58476d1ce4e5b9);
@@ -841,12 +854,24 @@ u16 Port_RngSeed(u16 fallback)
     return (u16)(seed ^ (seed >> 16) ^ (seed >> 32) ^ (seed >> 48));
 }
 
+/* Called at AgbMain entry (cold boot and soft reset). RANDOM BOOT SEED
+ * defaults to console timing. Turning it off restores Emerald's zero seed.
+ * Scenarios retain their historical seed so existing recordings replay. */
+u16 Port_RngSeed(u16 fallback)
+{
+    if (CtrScenario_Active() || CtrExtras_Get(CTR_BOOT_SEED_KEY) != 1)
+        return fallback;
+    return TimingSeed();
+}
+
 /* PORTABLE generates both trainer-ID halves from Random(). Reseed immediately
- * before that reachable path, but leave the existing scenario stream untouched. */
+ * before that reachable path, whatever the boot seed option says (the portable
+ * path has no GBA timer to take it from), but leave the existing scenario
+ * stream untouched. */
 void Port_ReseedForNewGame(void)
 {
     if (!CtrScenario_Active())
-        SeedRng(Port_RngSeed(0));
+        SeedRng(TimingSeed());
 }
 
 void CtrGame_Init(void)
@@ -1618,6 +1643,10 @@ void CtrGame_WaitFrame(void)
     CtrPlatform_SetBattleScene(gMain.inBattle && gMain.callback2 == BattleMainCB2);
     /* Before the frame is drawn: the copies made this frame get theirs. */
     CtrSprites_Track();
+#ifdef CTR_STEREO_BATTLE
+    /* Preserve the regular game frame when stereoscopic mons are disabled. */
+    if (CtrStereoBattle_Enabled()) CtrStereoMonGame_Frame();
+#endif
     CtrCycle_Frame();
     CtrPlatform_EndFrame();
     /* What the frame just shown was decides the game's next fade step. */
@@ -1691,6 +1720,20 @@ void CtrGame_WaitFrame(void)
             started = true;
             CreateScriptedWildMon(SPECIES_ZIGZAGOON, 5, 0);
             BattleSetup_StartScriptedWildBattle();
+        }
+    }
+#endif
+#ifdef CTR_TEST_EVOLUTION
+    /* Azahar aid (-DCTR_TEST_EVOLUTION=frame): the first party member evolves
+     * into Ivysaur's scene (species swapped for the sprite only) once the
+     * field is up at that frame. */
+    {
+        static bool started;
+
+        if (!started && sFrames >= CTR_TEST_EVOLUTION && gMain.callback2 == CB2_Overworld)
+        {
+            started = true;
+            BeginEvolutionScene(&gPlayerParty[0], SPECIES_IVYSAUR, TRUE, 0);
         }
     }
 #endif

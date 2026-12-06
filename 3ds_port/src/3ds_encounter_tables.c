@@ -6,8 +6,8 @@
 #include "3ds_daynight.h"
 #include "3ds_encounters.h"
 
-#define RULE(route, slotIndex, expected, morning, day, night) \
-    {MAP_GROUP(MAP_##route), MAP_NUM(MAP_##route), slotIndex, SPECIES_##expected, \
+#define RULE(map, slotIndex, expected, morning, day, night) \
+    {MAP_GROUP(MAP_##map), MAP_NUM(MAP_##map), slotIndex, SPECIES_##expected, \
      {SPECIES_##morning, SPECIES_##day, SPECIES_##night}}
 
 static const CtrTimedEncounterRule sRules[] = {
@@ -31,14 +31,40 @@ static const CtrTimedEncounterRule sRules[] = {
     RULE(ROUTE121, 9, WINGULL, WINGULL, WINGULL, DUSKULL),
     RULE(ROUTE123, 3, SHUPPET, ODDISH, GLOOM, SHUPPET),
     RULE(ROUTE123, 9, WINGULL, WINGULL, WINGULL, DUSKULL),
+    /*
+     * Ruby and Sapphire's wild Pokemon that Emerald's tables lost, back where
+     * those games had them, so each can be caught (Lunatone is Meteor Falls'
+     * night, wild_encounter.c; Roselia is Route 117's day above):
+     * Surskit by the ponds in the morning, Zangoose against Seviper by day
+     * on Route 114, Meditite and Medicham meditating in the morning on Mt
+     * Pyre and in Victory Road, Dusclops in the Sky Pillar at night.
+     */
+    RULE(ROUTE102, 4, LOTAD, SURSKIT, LOTAD, LOTAD),
+    RULE(ROUTE114, 4, LOTAD, SURSKIT, LOTAD, LOTAD),
+    RULE(ROUTE114, 8, SEVIPER, ZANGOOSE, ZANGOOSE, SEVIPER),
+    RULE(ROUTE114, 9, SEVIPER, SEVIPER, ZANGOOSE, SEVIPER),
+    RULE(ROUTE114, 10, SEVIPER, SEVIPER, ZANGOOSE, SEVIPER),
+    RULE(ROUTE117, 4, MARILL, SURSKIT, MARILL, MARILL),
+    RULE(ROUTE120, 4, MARILL, SURSKIT, MARILL, MARILL),
+    RULE(MT_PYRE_EXTERIOR, 1, SHUPPET, MEDITITE, MEDITITE, SHUPPET),
+    RULE(MT_PYRE_EXTERIOR, 3, SHUPPET, MEDITITE, SHUPPET, DUSKULL),
+    RULE(VICTORY_ROAD_B1F, 3, LAIRON, MEDICHAM, LAIRON, LAIRON),
+    RULE(VICTORY_ROAD_B1F, 9, MAWILE, MEDITITE, MEDITITE, MAWILE),
+    RULE(VICTORY_ROAD_B2F, 3, LAIRON, MEDICHAM, MEDICHAM, LAIRON),
+    RULE(VICTORY_ROAD_B2F, 9, MAWILE, MEDICHAM, MAWILE, MAWILE),
+    RULE(SKY_PILLAR_1F, 5, BANETTE, BANETTE, BANETTE, DUSCLOPS),
+    RULE(SKY_PILLAR_3F, 5, BANETTE, BANETTE, BANETTE, DUSCLOPS),
+    RULE(SKY_PILLAR_5F, 5, BANETTE, BANETTE, BANETTE, DUSCLOPS),
 };
 
+/* Indoors too: each rule names its map, and the caves' own (Victory Road,
+ * the Sky Pillar) follow the clock as the routes do. */
 unsigned CtrEncounters_LandPhase(void)
 {
     unsigned seconds, rate;
 
     if (CtrSettings_GetInt("timed_encounters", 0) != 1
-     || !CtrGame_IsOutdoor() || !CtrDayNight_Time(&seconds, &rate))
+     || !CtrDayNight_Time(&seconds, &rate))
         return CTR_TIME_COUNT;
     return CtrEncounters_Phase(seconds);
 }

@@ -50,7 +50,7 @@ from PIL import Image  # noqa: E402
 
 GRID = 64                      # tests/voxel_mesh_dump.c: the virtual atlas
 METATILE_REAL = 1024           # voxel_atlas.h
-VARIANTS = 160
+VARIANTS = 192
 CUT_FIRST = METATILE_REAL + VARIANTS
 TUFT_FIRST = CUT_FIRST + 512   # voxel_atlas.h: the tall grass tufts
 # voxel_tree.c kTufts: the secondary tileset it is of (None: the General's
