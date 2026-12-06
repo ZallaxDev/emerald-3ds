@@ -334,6 +334,7 @@ static void CtrVideo_SetStage(bool active) { videoStage = active; }
 static void CtrVideo_SetStageFaded(bool faded) { videoStageFaded = faded; }
 static void CtrVideo_SetStageZoomed(bool zoomed) { videoStageZoomed = zoomed; }
 static void CtrVideo_SetStageCovered(bool covered) { (void)covered; }
+static void CtrVideo_SetStageContest(bool contest) { (void)contest; }
 static void CB2_OverworldBasic(void) {}
 static void CtrVideo_SetCentred(unsigned screen) { videoCentred = screen; }
 static void CtrVideo_SetBattle(bool active) { videoBattle = active; }
