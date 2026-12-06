@@ -21,6 +21,7 @@
 #include <3ds.h>
 #include <citro2d.h>
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 #include "3ds_platform.h"
 #include "3ds_video.h"
@@ -128,11 +129,23 @@ typedef struct
     uint16_t composedPal[16];
 } Slot;
 
-static Slot sSlots[SLOTS];
-static uint8_t sMonPlanes[SLOTS][BUFFER_FRAMES * FRAME_BYTES];
-static uint8_t sTrainerPlanes[SLOTS][FRAME_BYTES];
-static uint8_t sBackSheets[2][BACK_FRAMES * FRAME_BYTES];
-static uint8_t sBackPlanes[2][BACK_FRAMES * FRAME_BYTES];
+/* Everything the compositor keeps, taken from the heap the first time the
+ * option is on (SlotsReady), so that a player who never turns it on pays
+ * nothing for it. Never freed: the reader thread holds pointers into it. */
+typedef struct
+{
+    Slot slots[SLOTS];
+    uint8_t monPlanes[SLOTS][BUFFER_FRAMES * FRAME_BYTES];
+    uint8_t trainerPlanes[SLOTS][FRAME_BYTES];
+    uint8_t backSheets[2][BACK_FRAMES * FRAME_BYTES];
+    uint8_t backPlanes[2][BACK_FRAMES * FRAME_BYTES];
+    /* Compose's work: one card's picture, grouping and cut-off tiles. */
+    uint16_t picture[DIM * DIM];
+    uint8_t groupMap[DIM * DIM];
+    uint8_t cutTiles[FRAME_BYTES];
+} Arena;
+static Arena *sArena;
+static Slot *sSlots;    /* sArena->slots, NULL until then */
 static C3D_Tex sTex;
 static bool sTexAllocated, sTexFailed;
 static Tex3DS_SubTexture sTiles[TEX_TILES];
@@ -194,6 +207,7 @@ static void StereoProfileEndFrame(uint64_t start, unsigned matched, bool failedT
  * world had taken the heap (the battle then had
  * no planes at all). */
 static bool TextureReady(void);
+static bool SlotsReady(void);
 void CtrStereoBattle_Reserve(void)
 {
     /* The two files' indexes read now, not on a battle's first frame; a
@@ -201,7 +215,7 @@ void CtrStereoBattle_Reserve(void)
     bool any = CtrStereoMon_Load();
 
     if (CtrStereoMon_BacksHeader() != NULL) any = true;
-    if (any) TextureReady();
+    if (any && SlotsReady()) TextureReady();
 }
 
 bool CtrStereoBattle_Enabled(void)
@@ -217,24 +231,37 @@ bool CtrStereoBattle_TextureFailed(void)
     return sTexFailed;
 }
 
-static void SlotsInit(void)
+/* The arena, made the first time it is needed; false without the memory
+ * for it, which counts as the texture's failure (the options say so and
+ * the battle keeps its flat sprites). */
+static bool SlotsReady(void)
 {
-    static bool done;
+    Arena *a;
 
-    if (done) return;
-    done = true;
+    if (sArena) return true;
+    if (sTexFailed) return false;
+    a = calloc(1, sizeof(*a));
+    if (a == NULL)
+    {
+        sTexFailed = true;
+        CtrLog_Write(CTR_LOG_ERROR, "stereo battle: no memory for its %u bytes", (unsigned)sizeof(*a));
+        return false;
+    }
     for (unsigned i = 0; i < SLOTS; ++i)
     {
-        sSlots[i].mon.planes = sMonPlanes[i];
-        sSlots[i].trainer.planes = sTrainerPlanes[i];
-        sSlots[i].player = (i & 1) == 0;
-        if (sSlots[i].player)
+        a->slots[i].mon.planes = a->monPlanes[i];
+        a->slots[i].trainer.planes = a->trainerPlanes[i];
+        a->slots[i].player = (i & 1) == 0;
+        if (a->slots[i].player)
         {
-            sSlots[i].back = sBackSheets[i / 2];
-            sSlots[i].playerBack.planes = sBackPlanes[i / 2];
+            a->slots[i].back = a->backSheets[i / 2];
+            a->slots[i].playerBack.planes = a->backPlanes[i / 2];
         }
-        sSlots[i].oam = -1;
+        a->slots[i].oam = -1;
     }
+    sArena = a;
+    sSlots = a->slots;
+    return true;
 }
 
 /*
@@ -432,8 +459,7 @@ void CtrStereoBattle_SetSlot(unsigned position, unsigned tileNum, const uint8_t 
     Slot *s;
     bool bufferChanged, picturesChanged = false;
 
-    SlotsInit();
-    if (position >= SLOTS) return;
+    if (position >= SLOTS || !SlotsReady()) return;
     s = &sSlots[position];
     if (buffer == NULL || bufferFrames == 0 || !CtrStereoMon_TileBaseValid(tileNum))
     {
@@ -522,8 +548,8 @@ void CtrStereoBattle_ClearBattlers(void)
 #ifdef CTR_STEREO_PROFILE
     StereoProfileReport(); /* Include short battles, not only 600-frame runs. */
 #endif
-    SlotsInit();
     sLogged = 0;    /* a few lines per battle, not per session */
+    if (sSlots == NULL) return;
     for (unsigned i = 0; i < SLOTS; ++i)
     {
         sSlots[i].set = false;
@@ -585,9 +611,9 @@ static void Compose(Slot *s, const Planes *p, const uint16_t *pal, unsigned grou
 #ifdef CTR_STEREO_PROFILE
     uint64_t profStart = svcGetSystemTick();
 #endif
-    static uint16_t picture[DIM * DIM];
-    static uint8_t groupMap[DIM * DIM]; /* one grouping shared by every card */
-    static uint8_t cutTiles[FRAME_BYTES];
+    uint16_t *picture = sArena->picture;
+    uint8_t *groupMap = sArena->groupMap; /* one grouping shared by every card */
+    uint8_t *cutTiles = sArena->cutTiles;
     const uint8_t *tiles = s->shows == SHOWS_BACK ? s->back + s->frame * FRAME_BYTES : s->buffer[s->frame];
     CtrStereoMonHeader hdr = *HeaderOf(p);
 
@@ -666,10 +692,11 @@ unsigned CtrStereoBattle_Frame(const void *memory, bool battle, float slider, ui
     int setting;
     const Planes *shownPlanes[SLOTS] = {NULL, NULL, NULL, NULL};
 
-    SlotsInit();
     memset(skip, 0, 4 * sizeof(uint32_t));
-    for (unsigned i = 0; i < SLOTS; ++i) sSlots[i].oam = -1;
+    if (sSlots != NULL)
+        for (unsigned i = 0; i < SLOTS; ++i) sSlots[i].oam = -1;
     if (slider == 0.0f || !battle || !CtrStereoBattle_Enabled() || !(mem->regs[0] & 0x1000) || !(mem->regs[0] & 0x40)) return 0;
+    if (!SlotsReady()) return 0;
 #ifdef CTR_STEREO_PROFILE
     StereoProfileBeginFrame();
     uint64_t profStart = svcGetSystemTick();
@@ -798,6 +825,7 @@ unsigned CtrStereoBattle_Frame(const void *memory, bool battle, float slider, ui
 
 static Slot *ByOam(unsigned oam)
 {
+    if (sSlots == NULL) return NULL;
     for (unsigned i = 0; i < SLOTS; ++i)
         if (sSlots[i].oam == (int)oam && sSlots[i].composed) return &sSlots[i];
     return NULL;

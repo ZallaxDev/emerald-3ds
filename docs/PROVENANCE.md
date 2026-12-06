@@ -8,6 +8,7 @@ Where every part of Emerald 3DS comes from, and what ships where.
 | Voxel renderer (`3ds_port/src/voxel`) | Emerald 3DS, logic derived from pokeemerald-multiplatform (commit db1cab3d) | MIT (see `3ds_port/src/voxel/NOTICE.md`) | yes | compiled into the 3DSX |
 | Voxel generators (`3ds_port/scripts/gen_voxel_*.py`, `voxel_*.py`) | Emerald 3DS | `LICENSE-PORT.md` | yes | run by the builder |
 | Voxel tree art (`3ds_port/assets/voxel/trees/*.png`) | drawn by the Emerald 3DS author | `LICENSE-PORT.md` | yes | engine file in the 3DSX |
+| Battle depth packs (`3ds_port/assets/stereo/*.bin`) | @darkmattericecoffee (pull request #68, release `stereo-packs-2026-10-15`) | bundled with the author's permission; a plane number per pixel, no sprite art (the picture is decoded from the player's ROM) - see `docs/STEREO_68_LICENSE.md` | yes | engine files in the 3DSX |
 | Linker script (`3ds_port/emerald3ds.ld.in`) | devkitARM `3dsx.ld`, modified | MPL 2.0 | yes | used to link |
 | pret/pokeemerald decompilation | pret | no licence stated; not relicensed | pinned by `upstream.lock`; changes in `patches/` | compiled game logic in the 3DSX |
 | Pokémon Emerald data (graphics, maps, text, audio, tables) | the player's ROM | © Nintendo / Game Freak / Creatures | **never** | **never** — generated locally as `emerald3ds.pak` |

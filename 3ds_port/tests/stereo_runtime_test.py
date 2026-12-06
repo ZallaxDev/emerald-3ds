@@ -30,7 +30,7 @@ def main():
     ui = (PORT / "src/3ds_bottom_ui.c").read_text()
     options = (PORT / "src/3ds_bottom_options.inc").read_text()
     # Reuse the production Planes/Slot layouts, constants and enum.
-    layouts = battle[battle.index("/* One picture's planes"):battle.index("static Slot sSlots")]
+    layouts = battle[battle.index("/* One picture's planes"):battle.index("/* Everything the compositor keeps")]
     constants = "\n".join(line for line in battle.splitlines()
                           if line.startswith("#define ") and "PROFILE" not in line)
     source = r'''
@@ -58,8 +58,9 @@ typedef uint16_t u16;
 #define EOS 255
 @CONSTANTS@
 @LAYOUTS@
-static Slot sSlots[SLOTS];
-static unsigned sLogged, allocCalls, shownCalls, composeCalls;
+static Slot sSlotStore[SLOTS];
+static Slot *sSlots = sSlotStore;
+static unsigned sLogged, allocCalls, shownCalls, composeCalls, readyCalls;
 static bool sTexAllocated, sTexFailed, failAlloc;
 static int enabled = 1;
 static uint16_t pixels[TEX_W * TEX_H];
@@ -81,7 +82,7 @@ static bool C3D_TexInit(C3D_Tex *tex, int w, int h, int format)
 static void C3D_TexSetFilter(C3D_Tex *t, int a, int b) { (void)t; (void)a; (void)b; }
 static void C3D_TexSetWrap(C3D_Tex *t, int a, int b) { (void)t; (void)a; (void)b; }
 static void C3D_TexFlush(C3D_Tex *t) { (void)t; }
-static void SlotsInit(void) {}
+static bool SlotsReady(void) { ++readyCalls; return true; }
 static unsigned Shown(Slot *s, const uint8_t *vram, int *frame, const Planes **p)
 { (void)vram; ++shownCalls; *frame = 0; *p = &s->mon; return SHOWS_BUFFER; }
 static void Compose(Slot *s, const Planes *p, const uint16_t *pal, unsigned groups, unsigned base)
@@ -155,6 +156,12 @@ int main(void)
     assert(!(skip[0] | skip[1] | skip[2] | skip[3]));
     assert(sSlots[0].oam == -1 && shownCalls == matches && composeCalls == 1 && allocCalls == 1);
     assert(CtrStereoBattle_Frame(&mem, true, 1.0f, skip) == 1 && composeCalls == 2);
+    /* Off: the frame never asks for the compositor's memory. */
+    unsigned ready = readyCalls;
+    enabled = 0;
+    assert(CtrStereoBattle_Frame(&mem, true, 1.0f, skip) == 0 && readyCalls == ready);
+    assert(sSlots[0].oam == -1 && !(skip[0] | skip[1] | skip[2] | skip[3]));
+    enabled = 1;
     DrawStereoNote(1); assert(texts == 0 && experimental == 1 && notes == 1);
     sTexAllocated = false; failAlloc = true;
     assert(CtrStereoBattle_Frame(&mem, true, 1.0f, skip) == 0);
@@ -169,7 +176,7 @@ int main(void)
     assert(ExtraLive(&unrelated, true));
     assert(!TextureReady() && allocCalls == 2); /* no per-frame allocation retry */
     enabled = 0; assert(!CtrStereoBattle_Enabled());
-    puts("PASS stereo slider transitions, cache revalidation, allocation failure and visible warning");
+    puts("PASS stereo slider transitions, cache revalidation, no memory while off, allocation failure and visible warning");
 }
 '''
     replacements = {"CONSTANTS": constants, "LAYOUTS": layouts}

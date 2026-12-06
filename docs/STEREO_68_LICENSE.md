@@ -46,15 +46,17 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## External depth packs: permission still needs confirmation
+## Depth packs: bundled with the author's permission
 
-No `mons.bin`, `backs.bin`, sprite art, or authored depth-pack binaries are
-included in this PR. Builds accept optional local files; CI uses synthetic
-fixtures or empty headers. There is no automatic pack download.
+`3ds_port/assets/stereo/mons.bin` and `backs.bin` are the packs
+@darkmattericecoffee published in the release
+[stereo-packs-2026-10-15](https://github.com/darkmattericecoffee/pokeemerald-3Ds-dualscreen/releases/tag/stereo-packs-2026-10-15).
+They are in this repository and in release builds with the author's
+permission, coordinated with the project's maintainer. They hold a depth
+plane number per pixel and no sprite art: the picture is decoded from the
+player's own ROM at run time.
 
-The code's MIT notice does not establish permission to redistribute the
-separately published packs or their game-derived material. This forward-port
-assigns no licence to those packs. Explicit pack terms need confirmation
-from @darkmattericecoffee and any relevant rights holders before anyone
-bundles or redistributes them. Until then, keep the real packs out of
-repository commits, public CI artifacts and release bundles.
+The packs are the author's work. The MIT notice above covers the imported
+source code, not these files, and their permission covers this project's
+builds and releases. Anyone else who wants to redistribute them should ask
+the author.

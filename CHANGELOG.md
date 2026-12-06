@@ -3,9 +3,10 @@
 ## Unreleased
 
 - Experimental: the battle's Pokémon in depth planes for the 3D slider,
-  OPTIONS > 3D > POKéMON (3D POKéMON, PLANE SPREAD, PLANES SIT). It is only in
-  builds made with `STEREO_BATTLE=1` and depth packs supplied at build time,
-  and off until turned on; the group says EXPERIMENTAL in red: the depth
+  OPTIONS > 3D > POKéMON (3D POKéMON, PLANE SPREAD, PLANES SIT), off until
+  turned on. The author's depth packs ship with the game, with their
+  permission: they hold depth planes only, the picture comes from your ROM.
+  The group says EXPERIMENTAL in red: the depth
   sprites are still being adapted by the community, not every Pokémon has
   one, and an Old 3DS may slow down. Original work by @darkmattericecoffee
   (pull request #68); brought forward to the current code by @mkrieger95

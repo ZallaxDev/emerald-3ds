@@ -757,6 +757,40 @@ static void HelpMarkAt(const Font *font, int oy, int *x, int *y)
     *y = (2 * oy + OPT_HELP_SIZE - 1 - top - bottom + 1) / 2;
 }
 
+/*
+ * FRAME's preview: a window FRAME_PREVIEW_W x 16 drawn with the frame's own
+ * tiles and palette (text_window.c: 0-2 its top, 6-8 its bottom), its inside
+ * the frame palette's colour 1, as the game's windows fill theirs.
+ */
+#define FRAME_PREVIEW_TILES 6
+#define FRAME_PREVIEW_W (FRAME_PREVIEW_TILES * 8)
+#define FRAME_PREVIEW_H 16
+
+static void DrawFramePreview(u8 frame, int x, int y)
+{
+    const struct TilesPal *tp = GetWindowFrameTilesPal(frame);
+    const u8 *tiles;
+    const u16 *colours;
+    Pal pal;
+
+    /* Both are asset stubs in the port: read them through their RomFS data. */
+    if (tp == NULL || tp->tiles == NULL || tp->pal == NULL)
+        return;
+    tiles = Port_ResolveAssetPointer(tp->tiles);
+    colours = Port_ResolveAssetPointer(tp->pal);
+    if (tiles == NULL || colours == NULL)
+        return;
+    ToPals(&pal, colours, 1);
+    FillRect(x + 4, y + 4, FRAME_PREVIEW_W - 8, FRAME_PREVIEW_H - 8, pal.c[1]);
+    for (int i = 0; i < FRAME_PREVIEW_TILES; ++i)
+    {
+        int column = i == 0 ? 0 : i == FRAME_PREVIEW_TILES - 1 ? 2 : 1;
+
+        DrawTile(tiles + column * 32, x + i * 8, y, pal.c, FALSE, FALSE);
+        DrawTile(tiles + (6 + column) * 32, x + i * 8, y + 8, pal.c, FALSE, FALSE);
+    }
+}
+
 static void DrawOptionRow(const ViewState *s, int i, const OptRow *r, const u8 options[OPTION_ROWS], bool8 voxel)
 {
     int ry = OPT_ROW_Y(i), rh = OPT_ROW_H, left = RowControlLeft(r, options), kind = RowKind(r);
@@ -823,6 +857,15 @@ static void DrawOptionRow(const ViewState *s, int i, const OptRow *r, const u8 o
             AddHit(AREA_X, ry, AREA_W, rh, HIT_OPTION + i);
         break;
     }
+    }
+    /* FRAME: the chosen frame round a small window, left of its value. */
+    if (r->def->type == ROW_GAME && r->def->game == OPT_FRAME)
+    {
+        /* Placed by the widest value, so it stays put as the value changes. */
+        int widest = OPT_RIGHT - (StrWidth(&sSmall, OptionValue(OPT_FRAME, WINDOW_FRAMES_COUNT - 1)) + 22);
+
+        left = (widest < left ? widest : left) - FRAME_PREVIEW_W - 8;
+        DrawFramePreview(options[OPT_FRAME], left + 2, ry + (rh - FRAME_PREVIEW_H) / 2);
     }
     TextIn(RowLabel(r), OPT_LABEL_X, ry, left - OPT_LABEL_X - 2, rh, &sSmall, 'l',
            kind == KIND_INFO || !live ? STYLE_GRAY : STYLE_INK, 6);

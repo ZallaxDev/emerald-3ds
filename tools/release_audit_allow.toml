@@ -12,6 +12,10 @@ paths = [
     # The mountains' relief marked by hand in the voxel editor: JSON of cell
     # levels and shapes, the port's own data.
     "3ds_port/assets/voxel/relief_fixes.json",
+    # The #68 author's depth packs (3ds_port/assets/stereo/README.md): a plane
+    # number per pixel, no sprite art; bundled with their permission.
+    "3ds_port/assets/stereo/mons.bin",
+    "3ds_port/assets/stereo/backs.bin",
     # the same file as the builders' voxel generators read it
     "Emerald3DS-v*-Windows/payload/voxelgen/assets/voxel/relief_fixes.json",
     "Emerald3DS-v*-macOS/payload/voxelgen/assets/voxel/relief_fixes.json",
@@ -42,6 +46,8 @@ paths = [
 
 [media]
 # Images and binary assets allowed in the repository, with their provenance.
+"3ds_port/assets/stereo/mons.bin" = "#68 depth planes of the front sprites by @darkmattericecoffee, plane numbers only, bundled with permission"
+"3ds_port/assets/stereo/backs.bin" = "#68 depth planes of the back sprites by @darkmattericecoffee, plane numbers only, bundled with permission"
 "3ds_port/assets/voxel/trees/tree_crown.png" = "original art by the Emerald 3DS author"
 "3ds_port/assets/voxel/trees/tree_trunk.png" = "original art by the Emerald 3DS author"
 "3ds_port/assets/voxel/trees/tree_small_crown.png" = "original art by the Emerald 3DS author"

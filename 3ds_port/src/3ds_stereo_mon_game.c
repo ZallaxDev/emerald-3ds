@@ -3,6 +3,7 @@
  * battle's positions named for the compositor each frame, with the
  * pictures the game itself decoded.
  */
+#include <stdlib.h>
 #include <string.h>
 
 #include "global.h"
@@ -28,6 +29,15 @@
 static void BattleFrame(void);
 
 #define FRAME_BYTES (CTR_STEREO_MON_DIM * CTR_STEREO_MON_DIM / 2)
+
+/* Decoded pictures, taken from the heap on the first battle frame with the
+ * option on (CtrStereoMonGame_Frame): nothing while it stays off. */
+typedef struct
+{
+    u8 tiles[CTR_STEREO_MON_MAX_FRAMES * FRAME_BYTES];   /* LoadPicture's */
+    u8 reference[CTR_STEREO_SLOTS][2][FRAME_BYTES];      /* ReferenceOf's */
+} GameArena;
+static GameArena *sGame;
 
 
 /* LZ77 data of a game symbol (an asset stub, resolved from the game data)
@@ -56,7 +66,7 @@ static u32 Unlz(const void *src, void *dst, u32 capacity)
  * next call) and its palette. Returns its frames, 0 without a picture. */
 static unsigned LoadPicture(u16 id, const u8 **tilesOut, u16 *pal)
 {
-    static u8 tiles[CTR_STEREO_MON_MAX_FRAMES * FRAME_BYTES];
+    u8 *tiles = sGame->tiles;
     unsigned kind = id & 0xC000, number = id & 0x3FFF, frames = 0;
     const void *tilesLz = NULL, *palLz = NULL;
     u32 size;
@@ -87,7 +97,7 @@ static unsigned LoadPicture(u16 id, const u8 **tilesOut, u16 *pal)
         *tilesOut = sheet;
         return frames;
     }
-    size = Unlz(tilesLz, tiles, sizeof(tiles));
+    size = Unlz(tilesLz, tiles, sizeof(sGame->tiles));
     if (size >= FRAME_BYTES && Unlz(palLz, pal, 32) == 32)
     {
         frames = size >= 2 * FRAME_BYTES ? 2 : 1;
@@ -100,6 +110,19 @@ static unsigned LoadPicture(u16 id, const u8 **tilesOut, u16 *pal)
 
 void CtrStereoMonGame_Frame(void)
 {
+    static bool8 sFailed;
+
+    if (sGame == NULL)
+    {
+        if (sFailed) return;
+        sGame = calloc(1, sizeof(*sGame));
+        if (sGame == NULL)
+        {
+            sFailed = TRUE;
+            CtrLog_Write(CTR_LOG_ERROR, "stereo: no memory for %u bytes of pictures", (unsigned)sizeof(*sGame));
+            return;
+        }
+    }
     BattleFrame();
 }
 
@@ -146,7 +169,7 @@ static u16 TrainerIdOf(unsigned position)
  * once per id; NULL without one. */
 static const u8 *ReferenceOf(unsigned position, unsigned which, u16 id)
 {
-    static u8 sReference[CTR_STEREO_SLOTS][2][FRAME_BYTES];
+    u8 (*sReference)[2][FRAME_BYTES] = sGame->reference;
     static u16 sReferenceId[CTR_STEREO_SLOTS][2];
     static bool8 sReferenceOk[CTR_STEREO_SLOTS][2];
 

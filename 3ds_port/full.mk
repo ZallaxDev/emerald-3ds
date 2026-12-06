@@ -155,12 +155,13 @@ ROMFS_SHADER_OUTS += romfs/bottom/menu.bin
 ROMFS_SHADER_OUTS += romfs/bottom/menu_top.bin
 # The battle's info boxes and text box: the port's own art (scripts/gen_battle_hud.py).
 ROMFS_SHADER_OUTS += romfs/battle/hud.bin
-# Only explicit developer builds can stage the original #68 depth-plane packs.
-# The sources themselves contain no sprite art; files are path-supplied by the
-# local builder, not committed or downloaded by CI.
+# The original #68 depth-plane packs, bundled with the author's permission
+# (assets/stereo/README.md). They hold plane numbers only, no sprite art: the
+# picture is decoded from the player's ROM. An empty path stages a valid empty
+# pack (the options then stay hidden).
 ifeq ($(STEREO_BATTLE),1)
-STEREO_MONS_PACK ?=
-STEREO_BACKS_PACK ?=
+STEREO_MONS_PACK ?= assets/stereo/mons.bin
+STEREO_BACKS_PACK ?= assets/stereo/backs.bin
 ROMFS_SHADER_OUTS += romfs/stereo/mons.bin romfs/stereo/backs.bin
 endif
 

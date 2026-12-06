@@ -59,8 +59,8 @@ ENGINE_PATTERNS = [
     "bottom/menu.bin",
     "bottom/menu_top.bin",
     "battle/hud.bin",
-    # Only present in an explicit STEREO_BATTLE=1 developer build; generated
-    # from original author's depth-only release packs (not game art).
+    # STEREO_BATTLE=1 (the default): the #68 author's depth-only packs
+    # (assets/stereo), not game art.
     "stereo/*",
 ]
 OPTIONAL_PATTERNS = [

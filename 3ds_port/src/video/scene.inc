@@ -259,6 +259,12 @@ static void SceneViewEnter(int column, int left, int top, int width, int height)
     sTargetH = height;
     sSurfaceH = SCENE_H;
     ClipToView();
+    /* From its own column on: the columns before it hold the voxel battle's
+     * world picture (WORLD_COLUMNS), already drawn this frame. A battler
+     * sliding in from the left drew into them, and the world showed it at
+     * the screen's right edge (the 3D Pokémon's planes, which leave
+     * clipping to this, as the GPU's scissor). Column 0: as before. */
+    sClipX0 = left - CTR_VIEW_X;
     BlendForget();
 }
 

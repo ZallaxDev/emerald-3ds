@@ -58,16 +58,19 @@ Depth-file packaging, UI exposure, completeness, and New/Old 3DS hardware
 validation are still outstanding. This is **not** a public-ready feature.
 
 
-## Optional author's binary packs for developer testing
+## The author's depth packs
 
-Only a `STEREO_BATTLE=1` build adds
-`romfs/stereo/mons.bin` and `romfs/stereo/backs.bin`.
-By default each is a valid **header-only empty file**, so no stereoscopic
-picture is activated. Supplying `STEREO_MONS_PACK=/path/to/mons.bin` and
-`STEREO_BACKS_PACK=/path/to/backs.bin` at build time copies the author's
-ready-made depth-only files through the original idempotent fill-only
-normalization. The builder does **not** download copyrighted assets or
-bundle any Pokémon artwork.
+**Now:** `STEREO_BATTLE=1` is the default and the author's packs are bundled,
+with their permission, in `3ds_port/assets/stereo/` (see its README and
+`docs/STEREO_68_LICENSE.md`), so release builds carry the feature, off until
+the player turns it on. The phases below record how the port got there.
+
+A `STEREO_BATTLE=1` build adds `romfs/stereo/mons.bin` and
+`romfs/stereo/backs.bin`, from `STEREO_MONS_PACK` and `STEREO_BACKS_PACK`
+(default: the bundled packs) through the original idempotent fill-only
+normalization. An empty path stages a valid **header-only empty file**, so
+no stereoscopic picture is activated. Nothing is downloaded and no Pokémon
+artwork is bundled: the packs hold plane numbers only.
 
 Source of the finished packs: https://github.com/darkmattericecoffee/pokeemerald-3Ds-dualscreen/releases/tag/stereo-packs-2026-10-15
 
@@ -120,18 +123,17 @@ build, not game-derived content: they cannot affect the game-data
 ABI or the `emerald3ds.pak` output. A synthetic staging test
 guards these boundaries.
 
-Example opt-in developer build (using the original author's own
-separately obtained depth-only release files):
+Trying other packs (the default uses `3ds_port/assets/stereo/`):
 
 ```sh
-make -C 3ds_port release STEREO_BATTLE=1 \
+make -C 3ds_port release \
   STEREO_MONS_PACK=/path/to/mons.bin \
   STEREO_BACKS_PACK=/path/to/backs.bin
 ```
 
-Without the source paths a feature-on build generates two valid empty
-containers, the settings stay hidden, and all Pokémon remain flat.
-This draft has no automatic network downloads or redistributed artwork.
+With empty paths (`STEREO_MONS_PACK= STEREO_BACKS_PACK=`) the build generates
+two valid empty containers, the settings stay hidden, and all Pokémon remain
+flat. No network downloads, no artwork.
 
 ## Phase 4A — guardrails for the visual and hardware test matrix
 
