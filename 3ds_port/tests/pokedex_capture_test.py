@@ -319,7 +319,7 @@ static struct { bool active; } gPaletteFade;
 static struct { TaskFunc func; int16_t data[16]; bool active; } gTasks[16];
 static struct { struct { u8 priority, paletteNum; } oam; void (*callback)(void *); } gSprites[1];
 static IntrCallback gPokedexVBlankCB;
-static bool videoStage, videoStageFaded, videoStageZoomed, videoBattle, videoTransition;
+static bool videoStage, videoStageFaded, videoStageZoomed, videoStageContest, videoBattle, videoTransition;
 static unsigned videoCentred, newEntryPrints, freedWindows, cries, battleVBlanks;
 static u16 newKeys;
 static const u32 monPalette[1];
@@ -334,6 +334,7 @@ static void CtrVideo_SetStage(bool active) { videoStage = active; }
 static void CtrVideo_SetStageFaded(bool faded) { videoStageFaded = faded; }
 static void CtrVideo_SetStageZoomed(bool zoomed) { videoStageZoomed = zoomed; }
 static void CtrVideo_SetStageCovered(bool covered) { (void)covered; }
+static void CtrVideo_SetStageContest(bool contest) { videoStageContest = contest; }
 static void CB2_OverworldBasic(void) {}
 static void CtrVideo_SetCentred(unsigned screen) { videoCentred = screen; }
 static void CtrVideo_SetBattle(bool active) { videoBattle = active; }
@@ -422,7 +423,7 @@ static void CheckCaught(void) {
     assert(CtrPokedex_IsCaughtMonPage());
     assert(gMain.inBattle);
     assert(videoCentred == CTR_CENTRED_POKEDEX_CAUGHT);
-    assert(!videoStage && !videoStageFaded && !videoStageZoomed && !videoBattle && !videoTransition);
+    assert(!videoStage && !videoStageFaded && !videoStageZoomed && !videoStageContest && !videoBattle && !videoTransition);
     assert(sCentred.count <= 1);
     if (sCentred.count) {
         assert(sCentred.callbacks[0] == VBlankCB_CaughtMonPage);
@@ -433,7 +434,7 @@ static void CheckBattle(IntrCallback callback) {
     UpdateStage();
     assert(!CtrPokedex_IsCaughtMonPage());
     assert(gMain.inBattle && gMain.vblankCallback == callback);
-    assert(videoBattle && !videoStage && !videoTransition);
+    assert(videoBattle && !videoStage && !videoStageContest && !videoTransition);
     assert(videoCentred == CTR_CENTRED_NONE);
 }
 static void Capture(u16 exitKey, IntrCallback callback) {
@@ -457,6 +458,7 @@ static void Capture(u16 exitKey, IntrCallback callback) {
     assert(gPokedexVBlankCB == callback && gMain.vblankCallback == NULL);
     CheckCaught();
     sStage.on = true;
+    sStage.screen = 4; /* A stale contest stage must not affect the caught page. */
     sTransition.on = true;
     CheckCaught();
     sStage.on = false;
@@ -519,6 +521,14 @@ int main(void) {
     assert(videoCentred == CTR_CENTRED_NONE && !videoBattle);
     memset(gTasks, 0, sizeof(gTasks));
     assert(!CtrPokedex_IsCaughtMonPage());
+    SetVBlankCallback(NULL);
+    sStage.on = true;
+    sStage.screen = 4;
+    UpdateStage();
+    assert(videoStageContest);
+    sStage.on = false;
+    UpdateStage();
+    assert(!videoStageContest);
     puts("PASS Pokédex capture: native lifecycle, NULL gaps, borrowed callbacks, A/B exit, repeated capture, battle return, field Pokédex");
     return 0;
 }
