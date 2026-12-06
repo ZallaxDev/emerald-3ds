@@ -318,9 +318,13 @@ void CtrMenu_PostEntry(s8 entry);
 void CtrMenu_PostAck(void);
 bool8 CtrMenu_YesNoOpen(void);
 
-/* The main menu is up with a saved game to continue (main_menu.c,
- * 0095-main-menu-top-card.patch): its trainer card is on the top screen. */
+/* The main menu is up (main_menu.c, 0095-main-menu-top-card.patch): the port's
+ * panel is the top screen for all of it, so none of the menu's own windows is
+ * ever seen there. */
 bool8 CtrMainMenu_CardUp(void);
+/* ... and it carries the saved game's trainer card, there being a game to
+ * continue; before a new game the panel is the backdrop alone. */
+bool8 CtrMainMenu_SavedGame(void);
 
 /* ------------------------------------------------------------ naming screen */
 
@@ -467,6 +471,12 @@ void CtrMenu_Hold(void);
 void CtrMenu_SetNoCancel(void);
 /* Every window is gone (InitWindows, FreeAllWindowBuffers): nothing printed is an entry any more. */
 void CtrMenu_ForgetAll(void);
+/* Whether a menu set up now is offered as those buttons: then its window is
+ * taken off the top screen, where the game's picture is, so that it is not
+ * seen a second time there (menu.c, CtrMenu_NewMenu). The menus of the game's
+ * own screens - the bag's, the party's, the boxes' - are not: those screens
+ * have buttons of their own here, and their picture is not the field's. */
+bool8 CtrMenu_ShownBelow(void);
 
 /* ------------------------------------------------------------ Berry Blender */
 

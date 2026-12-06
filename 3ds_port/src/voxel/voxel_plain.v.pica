@@ -18,11 +18,15 @@
 ; texcoord0 is the texture's own (u, v, 0, 1): its z and w, the full program's
 ; 0 + 0 and 0 + 1 from the missing components of a two-float attribute, are
 ; the attribute's own defaults.
+;
+; The map's edge is voxel.v.pica's; the view-space x and y it needs are
+; worked out only while it is on.
 
 .fvec projection[4], modelView[4], origin
 .fvec shadeTint, tintDiff, grade, fog
 .fvec dappleU, dappleV
 .fvec shadowU, shadowV, shadowW, shadowSel
+.fvec edge[2], edgeMul, edgeAdd
 
 ; x: position scale, y: shade scale, z: 0, w: 1
 .constf ctrVoxelConst(0.001953125, 0.00006103515625, 0.0, 1.0)
@@ -86,6 +90,24 @@
 	add r5, fog.yyyy, r5
 	max r5, zeros, r5
 	min r5, fog.zzzz, r5
+
+	; the map's edge, when it is on (fog.w > 0)
+	mov r12, fog.wwww
+	cmp zeros, lt, lt, r12
+	ifc cmp.x
+		dp4 r1.x, modelView[0], r7
+		dp4 r1.y, modelView[1], r7
+		mov r1.w, ones
+		dp4 r12.xy, edge[0], r1
+		dp4 r12.zw, edge[1], r1
+		mul r12, edgeMul, r12
+		add r12, edgeAdd, r12
+		max r12, r12.xyxy, r12.zwzw
+		max r12, r12.xxxx, r12.yyyy
+		max r12, zeros, r12
+		min r12, fog.wwww, r12
+		max r5, r5, r12
+	.end
 	add outclr.w, ones, -r5
 
 	end

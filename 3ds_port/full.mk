@@ -669,6 +669,17 @@ build/voxel_world_hash_test.exe: tests/voxel_world_hash_test.c src/voxel/voxel_w
 	$(HOSTCC) -std=gnu99 -O2 -DPORTABLE -DMODERN=1 -D__INTELLISENSE__ \
 		-iquote compat -iquote ../include -Isrc/voxel tests/voxel_world_hash_test.c -o $@
 
+# A script's shake of the 2D field on the voxel camera (VoxelCamera_Pan):
+# the same pixels on the picture.
+VERIFY_HOST_CHECKS += verify-voxel-camera-pan
+.PHONY: verify-voxel-camera-pan
+verify-voxel-camera-pan: build/voxel_camera_pan_test.exe
+	./build/voxel_camera_pan_test.exe
+
+build/voxel_camera_pan_test.exe: tests/voxel_camera_pan_test.c src/voxel/voxel_camera.c src/voxel/voxel_camera.h
+	@mkdir -p $(@D)
+	$(HOSTCC) -std=c99 -O2 -Wall -Wextra -Werror -Iinclude -Isrc/voxel tests/voxel_camera_pan_test.c -lm -o $@
+
 # The field's banks of other tilesets in 2D (3ds_tile_banks.h).
 VERIFY_HOST_CHECKS += verify-tile-banks
 .PHONY: verify-tile-banks
@@ -784,7 +795,7 @@ check-voxel-relief:
 .PHONY: verify-voxel-relief
 VERIFY_HOST_CHECKS += verify-voxel-relief
 verify-voxel-relief: build/voxel_relief_test.exe romfs/voxel/relief.bin
-	./build/voxel_relief_test.exe $$("$(PYTHON)" -c "import json; l = json.load(open('$(ROOT)/data/layouts/layouts.json'))['layouts']; ids = [e['id'] for e in l]; print(ids.index('LAYOUT_ROUTE101') + 1, ids.index('LAYOUT_ROUTE116') + 1, ids.index('LAYOUT_RUSTURF_TUNNEL') + 1, ids.index('LAYOUT_ROUTE108') + 1, ids.index('LAYOUT_LILYCOVE_CITY') + 1, ids.index('LAYOUT_ROUTE124') + 1, ids.index('LAYOUT_ROUTE126') + 1)")
+	./build/voxel_relief_test.exe $$("$(PYTHON)" -c "import json; l = json.load(open('$(ROOT)/data/layouts/layouts.json'))['layouts']; ids = [e['id'] for e in l]; print(ids.index('LAYOUT_ROUTE101') + 1, ids.index('LAYOUT_ROUTE116') + 1, ids.index('LAYOUT_RUSTURF_TUNNEL') + 1, ids.index('LAYOUT_ROUTE108') + 1, ids.index('LAYOUT_LILYCOVE_CITY') + 1, ids.index('LAYOUT_ROUTE124') + 1, ids.index('LAYOUT_ROUTE126') + 1, ids.index('LAYOUT_NAVEL_ROCK_TOP') + 1, ids.index('LAYOUT_ABANDONED_SHIP_DECK') + 1)")
 
 build/voxel_relief_test.exe: tests/voxel_relief_test.c src/voxel/voxel_relief.c src/voxel/voxel_relief.h
 	@mkdir -p $(@D)
@@ -941,5 +952,15 @@ verify-voxel-vertex-pack: build/voxel_vertex_pack_test$(EXESUFFIX)
 	./build/voxel_vertex_pack_test$(EXESUFFIX)
 
 build/voxel_vertex_pack_test$(EXESUFFIX): tests/voxel_vertex_pack_test.c src/voxel/voxel_vertex_pack.h src/voxel/voxel_mesh_builder.h
+	@mkdir -p $(@D)
+	$(HOSTCC) -std=c99 -O2 -Wall -Wextra -Werror -Iinclude -Isrc/voxel $< -lm -o $@
+
+.PHONY: verify-voxel-stage
+VERIFY_HOST_CHECKS += verify-voxel-stage
+verify-voxel-stage: build/voxel_stage_test$(EXESUFFIX)
+	./build/voxel_stage_test$(EXESUFFIX)
+
+build/voxel_stage_test$(EXESUFFIX): tests/voxel_stage_test.c src/voxel/voxel_stage.inc \
+		src/voxel/voxel_battle.h include/3ds_video.h include/ctr_battle_layout.h
 	@mkdir -p $(@D)
 	$(HOSTCC) -std=c99 -O2 -Wall -Wextra -Werror -Iinclude -Isrc/voxel $< -lm -o $@

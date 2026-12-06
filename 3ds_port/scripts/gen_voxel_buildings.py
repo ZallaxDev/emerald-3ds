@@ -40,6 +40,7 @@ import gen_voxel_sign_masks  # noqa: E402
 import voxel_fortree  # noqa: E402
 from voxel_image import image_pixels  # noqa: E402
 import voxel_props  # noqa: E402
+import voxel_cable  # noqa: E402
 import voxel_relief_fixes  # noqa: E402
 import voxel_night
 import voxel_windows  # noqa: E402
@@ -52,7 +53,7 @@ PORT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 # layer the model stands for, a variant of the metatile the atlas composes
 # in a slot of its own (`ground_variants`).
 OWN_GROUND = 0xFFFF
-MAX_VARIANTS = 160      # voxel_atlas.h VOXEL_VARIANTS
+MAX_VARIANTS = 192      # voxel_atlas.h VOXEL_VARIANTS
 
 
 def component_specs(spec, layouts):
@@ -161,6 +162,32 @@ def prop_specs(spec):
                     apx[X + k % 8, Y + k // 8] = rgb + (255,)
             ci, cj = X // 16, Y // 16
             quads[(ci, cj)] = quads.get((ci, cj), 0) | 1 << ((Y % 16) // 8 * 2 + (X % 16) // 8)
+        if obj.get("cut_floor"):
+            # the floor the tile draws round the object (a cave's rocks):
+            # the pixels drawn as the lower layer draws them, reached from
+            # the drawing's edge - a pixel of the rock that happens to be
+            # the floor's colour stays the rock's
+            lower = {}
+            for (ci, cj) in quads:
+                img = layout.cell_image(layout.metatile(cx0 + ci, cy0 + cj), (0,)).convert("RGB").load()
+                for j in range(16):
+                    for i in range(16):
+                        lower[(ci * 16 + i, cj * 16 + j)] = img[i, j]
+            W, H = art.size
+            floor = {(x, y) for (x, y), rgb in lower.items()
+                     if apx[x, y][3] >= 128 and apx[x, y][:3] == rgb}
+            todo = [p for p in floor if p[0] in (0, W - 1) or p[1] in (0, H - 1)
+                    or any(apx[q][3] < 128 for q in ((p[0] - 1, p[1]), (p[0] + 1, p[1]),
+                                                     (p[0], p[1] - 1), (p[0], p[1] + 1))
+                           if 0 <= q[0] < W and 0 <= q[1] < H)]
+            seen = set(todo)
+            while todo:
+                x, y = todo.pop()
+                apx[x, y] = (0, 0, 0, 0)
+                for q in ((x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)):
+                    if q in floor and q not in seen:
+                        seen.add(q)
+                        todo.append(q)
         drawing = art
         art = vb.Mound.with_ring(art, spec.get("ring", ()))
         # the commonest copy is the object's plain name, its variants numbered
@@ -2772,6 +2799,13 @@ def interior_specs(spec, prepared=None):
         if pc.get("when"):
             # its cell in its rectangle: it moves with each place it stands
             extra["when"] = (pc["when"][0] - x0, pc["when"][1] - y0, pc["when"][2])
+        if pc.get("stand"):
+            # its cells, in its rectangle, and its top: the deck table's rows
+            # wherever it stands (export)
+            extra["stand"] = ([(cx - x0, cy - y0) for cy in range(y0, y0 + h)
+                               for cx in range(x0, x0 + w)
+                               if _inside(pc["shape"], cx * 16 + 8, cy * 16 + 8)],
+                              int(pc["base"] + pc["height"]))
         if pc.get("anim"):
             extra["live_map"] = live_map
         if pc.get("found"):
@@ -2995,6 +3029,8 @@ def expand_model_specs(layouts, prepared_rooms=None):
             expanded += kit_specs(spec)
         elif "props" in spec:
             expanded += prop_specs(spec)
+        elif "cable_car" in spec:
+            expanded += voxel_cable.specs(spec)
         elif "interior" in spec:
             room = next(prepared_rooms) if prepared_rooms is not None else None
             expanded += interior_specs(spec, room)
@@ -4494,7 +4530,7 @@ def export(models, path, *, placement_cache=None):
     keeps its drawing as drawn.
 
       "VXB9", u16 pages, models, pageModels, placements, heightBytes, masks,
-      u32 vertices, u16 variants, u16 decks, u16 conditions, u16 0
+      u32 vertices, u16 variants, u16 decks, u16 conditions, u16 spans
       pages       x 8:  u16 w, h; u32 file offset of its RGBA5551 texels (h the
                         rows it holds, a multiple of 8; its texture is h
                         rounded up to a power of two - texture_rows; h's bit
@@ -4512,10 +4548,14 @@ def export(models, path, *, placement_cache=None):
       layout, metatile; u8 quarters, 0: a metatile of the tileset that
       layout draws it from, less those quarters - see ground_variants),
       decks x 8 (u16 layout; u8 x, y, top, bottom, elevation, 0: a bridge's
-      deck over that cell, where walkers stand - see voxel_bridge.decks),
+      deck over that cell, where walkers stand - see voxel_bridge.decks - or
+      the top of a room piece stood on, `stand`),
       conditions x 6 (u16 placement, metatile; u8 x, y: the placement
       stands only while that cell of its rectangle holds that metatile - a
-      room piece's `when`), padding to 4,
+      room piece's `when`), spans x 12 (u16 model; i8 ax, ay, bx, by; i16
+      x0, x1; u16 0: a model hung between two cells of its rectangle, the
+      first's lift at x0 pixels, the second's at x1 - a cable car's cable,
+      voxel_cable.py), padding to 4,
       vertices x 24 (x, y, z, u, v, shade), then the pages' texels, each
       flagged page's followed by its w*h L8 glass-mask bytes in the same
       PICA order, then the texels that follow the game's tile animations
@@ -4706,12 +4746,20 @@ def export(models, path, *, placement_cache=None):
         raise SystemExit("%d texture pages: the console knows %d" % (len(pages), CONSOLE_PAGES))
     variants = ground_variants(models, layouts_json)
     index_of = {e.get("id"): k + 1 for k, e in enumerate(layouts_json)}
+    spans = [(k,) + tuple(m.spec["span"]) for k, m in enumerate(models)
+             if (getattr(m, "spec", None) or {}).get("span")]
     decks = sorted((index_of[lid], y, x, top, bottom, gate)
                    for (lid, x, y, top, bottom, gate) in voxel_bridge.deck_table() + voxel_fortree.deck_table()
                    + voxel_props.beam_decks())
+    # (a room piece that is stood on, `stand`: its top under its cells,
+    # wherever it was found)
+    for (lid, index, px, py, *_) in found:
+        cells, top = models[index].spec.get("stand") or ((), 0)
+        decks += [(lid, py + j, px + i, top, top, 0) for (i, j) in cells]
+    decks.sort()
     head = MAGIC + struct.pack("<HHHHHHIHHHH", len(pages), len(models), len(page_models),
                                len(placements), len(heights), len(masks), nverts,
-                               len(variants), len(decks), len(conditions), 0)
+                               len(variants), len(decks), len(conditions), len(spans))
     body = bytearray()
     for r in records:
         body += r
@@ -4734,6 +4782,8 @@ def export(models, path, *, placement_cache=None):
         body += struct.pack("<HBBBBBB", lid, x, y, top, bottom, gate, 0)
     for (k, metatile, x, y) in conditions:
         body += struct.pack("<HHBB", k, metatile, x, y)
+    for (k, ax, ay, bx, by, x0, x1) in spans:
+        body += struct.pack("<HbbbbhhH", k, ax, ay, bx, by, x0, x1, 0)
     table_size = 8 * len(pages)
     fixed = len(head) + table_size + len(body)
     pad = (-fixed) % 4
@@ -4798,8 +4848,9 @@ def ground_variants(models, layouts_json):
     out = {}
     for m in models:
         at = list(m.spec.get("at", ()))
-        if getattr(m, "bare", None):
-            # a relief_bare model's bare cells, wherever it stands
+        if getattr(m, "bare", None) and "at" not in m.spec:
+            # a relief_bare model's bare cells, wherever it stands (one found
+            # by its tiles stands where `at` says: voxel_cable.py)
             at += [(name, px, py) for (_, px, py, _, name, _) in find_placements(m, layouts_json)]
         for (lid, px, py) in at:
             e = entry_of[lid]

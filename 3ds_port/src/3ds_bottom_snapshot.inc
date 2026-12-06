@@ -888,11 +888,25 @@ static void Snapshot(ViewState *s, u8 mode, u8 pressed)
     memset(s, 0, sizeof(*s));
     s->mode = mode;
     s->pressed = pressed;
+    s->fmCancel = sFmCancel;
     s->pickMapsec = MAPSEC_NONE;
     if (s->mode == MODE_OFF)
     {
         s->title = CtrTitleScreen_RayquazaBg() >= 0;
         s->dim = sPreField && !s->title;
+        /* OPTION chosen on the main menu: the OPTIONS page has the screen to
+         * itself, so none of the menus below is read for it. */
+        if (sMenuOptions)
+        {
+            s->menuOptions = TRUE;
+            s->dim = FALSE;
+            ReadOptionValues(s->options);
+            s->optPage = sOptPage;
+            s->optSub = sOptSub;
+            s->optFocus = sOptFocus;
+            SnapshotOptionRows(s);
+            return;
+        }
         /* The title menu, the professor's questions: the game's own menus, as buttons. */
         CtrFieldMenu_GetView(&s->fm);
         CtrFieldList_GetView(&s->fl);
@@ -1053,6 +1067,7 @@ static void Snapshot(ViewState *s, u8 mode, u8 pressed)
             SnapshotSave(s);
             s->saveStep = sSaveStep;
             s->canSave = FieldIdle();
+            s->saveSel = sInside == INSIDE_SAVE && sSaveStep != SAVE_DONE ? sSaveSel : 0xFF;
             CopyText(s->text, sizeof(s->text), sSaveMessage);
             break;
         case SCR_OPTION:

@@ -100,6 +100,22 @@ u8 *StringCopyN(u8 *dst, const u8 *src, u8 n) { u8 i; for (i = 0; i < n; i++) ds
 s8 CtrMenu_Choose(s8 entry, bool8 sound) { (void)sound; sChosen = entry; sMenu.cursorPos = entry; return entry; }
 bool8 CtrMenu_YesNoOpen(void) { return sCtrYesNoOpen; }
 
+/* The bottom screen offers the menu's entries as buttons, so the window the
+ * game drew for it is taken off the top screen (menu.c, CtrMenu_TakeOffTop):
+ * here, which window that was and how many times. */
+#define WINDOWS_MAX 32
+static bool8 sShownBelow = TRUE;
+static int sTakenOff;
+static u8 sTakenWindow = WINDOW_NONE;
+bool8 CtrMenu_ShownBelow(void) { return sShownBelow; }
+static void CtrMenu_TakeOffTop(u8 windowId)
+{
+    if (windowId >= WINDOWS_MAX || gWindows[windowId].tileData == NULL)
+        return;     /* as menu.c has it: no window of the menu's to take off */
+    sTakenOff++;
+    sTakenWindow = windowId;
+}
+
 /* A game string from ASCII, with \n as the game's newline. */
 static const u8 *G(const char *s)
 {
@@ -231,8 +247,18 @@ int main(void)
     CtrMenu_NotePrint(1, 8, 1, G("NEW GAME")); CtrMenu_NotePrint(1, 8, 17, G("CONTINUE")); CtrMenu_NotePrint(1, 8, 33, G("OPTION"));
     CtrMenu_ForgetAll();
     CtrMenu_NotePrint(1, 8, 1, G("BOY")); CtrMenu_NotePrint(1, 8, 17, G("GIRL"));
+    sTakenOff = 0;
     Menu(1, 3);
     assert(CtrFieldMenu_GetView(&v) && v.count == 3 && Same(v.text[0], "BOY") && Same(v.text[1], "GIRL") && Same(v.text[2], ""));
+    /* Set up with the screen showing it: its window was taken off the top one,
+     * and what was printed into it is still read as the entries (above). */
+    assert(sTakenOff == 1 && sTakenWindow == 1);
+    /* Set up where the screen does not show the game's menus (its own screens
+     * have buttons of their own): the window is left where the game drew it. */
+    sShownBelow = FALSE;
+    Menu(1, 3);
+    assert(sTakenOff == 1 && CtrFieldMenu_GetView(&v) && v.count == 3);
+    sShownBelow = TRUE;
     /* A window added again under a number it had (AddWindow) starts with nothing printed. */
     CtrMenu_ForgetWindow(1);
     CtrMenu_NotePrint(1, 8, 1, G("RED"));
