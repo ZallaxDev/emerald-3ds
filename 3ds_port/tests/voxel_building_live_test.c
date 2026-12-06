@@ -38,6 +38,13 @@ int VoxelWorld_GetMetatileId(int x, int y)
 /* What voxel_building.c links against and these checks never reach. */
 float VoxelRelief_CellLift(const VoxelMapInstance *inst, int x, int y)
 { (void)inst; (void)x; (void)y; return 0.0f; }
+/* the lean of the ground a model hung between two cells stands on
+ * (voxel_building.c EmitSome): none here */
+float VoxelRelief_Lean(void)
+{
+    return 0.0f;
+}
+
 float VoxelRelief_CellShift(const VoxelMapInstance *inst, int x, int y)
 { (void)inst; (void)x; (void)y; return 0.0f; }
 float VoxelBuilder_StretchZ(const VoxelBuilder *b, float z) { (void)b; return z; }

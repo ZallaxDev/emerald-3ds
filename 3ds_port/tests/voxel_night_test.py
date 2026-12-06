@@ -96,6 +96,7 @@ void VoxelBuilder_Quad(VoxelBuilder *builder, const VoxelVertex *a, const VoxelV
 float VoxelBuilder_StretchZ(const VoxelBuilder *builder, float z) { (void)builder; return z; }
 float VoxelRelief_CellLift(const VoxelMapInstance *inst, int x, int y) { (void)inst, (void)x, (void)y; return 0.0f; }
 float VoxelRelief_CellShift(const VoxelMapInstance *inst, int x, int y) { (void)inst, (void)x, (void)y; return 0.0f; }
+float VoxelRelief_Lean(void) { return 0.0f; }
 int VoxelWorld_GetMetatileId(int worldX, int worldY) { (void)worldX, (void)worldY; return 0; }
 int main(int argc, char **argv)
 {

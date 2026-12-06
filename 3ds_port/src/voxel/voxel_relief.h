@@ -35,6 +35,34 @@
 bool VoxelRelief_Init(void);
 void VoxelRelief_Shutdown(void);
 
+/*
+ * A map modelled by hand as a mesh (voxel/meshes.bin, scripts/
+ * gen_voxel_meshes.py, assets/voxel/meshes/README.md): what is seen of it is
+ * the mesh, not the relief. The relief still holds its heights - where the
+ * player stands, the camera, the light -, so the two must agree.
+ *
+ * Triangles in the relief's unleaned space, tied to the cell of the drawing
+ * they show: positions in 1/16 px from the map's corner (y over its base, z
+ * south, a point of the drawing (u, v) lifted by h at (u, h, v + h)), and
+ * where in their metatile they sample (0..255 from its top left).
+ */
+typedef struct
+{
+    int16_t p[3][3];
+    uint8_t st[3][2];
+    uint16_t metatile;
+    uint8_t shade;      /* 255 = 1.0 */
+    uint8_t flags;      /* VOXEL_MESH_DRAWN: shows the drawing itself */
+} VoxelMeshTri;
+
+#define VOXEL_MESH_DRAWN 1u
+
+/* Is this map drawn from its own mesh? */
+bool VoxelRelief_HasMesh(const VoxelMapInstance *inst);
+/* The triangles cell (x, y) (world cells) owns, *count of them; NULL if none. */
+const VoxelMeshTri *VoxelRelief_MeshCell(const VoxelMapInstance *inst, int x, int y,
+                                         unsigned *count);
+
 /* The level a map's ground stands at in the world, tiles (0 for a map the
  * file does not name), and its lift over that where it was placed. */
 float VoxelRelief_Base(const VoxelMapInstance *inst);
@@ -60,6 +88,11 @@ bool VoxelRelief_IsDrawn(const VoxelMapInstance *inst);
  * it (VoxelMesh_EmitBorder).
  */
 unsigned VoxelRelief_Belt(const VoxelMapInstance *inst);
+
+/* True for a layout under the open sky though the game types its map as a
+ * cave (MAP_TYPE_UNDERGROUND): relief_fixes.json's "open_air" list. Such a
+ * map has no cave look (VoxelWorld_Underground). */
+bool VoxelRelief_OpenAir(unsigned layoutId);
 
 /* The cliff wall a map's cut cells hang most often (its mountains' face
  * tile), -1 if none: what a back's north face is drawn with when its own

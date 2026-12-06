@@ -125,8 +125,10 @@ at 1X. Back up `emerald3ds.clock` and `emerald3ds.clock.bak` together with
 `emerald3ds.sav`.
 
 **WILD POKEMON → TIMED** changes some grass encounters by morning, day and
-night on routes 101–104, 110, 116–117, 119–121 and 123 (**ORIGINAL**, the
-default, keeps the original tables). **SHOW CLOCK → ON** adds the time to the
+night on routes 101–104, 110, 114, 116–117, 119–121 and 123, Mt. Pyre, Victory
+Road and the Sky Pillar, where it also brings back Ruby and Sapphire's
+Surskit, Zangoose, Meditite, Medicham and Dusclops (**ORIGINAL**, the default,
+keeps the original tables; [who appears where and when](docs/TIMED_ENCOUNTERS.md)). **SHOW CLOCK → ON** adds the time to the
 bottom screen's map. More in the [day/night guide](docs/DAY_NIGHT.md).
 
 ### Follower Pokémon and local wireless

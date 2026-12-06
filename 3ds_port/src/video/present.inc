@@ -200,7 +200,8 @@ VIDEO_PIECE void FrameView(void)
     sStage = sStageRequested;
     sStageFaded = sStage && sStageFadedRequested;
     sStageCovered = sStage && sStageCoveredRequested;
-    sStageZoomed = sStage && (sStageZoomedRequested || sStageCoveredRequested);
+    sStageContest = sStage && sStageContestRequested;
+    sStageZoomed = sStage && (sStageZoomedRequested || sStageCoveredRequested || sStageContestRequested);
     sCentred = sCentredRequested != CTR_CENTRED_NONE && !sStage;
     sCentredScreen = sCentred ? sCentredRequested : CTR_CENTRED_NONE;
     sBattle = sBattleRequested && !sStage && !sCentred;
@@ -599,6 +600,11 @@ VIDEO_PIECE void FrameStereo(PresentFrame *f)
      * draw their waves line by line, and twice that is more than an Old 3DS
      * has in a frame, so they take the planes like any other 2D screen. */
     if (!sStage) sStageWithoutPlanes = false;
+    /* The contest hall in 3D is a New 3DS's only: on an Old 3DS its planes
+     * took 15-20 ms a frame, 30 fps (console log 2026-12-06), as the voxel
+     * world's AUTO leaves that console flat. Flat before the planes are
+     * asked for, so none are made and the world keeps its VRAM. */
+    if (sStageContest && sOldModel) f->stereo = false;
     f->planes = f->stereo && !f->overworld && !sBattle && !sStageWithoutPlanes && BandsUsable();
     /* ... and the 2D field drawn while the voxel world is still being made
      * (the option just on): flat as well, not per priority (RenderEye's
@@ -609,13 +615,22 @@ VIDEO_PIECE void FrameStereo(PresentFrame *f)
     f->planesDenied = f->stereo && !f->overworld && !sBattle && !f->planes && !f->down && !sStageZoomed;
     if (f->planesMissing) f->stereo = false;
     if (f->down) f->stereo = f->planes = f->battleStereo = false;
-    /* A magnified stage is one flat picture (RenderEye). */
-    if (sStageZoomed) f->stereo = f->planes = false;
+    /* A magnified stage is one flat picture (RenderEye) - but the contest
+     * hall's, whose depth planes are magnified one by one (BlitBands). Not
+     * composed per eye without them: twice the stage's work, and its layers
+     * apart by doubled pixels; flat until they are made. */
+    if (sStageZoomed && !(sStageContest && f->planes)) f->stereo = f->planes = false;
     /* With the Pokédex on the bottom screen the top shows the device, which
      * takes any slider position (RenderDexTop). */
     f->dexTop = f->down && CtrDexTop_Active();
     if (f->dexTop) f->stereo = sTopRight && f->slider > 0.02f;
     else CtrDexTop_Idle();
+#ifdef CTR_STEREO_BATTLE
+    /* Use the latched, effective slider after the render route is known.
+     * Flat frames clear previous matches without composing any textures. */
+    sStereoMonCount = CtrStereoBattle_Frame(&sMemory, sBattle && !sTransition,
+                                           f->stereo ? f->slider : 0.0f, sStereoMonSkip);
+#endif
 }
 
 /* The planes' parallax ramp (sPlaneRamp): in while they are used, out

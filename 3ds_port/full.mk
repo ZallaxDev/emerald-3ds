@@ -78,6 +78,11 @@ BACKEND_SRCS += src/3ds_battle_hud.c
 build/bridge/3ds_bottom_ui.o: FULLCFLAGS += -DCTR_APP_VERSION='"$(APP_VERSION)"'
 # The ENHANCEMENTS and CHEATS pages of OPTIONS (include/3ds_extras.h).
 BACKEND_SRCS += src/3ds_extras.c
+# Original author's #68 battler identification, compile-only during
+# compatibility port. Not called by the game's frame yet.
+ifeq ($(STEREO_BATTLE),1)
+BACKEND_SRCS += src/3ds_stereo_mon_game.c
+endif
 # The optional Nuzlocke tracker's game side: save hooks and its OPTIONS cells
 # (include/3ds_nuzlocke.h, include/3ds_nuzlocke_ui.h).
 BACKEND_SRCS += src/3ds_nuzlocke_game.c
@@ -138,6 +143,8 @@ ROMFS_SHADER_OUTS += romfs/voxel/signposts.bin
 ROMFS_SHADER_OUTS += romfs/voxel/buildings.bin
 ROMFS_SHADER_OUTS += romfs/voxel/windowlights.bin
 ROMFS_SHADER_OUTS += romfs/voxel/relief.bin
+# Maps modelled by hand in Blender (assets/voxel/meshes/README.md).
+ROMFS_SHADER_OUTS += romfs/voxel/meshes.bin
 # New art around the intro's leaves scene (scripts/gen_intro_margins.py).
 ROMFS_SHADER_OUTS += romfs/stage/leaves.bin
 # The bottom screen's battle menus: the port's own art (scripts/gen_battle_art.py).
@@ -148,6 +155,14 @@ ROMFS_SHADER_OUTS += romfs/bottom/menu.bin
 ROMFS_SHADER_OUTS += romfs/bottom/menu_top.bin
 # The battle's info boxes and text box: the port's own art (scripts/gen_battle_hud.py).
 ROMFS_SHADER_OUTS += romfs/battle/hud.bin
+# Only explicit developer builds can stage the original #68 depth-plane packs.
+# The sources themselves contain no sprite art; files are path-supplied by the
+# local builder, not committed or downloaded by CI.
+ifeq ($(STEREO_BATTLE),1)
+STEREO_MONS_PACK ?=
+STEREO_BACKS_PACK ?=
+ROMFS_SHADER_OUTS += romfs/stereo/mons.bin romfs/stereo/backs.bin
+endif
 
 FULL_OBJECTS := $(FULL_C_OBJS) $(FULL_DATA_OBJS) $(BACKEND_OBJS)
 # The keep table is only referenced from the payload, which is not linked,
@@ -188,8 +203,11 @@ build/root/src/cable_car.o: FULLCFLAGS += -DCTR_STAGE_COVERED
 # built wide, they were drawn off in a corner of the screen. Staged and shown
 # as large as the screen holds them, centred.
 build/root/src/rayquaza_scene.o: FULLCFLAGS += -DCTR_STAGE_ZOOMED
-# The contest hall and its results: one GBA picture each, magnified to fill the top screen.
-build/root/src/contest.o build/root/src/contest_util.o: FULLCFLAGS += -DCTR_STAGE_ZOOMED
+# The contest hall: its stage doubled on the top screen, its contestants' boxes
+# and curtain on the bottom one (ctr_contest_layout.h).
+build/root/src/contest.o: FULLCFLAGS += -DCTR_STAGE_CONTEST
+# The contest's results: one GBA picture, magnified to fill the top screen.
+build/root/src/contest_util.o: FULLCFLAGS += -DCTR_STAGE_ZOOMED
 $(CTR_GBA_STAGE_OBJS): FULLCFLAGS += -DCTR_GBA_STAGE -include $(abspath compat/ctr_gba_stage.h)
 $(CTR_GBA_STAGE_OBJS): compat/ctr_gba_stage.h $(ROOT)/include/gba/defines.h
 # GBA screens shown centred, margins only from layers that wrap on the GBA
@@ -555,6 +573,7 @@ romfs/voxel/trees.rgba5551: scripts/gen_voxel_trees.py \
 # in any room - see build/buildings/interior_lint.txt.
 # verify-voxel-buildings runs the proofs alone, even when the file is
 # up to date: the release build asks for it.
+VOXEL_BUILDING_JOBS ?= 1
 romfs/voxel/buildings.bin romfs/voxel/windowlights.bin &: scripts/gen_voxel_buildings.py scripts/voxel_building.py scripts/voxel_night.py scripts/voxel_windows.py \
 		scripts/voxel_floor.py scripts/voxel_cache.py scripts/voxel_image.py \
 		scripts/voxel_building_specs.py scripts/voxel_bridge.py scripts/voxel_fence.py scripts/voxel_fortree.py scripts/dump_region_art.py scripts/voxel_props.py \
@@ -565,7 +584,7 @@ romfs/voxel/buildings.bin romfs/voxel/windowlights.bin &: scripts/gen_voxel_buil
 		scripts/voxel_sign_mask.py $(VOXEL_MAP_INPUTS) $(VOXEL_GFX_OUTPUTS)
 	@mkdir -p $(@D)
 	@set -e; work=$$(mktemp -d "$(@D)/.buildings.XXXXXX"); trap 'rm -rf "$$work"' EXIT; \
-		"$(PYTHON)" scripts/gen_voxel_buildings.py --verify --diagnostics failures --output "$$work/buildings.bin"; \
+		"$(PYTHON)" scripts/gen_voxel_buildings.py --verify --diagnostics failures --jobs "$(VOXEL_BUILDING_JOBS)" --output "$$work/buildings.bin"; \
 		test -f "$$work/buildings.bin"; test -f "$$work/windowlights.bin"; \
 		mv -f "$$work/windowlights.bin" "$(@D)/windowlights.bin"; \
 		mv -f "$$work/buildings.bin" "$(@D)/buildings.bin"
@@ -589,6 +608,14 @@ romfs/voxel/relief.bin: build/voxel_relief_base.bin romfs/voxel/buildings.bin \
 	@mkdir -p $(@D)
 	"$(PYTHON)" scripts/gen_voxel_relief.py --base-input $< --output $@.tmp --terrace-jobs "$(VOXEL_TERRACE_JOBS)" && mv -f $@.tmp $@
 
+# Maps modelled by hand (Blender, exported to assets/voxel/meshes/*.obj):
+# cut along their metatiles and checked at the GBA's 45 degrees against
+# their 2D map - any pixel off fails the build (build/meshes/*_gba.png).
+romfs/voxel/meshes.bin: scripts/gen_voxel_meshes.py scripts/voxel_relief_fixes.py \
+		$(wildcard assets/voxel/meshes/LAYOUT_*.obj) $(VOXEL_MAP_INPUTS) $(VOXEL_GFX_OUTPUTS)
+	@mkdir -p $(@D)
+	"$(PYTHON)" scripts/gen_voxel_meshes.py --check build/meshes --output $@
+
 romfs/bottom/battle.bin: scripts/gen_battle_art.py
 	@mkdir -p $(@D)
 	"$(PYTHON)" scripts/gen_battle_art.py --output $@
@@ -604,6 +631,39 @@ romfs/bottom/menu_top.bin: scripts/gen_menu_art.py scripts/gen_battle_art.py
 romfs/battle/hud.bin: scripts/gen_battle_hud.py
 	@mkdir -p $(@D)
 	"$(PYTHON)" scripts/gen_battle_hud.py --output $@
+
+# Optional #68 plane packs: no network calls and no source art copied.
+# The author distributes ready-to-use outline-free depth files separately.
+ifeq ($(STEREO_BATTLE),1)
+.PHONY: FORCE_STEREO
+# Rebuild the staged asset if its *input selection* changes between calls.
+# The usual build/config would needlessly recompile every object for this.
+build/stereo_pack_config: FORCE_STEREO
+	@mkdir -p $(@D)
+	@printf '%s\n' '$(STEREO_MONS_PACK)' '$(STEREO_BACKS_PACK)' > $@.new
+	@cmp -s $@.new $@ || cp $@.new $@
+	@rm -f $@.new
+ifneq ($(strip $(STEREO_MONS_PACK)),)
+romfs/stereo/mons.bin: $(STEREO_MONS_PACK) scripts/collapse_stereo_planes.py build/stereo_pack_config
+	@mkdir -p $(@D)
+	"$(PYTHON)" scripts/collapse_stereo_planes.py --fill-only --input "$(STEREO_MONS_PACK)" --output $@
+else
+romfs/stereo/mons.bin: scripts/gen_stereo_mons.py build/stereo_pack_config
+	@mkdir -p $(@D)
+	"$(PYTHON)" scripts/gen_stereo_mons.py --output $@
+endif
+
+ifneq ($(strip $(STEREO_BACKS_PACK)),)
+romfs/stereo/backs.bin: $(STEREO_BACKS_PACK) scripts/collapse_stereo_planes.py build/stereo_pack_config
+	@mkdir -p $(@D)
+	"$(PYTHON)" scripts/collapse_stereo_planes.py --fill-only --input "$(STEREO_BACKS_PACK)" --output $@
+else
+romfs/stereo/backs.bin: scripts/gen_stereo_backs.py build/stereo_pack_config
+	@mkdir -p $(@D)
+	"$(PYTHON)" scripts/gen_stereo_backs.py --output $@
+endif
+endif
+
 romfs/stage/leaves.bin: scripts/gen_intro_margins.py $(ROOT)/graphics/intro/scene_1/bg.4bpp \
 		$(wildcard $(ROOT)/graphics/intro/scene_1/bg?_map.bin)
 	@mkdir -p $(@D)
@@ -617,10 +677,21 @@ VERIFY_HOST_CHECKS += verify-voxel-world
 verify-voxel-world: build/voxel_world_hash_test.exe
 	./build/voxel_world_hash_test.exe
 
-build/voxel_world_hash_test.exe: tests/voxel_world_hash_test.c src/voxel/voxel_world.c src/voxel/voxel_world.h $(HOST_MAP_HEADERS)
+build/voxel_world_hash_test.exe: tests/voxel_world_hash_test.c src/voxel/voxel_world.c src/voxel/voxel_world.h include/3ds_field_view.h $(HOST_MAP_HEADERS)
 	@mkdir -p $(@D)
 	$(HOSTCC) -std=gnu99 -O2 -DPORTABLE -DMODERN=1 -D__INTELLISENSE__ \
-		-iquote compat -iquote ../include -Isrc/voxel tests/voxel_world_hash_test.c -o $@
+		-iquote compat -iquote ../include -Iinclude -Isrc/voxel tests/voxel_world_hash_test.c -o $@
+
+# A script's shake of the 2D field on the voxel camera (VoxelCamera_Pan):
+# the same pixels on the picture.
+VERIFY_HOST_CHECKS += verify-voxel-camera-pan
+.PHONY: verify-voxel-camera-pan
+verify-voxel-camera-pan: build/voxel_camera_pan_test.exe
+	./build/voxel_camera_pan_test.exe
+
+build/voxel_camera_pan_test.exe: tests/voxel_camera_pan_test.c src/voxel/voxel_camera.c src/voxel/voxel_camera.h
+	@mkdir -p $(@D)
+	$(HOSTCC) -std=c99 -O2 -Wall -Wextra -Werror -Iinclude -Isrc/voxel tests/voxel_camera_pan_test.c -lm -o $@
 
 # The field's banks of other tilesets in 2D (3ds_tile_banks.h).
 VERIFY_HOST_CHECKS += verify-tile-banks
@@ -737,7 +808,7 @@ check-voxel-relief:
 .PHONY: verify-voxel-relief
 VERIFY_HOST_CHECKS += verify-voxel-relief
 verify-voxel-relief: build/voxel_relief_test.exe romfs/voxel/relief.bin
-	./build/voxel_relief_test.exe $$("$(PYTHON)" -c "import json; l = json.load(open('$(ROOT)/data/layouts/layouts.json'))['layouts']; ids = [e['id'] for e in l]; print(ids.index('LAYOUT_ROUTE101') + 1, ids.index('LAYOUT_ROUTE116') + 1, ids.index('LAYOUT_RUSTURF_TUNNEL') + 1, ids.index('LAYOUT_ROUTE108') + 1, ids.index('LAYOUT_LILYCOVE_CITY') + 1, ids.index('LAYOUT_ROUTE124') + 1, ids.index('LAYOUT_ROUTE126') + 1)")
+	./build/voxel_relief_test.exe $$("$(PYTHON)" -c "import json; l = json.load(open('$(ROOT)/data/layouts/layouts.json'))['layouts']; ids = [e['id'] for e in l]; print(ids.index('LAYOUT_ROUTE101') + 1, ids.index('LAYOUT_ROUTE116') + 1, ids.index('LAYOUT_RUSTURF_TUNNEL') + 1, ids.index('LAYOUT_ROUTE108') + 1, ids.index('LAYOUT_LILYCOVE_CITY') + 1, ids.index('LAYOUT_ROUTE124') + 1, ids.index('LAYOUT_ROUTE126') + 1, ids.index('LAYOUT_NAVEL_ROCK_TOP') + 1, ids.index('LAYOUT_ABANDONED_SHIP_DECK') + 1)")
 
 build/voxel_relief_test.exe: tests/voxel_relief_test.c src/voxel/voxel_relief.c src/voxel/voxel_relief.h
 	@mkdir -p $(@D)
@@ -873,10 +944,11 @@ verify-voxel-dewford:
 # the shipped data (scripts/voxel_engine_view.py check, tests/voxel_scene_dump.c):
 # chunks that would refuse triangles, static models over their memory. A
 # warning for now - the report is build/voxel_check.report.
+VOXEL_SCENE_JOBS ?= 1
 all: build/voxel_check.report
 build/voxel_check.report: romfs/voxel/buildings.bin romfs/voxel/relief.bin romfs/voxel/regions.bin 		romfs/voxel/signposts.bin scripts/voxel_engine_view.py tests/voxel_scene_dump.c 		$(wildcard src/voxel/voxel_*.c) $(wildcard src/voxel/voxel_*.h)
 	@mkdir -p $(@D)
-	@"$(PYTHON)" scripts/voxel_engine_view.py check > $@ 2>&1 		&& echo "voxel check: ok" 		|| { echo "voxel check: WARNING, see $@"; grep -E "DROPS|OVER|failed" $@ || true; }
+	@"$(PYTHON)" scripts/voxel_engine_view.py check --jobs "$(VOXEL_SCENE_JOBS)" > $@ 2>&1 		&& echo "voxel check: ok" 		|| { echo "voxel check: WARNING, see $@"; grep -E "DROPS|OVER|failed" $@ || true; }
 
 .PHONY: verify-voxel-sprite-slots
 VERIFY_HOST_CHECKS += verify-voxel-sprite-slots
@@ -893,5 +965,15 @@ verify-voxel-vertex-pack: build/voxel_vertex_pack_test$(EXESUFFIX)
 	./build/voxel_vertex_pack_test$(EXESUFFIX)
 
 build/voxel_vertex_pack_test$(EXESUFFIX): tests/voxel_vertex_pack_test.c src/voxel/voxel_vertex_pack.h src/voxel/voxel_mesh_builder.h
+	@mkdir -p $(@D)
+	$(HOSTCC) -std=c99 -O2 -Wall -Wextra -Werror -Iinclude -Isrc/voxel $< -lm -o $@
+
+.PHONY: verify-voxel-stage
+VERIFY_HOST_CHECKS += verify-voxel-stage
+verify-voxel-stage: build/voxel_stage_test$(EXESUFFIX)
+	./build/voxel_stage_test$(EXESUFFIX)
+
+build/voxel_stage_test$(EXESUFFIX): tests/voxel_stage_test.c src/voxel/voxel_stage.inc \
+		src/voxel/voxel_battle.h include/3ds_video.h include/ctr_battle_layout.h
 	@mkdir -p $(@D)
 	$(HOSTCC) -std=c99 -O2 -Wall -Wextra -Werror -Iinclude -Isrc/voxel $< -lm -o $@
