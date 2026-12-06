@@ -252,13 +252,15 @@ static bool HudEntry(unsigned i, unsigned *priority, int *x, int *y, int *w, int
  * A box the windows cut, or a sprite in window mode shaping the sprites, is
  * drawn into the scene with them.
  */
-static unsigned WindowPartition(int top, int bottom, int rects[25][4], unsigned masks[25]);
+/* WindowPartition's rectangles at most (compose.inc). */
+#define WINDOW_RECTS 30
+static unsigned WindowPartition(int top, int bottom, int rects[WINDOW_RECTS][4], unsigned masks[WINDOW_RECTS]);
 
 static bool HudWindowsShow(int x, int y, int w, int h)
 {
     unsigned control = Reg(0), count;
-    int rects[25][4];
-    unsigned masks[25];
+    int rects[WINDOW_RECTS][4];
+    unsigned masks[WINDOW_RECTS];
 
     if (!(control & 0xE000)) return true;
     /* A sprite in window mode shapes the sprites only where it is (a stat

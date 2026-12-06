@@ -256,7 +256,7 @@ static void Activate(u8 id, u8 mode)
      * that closes it in the room the dock would take. */
     if (mode == MODE_OFF && sShown.menuOptions)
     {
-        if (id == HIT_CANCEL)
+        if (id == HIT_CANCEL && sOptPopup == OPT_POPUP_NONE)
             CtrBottom_MenuOptions(FALSE);
         else
             ActivateOption(id);
@@ -544,14 +544,14 @@ static void Activate(u8 id, u8 mode)
 
 #ifdef CTR_TEST_SWOOP
 /* Azahar aid (3ds_game_full.c): the OPTIONS screen opened on the bottom, on
- * WORLD > 3D, then VOXEL 3D tapped there, as the player does it (bottom
+ * 3D > CAMERA, then VOXEL 3D tapped there, as the player does it (bottom
  * redraws between). */
 void CtrBottom_TestSwoop(unsigned step)
 {
     if (step == 0)
     {
         sScreen = SCR_OPTION;
-        sOptPage = CAT_WORLD;
+        sOptPage = CAT_3D;
         sOptSub = 0;
     }
     else

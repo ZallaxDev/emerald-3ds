@@ -437,6 +437,10 @@ bool CtrVideo_StageZoomed(void);
  * rows cut to fit (the cable car); the bottom screen is not darkened for it,
  * as it is for a zoomed one. */
 void CtrVideo_SetStageCovered(bool covered);
+/* The contest hall (ctr_contest_layout.h): its stage doubled with the text
+ * box 1:1 under it, the boxes' column left out of the picture; drawn as a
+ * magnified stage otherwise (no stereo, the bottom screen its own). */
+void CtrVideo_SetStageContest(bool contest);
 /* Whether a field move's banner is up: BG0 then wraps across the whole
  * screen instead of being the text band (src/field_effect.c). */
 void CtrVideo_SetFieldBanner(bool banner);

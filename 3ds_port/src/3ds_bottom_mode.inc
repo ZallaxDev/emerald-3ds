@@ -162,6 +162,7 @@ void CtrBottom_MenuOptions(bool8 on)
     sMenuOptions = on && sRes.ready && gSaveBlock2Ptr != NULL;
     if (on && !sMenuOptions)
         CtrLog_Write(CTR_LOG_ERROR, "bottom: no options page for the main menu");
+    sOptPopup = OPT_POPUP_NONE;
     if (sMenuOptions)
         sOptFocus = 0;   /* the row the buttons are on, shown from the start here */
 }

@@ -242,12 +242,133 @@ static uint32_t U32(const uint8_t *p)
 
 static void ForgetSeams(void);
 
+/* ── Maps drawn from their own mesh (voxel/meshes.bin) ─────────────────── */
+
+#ifndef VOXEL_MESHES_PATH
+#ifdef VOXEL_HOST_FILES
+#define VOXEL_MESHES_PATH "romfs/voxel/meshes.bin"
+#else
+#define VOXEL_MESHES_PATH "voxel/meshes.bin"
+#endif
+#endif
+#define MESH_LAYOUT_BYTES 16
+#define MESH_TRI_BYTES 28
+
+typedef struct
+{
+    uint16_t layoutId, width, height;
+    const uint32_t *index;      /* width * height + 1: each cell's first triangle */
+    const VoxelMeshTri *tris;
+} MeshLayout;
+
+static uint8_t *sMeshBlob;
+static MeshLayout *sMeshLayouts;
+static unsigned sMeshLayoutCount;
+
+_Static_assert(sizeof(VoxelMeshTri) == MESH_TRI_BYTES, "meshes.bin triangle layout");
+
+static void MeshesShutdown(void)
+{
+    free(sMeshLayouts);
+    free(sMeshBlob);
+    sMeshLayouts = NULL;
+    sMeshBlob = NULL;
+    sMeshLayoutCount = 0;
+}
+
+/* Optional: without the file every map is drawn from its relief, as ever. */
+static void MeshesInit(void)
+{
+    FILE *file = VoxelFile_Open(VOXEL_MESHES_PATH);
+    long size;
+
+    MeshesShutdown();
+    if (file == NULL)
+        return;
+    fseek(file, 0, SEEK_END);
+    size = ftell(file);
+    fseek(file, 0, SEEK_SET);
+    sMeshBlob = size >= 8 ? malloc((size_t)size) : NULL;
+    if (sMeshBlob == NULL || fread(sMeshBlob, 1, (size_t)size, file) != (size_t)size
+     || memcmp(sMeshBlob, "VXM1", 4) != 0)
+        goto fail;
+    fclose(file);
+    file = NULL;
+    sMeshLayoutCount = U16(sMeshBlob + 4);
+    if (8 + (long)MESH_LAYOUT_BYTES * sMeshLayoutCount > size)
+        goto fail;
+    sMeshLayouts = calloc(sMeshLayoutCount ? sMeshLayoutCount : 1, sizeof(*sMeshLayouts));
+    if (sMeshLayouts == NULL)
+        goto fail;
+    for (unsigned i = 0; i < sMeshLayoutCount; ++i)
+    {
+        const uint8_t *h = sMeshBlob + 8 + MESH_LAYOUT_BYTES * i;
+        MeshLayout *m = &sMeshLayouts[i];
+        uint32_t cells, io = U32(h + 8), to = U32(h + 12), tris;
+
+        m->layoutId = (uint16_t)U16(h);
+        m->width = (uint16_t)U16(h + 2);
+        m->height = (uint16_t)U16(h + 4);
+        cells = (uint32_t)m->width * m->height;
+        if ((io & 3u) != 0 || (to & 3u) != 0 || io + 4u * (cells + 1u) > (uint32_t)size)
+            goto fail;
+        m->index = (const uint32_t *)(sMeshBlob + io);
+        tris = m->index[cells];
+        if (to + (uint64_t)MESH_TRI_BYTES * tris > (uint64_t)size)
+            goto fail;
+        m->tris = (const VoxelMeshTri *)(sMeshBlob + to);
+    }
+    PORT_LOG("[VIDEO] VOXEL meshes: %u map(s) drawn from their own mesh\n", sMeshLayoutCount);
+    return;
+fail:
+    PORT_LOG("[VIDEO] VOXEL meshes: %s unreadable, ignored\n", VOXEL_MESHES_PATH);
+    if (file != NULL)
+        fclose(file);
+    MeshesShutdown();
+}
+
+static const MeshLayout *MeshOf(const VoxelMapInstance *inst)
+{
+    if (inst == NULL)
+        return NULL;
+    for (unsigned i = 0; i < sMeshLayoutCount; ++i)
+        if (sMeshLayouts[i].layoutId == (unsigned)inst->layoutId
+         && sMeshLayouts[i].width == inst->width && sMeshLayouts[i].height == inst->height)
+            return &sMeshLayouts[i];
+    return NULL;
+}
+
+bool VoxelRelief_HasMesh(const VoxelMapInstance *inst)
+{
+    return MeshOf(inst) != NULL;
+}
+
+const VoxelMeshTri *VoxelRelief_MeshCell(const VoxelMapInstance *inst, int x, int y,
+                                         unsigned *count)
+{
+    const MeshLayout *m = MeshOf(inst);
+    int lx, ly;
+    uint32_t cell;
+
+    *count = 0;
+    if (m == NULL)
+        return NULL;
+    lx = x - inst->originX;
+    ly = y - inst->originY;
+    if (lx < 0 || ly < 0 || lx >= m->width || ly >= m->height)
+        return NULL;
+    cell = (uint32_t)ly * m->width + (uint32_t)lx;
+    *count = m->index[cell + 1] - m->index[cell];
+    return *count != 0 ? &m->tris[m->index[cell]] : NULL;
+}
+
 bool VoxelRelief_Init(void)
 {
     FILE *file;
     long size;
 
     VoxelRelief_Shutdown();
+    MeshesInit();
     file = VoxelFile_Open(VOXEL_RELIEF_PATH);
     if (file == NULL)
     {
@@ -446,6 +567,7 @@ fail:
 
 void VoxelRelief_Shutdown(void)
 {
+    MeshesShutdown();
     for (unsigned i = 0; sLayouts != NULL && i < sLayoutCount; ++i)
     {
         free(sLayouts[i].surface);

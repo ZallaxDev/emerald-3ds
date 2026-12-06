@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- OPTIONS regrouped into fewer, clearer tabs, with every option kept:
+  GENERAL (the original game's six options together, MENUS, SYSTEM), 3D
+  (CAMERA, PICTURE, EFFECTS: everything the voxel world needs), WORLD (FIELD,
+  HELPERS, CLOCK) and GAME (RULES, EXP, NUZLOCKE, RANDOMIZER). 3D WORLD is now
+  3D STEREO.
+- A ? before each of the port's options opens a window explaining it, in every
+  language; Y or SELECT opens the help of the marked row.
+- The Pokédex cheats ask before they act, since saving makes them permanent.
+- The CHEATS tab is hidden until found.
+- SHOW CLOCK is now SHOW CLOCK SPEED: the clock's rate beside the time, with
+  or without DAY / NIGHT.
+- WILD POKEMON → TIMED brings back the wild Pokémon of Ruby and Sapphire that
+  Emerald lacks, where those games had them: Surskit in the morning on routes
+  102, 114, 117 and 120, Zangoose by day on Route 114, Meditite and Medicham
+  on Mt. Pyre and in Victory Road, Dusclops in the Sky Pillar at night. The
+  timed rules now also run in caves. Who appears where and when:
+  docs/TIMED_ENCOUNTERS.md.
 - Event legendaries, in the game itself and after the League. By @luksgrin
   (pull request #316); the walkthrough and test list are in
   `docs/LEGENDARY_EVENTS_TESTING.md`.

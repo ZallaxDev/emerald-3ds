@@ -227,6 +227,12 @@ unsigned long CtrVoxel_ReleaseIdleVram(void);
 unsigned long CtrVoxel_ReleaseIdleVramFor(uint32_t bytes, bool inView);
 /* One atlas out of view, only if its going makes a block of bytes alone. */
 unsigned long CtrVoxel_ReleaseAtlasMaking(uint32_t bytes);
+/*
+ * For a 2D stage in 3D short of VRAM, with the world not drawn for two
+ * frames: the shadow map and every atlas, the current map's too; they come
+ * back on their own with the world. Returns the bytes released.
+ */
+unsigned long CtrVoxel_ReleaseForStage(void);
 
 /*
  * All the world's VRAM - arenas, chunks, building pages, atlases - given back

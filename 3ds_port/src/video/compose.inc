@@ -753,9 +753,23 @@ static bool Inside(int px, int py, unsigned w)
 
 /*
  * The rectangles lines [top, bottom) split into by the windows, each with the
- * layer mask it shows: WIN0 > WIN1 > outside. At most 5 x 5 of them.
+ * layer mask it shows: WIN0 > WIN1 > outside. At most WINDOW_RECTS of them
+ * (hud.inc): 5 x 5, and 6 x 5 with the contest's boxes' edge cut too.
  */
-#define WINDOW_RECTS 25
+/*
+ * The layers the contest hall shows right of its boxes' edge (x 144): not the
+ * boxes (BG0, their text, hearts and symbols; BG2, their frames), nor the
+ * curtain over them while it is up (BG1 on the boxes' tiles, char base 0:
+ * SetBgForCurtainDrop); BG1 as a move's animation keeps the whole width.
+ */
+static unsigned ContestColumnMask(void)
+{
+    unsigned mask = ~5u;
+
+    if ((Reg(0) & 0x200) && ((Reg(0xa) >> 2) & 3) == 0) mask &= ~2u;
+    return mask;
+}
+
 static unsigned WindowPartition(int top, int bottom, int rects[WINDOW_RECTS][4],
                                 unsigned masks[WINDOW_RECTS])
 {
@@ -763,7 +777,7 @@ static unsigned WindowPartition(int top, int bottom, int rects[WINDOW_RECTS][4],
     /* Window rectangles are GBA coordinates; the partition covers the whole
      * viewport so the margins keep the "outside" mask. */
     bool gba = sTransitionCompose;
-    int xs[6] = {gba ? 0 : VIEW_LEFT, gba ? 240 : VIEW_RIGHT};
+    int xs[8] = {gba ? 0 : VIEW_LEFT, gba ? 240 : VIEW_RIGHT};
     int ys[6] = {top, bottom};
     unsigned nx = 2, ny = 2;
     for (unsigned w = 0; w < 2; ++w)
@@ -794,6 +808,9 @@ static unsigned WindowPartition(int top, int bottom, int rects[WINDOW_RECTS][4],
             ys[ny++] = y0;
             ys[ny++] = y1;
         }
+    /* The contest hall's boxes' column, drawn on the bottom screen: cut off
+     * from the picture's layers (ContestColumnMask). */
+    if (sStageContest) xs[nx++] = CTR_CONTEST_BOXES_X;
     for (unsigned i = 0; i < nx; ++i) for (unsigned j = i + 1; j < nx; ++j)
         if (xs[j] < xs[i]) { int t=xs[j]; xs[j]=xs[i]; xs[i]=t; }
     for (unsigned i = 0; i < ny; ++i) for (unsigned j = i + 1; j < ny; ++j)
@@ -807,6 +824,7 @@ static unsigned WindowPartition(int top, int bottom, int rects[WINDOW_RECTS][4],
         for (int w = 1; w >= 0; --w)
             if ((display & (0x2000u << w)) && Inside(xs[x], ys[y], (unsigned)w))
                 mask = (Reg(0x48) >> (8*w)) & 63;
+        if (sStageContest && xs[x] >= CTR_CONTEST_BOXES_X) mask &= ContestColumnMask();
         rects[count][0] = xs[x];
         rects[count][1] = ys[y];
         rects[count][2] = xs[x+1];
@@ -1275,7 +1293,7 @@ static void ComposeLines(void)
      * the bag or party menu, which leave windows 0 and 1 off - outside it is
      * WINOUT's: composed as if there were no windows, the stat pattern
      * covered the whole screen. */
-    if (!(display & 0xE000)) { Layers(63); return; }
+    if (!(display & 0xE000) && !sStageContest) { Layers(63); return; }
     if (!LineWindows())
     {
         /* Windows line by line off the PokeNav: the first line's for all,

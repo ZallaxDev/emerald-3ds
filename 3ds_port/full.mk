@@ -138,6 +138,8 @@ ROMFS_SHADER_OUTS += romfs/voxel/signposts.bin
 ROMFS_SHADER_OUTS += romfs/voxel/buildings.bin
 ROMFS_SHADER_OUTS += romfs/voxel/windowlights.bin
 ROMFS_SHADER_OUTS += romfs/voxel/relief.bin
+# Maps modelled by hand in Blender (assets/voxel/meshes/README.md).
+ROMFS_SHADER_OUTS += romfs/voxel/meshes.bin
 # New art around the intro's leaves scene (scripts/gen_intro_margins.py).
 ROMFS_SHADER_OUTS += romfs/stage/leaves.bin
 # The bottom screen's battle menus: the port's own art (scripts/gen_battle_art.py).
@@ -188,8 +190,11 @@ build/root/src/cable_car.o: FULLCFLAGS += -DCTR_STAGE_COVERED
 # built wide, they were drawn off in a corner of the screen. Staged and shown
 # as large as the screen holds them, centred.
 build/root/src/rayquaza_scene.o: FULLCFLAGS += -DCTR_STAGE_ZOOMED
-# The contest hall and its results: one GBA picture each, magnified to fill the top screen.
-build/root/src/contest.o build/root/src/contest_util.o: FULLCFLAGS += -DCTR_STAGE_ZOOMED
+# The contest hall: its stage doubled on the top screen, its contestants' boxes
+# and curtain on the bottom one (ctr_contest_layout.h).
+build/root/src/contest.o: FULLCFLAGS += -DCTR_STAGE_CONTEST
+# The contest's results: one GBA picture, magnified to fill the top screen.
+build/root/src/contest_util.o: FULLCFLAGS += -DCTR_STAGE_ZOOMED
 $(CTR_GBA_STAGE_OBJS): FULLCFLAGS += -DCTR_GBA_STAGE -include $(abspath compat/ctr_gba_stage.h)
 $(CTR_GBA_STAGE_OBJS): compat/ctr_gba_stage.h $(ROOT)/include/gba/defines.h
 # GBA screens shown centred, margins only from layers that wrap on the GBA
@@ -590,6 +595,14 @@ romfs/voxel/relief.bin: build/voxel_relief_base.bin romfs/voxel/buildings.bin \
 	@mkdir -p $(@D)
 	"$(PYTHON)" scripts/gen_voxel_relief.py --base-input $< --output $@.tmp --terrace-jobs "$(VOXEL_TERRACE_JOBS)" && mv -f $@.tmp $@
 
+# Maps modelled by hand (Blender, exported to assets/voxel/meshes/*.obj):
+# cut along their metatiles and checked at the GBA's 45 degrees against
+# their 2D map - any pixel off fails the build (build/meshes/*_gba.png).
+romfs/voxel/meshes.bin: scripts/gen_voxel_meshes.py scripts/voxel_relief_fixes.py \
+		$(wildcard assets/voxel/meshes/LAYOUT_*.obj) $(VOXEL_MAP_INPUTS) $(VOXEL_GFX_OUTPUTS)
+	@mkdir -p $(@D)
+	"$(PYTHON)" scripts/gen_voxel_meshes.py --check build/meshes --output $@
+
 romfs/bottom/battle.bin: scripts/gen_battle_art.py
 	@mkdir -p $(@D)
 	"$(PYTHON)" scripts/gen_battle_art.py --output $@
@@ -621,7 +634,7 @@ verify-voxel-world: build/voxel_world_hash_test.exe
 build/voxel_world_hash_test.exe: tests/voxel_world_hash_test.c src/voxel/voxel_world.c src/voxel/voxel_world.h $(HOST_MAP_HEADERS)
 	@mkdir -p $(@D)
 	$(HOSTCC) -std=gnu99 -O2 -DPORTABLE -DMODERN=1 -D__INTELLISENSE__ \
-		-iquote compat -iquote ../include -Isrc/voxel tests/voxel_world_hash_test.c -o $@
+		-iquote compat -iquote ../include -Iinclude -Isrc/voxel tests/voxel_world_hash_test.c -o $@
 
 # A script's shake of the 2D field on the voxel camera (VoxelCamera_Pan):
 # the same pixels on the picture.

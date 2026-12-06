@@ -14190,6 +14190,43 @@ void CtrVoxel_DropShadowMap(void)
 }
 
 /*
+ * A 2D stage in 3D (the contest hall) without the room for its layers beside
+ * its depth planes: the world is not drawn while it lasts, so its shadow map
+ * and every atlas - the current map's too - give their VRAM back. Both come
+ * back on their own once the world is drawn again: the map claimed anew
+ * (VoxelShadowManage), the atlas composed over frames and its chunks warmed
+ * up again (sResumeWarmup), a short hitch after the stage. The arenas stay:
+ * a park would be the world built again whole. The caller's to say nothing
+ * queued reads them (the world not drawn for two frames). The bytes freed.
+ */
+unsigned long CtrVoxel_ReleaseForStage(void)
+{
+    unsigned long before = vramSpaceFree(), freed;
+    bool atlas = false;
+
+    if (!sReady || sParked)
+        return 0;
+    ShadowMapFree();
+    AtlasJobCancel();
+    for (unsigned i = 0; i < VOXEL_ATLAS_SLOTS; ++i)
+        if (sAtlases[i].tex.data != NULL)
+        {
+            AtlasDrop(&sAtlases[i]);
+            atlas = true;
+        }
+    if (atlas)
+    {
+        sAtlasCapped = false;
+        sResumeWarmup = true;
+    }
+    freed = vramSpaceFree() > before ? vramSpaceFree() - before : 0;
+    if (freed != 0)
+        CtrLog_Write(CTR_LOG_VIDEO, "VOXEL: shadow map and atlases given to a 2D stage in 3D: %lu KiB (VRAM free=%lu)",
+                     freed >> 10, (unsigned long)vramSpaceFree());
+    return freed;
+}
+
+/*
  * The sun's world. The mountains' south faces are drawn leant
  * (VoxelRelief_Lean), further than the sun's rays lean: as drawn they are
  * slopes in full sun with no shadow at their feet. The world is lit with its

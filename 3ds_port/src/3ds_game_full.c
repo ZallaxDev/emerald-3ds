@@ -335,6 +335,13 @@ void CtrStageCovered_SetVBlankCallback(IntrCallback callback)
     SetVBlankCallback(callback);
 }
 
+/* The contest hall (ctr_gba_stage.h, ctr_contest_layout.h). */
+void CtrStageContest_SetVBlankCallback(IntrCallback callback)
+{
+    RememberCallback(&sStage, callback, 4);
+    SetVBlankCallback(callback);
+}
+
 static void SetCentredCallback(IntrCallback callback, unsigned screen)
 {
     RememberCallback(&sCentred, callback, screen);
@@ -529,6 +536,7 @@ static void UpdateStage(void)
     CtrVideo_SetStageFaded(!caughtMonPage && sStage.on && sStage.screen == 1);
     CtrVideo_SetStageZoomed(!caughtMonPage && sStage.on && sStage.screen == 2);
     CtrVideo_SetStageCovered(!caughtMonPage && sStage.on && sStage.screen == 3);
+    CtrVideo_SetStageContest(!caughtMonPage && sStage.on && sStage.screen == 4);
     CtrVideo_SetCentred(caughtMonPage ? CTR_CENTRED_POKEDEX_CAUGHT
                                     : sCentred.on ? sCentred.screen : CTR_CENTRED_NONE);
     CtrVideo_SetBattle(!caughtMonPage && sBattle.on);

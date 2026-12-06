@@ -1176,20 +1176,21 @@ index b3591544ece190d95802de35a7c1afa12f75836a..ca406137d687e256ac44256a0427694b
  }
  
 diff --git a/src/battle_anim_mons.c b/src/battle_anim_mons.c
-index dff3a71fa1ce879bd624a7f003e944d56857635e..0878c4f415f528bddfcabba29a1d03c872ab07b1 100644
+index dff3a71fa1ce879bd624a7f003e944d56857635e..4bafb3da2f7b4e68436b64ab135a960eab1db215 100644
 --- a/src/battle_anim_mons.c
 +++ b/src/battle_anim_mons.c
-@@ -15,6 +15,9 @@
+@@ -15,6 +15,10 @@
  #include "trig.h"
  #include "util.h"
  #include "constants/battle_anim.h"
 +#ifdef PLATFORM_3DS
 +#include "ctr_battle_layout.h"
++#include "ctr_contest_layout.h"
 +#endif
  
  #define IS_DOUBLE_BATTLE() ((gBattleTypeFlags & BATTLE_TYPE_DOUBLE))
  
-@@ -109,6 +112,24 @@ static const struct SpriteSheet sSpriteSheets_MoveEffectMons[] =
+@@ -109,6 +113,33 @@ static const struct SpriteSheet sSpriteSheets_MoveEffectMons[] =
      { gMiscBlank_Gfx, MON_PIC_SIZE, TAG_MOVE_EFFECT_MON_2, },
  };
  
@@ -1205,16 +1206,31 @@ index dff3a71fa1ce879bd624a7f003e944d56857635e..0878c4f415f528bddfcabba29a1d03c8
 +    return side == B_SIDE_PLAYER ? CTR_BATTLE_PLAYER_DROP : -CTR_BATTLE_ENEMY_RISE;
 +}
 +
++// In a contest only the Pokemon appealing moves (ctr_contest_layout.h): it is
++// the attacker, at the opponent's right position.
 +int CtrBattleSideShift(u8 battler)
 +{
++    if (IsContest())
++        return GetBattlerPosition(battler) == B_POSITION_OPPONENT_RIGHT ? -CTR_CONTEST_MON_RISE : 0;
 +    return CtrBattleSideShiftOf(GetBattlerSide(battler));
++}
++
++static int CtrContestShiftX(u8 battler)
++{
++    return IsContest() && GetBattlerPosition(battler) == B_POSITION_OPPONENT_RIGHT ? CTR_CONTEST_MON_DX : 0;
 +}
 +#endif
 +
  u8 GetBattlerSpriteCoord(u8 battler, u8 coordType)
  {
      u8 retVal;
-@@ -129,6 +150,9 @@ u8 GetBattlerSpriteCoord(u8 battler, u8 coordType)
+@@ -126,9 +157,15 @@ u8 GetBattlerSpriteCoord(u8 battler, u8 coordType)
+     case BATTLER_COORD_X:
+     case BATTLER_COORD_X_2:
+         retVal = sBattlerCoords[IS_DOUBLE_BATTLE()][GetBattlerPosition(battler)].x;
++#ifdef PLATFORM_3DS
++        retVal += CtrContestShiftX(battler);
++#endif
          break;
      case BATTLER_COORD_Y:
          retVal = sBattlerCoords[IS_DOUBLE_BATTLE()][GetBattlerPosition(battler)].y;
@@ -1224,7 +1240,7 @@ index dff3a71fa1ce879bd624a7f003e944d56857635e..0878c4f415f528bddfcabba29a1d03c8
          break;
      case BATTLER_COORD_Y_PIC_OFFSET:
      case BATTLER_COORD_Y_PIC_OFFSET_DEFAULT:
-@@ -281,12 +305,29 @@ u8 GetBattlerSpriteFinal_Y(u8 battler, u16 species, bool8 a3)
+@@ -281,12 +318,29 @@ u8 GetBattlerSpriteFinal_Y(u8 battler, u16 species, bool8 a3)
          offset -= GetBattlerElevation(battler, species);
      }
      y = offset + sBattlerCoords[IS_DOUBLE_BATTLE()][GetBattlerPosition(battler)].y;
@@ -1254,7 +1270,7 @@ index dff3a71fa1ce879bd624a7f003e944d56857635e..0878c4f415f528bddfcabba29a1d03c8
      }
      return y;
  }
-@@ -422,7 +463,11 @@ void StoreSpriteCallbackInData6(struct Sprite *sprite, void (*callback)(struct S
+@@ -422,7 +476,11 @@ void StoreSpriteCallbackInData6(struct Sprite *sprite, void (*callback)(struct S
  
  void SetCallbackToStoredInData6(struct Sprite *sprite)
  {
@@ -3766,7 +3782,7 @@ index 0f46fd4ca8581cb83ce8b13e54517f2b56da95ec..125d403bb34f92e8a650e544e5bcd68b
  
  static void UpdatePerDay(struct Time *localTime);
 diff --git a/src/contest.c b/src/contest.c
-index b73e23122edc4aeb75003c26a8f1d6737b58280c..9f2556b5f67ef522793c5417bada66f6943a6fb7 100644
+index b73e23122edc4aeb75003c26a8f1d6737b58280c..c6cf2b40a83cb0b42a46241280f3e1192eccf2e7 100644
 --- a/src/contest.c
 +++ b/src/contest.c
 @@ -42,6 +42,9 @@
@@ -3779,19 +3795,57 @@ index b73e23122edc4aeb75003c26a8f1d6737b58280c..9f2556b5f67ef522793c5417bada66f6
  
  // This file's functions.
  static void LoadContestPalettes(void);
-@@ -59,6 +62,11 @@ static void Task_DisplayAppealNumberText(u8 taskId);
+@@ -59,6 +62,17 @@ static void Task_DisplayAppealNumberText(u8 taskId);
  static void Task_TryShowMoveSelectScreen(u8 taskId);
  static void Task_ShowMoveSelectScreen(u8 taskId);
  static void Task_HandleMoveSelectInput(u8 taskId);
 +#ifdef PLATFORM_3DS
++#include "ctr_contest_layout.h"
 +static void CtrContest_Take(u16 *keys, bool8 *confirm, u8 numMoves);
 +static void CtrContest_Done(void);
 +bool8 CtrMenu_TakeAck(void);
++static void CtrContest_WidenAudience(void);
++static void CtrContest_BuildOamBuffer(void);
++static void CtrContest_BoxesDrawn(void);
++static void CtrContest_BlinkSprites(u8 contestant, u8 spriteId1, u8 spriteId2);
++static void CtrContest_Performer(u8 contestant);
 +#endif
  static void DrawMoveSelectArrow(s8);
  static void EraseMoveSelectArrow(s8);
  static void Task_SelectedMove(u8 taskId);
-@@ -1490,6 +1498,10 @@ static void Task_DisplayAppealNumberText(u8 taskId)
+@@ -1033,6 +1047,9 @@ void LoadContestBgAfterMoveAnim(void)
+     LZDecompressVram(gContestInterfaceGfx, (void *)VRAM);
+     LZDecompressVram(gContestAudienceGfx, (void *)(BG_SCREEN_ADDR(4)));
+     CopyToBgTilemapBuffer(3, gContestAudienceTilemap, 0, 0);
++#ifdef PLATFORM_3DS
++    CtrContest_WidenAudience();
++#endif
+     CopyBgTilemapBufferToVram(3);
+     LoadCompressedPalette(gContestInterfaceAudiencePalette, BG_PLTT_OFFSET, BG_PLTT_SIZE);
+     LoadContestPalettes();
+@@ -1320,6 +1337,9 @@ static bool8 SetupContestGraphics(u8 *stateVar)
+         break;
+     case 3:
+         CopyToBgTilemapBuffer(3, gContestAudienceTilemap, 0, 0);
++#ifdef PLATFORM_3DS
++        CtrContest_WidenAudience();
++#endif
+         CopyBgTilemapBufferToVram(3);
+         break;
+     case 4:
+@@ -1436,7 +1456,11 @@ static void CB2_ContestMain(void)
+ 
+     AnimateSprites();
+     RunTasks();
++#ifdef PLATFORM_3DS
++    CtrContest_BuildOamBuffer();
++#else
+     BuildOamBuffer();
++#endif
+     UpdatePaletteFade();
+ 
+     for (i = 0; i < 4; i++)
+@@ -1490,6 +1514,10 @@ static void Task_DisplayAppealNumberText(u8 taskId)
          if (!Contest_RunTextPrinters())
          {
              gTasks[taskId].data[0] = 0;
@@ -3802,7 +3856,7 @@ index b73e23122edc4aeb75003c26a8f1d6737b58280c..9f2556b5f67ef522793c5417bada66f6
              gTasks[taskId].func = Task_TryShowMoveSelectScreen;
          }
      }
-@@ -1498,7 +1510,11 @@ static void Task_DisplayAppealNumberText(u8 taskId)
+@@ -1498,7 +1526,11 @@ static void Task_DisplayAppealNumberText(u8 taskId)
  static void Task_TryShowMoveSelectScreen(u8 taskId)
  {
      // Wait for button press to show move select screen
@@ -3814,7 +3868,18 @@ index b73e23122edc4aeb75003c26a8f1d6737b58280c..9f2556b5f67ef522793c5417bada66f6
      {
          PlaySE(SE_SELECT);
          if (!Contest_IsMonsTurnDisabled(gContestPlayerMonIndex))
-@@ -1550,6 +1566,9 @@ static void Task_ShowMoveSelectScreen(u8 taskId)
+@@ -1519,8 +1551,10 @@ static void Task_ShowMoveSelectScreen(u8 taskId)
+     u8 i;
+     u8 moveName[32];
+ 
++#ifndef PLATFORM_3DS
+     gBattle_BG0_Y = DISPLAY_HEIGHT;
+     gBattle_BG2_Y = DISPLAY_HEIGHT;
++#endif
+ 
+     for (i = 0; i < MAX_MON_MOVES; i++)
+     {
+@@ -1550,6 +1584,9 @@ static void Task_ShowMoveSelectScreen(u8 taskId)
  
      DrawMoveSelectArrow(eContest.playerMoveChoice);
      PrintContestMoveDescription(gContestMons[gContestPlayerMonIndex].moves[eContest.playerMoveChoice]);
@@ -3824,7 +3889,7 @@ index b73e23122edc4aeb75003c26a8f1d6737b58280c..9f2556b5f67ef522793c5417bada66f6
      gTasks[taskId].func = Task_HandleMoveSelectInput;
  }
  
-@@ -1557,6 +1576,8 @@ static void Task_HandleMoveSelectInput(u8 taskId)
+@@ -1557,6 +1594,8 @@ static void Task_HandleMoveSelectInput(u8 taskId)
  {
      u8 numMoves = 0;
      s32 i;
@@ -3833,7 +3898,7 @@ index b73e23122edc4aeb75003c26a8f1d6737b58280c..9f2556b5f67ef522793c5417bada66f6
  
      for (i = 0; i < MAX_MON_MOVES; i++)
      {
-@@ -1564,17 +1585,26 @@ static void Task_HandleMoveSelectInput(u8 taskId)
+@@ -1564,17 +1603,26 @@ static void Task_HandleMoveSelectInput(u8 taskId)
              numMoves++;
      }
  
@@ -3862,7 +3927,66 @@ index b73e23122edc4aeb75003c26a8f1d6737b58280c..9f2556b5f67ef522793c5417bada66f6
              PlaySE(SE_SELECT);
              SetBottomSliderHeartsInvisibility(FALSE);
              ConvertIntToDecimalStringN(gStringVar1, eContest.appealNumber + 1, STR_CONV_MODE_LEFT_ALIGN, 1);
-@@ -4025,6 +4055,9 @@ static void Task_FlashJudgeAttentionEye(u8 taskId)
+@@ -1786,7 +1834,12 @@ static void Task_DoAppeals(u8 taskId)
+             gContestMons[eContest.currentContestant].otId,
+             gContestMons[eContest.currentContestant].personality,
+             eContest.currentContestant);
++#ifdef PLATFORM_3DS
++        gSprites[spriteId].x2 = CTR_CONTEST_MON_SLIDE_IN;
++        CtrContest_Performer(eContest.currentContestant);
++#else
+         gSprites[spriteId].x2 = 120;
++#endif
+         gSprites[spriteId].callback = SpriteCB_MonSlideIn;
+         gTasks[taskId].tMonSpriteId = spriteId;
+         gBattlerSpriteIds[gBattlerAttacker] = spriteId;
+@@ -2394,6 +2447,9 @@ static void Task_DoAppeals(u8 taskId)
+     case APPEALSTATE_SLIDE_MON_OUT:
+         spriteId = gTasks[taskId].tMonSpriteId;
+         gSprites[spriteId].callback = SpriteCB_MonSlideOut;
++#ifdef PLATFORM_3DS
++        CtrContest_Performer(CONTESTANT_NONE);
++#endif
+         gTasks[taskId].tState = APPEALSTATE_FREE_MON_SPRITE;
+         return;
+     case APPEALSTATE_FREE_MON_SPRITE:
+@@ -3100,7 +3156,11 @@ static u8 CreateJudgeSprite(void)
+ 
+     LoadCompressedSpriteSheet(&sSpriteSheet_Judge);
+     LoadCompressedPalette(gContest2Pal, OBJ_PLTT_ID(1), PLTT_SIZE_4BPP);
++#ifdef PLATFORM_3DS
++    spriteId = CreateSprite(&sSpriteTemplate_Judge, 112 + CTR_CONTEST_JUDGE_DX, 36, 30);
++#else
+     spriteId = CreateSprite(&sSpriteTemplate_Judge, 112, 36, 30);
++#endif
+     gSprites[spriteId].oam.paletteNum = 1;
+     gSprites[spriteId].callback = SpriteCallbackDummy;
+     return spriteId;
+@@ -3112,7 +3172,11 @@ static u8 CreateJudgeSpeechBubbleSprite(void)
+ 
+     LoadCompressedSpriteSheet(&sSpriteSheet_JudgeSymbols);
+     LoadCompressedSpritePalette(&sSpritePalette_JudgeSymbols);
++#ifdef PLATFORM_3DS
++    spriteId = CreateSprite(&sSpriteTemplate_JudgeSpeechBubble, 96 + CTR_CONTEST_JUDGE_DX, 10, 29);
++#else
+     spriteId = CreateSprite(&sSpriteTemplate_JudgeSpeechBubble, 96, 10, 29);
++#endif
+     gSprites[spriteId].invisible = TRUE;
+     gSprites[spriteId].data[0] = gSprites[spriteId].oam.tileNum;
+     return spriteId;
+@@ -3131,7 +3195,11 @@ static u8 CreateContestantSprite(u16 species, u32 otId, u32 personality, u32 ind
+     LoadCompressedPalette(GetMonSpritePalFromSpeciesAndPersonality(species, otId, personality), OBJ_PLTT_ID(2), PLTT_SIZE_4BPP);
+     SetMultiuseSpriteTemplateToPokemon(species, B_POSITION_PLAYER_LEFT);
+ 
++#ifdef PLATFORM_3DS
++    spriteId = CreateSprite(&gMultiuseSpriteTemplate, 0x70 + CTR_CONTEST_MON_DX, GetBattlerSpriteFinal_Y(2, species, FALSE), 30);
++#else
+     spriteId = CreateSprite(&gMultiuseSpriteTemplate, 0x70, GetBattlerSpriteFinal_Y(2, species, FALSE), 30);
++#endif
+     gSprites[spriteId].oam.paletteNum = 2;
+     gSprites[spriteId].oam.priority = 2;
+     gSprites[spriteId].subpriority = GetBattlerSpriteSubpriority(2);
+@@ -4025,6 +4093,9 @@ static void Task_FlashJudgeAttentionEye(u8 taskId)
               || gTasks[taskId].data[offset + 0] == 0)
                  gTasks[taskId].data[offset + 1] ^= 1;
  
@@ -3872,7 +3996,37 @@ index b73e23122edc4aeb75003c26a8f1d6737b58280c..9f2556b5f67ef522793c5417bada66f6
              BlendPalette(BG_PLTT_ID(5 + eContest.prevTurnOrder[i]) + 6, 2, gTasks[taskId].data[offset + 0], RGB(31, 31, 18));
          }
      }
-@@ -4728,15 +4761,27 @@ static void DoJudgeSpeechBubble(u8 symbolId)
+@@ -4156,6 +4227,9 @@ static u8 CreateContestantBoxBlinkSprites(u8 contestant)
+ 
+     gSprites[spriteId1].data[0] = spriteId2;
+     gSprites[spriteId2].data[0] = spriteId1;
++#ifdef PLATFORM_3DS
++    CtrContest_BlinkSprites(contestant, spriteId1, spriteId2);
++#endif
+ 
+     gSprites[spriteId1].data[1] = contestant;
+     gSprites[spriteId2].data[1] = contestant;
+@@ -4167,6 +4241,9 @@ static void DestroyContestantBoxBlinkSprites(u8 spriteId)
+ {
+     u8 spriteId2 = gSprites[spriteId].data[0];
+ 
++#ifdef PLATFORM_3DS
++    CtrContest_BlinkSprites(gSprites[spriteId].data[1], SPRITE_NONE, SPRITE_NONE);
++#endif
+     FreeSpriteOamMatrix(&gSprites[spriteId2]);
+     DestroySprite(&gSprites[spriteId2]);
+     DestroySpriteAndFreeResources(&gSprites[spriteId]);
+@@ -4420,6 +4497,9 @@ static void DrawContestantWindows(void)
+         LoadPalette(eContestTempSave.cachedWindowPalettes[windowId], BG_PLTT_ID(5 + gContestantTurnOrder[i]), sizeof(eContestTempSave.cachedWindowPalettes[0]));
+     }
+     DrawContestantWindowText();
++#ifdef PLATFORM_3DS
++    CtrContest_BoxesDrawn();
++#endif
+ }
+ 
+ static void CalculateAppealMoveImpact(u8 contestant)
+@@ -4728,15 +4808,27 @@ static void DoJudgeSpeechBubble(u8 symbolId)
  static void UpdateApplauseMeter(void)
  {
      s32 i;
@@ -3900,7 +4054,7 @@ index b73e23122edc4aeb75003c26a8f1d6737b58280c..9f2556b5f67ef522793c5417bada66f6
          CpuCopy32(src, (void *)(OBJ_VRAM0 + (gSprites[eContest.applauseMeterSpriteId].oam.tileNum + 17 + i) * 32), 32);
          CpuCopy32(src + 32, (void *)(OBJ_VRAM0 + (gSprites[eContest.applauseMeterSpriteId].oam.tileNum + 25 + i) * 32), 32);
  
-@@ -5033,7 +5078,12 @@ static const u8 *GetTurnOrderNumberGfx(u8 contestant)
+@@ -5033,7 +5125,12 @@ static const u8 *GetTurnOrderNumberGfx(u8 contestant)
      if (eContestantStatus[contestant].turnOrderMod != 1)
          return gContestNextTurnRandomGfx;
      else
@@ -3913,7 +4067,7 @@ index b73e23122edc4aeb75003c26a8f1d6737b58280c..9f2556b5f67ef522793c5417bada66f6
  }
  
  static void DrawUnnervedSymbols(void)
-@@ -6123,3 +6173,6 @@ void StripPlayerAndMonNamesForLinkContest(struct ContestPokemon *mon, s32 langua
+@@ -6123,3 +6220,6 @@ void StripPlayerAndMonNamesForLinkContest(struct ContestPokemon *mon, s32 langua
      }
  }
  
@@ -11000,7 +11154,7 @@ index 2a47ec51aca73cf1143c22d9f385f246b2ee72df..c428e8e593ef2becba3e5687c2c0286c
  
  void SetTrainerHillVBlankCounter(u32 *counter)
 diff --git a/src/main_menu.c b/src/main_menu.c
-index 9565df886d58baef5cdd1ae5a6addf4a56cf52f7..7ed08fb320a0db8de74515a5ea07669d7da83c33 100644
+index 9565df886d58baef5cdd1ae5a6addf4a56cf52f7..00b87645234e2a82ce811838c4c30645e7e32324 100644
 --- a/src/main_menu.c
 +++ b/src/main_menu.c
 @@ -12,6 +12,7 @@
@@ -11527,7 +11681,7 @@ index 9565df886d58baef5cdd1ae5a6addf4a56cf52f7..7ed08fb320a0db8de74515a5ea07669d
              {
                  PlaySE(SE_SELECT);
                  BeginNormalPaletteFade(PALETTES_ALL, 0, 0, 16, RGB_BLACK);
-@@ -1158,6 +1494,30 @@ static void Task_DisplayMainMenuInvalidActionError(u8 taskId)
+@@ -1158,6 +1494,27 @@ static void Task_DisplayMainMenuInvalidActionError(u8 taskId)
      }
  }
  
@@ -11539,12 +11693,9 @@ index 9565df886d58baef5cdd1ae5a6addf4a56cf52f7..7ed08fb320a0db8de74515a5ea07669d
 +// (gMain.savedCallback = CB2_ReinitMainMenu, OPTION highlighted again).
 +static void CB2_CtrOptionMenu(void)
 +{
-+    if (CtrBottom_MenuOptionsOpen())
-+    {
-+        if (JOY_NEW(B_BUTTON))
-+            CtrBottom_MenuOptions(FALSE);
-+    }
-+    else if (!gPaletteFade.active)
++    // B closes the page on the bottom screen's side (3ds_bottom_focus.inc),
++    // which first closes a window over it.
++    if (!CtrBottom_MenuOptionsOpen() && !gPaletteFade.active)
 +    {
 +        if (gPaletteFade.y == 0)
 +            BeginNormalPaletteFade(PALETTES_ALL, 0, 0, 0x10, RGB_BLACK);
@@ -11558,7 +11709,7 @@ index 9565df886d58baef5cdd1ae5a6addf4a56cf52f7..7ed08fb320a0db8de74515a5ea07669d
  #undef tMenuType
  #undef tCurrItem
  #undef tItemCount
-@@ -1278,18 +1638,23 @@ static void Task_NewGameBirchSpeech_Init(u8 taskId)
+@@ -1278,18 +1635,23 @@ static void Task_NewGameBirchSpeech_Init(u8 taskId)
      LZ77UnCompVram(sBirchSpeechShadowGfx, (void *)VRAM);
      LZ77UnCompVram(sBirchSpeechBgMap, (void *)(BG_SCREEN_ADDR(7)));
      LoadPalette(sBirchSpeechBgPals, BG_PLTT_ID(0), 2 * PLTT_SIZE_4BPP);
@@ -11586,7 +11737,7 @@ index 9565df886d58baef5cdd1ae5a6addf4a56cf52f7..7ed08fb320a0db8de74515a5ea07669d
      PlayBGM(MUS_ROUTE122);
      ShowBg(0);
      ShowBg(1);
-@@ -1299,35 +1664,54 @@ static void Task_NewGameBirchSpeech_WaitToShowBirch(u8 taskId)
+@@ -1299,35 +1661,54 @@ static void Task_NewGameBirchSpeech_WaitToShowBirch(u8 taskId)
  {
      u8 spriteId;
  
@@ -11649,7 +11800,7 @@ index 9565df886d58baef5cdd1ae5a6addf4a56cf52f7..7ed08fb320a0db8de74515a5ea07669d
              InitWindows(sNewGameBirchSpeechTextWindows);
              LoadMainMenuWindowFrameTiles(0, 0xF3);
              LoadMessageBoxGfx(0, BIRCH_DLG_BASE_TILE_NUM, BG_PLTT_ID(15));
-@@ -1346,6 +1730,7 @@ static void Task_NewGameBirchSpeech_ThisIsAPokemon(u8 taskId)
+@@ -1346,6 +1727,7 @@ static void Task_NewGameBirchSpeech_ThisIsAPokemon(u8 taskId)
  {
      if (!gPaletteFade.active && !RunTextPrintersAndIsPrinter0Active())
      {
@@ -11657,7 +11808,7 @@ index 9565df886d58baef5cdd1ae5a6addf4a56cf52f7..7ed08fb320a0db8de74515a5ea07669d
          gTasks[taskId].func = Task_NewGameBirchSpeech_MainSpeech;
          StringExpandPlaceholders(gStringVar4, gText_ThisIsAPokemon);
          AddTextPrinterWithCallbackForMessage(TRUE, NewGameBirchSpeech_WaitForThisIsPokemonText);
-@@ -1367,7 +1752,9 @@ static void Task_NewGameBirchSpeech_MainSpeech(u8 taskId)
+@@ -1367,7 +1749,9 @@ static void Task_NewGameBirchSpeech_MainSpeech(u8 taskId)
  
  static void Task_NewGameBirchSpeechSub_InitPokeBall(u8 taskId)
  {
@@ -11668,7 +11819,7 @@ index 9565df886d58baef5cdd1ae5a6addf4a56cf52f7..7ed08fb320a0db8de74515a5ea07669d
  
      gSprites[spriteId].x = 100;
      gSprites[spriteId].y = 75;
-@@ -1376,13 +1763,13 @@ static void Task_NewGameBirchSpeechSub_InitPokeBall(u8 taskId)
+@@ -1376,13 +1760,13 @@ static void Task_NewGameBirchSpeechSub_InitPokeBall(u8 taskId)
  
      CreatePokeballSpriteToReleaseMon(spriteId, gSprites[spriteId].oam.paletteNum, 112, 58, 0, 0, 32, PALETTES_BG, SPECIES_LOTAD);
      gTasks[taskId].func = Task_NewGameBirchSpeechSub_WaitForLotad;
@@ -11684,7 +11835,7 @@ index 9565df886d58baef5cdd1ae5a6addf4a56cf52f7..7ed08fb320a0db8de74515a5ea07669d
  
      switch (tState)
      {
-@@ -1392,17 +1779,17 @@ static void Task_NewGameBirchSpeechSub_WaitForLotad(u8 taskId)
+@@ -1392,17 +1776,17 @@ static void Task_NewGameBirchSpeechSub_WaitForLotad(u8 taskId)
              sprite->oam.affineMode = ST_OAM_AFFINE_OFF;
              break;
          case 1:
@@ -11707,7 +11858,7 @@ index 9565df886d58baef5cdd1ae5a6addf4a56cf52f7..7ed08fb320a0db8de74515a5ea07669d
  }
  
  #undef tState
-@@ -1422,49 +1809,49 @@ static void Task_NewGameBirchSpeech_StartBirchLotadPlatformFade(u8 taskId)
+@@ -1422,49 +1806,49 @@ static void Task_NewGameBirchSpeech_StartBirchLotadPlatformFade(u8 taskId)
  {
      if (!RunTextPrintersAndIsPrinter0Active())
      {
@@ -11772,7 +11923,7 @@ index 9565df886d58baef5cdd1ae5a6addf4a56cf52f7..7ed08fb320a0db8de74515a5ea07669d
              NewGameBirchSpeech_StartFadeInTarget1OutTarget2(taskId, 2);
              NewGameBirchSpeech_StartFadePlatformOut(taskId, 1);
              gTasks[taskId].func = Task_NewGameBirchSpeech_WaitForPlayerFadeIn;
-@@ -1474,9 +1861,9 @@ static void Task_NewGameBirchSpeech_StartPlayerFadeIn(u8 taskId)
+@@ -1474,9 +1858,9 @@ static void Task_NewGameBirchSpeech_StartPlayerFadeIn(u8 taskId)
  
  static void Task_NewGameBirchSpeech_WaitForPlayerFadeIn(u8 taskId)
  {
@@ -11784,7 +11935,7 @@ index 9565df886d58baef5cdd1ae5a6addf4a56cf52f7..7ed08fb320a0db8de74515a5ea07669d
          gTasks[taskId].func = Task_NewGameBirchSpeech_BoyOrGirl;
      }
  }
-@@ -1503,6 +1890,13 @@ static void Task_NewGameBirchSpeech_ChooseGender(u8 taskId)
+@@ -1503,6 +1887,13 @@ static void Task_NewGameBirchSpeech_ChooseGender(u8 taskId)
      int gender = NewGameBirchSpeech_ProcessGenderMenuInput();
      int gender2;
  
@@ -11798,7 +11949,7 @@ index 9565df886d58baef5cdd1ae5a6addf4a56cf52f7..7ed08fb320a0db8de74515a5ea07669d
      switch (gender)
      {
          case MALE:
-@@ -1519,33 +1913,39 @@ static void Task_NewGameBirchSpeech_ChooseGender(u8 taskId)
+@@ -1519,33 +1910,39 @@ static void Task_NewGameBirchSpeech_ChooseGender(u8 taskId)
              break;
      }
      gender2 = Menu_GetCursorPos();
@@ -11847,7 +11998,7 @@ index 9565df886d58baef5cdd1ae5a6addf4a56cf52f7..7ed08fb320a0db8de74515a5ea07669d
          gSprites[spriteId].oam.objMode = ST_OAM_OBJ_BLEND;
          NewGameBirchSpeech_StartFadeInTarget1OutTarget2(taskId, 0);
          gTasks[taskId].func = Task_NewGameBirchSpeech_SlideInNewGenderSprite;
-@@ -1554,8 +1954,11 @@ static void Task_NewGameBirchSpeech_SlideOutOldGenderSprite(u8 taskId)
+@@ -1554,8 +1951,11 @@ static void Task_NewGameBirchSpeech_SlideOutOldGenderSprite(u8 taskId)
  
  static void Task_NewGameBirchSpeech_SlideInNewGenderSprite(u8 taskId)
  {
@@ -11860,7 +12011,7 @@ index 9565df886d58baef5cdd1ae5a6addf4a56cf52f7..7ed08fb320a0db8de74515a5ea07669d
      if (gSprites[spriteId].x > 180)
      {
          gSprites[spriteId].x -= 4;
-@@ -1563,7 +1966,7 @@ static void Task_NewGameBirchSpeech_SlideInNewGenderSprite(u8 taskId)
+@@ -1563,7 +1963,7 @@ static void Task_NewGameBirchSpeech_SlideInNewGenderSprite(u8 taskId)
      else
      {
          gSprites[spriteId].x = 180;
@@ -11869,7 +12020,7 @@ index 9565df886d58baef5cdd1ae5a6addf4a56cf52f7..7ed08fb320a0db8de74515a5ea07669d
          {
              gSprites[spriteId].oam.objMode = ST_OAM_OBJ_NORMAL;
              gTasks[taskId].func = Task_NewGameBirchSpeech_ChooseGender;
-@@ -1587,8 +1990,16 @@ static void Task_NewGameBirchSpeech_WaitForWhatsYourNameToPrint(u8 taskId)
+@@ -1587,8 +1987,16 @@ static void Task_NewGameBirchSpeech_WaitForWhatsYourNameToPrint(u8 taskId)
  
  static void Task_NewGameBirchSpeech_WaitPressBeforeNameChoice(u8 taskId)
  {
@@ -11886,7 +12037,7 @@ index 9565df886d58baef5cdd1ae5a6addf4a56cf52f7..7ed08fb320a0db8de74515a5ea07669d
          BeginNormalPaletteFade(PALETTES_ALL, 0, 0, 16, RGB_BLACK);
          gTasks[taskId].func = Task_NewGameBirchSpeech_StartNamingScreen;
      }
-@@ -1599,7 +2010,7 @@ static void Task_NewGameBirchSpeech_StartNamingScreen(u8 taskId)
+@@ -1599,7 +2007,7 @@ static void Task_NewGameBirchSpeech_StartNamingScreen(u8 taskId)
      if (!gPaletteFade.active)
      {
          FreeAllWindowBuffers();
@@ -11895,7 +12046,7 @@ index 9565df886d58baef5cdd1ae5a6addf4a56cf52f7..7ed08fb320a0db8de74515a5ea07669d
          NewGameBirchSpeech_SetDefaultPlayerName(Random() % NUM_PRESET_NAMES);
          DestroyTask(taskId);
          DoNamingScreen(NAMING_SCREEN_PLAYER, gSaveBlock2Ptr->playerName, gSaveBlock2Ptr->playerGender, 0, 0, CB2_NewGameBirchSpeech_ReturnFromNamingScreen);
-@@ -1629,7 +2040,7 @@ static void Task_NewGameBirchSpeech_ProcessNameYesNoMenu(u8 taskId)
+@@ -1629,7 +2037,7 @@ static void Task_NewGameBirchSpeech_ProcessNameYesNoMenu(u8 taskId)
      {
          case 0:
              PlaySE(SE_SELECT);
@@ -11904,7 +12055,7 @@ index 9565df886d58baef5cdd1ae5a6addf4a56cf52f7..7ed08fb320a0db8de74515a5ea07669d
              NewGameBirchSpeech_StartFadeOutTarget1InTarget2(taskId, 2);
              NewGameBirchSpeech_StartFadePlatformIn(taskId, 1);
              gTasks[taskId].func = Task_NewGameBirchSpeech_SlidePlatformAway2;
-@@ -1643,10 +2054,10 @@ static void Task_NewGameBirchSpeech_ProcessNameYesNoMenu(u8 taskId)
+@@ -1643,10 +2051,10 @@ static void Task_NewGameBirchSpeech_ProcessNameYesNoMenu(u8 taskId)
  
  static void Task_NewGameBirchSpeech_SlidePlatformAway2(u8 taskId)
  {
@@ -11918,7 +12069,7 @@ index 9565df886d58baef5cdd1ae5a6addf4a56cf52f7..7ed08fb320a0db8de74515a5ea07669d
      }
      else
      {
-@@ -1658,16 +2069,16 @@ static void Task_NewGameBirchSpeech_ReshowBirchLotad(u8 taskId)
+@@ -1658,16 +2066,16 @@ static void Task_NewGameBirchSpeech_ReshowBirchLotad(u8 taskId)
  {
      u8 spriteId;
  
@@ -11940,7 +12091,7 @@ index 9565df886d58baef5cdd1ae5a6addf4a56cf52f7..7ed08fb320a0db8de74515a5ea07669d
          gSprites[spriteId].x = 100;
          gSprites[spriteId].y = 75;
          gSprites[spriteId].invisible = FALSE;
-@@ -1683,17 +2094,17 @@ static void Task_NewGameBirchSpeech_ReshowBirchLotad(u8 taskId)
+@@ -1683,17 +2091,17 @@ static void Task_NewGameBirchSpeech_ReshowBirchLotad(u8 taskId)
  
  static void Task_NewGameBirchSpeech_WaitForSpriteFadeInAndTextPrinter(u8 taskId)
  {
@@ -11964,7 +12115,7 @@ index 9565df886d58baef5cdd1ae5a6addf4a56cf52f7..7ed08fb320a0db8de74515a5ea07669d
              gTasks[taskId].func = Task_NewGameBirchSpeech_AreYouReady;
          }
      }
-@@ -1703,24 +2114,24 @@ static void Task_NewGameBirchSpeech_AreYouReady(u8 taskId)
+@@ -1703,24 +2111,24 @@ static void Task_NewGameBirchSpeech_AreYouReady(u8 taskId)
  {
      u8 spriteId;
  
@@ -11997,7 +12148,7 @@ index 9565df886d58baef5cdd1ae5a6addf4a56cf52f7..7ed08fb320a0db8de74515a5ea07669d
          NewGameBirchSpeech_StartFadeInTarget1OutTarget2(taskId, 2);
          NewGameBirchSpeech_StartFadePlatformOut(taskId, 1);
          StringExpandPlaceholders(gStringVar4, gText_Birch_AreYouReady);
-@@ -1733,12 +2144,12 @@ static void Task_NewGameBirchSpeech_ShrinkPlayer(u8 taskId)
+@@ -1733,12 +2141,12 @@ static void Task_NewGameBirchSpeech_ShrinkPlayer(u8 taskId)
  {
      u8 spriteId;
  
@@ -12013,7 +12164,7 @@ index 9565df886d58baef5cdd1ae5a6addf4a56cf52f7..7ed08fb320a0db8de74515a5ea07669d
              gSprites[spriteId].oam.affineMode = ST_OAM_AFFINE_NORMAL;
              gSprites[spriteId].affineAnims = sSpriteAffineAnimTable_PlayerShrink;
              InitSpriteAffineAnim(&gSprites[spriteId]);
-@@ -1753,7 +2164,15 @@ static void Task_NewGameBirchSpeech_ShrinkPlayer(u8 taskId)
+@@ -1753,7 +2161,15 @@ static void Task_NewGameBirchSpeech_ShrinkPlayer(u8 taskId)
  
  static void Task_NewGameBirchSpeech_WaitForPlayerShrink(u8 taskId)
  {
@@ -12030,7 +12181,7 @@ index 9565df886d58baef5cdd1ae5a6addf4a56cf52f7..7ed08fb320a0db8de74515a5ea07669d
  
      if (gSprites[spriteId].affineAnimEnded)
          gTasks[taskId].func = Task_NewGameBirchSpeech_FadePlayerToWhite;
-@@ -1763,23 +2182,53 @@ static void Task_NewGameBirchSpeech_FadePlayerToWhite(u8 taskId)
+@@ -1763,23 +2179,53 @@ static void Task_NewGameBirchSpeech_FadePlayerToWhite(u8 taskId)
  {
      u8 spriteId;
  
@@ -12086,7 +12237,7 @@ index 9565df886d58baef5cdd1ae5a6addf4a56cf52f7..7ed08fb320a0db8de74515a5ea07669d
          SetMainCallback2(CB2_NewGame);
          DestroyTask(taskId);
      }
-@@ -1813,11 +2262,11 @@ static void CB2_NewGameBirchSpeech_ReturnFromNamingScreen(void)
+@@ -1813,11 +2259,11 @@ static void CB2_NewGameBirchSpeech_ReturnFromNamingScreen(void)
      LZ77UnCompVram(sBirchSpeechShadowGfx, (u8 *)VRAM);
      LZ77UnCompVram(sBirchSpeechBgMap, (u8 *)(BG_SCREEN_ADDR(7)));
      LoadPalette(sBirchSpeechBgPals, BG_PLTT_ID(0), 2 * PLTT_SIZE_4BPP);
@@ -12101,7 +12252,7 @@ index 9565df886d58baef5cdd1ae5a6addf4a56cf52f7..7ed08fb320a0db8de74515a5ea07669d
      ScanlineEffect_Stop();
      ResetSpriteData();
      FreeAllSpritePalettes();
-@@ -1825,18 +2274,18 @@ static void CB2_NewGameBirchSpeech_ReturnFromNamingScreen(void)
+@@ -1825,18 +2271,18 @@ static void CB2_NewGameBirchSpeech_ReturnFromNamingScreen(void)
      AddBirchSpeechObjects(taskId);
      if (gSaveBlock2Ptr->playerGender != MALE)
      {
@@ -12125,7 +12276,7 @@ index 9565df886d58baef5cdd1ae5a6addf4a56cf52f7..7ed08fb320a0db8de74515a5ea07669d
      SetGpuReg(REG_OFFSET_BG1HOFS, -60);
      BeginNormalPaletteFade(PALETTES_ALL, 0, 16, 0, RGB_BLACK);
      SetGpuReg(REG_OFFSET_WIN0H, 0);
-@@ -1861,10 +2310,6 @@ static void CB2_NewGameBirchSpeech_ReturnFromNamingScreen(void)
+@@ -1861,10 +2307,6 @@ static void CB2_NewGameBirchSpeech_ReturnFromNamingScreen(void)
      CopyWindowToVram(0, COPYWIN_FULL);
  }
  
@@ -12136,7 +12287,7 @@ index 9565df886d58baef5cdd1ae5a6addf4a56cf52f7..7ed08fb320a0db8de74515a5ea07669d
  static void SpriteCB_MovePlayerDownWhileShrinking(struct Sprite *sprite)
  {
      u32 y;
-@@ -1890,22 +2335,24 @@ static void AddBirchSpeechObjects(u8 taskId)
+@@ -1890,22 +2332,24 @@ static void AddBirchSpeechObjects(u8 taskId)
      gSprites[birchSpriteId].callback = SpriteCB_Null;
      gSprites[birchSpriteId].oam.priority = 0;
      gSprites[birchSpriteId].invisible = TRUE;
@@ -12165,7 +12316,7 @@ index 9565df886d58baef5cdd1ae5a6addf4a56cf52f7..7ed08fb320a0db8de74515a5ea07669d
  }
  
  #undef tPlayerSpriteId
-@@ -1928,7 +2375,7 @@ static void Task_NewGameBirchSpeech_FadeOutTarget1InTarget2(u8 taskId)
+@@ -1928,7 +2372,7 @@ static void Task_NewGameBirchSpeech_FadeOutTarget1InTarget2(u8 taskId)
  
      if (gTasks[taskId].tAlphaCoeff1 == 0)
      {
@@ -12174,7 +12325,7 @@ index 9565df886d58baef5cdd1ae5a6addf4a56cf52f7..7ed08fb320a0db8de74515a5ea07669d
          DestroyTask(taskId);
      }
      else if (gTasks[taskId].tDelayTimer)
-@@ -1952,7 +2399,7 @@ static void NewGameBirchSpeech_StartFadeOutTarget1InTarget2(u8 taskId, u8 delay)
+@@ -1952,7 +2396,7 @@ static void NewGameBirchSpeech_StartFadeOutTarget1InTarget2(u8 taskId, u8 delay)
      SetGpuReg(REG_OFFSET_BLDCNT, BLDCNT_TGT2_BG1 | BLDCNT_EFFECT_BLEND | BLDCNT_TGT1_OBJ);
      SetGpuReg(REG_OFFSET_BLDALPHA, BLDALPHA_BLEND(16, 0));
      SetGpuReg(REG_OFFSET_BLDY, 0);
@@ -12183,7 +12334,7 @@ index 9565df886d58baef5cdd1ae5a6addf4a56cf52f7..7ed08fb320a0db8de74515a5ea07669d
      taskId2 = CreateTask(Task_NewGameBirchSpeech_FadeOutTarget1InTarget2, 0);
      gTasks[taskId2].tMainTask = taskId;
      gTasks[taskId2].tAlphaCoeff1 = 16;
-@@ -1965,9 +2412,18 @@ static void Task_NewGameBirchSpeech_FadeInTarget1OutTarget2(u8 taskId)
+@@ -1965,9 +2409,18 @@ static void Task_NewGameBirchSpeech_FadeInTarget1OutTarget2(u8 taskId)
  {
      int alphaCoeff2;
  
@@ -12203,7 +12354,7 @@ index 9565df886d58baef5cdd1ae5a6addf4a56cf52f7..7ed08fb320a0db8de74515a5ea07669d
          DestroyTask(taskId);
      }
      else if (gTasks[taskId].tDelayTimer)
-@@ -1991,13 +2447,19 @@ static void NewGameBirchSpeech_StartFadeInTarget1OutTarget2(u8 taskId, u8 delay)
+@@ -1991,13 +2444,19 @@ static void NewGameBirchSpeech_StartFadeInTarget1OutTarget2(u8 taskId, u8 delay)
      SetGpuReg(REG_OFFSET_BLDCNT, BLDCNT_TGT2_BG1 | BLDCNT_EFFECT_BLEND | BLDCNT_TGT1_OBJ);
      SetGpuReg(REG_OFFSET_BLDALPHA, BLDALPHA_BLEND(0, 16));
      SetGpuReg(REG_OFFSET_BLDY, 0);
@@ -12224,7 +12375,7 @@ index 9565df886d58baef5cdd1ae5a6addf4a56cf52f7..7ed08fb320a0db8de74515a5ea07669d
  }
  
  #undef tMainTask
-@@ -2032,7 +2494,7 @@ static void Task_NewGameBirchSpeech_FadePlatformIn(u8 taskId)
+@@ -2032,7 +2491,7 @@ static void Task_NewGameBirchSpeech_FadePlatformIn(u8 taskId)
      {
          gTasks[taskId].tDelayTimer = gTasks[taskId].tDelay;
          gTasks[taskId].tPalIndex++;
@@ -12233,7 +12384,7 @@ index 9565df886d58baef5cdd1ae5a6addf4a56cf52f7..7ed08fb320a0db8de74515a5ea07669d
      }
  }
  
-@@ -2066,7 +2528,7 @@ static void Task_NewGameBirchSpeech_FadePlatformOut(u8 taskId)
+@@ -2066,7 +2525,7 @@ static void Task_NewGameBirchSpeech_FadePlatformOut(u8 taskId)
      {
          gTasks[taskId].tDelayTimer = gTasks[taskId].tDelay;
          gTasks[taskId].tPalIndex--;
@@ -12242,7 +12393,7 @@ index 9565df886d58baef5cdd1ae5a6addf4a56cf52f7..7ed08fb320a0db8de74515a5ea07669d
      }
  }
  
-@@ -2090,12 +2552,21 @@ static void NewGameBirchSpeech_StartFadePlatformOut(u8 taskId, u8 delay)
+@@ -2090,12 +2549,21 @@ static void NewGameBirchSpeech_StartFadePlatformOut(u8 taskId, u8 delay)
  
  static void NewGameBirchSpeech_ShowGenderMenu(void)
  {
@@ -12264,7 +12415,7 @@ index 9565df886d58baef5cdd1ae5a6addf4a56cf52f7..7ed08fb320a0db8de74515a5ea07669d
  }
  
  static s8 NewGameBirchSpeech_ProcessGenderMenuInput(void)
-@@ -2257,6 +2728,7 @@ static void NewGameBirchSpeech_WaitForThisIsPokemonText(struct TextPrinterTempla
+@@ -2257,6 +2725,7 @@ static void NewGameBirchSpeech_WaitForThisIsPokemonText(struct TextPrinterTempla
      if (*(printer->currentChar - 2) == EXT_CTRL_CODE_PAUSE && !sStartedPokeBallTask)
      {
          sStartedPokeBallTask = TRUE;

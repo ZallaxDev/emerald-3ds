@@ -840,14 +840,15 @@ static void SnapshotMapExtras(ViewState *s)
                   && CtrClockStore_LoadSerial() != sClockNoticeSerial;
 }
 
-/* The header's clock: the hour always; the part of the day and the clock's
- * speed only with the day/night clock or SHOW CLOCK on. Off, the clock is
- * not running: the hour is the game's own. */
+/* The header's clock: the hour always; the part of the day with the
+ * day/night clock or SHOW CLOCK SPEED on (both run the clock; off, the hour
+ * is the game's own), and its speed with SHOW CLOCK SPEED alone. */
 static void SnapshotClock(ViewState *s)
 {
     unsigned seconds = 0, rate = 1;
 
-    s->clockShown = CtrSettings_GetInt("day_night", 0) == 1 || CtrSettings_GetInt("show_clock", 0) == 1;
+    s->clockSpeed = CtrSettings_GetInt("show_clock", 0) == 1;
+    s->clockShown = CtrSettings_GetInt("day_night", 0) == 1 || s->clockSpeed;
     s->clockValid = CtrDayNight_Time(&seconds, &rate);
     if (!s->clockValid)
         s->clockValid = CtrGame_LocalTimeSeconds(&seconds);
@@ -883,6 +884,8 @@ static void SnapshotMapFly(ViewState *s)
     SnapshotParty(s);
 }
 
+static void ContestAnimate(ViewState *s);
+
 static void Snapshot(ViewState *s, u8 mode, u8 pressed)
 {
     memset(s, 0, sizeof(*s));
@@ -904,6 +907,9 @@ static void Snapshot(ViewState *s, u8 mode, u8 pressed)
             s->optPage = sOptPage;
             s->optSub = sOptSub;
             s->optFocus = sOptFocus;
+            s->optPopup = sOptPopup;
+            s->optPopupRow = sOptPopupRow;
+            s->optPopupSel = sOptPopupSel;
             SnapshotOptionRows(s);
             return;
         }
@@ -917,6 +923,8 @@ static void Snapshot(ViewState *s, u8 mode, u8 pressed)
         s->screen = SCR_COUNT;
         CtrBlender_GetView(&s->bl);
         CtrContest_GetView(&s->co);
+        CtrContest_GetBoard(&s->cb);
+        ContestAnimate(s);
         CtrEasyChat_GetView(&s->ec);
         CtrFactory_GetView(&s->fac);
         /* The Rental Pokemon's plates come up whole: once every icon on them is in. */
@@ -1074,6 +1082,9 @@ static void Snapshot(ViewState *s, u8 mode, u8 pressed)
             ReadOptionValues(s->options);
             s->optPage = sOptPage;
             s->optSub = sOptSub;
+            s->optPopup = sOptPopup;
+            s->optPopupRow = sOptPopupRow;
+            s->optPopupSel = sOptPopupSel;
             SnapshotOptionRows(s);
             if (sInside == INSIDE_OPTIONS)
                 s->optFocus = sOptFocus;
@@ -1177,6 +1188,11 @@ static bool8 Prefetch(const ViewState *s)
     /* The contest's Pokemon and the Rental Pokemon, loaded one a frame. */
     if (s->mode == MODE_PAD && s->co.state && s->co.species)
         MonIcon(GetIconSpecies(s->co.species, s->co.personality), FALSE);
+    /* The board's four, both frames (the one appealing hops). */
+    for (int i = 0; i < CTR_CONTEST_BOXES && sIconBudget && s->mode == MODE_PAD && s->cb.state; ++i)
+        if (s->cb.box[i].species)
+            for (u8 f = 0; f < 2 && sIconBudget; ++f)
+                MonIconFrame(GetIconSpecies(s->cb.box[i].species, s->cb.box[i].personality), FALSE, f);
     if (s->mode == MODE_PAD && s->fac.screen)
         for (int i = 0; i < s->fac.count && i < CTR_FAC_MONS && sIconBudget; ++i)
             if (s->fac.species[i])

@@ -307,8 +307,8 @@ static void Render(const ViewState *s)
         }
         else if (s->bl.state)
             DrawBlender(s);
-        else if (s->co.state)
-            DrawContest(s);
+        else if (s->co.state || s->cb.state || s->ca.wipe)
+            DrawContestHall(s);
         else if (s->ec.state)
             DrawEasyChat(s);
         else if (s->fac.screen)

@@ -22,6 +22,7 @@
 #include "3ds_data.h"
 #include "3ds_bottom.h"
 #include "ctr_battle_layout.h"
+#include "ctr_contest_layout.h"
 #include "3ds_battle_hud.h"
 #include "3ds_local.h"
 #include "3ds_obj_list.h"
@@ -321,6 +322,7 @@ void CtrVideo_SetStageFaded(bool faded) { sStageFadedRequested = faded; }
 void CtrVideo_SetStageZoomed(bool zoomed) { sStageZoomedRequested = zoomed; }
 bool CtrVideo_StageZoomed(void) { return sStageZoomedRequested; }
 void CtrVideo_SetStageCovered(bool covered) { sStageCoveredRequested = covered; }
+void CtrVideo_SetStageContest(bool contest) { sStageContestRequested = contest; }
 void CtrVideo_SetCentred(unsigned screen) { sCentredRequested = screen < CTR_CENTRED_SCREENS ? screen : CTR_CENTRED_NONE; }
 void CtrVideo_SetBattle(bool battle) { sBattleRequested = battle; }
 void CtrVideo_SetTransition(bool transition) { sTransitionRequested = transition; }

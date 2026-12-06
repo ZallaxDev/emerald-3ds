@@ -446,6 +446,65 @@ void CtrCycle_Input(CtrInputSample *sample)
     sample->buttons |= sHeld;
 }
 
+#elif defined(CTR_CONTEST_TEST)
+
+#include "contest.h"
+#include "contest_util.h"
+#include "3ds_game_views.h"
+
+/*
+ * A contest on demand, for looking at the contest hall on both screens in an
+ * emulator (-DCTR_CONTEST_TEST=1 + CONTEST_CATEGORY_x, so 1 is COOL): A
+ * pressed through the title, then, a second and a half after the field is up,
+ * the lead entered in that category's NORMAL RANK contest as the lobby's
+ * script does (SetContestants, CalculateRound1Points, startcontest). In the
+ * contest A is pressed every 30 frames: the first move every appeal, the
+ * messages. Its end goes back nowhere useful: the run is for its appeals.
+ */
+static u32 sFrame, sFieldSince;
+static bool8 sFieldSeen, sStarted;
+
+static bool8 CtrContestTest_Choosing(void)
+{
+    struct CtrContestView view;
+
+    return CtrContest_GetView(&view) && view.state;
+}
+
+void CtrCycle_Frame(void)
+{
+    ++sFrame;
+    if (gMain.callback2 != CB2_Overworld || gMain.inBattle)
+    {
+        sFieldSince = 0;
+        return;
+    }
+    sFieldSeen = TRUE;
+    if (!sFieldSince)
+        sFieldSince = sFrame;
+    if (sFrame - sFieldSince == 90 && !sStarted)
+    {
+        sStarted = TRUE;
+        gLinkContestFlags = 0;
+        gContestMonPartyIndex = 0;
+        gSpecialVar_ContestCategory = (CTR_CONTEST_TEST - 1) % CONTEST_CATEGORIES_COUNT;
+        gSpecialVar_ContestRank = CONTEST_RANK_NORMAL;
+        SetContestants(gSpecialVar_ContestCategory, gSpecialVar_ContestRank);
+        CalculateRound1Points(gSpecialVar_ContestCategory);
+        CtrLog_Write(CTR_LOG_GAME, "CONTEST test: category %u", gSpecialVar_ContestCategory);
+        StartContest();
+    }
+}
+
+void CtrCycle_Input(CtrInputSample *sample)
+{
+    if (!sFieldSeen && sFrame % 40 < 2)
+        sample->buttons |= 1;
+    /* The move choice stays up four seconds, to be looked at. */
+    if (sStarted && gMain.callback2 != CB2_Overworld && sFrame % (CtrContestTest_Choosing() ? 240 : 30) < 2)
+        sample->buttons |= 1;
+}
+
 #else
 
 void CtrCycle_Frame(void) {}

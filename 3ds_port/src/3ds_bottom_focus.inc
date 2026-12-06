@@ -227,12 +227,16 @@ static void ProcessKeys(u8 mode)
     if (sSwallow && !(in->held & CTR_KEY_GAME) && !(in->physicalHeld & (CTR_KEY_X | CTR_KEY_Y)))
         sSwallow = FALSE;
     /* The OPTIONS page opened from the main menu has no dock to take the focus
-     * from: its rows have the buttons from the start. B closes the page, which
-     * the game side does (main_menu.c, CB2_CtrOptionMenu), so it is kept from
-     * OptionKeys, which would send the focus to a dock that is not there. */
+     * from: its rows have the buttons from the start. B closes a window over
+     * it, else the page (main_menu.c, CB2_CtrOptionMenu, then fades out); it
+     * is kept from OptionKeys, which would send the focus to a dock that is
+     * not there. */
     if (sMenuOptions)
     {
-        OptionKeys(down & ~B_BUTTON);
+        if ((down & B_BUTTON) && sOptPopup == OPT_POPUP_NONE)
+            CtrBottom_MenuOptions(FALSE);
+        else
+            OptionKeys(down);
         return;
     }
     if (FieldMenuCancelKeys(mode, down))

@@ -352,7 +352,7 @@ static unsigned ClockPart(const ViewState *s)
 }
 
 /* The clock: the sun, the evening star or the moon, the time, and the clock's
- * speed with the day/night clock or SHOW CLOCK on. */
+ * speed with SHOW CLOCK SPEED on, whether or not day/night is. */
 static void DrawClock(const ViewState *s)
 {
     char time[8], speed[8];
@@ -367,7 +367,7 @@ static void DrawClock(const ViewState *s)
     else
         strcpy(time, "--:--");
     StyledStr(&sNormal, Ascii(time), CLOCK_X + 21, TextY(oy, HEAD_H, &sNormal), STYLE_INK);
-    if (!s->clockShown)
+    if (!s->clockSpeed)
         return;
     if (s->clockValid)
         snprintf(speed, sizeof(speed), "%uX", s->clockRate);
