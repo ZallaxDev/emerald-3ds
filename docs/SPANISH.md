@@ -87,7 +87,10 @@ la interfaz solo admite ASCII. Los nombres de objetos proceden de tu ROM.
 El ciclo opcional de día/noche y la velocidad del reloj aparecen como
 `DIA / NOCHE` y `VELOC. RELOJ`; las opciones binarias muestran `NO` y `SI`.
 `POKéMON SALV.` permite elegir `ORIGINAL` o `POR HORARIO`, de forma
-independiente del tinte. `VER RELOJ` añade hora, franja y velocidad al pie del
+independiente del tinte. `POR HORARIO` también trae de vuelta los Pokémon
+salvajes de Rubí y Zafiro que faltan en Esmeralda (Surskit, Zangoose,
+Meditite, Medicham y Dusclops); la lista de qué Pokémon aparece dónde y a qué
+hora está en [TIMED_ENCOUNTERS.md](TIMED_ENCOUNTERS.md). `VER RELOJ` añade hora, franja y velocidad al pie del
 mapa inferior; las franjas se muestran como `MAÑANA` (04:00–09:59),
 `DÍA` (10:00–15:59), `TARDE` (16:00–19:59) y `NOCHE` (20:00–03:59).
 El indicador admite los glifos Ñ e Í del juego. TARDE es una subdivisión

@@ -22,6 +22,7 @@ typedef struct
     u8 game;            /* ROW_GAME: OPT_* */
     const char *key;    /* ROW_EXTRA: the extra's settings key */
     const char *label;  /* ROW_GAME, ROW_INFO: its label; an extra has its own name */
+    bool8 confirm;      /* an action that asks first (it cannot be undone once saved) */
 } OptRowDef;
 
 typedef struct
@@ -38,41 +39,65 @@ typedef struct
     u8 count;
 } OptCatDef;
 
-#define GAME_ROW(opt, label) {ROW_GAME, opt, NULL, label}
-#define EXTRA_ROW(key) {ROW_EXTRA, 0, key, NULL}
+#define GAME_ROW(opt, label) {ROW_GAME, opt, NULL, label, FALSE}
+#define EXTRA_ROW(key) {ROW_EXTRA, 0, key, NULL, FALSE}
+#define CONFIRM_ROW(key) {ROW_EXTRA, 0, key, NULL, TRUE}
 #define GROUP(name, rows) {name, rows, ARRAY_COUNT(rows)}
 
-static const OptRowDef sRowsUi[] = {
+/* The cartridge's six, together, in its order. */
+static const OptRowDef sRowsBasics[] = {
     GAME_ROW(OPT_TEXT_SPEED, CTR_TEXT("TEXT SPEED", "VELOC. TEXTO", "VIT. TEXTE", "VEL. TESTO", "VELOC. TEXTO", "TEXT-TEMPO", "はなしの はやさ")),
-    GAME_ROW(OPT_FRAME, CTR_TEXT("FRAME", "MARCO", "CADRE", "CORNICE", "MOLDURA", "RAHMEN", "ウインドウ")),
-    GAME_ROW(OPT_BUTTON_MODE, CTR_TEXT("BUTTON MODE", "MODO BOTONES", "MODE TOUCHES", "MODO TASTI", "MODO BOTÕES", "TASTEN", "ボタンモード")),
+    GAME_ROW(OPT_BATTLE_SCENE, CTR_TEXT("BATTLE SCENE", "ANIM. COMBATE", "ANIM. COMBAT", "ANIM. LOTTA", "ANIM. BATALHA", "KAMPFANIMAT.", "せんとうアニメ")),
+    GAME_ROW(OPT_BATTLE_STYLE, CTR_TEXT("BATTLE STYLE", "ESTILO COMBATE", "STYLE COMBAT", "STILE LOTTA", "ESTILO BATALHA", "KAMPFSTIL", "しあいの ルール")),
     GAME_ROW(OPT_SOUND, CTR_TEXT("SOUND", "SONIDO", "SON", "AUDIO", "SOM", "TON", "サウンド")),
-    EXTRA_ROW("classic_menus"),
+    GAME_ROW(OPT_BUTTON_MODE, CTR_TEXT("BUTTON MODE", "MODO BOTONES", "MODE TOUCHES", "MODO TASTI", "MODO BOTÕES", "TASTEN", "ボタンモード")),
+    GAME_ROW(OPT_FRAME, CTR_TEXT("FRAME", "MARCO", "CADRE", "CORNICE", "MOLDURA", "RAHMEN", "ウインドウ")),
 };
-/* Opt-in browsers use a separate tab, leaving six-row groups intact. */
-static const OptRowDef sRowsLive[] = {
+/* How this screen's menus look and work. */
+static const OptRowDef sRowsMenus[] = {
+    EXTRA_ROW("classic_menus"),
     EXTRA_ROW("live_party"),
     EXTRA_ROW("live_bag"),
 };
 static const OptRowDef sRowsSystem[] = {
     EXTRA_ROW("speed"),
     EXTRA_ROW("audio_clock"),
+    EXTRA_ROW(CTR_BOOT_SEED_KEY),
     GAME_ROW(OPT_FPS, CTR_TEXT("SHOW FPS", "MOSTRAR FPS", "AFFICH. FPS", "MOSTRA FPS", "MOSTRAR FPS", "FPS ZEIGEN", "FPS ひょうじ")),
 };
-static const OptRowDef sRows3d[] = {
+/* 3D: everything the voxel world needs, its switch first. */
+static const OptRowDef sRowsCamera[] = {
     GAME_ROW(OPT_VOXEL, "VOXEL 3D"),
-    EXTRA_ROW("voxel_stereo"),
-    EXTRA_ROW("voxel_depth"),
     GAME_ROW(OPT_VOXEL_PITCH, CTR_TEXT("3D ANGLE", "ÁNGULO 3D", "ANGLE 3D", "ANGOLO 3D", "ÂNGULO 3D", "3D-WINKEL", "3D アングル")),
     GAME_ROW(OPT_VOXEL_ZOOM, CTR_TEXT("3D ZOOM", "ZOOM 3D", "ZOOM 3D", "ZOOM 3D", "ZOOM 3D", "3D-ZOOM", "3D ズーム")),
     GAME_ROW(OPT_VOXEL_BLUR, CTR_TEXT("3D BLUR", "DESENFOQUE 3D", "FLOU 3D", "SFOC. 3D", "DESFOQUE 3D", "3D-UNSCHÄRFE", "3D ぼかし")),
 };
+static const OptRowDef sRowsPicture[] = {
+    EXTRA_ROW("voxel_stereo"),
+    EXTRA_ROW("voxel_depth"),
+    EXTRA_ROW("voxel_shadows"),
+    EXTRA_ROW("voxel_sprite_filter"),
+};
+static const OptRowDef sRowsEffects[] = {
+    GAME_ROW(OPT_VOXEL_BATTLE, CTR_TEXT("3D BATTLE", "COMBATE 3D", "COMBAT 3D", "BATTAGLIA 3D", "BATALHA 3D", "3D-KAMPF", "3D バトル")),
+    EXTRA_ROW("battle_speed_fx"),
+    EXTRA_ROW("fly_enhanced"),
+};
+#ifdef CTR_STEREO_BATTLE
+/* The battle's Pokémon in depth planes (3ds_stereo_battle.c), experimental:
+ * the rows the panel leaves free say so, in red (DrawStereoNote). */
+static const OptRowDef sRowsStereo[] = {
+    EXTRA_ROW("battle_mon_3d"),
+    EXTRA_ROW("battle_plane_spread"),
+    EXTRA_ROW("battle_plane_pivot"),
+};
+#endif
 static const OptRowDef sRowsField[] = {
     EXTRA_ROW("visible_wild"),
+    EXTRA_ROW("wild_chase"),
     EXTRA_ROW("follower"),
     EXTRA_ROW("run_indoors"),
     EXTRA_ROW("field_hms"),
-    EXTRA_ROW("fly_enhanced"),
 };
 static const OptRowDef sRowsHelpers[] = {
     EXTRA_ROW("map_encounters"),
@@ -87,12 +112,6 @@ static const OptRowDef sRowsClock[] = {
     EXTRA_ROW("clock_notice"),
     EXTRA_ROW("clock_sync"),
 };
-static const OptRowDef sRowsScene[] = {
-    GAME_ROW(OPT_BATTLE_SCENE, CTR_TEXT("BATTLE SCENE", "ANIMACIÓN", "ANIM. COMBAT", "ANIMAZIONE", "ANIMAÇÃO", "KAMPFANIMAT.", "せんとうアニメ")),
-    GAME_ROW(OPT_BATTLE_STYLE, CTR_TEXT("BATTLE STYLE", "ESTILO", "STYLE", "STILE", "ESTILO", "KAMPFSTIL", "しあいの ルール")),
-    GAME_ROW(OPT_VOXEL_BATTLE, CTR_TEXT("3D BATTLE", "COMBATE 3D", "COMBAT 3D", "BATTAGLIA 3D", "BATALHA 3D", "3D-KAMPF", "3D バトル")),
-    EXTRA_ROW("battle_speed_fx"),
-};
 static const OptRowDef sRowsRules[] = {
     EXTRA_ROW("move_split"),
     EXTRA_ROW("ivs_evs"),
@@ -105,7 +124,7 @@ static const OptRowDef sRowsExp[] = {
 };
 static const OptRowDef sRowsNuzlocke[] = {
     EXTRA_ROW(CTR_NUZLOCKE_KEY),
-    {ROW_INFO, 0, NULL, CTR_TEXT("MENU IN THE BAR", "MENÚ EN LA BARRA", "MENU : LA BARRE", "MENU NELLA BARRA", "MENU NA BARRA", "MENÜ IN LEISTE", "バーに メニュー")},
+    {ROW_INFO, 0, NULL, CTR_TEXT("MENU IN THE BAR", "MENÚ EN LA BARRA", "MENU : LA BARRE", "MENU NELLA BARRA", "MENU NA BARRA", "MENÜ IN LEISTE", "バーに メニュー"), FALSE},
 };
 static const OptRowDef sRowsRandom[] = {
     EXTRA_ROW("rand_wild"),
@@ -124,10 +143,11 @@ static const OptRowDef sRowsPerks[] = {
     EXTRA_ROW("fast_eggs"),
     EXTRA_ROW("infinite_money"),
 };
+/* Each asks first: saved, it cannot be undone. */
 static const OptRowDef sRowsDex[] = {
-    EXTRA_ROW("dex_hoenn"),
-    EXTRA_ROW("dex_national_on"),
-    EXTRA_ROW("dex_national"),
+    CONFIRM_ROW("dex_hoenn"),
+    CONFIRM_ROW("dex_national_on"),
+    CONFIRM_ROW("dex_national"),
 };
 static const OptRowDef sRowsItems[] = {
     EXTRA_ROW("give_pocket"),
@@ -136,29 +156,27 @@ static const OptRowDef sRowsItems[] = {
     EXTRA_ROW("give_now"),
 };
 
-/* The voxel world's picture beyond its camera (WORLD's 3D is full). */
-static const OptRowDef sRowsGraphics[] = {
-    EXTRA_ROW("voxel_shadows"),
-};
-
 static const OptGroupDef sGroupsGeneral[] = {
-    GROUP(CTR_TEXT("INTERFACE", "INTERFAZ", "INTERFACE", "INTERFACCIA", "INTERFACE", "OBERFLÄCHE", "がめん"), sRowsUi),
+    GROUP(CTR_TEXT("BASICS", "BÁSICAS", "DE BASE", "BASE", "BÁSICAS", "BASIS", "きほん"), sRowsBasics),
+    GROUP(CTR_TEXT("MENUS", "MENÚS", "MENUS", "MENU", "MENUS", "MENÜS", "メニュー"), sRowsMenus),
     GROUP(CTR_TEXT("SYSTEM", "SISTEMA", "SYSTÈME", "SISTEMA", "SISTEMA", "SYSTEM", "システム"), sRowsSystem),
-    GROUP(CTR_TEXT("LIVE", "EN VIVO", "DIRECT", "LIVE", "AO VIVO", "LIVE", "ライブ"), sRowsLive),
-    GROUP(CTR_TEXT("GRAPHICS", "GRÁFICOS", "GRAPHISMES", "GRAFICA", "GRÁFICOS", "GRAFIK", "グラフィック"), sRowsGraphics),
+};
+static const OptGroupDef sGroups3d[] = {
+    GROUP(CTR_TEXT("CAMERA", "CÁMARA", "CAMÉRA", "CAMERA", "CÂMERA", "KAMERA", "カメラ"), sRowsCamera),
+    GROUP(CTR_TEXT("PICTURE", "IMAGEN", "IMAGE", "IMMAGINE", "IMAGEM", "BILD", "がしつ"), sRowsPicture),
+    GROUP(CTR_TEXT("EFFECTS", "EFECTOS", "EFFETS", "EFFETTI", "EFEITOS", "EFFEKTE", "えんしゅつ"), sRowsEffects),
+#ifdef CTR_STEREO_BATTLE
+    GROUP(CTR_TEXT("POKéMON", "POKéMON", "POKéMON", "POKéMON", "POKéMON", "POKéMON", "ポケモン"), sRowsStereo),
+#endif
 };
 static const OptGroupDef sGroupsWorld[] = {
-    GROUP("3D", sRows3d),
     GROUP(CTR_TEXT("FIELD", "CAMPO", "TERRAIN", "CAMPO", "CAMPO", "FELD", "フィールド"), sRowsField),
     GROUP(CTR_TEXT("HELPERS", "AYUDAS", "AIDES", "AIUTI", "AJUDAS", "HILFEN", "べんり"), sRowsHelpers),
     GROUP(CTR_TEXT("CLOCK", "RELOJ", "HORLOGE", "OROLOGIO", "RELÓGIO", "UHR", "とけい"), sRowsClock),
 };
-static const OptGroupDef sGroupsBattle[] = {
-    GROUP(CTR_TEXT("SCENE", "ESCENA", "SCÈNE", "SCENA", "CENA", "SZENE", "えんしゅつ"), sRowsScene),
+static const OptGroupDef sGroupsGame[] = {
     GROUP(CTR_TEXT("RULES", "REGLAS", "RÈGLES", "REGOLE", "REGRAS", "REGELN", "ルール"), sRowsRules),
     GROUP(CTR_TEXT("EXP", "EXP", "EXP.", "ESP.", "EXP", "EP", "けいけんち"), sRowsExp),
-};
-static const OptGroupDef sGroupsModes[] = {
     GROUP("NUZLOCKE", sRowsNuzlocke),
     GROUP(CTR_TEXT("RANDOMIZER", "ALEATORIO", "ALÉATOIRE", "CASUALE", "ALEATÓRIO", "ZUFALL", "ランダム"), sRowsRandom),
 };
@@ -169,17 +187,23 @@ static const OptGroupDef sGroupsCheats[] = {
     GROUP(CTR_TEXT("ITEMS", "OBJETOS", "OBJETS", "OGGETTI", "ITENS", "ITEMS", "どうぐ"), sRowsItems),
 };
 
-enum { CAT_GENERAL, CAT_WORLD, CAT_BATTLE, CAT_MODES, CAT_CHEATS, CAT_COUNT };
+/* CHEATS is hidden until found: seven taps on GENERAL while it is on show
+ * (ActivateOption), and as many hide it again. */
+enum { CAT_GENERAL, CAT_3D, CAT_WORLD, CAT_GAME, CAT_CHEATS, CAT_COUNT };
 static const OptCatDef sCats[CAT_COUNT] = {
     {CTR_TEXT("GENERAL", "GENERAL", "GÉNÉRAL", "GENERALE", "GERAL", "ALLGEMEIN", "ぜんぱん"), sGroupsGeneral, ARRAY_COUNT(sGroupsGeneral)},
+    {"3D", sGroups3d, ARRAY_COUNT(sGroups3d)},
     {CTR_TEXT("WORLD", "MUNDO", "MONDE", "MONDO", "MUNDO", "WELT", "せかい"), sGroupsWorld, ARRAY_COUNT(sGroupsWorld)},
-    {CTR_TEXT("BATTLE", "COMBATE", "COMBAT", "LOTTA", "BATALHA", "KAMPF", "バトル"), sGroupsBattle, ARRAY_COUNT(sGroupsBattle)},
-    {CTR_TEXT("MODES", "PARTIDA", "PARTIE", "PARTITA", "PARTIDA", "SPIELART", "モード"), sGroupsModes, ARRAY_COUNT(sGroupsModes)},
+    {CTR_TEXT("GAME", "PARTIDA", "PARTIE", "PARTITA", "PARTIDA", "SPIEL", "ゲーム"), sGroupsGame, ARRAY_COUNT(sGroupsGame)},
     {CTR_TEXT("CHEATS", "TRUCOS", "ASTUCES", "TRUCCHI", "TRAPAÇAS", "CHEATS", "チート"), sGroupsCheats, ARRAY_COUNT(sGroupsCheats)},
 };
 
 #define OPT_GROUPS_MAX 4
 #define OPT_ROWS_MAX 6
+
+#include "3ds_bottom_options_help.inc"
+
+#define CHEATS_KEY "cheats_tab"
 
 /* A row as it is in this build: its definition and, for an extra, its line. */
 typedef struct
@@ -202,7 +226,12 @@ static bool8 RowExists(const OptRowDef *def)
     if (def->type == ROW_GAME)
         return OptionExists(def->game);
     if (def->type == ROW_EXTRA)
-        return ExtraByKey(def->key) != NULL;
+    {
+        const CtrExtra *extra = ExtraByKey(def->key);
+
+        /* An extra may also be absent for want of its data (the depth packs). */
+        return extra != NULL && CtrExtras_Available(extra);
+    }
     return TRUE;
 }
 
@@ -230,6 +259,8 @@ static bool8 GroupUsed(const OptGroupDef *g)
 
 static bool8 CatUsed(int cat)
 {
+    if (cat == CAT_CHEATS && !CtrSettings_GetInt(CHEATS_KEY, 0))
+        return FALSE;
     for (int i = 0; i < sCats[cat].count; ++i)
         if (GroupUsed(&sCats[cat].groups[i]))
             return TRUE;
@@ -379,6 +410,106 @@ static const u8 *RowLabel(const OptRow *r)
     return Ascii(r->def->type == ROW_EXTRA ? r->extra->name : r->def->label);
 }
 
+/* What a row does, for its ? (3ds_bottom_options_help.inc); NULL for the
+ * game's own options and the lines of information. */
+static const char *RowHelp(const OptRow *r)
+{
+#ifdef CTR_STEREO_BATTLE
+    if (r->def->type == ROW_EXTRA)
+        for (unsigned i = 0; i < ARRAY_COUNT(sOptHelpStereo); ++i)
+            if (strcmp(sOptHelpStereo[i].key, r->def->key) == 0)
+                return sOptHelpStereo[i].text;
+#endif
+    for (unsigned i = 0; i < ARRAY_COUNT(sOptHelp); ++i)
+    {
+        const OptHelp *h = &sOptHelp[i];
+
+        if (r->def->type == ROW_EXTRA ? h->key != NULL && strcmp(h->key, r->def->key) == 0
+                                      : r->def->type == ROW_GAME && h->key == NULL && h->game == r->def->game)
+            return h->text;
+    }
+    return NULL;
+}
+
+/* ------------------------------------------------------------------------ */
+/* Windows over the options                                                 */
+/* ------------------------------------------------------------------------ */
+
+/* An option's help, from its ? or Y (SELECT): row on show. */
+static void OpenHelp(u8 row)
+{
+    OptRow rows[OPT_ROWS_MAX];
+
+    if (row >= ShownRows(rows) || RowHelp(&rows[row]) == NULL)
+        return;
+    sOptPopup = OPT_POPUP_HELP;
+    sOptPopupRow = row;
+    PlaySE(SE_SELECT);
+}
+
+/* An action that cannot be undone once saved asks first, CANCEL marked. */
+static void OpenConfirm(const OptRow *r)
+{
+    OptRow rows[OPT_ROWS_MAX];
+    int n = ShownRows(rows);
+
+    for (int i = 0; i < n; ++i)
+        if (rows[i].def == r->def)
+        {
+            sOptPopup = OPT_POPUP_CONFIRM;
+            sOptPopupRow = i;
+            sOptPopupSel = 1;
+            PlaySE(SE_SELECT);
+            return;
+        }
+}
+
+static void ClosePopup(void)
+{
+    sOptPopup = OPT_POPUP_NONE;
+    PlaySE(SE_SELECT);
+}
+
+/* The confirmation's ACCEPT: the action, which plays its own sound. */
+static void AcceptPopup(void)
+{
+    OptRow rows[OPT_ROWS_MAX];
+    int n = ShownRows(rows);
+    u8 row = sOptPopupRow;
+
+    sOptPopup = OPT_POPUP_NONE;
+    if (row < n && rows[row].extra && RowLive(&rows[row], CtrSettings_Voxel()))
+        CtrExtras_Step(rows[row].extra, 1);
+}
+
+/*
+ * The hidden CHEATS tab: GENERAL tapped CHEAT_TAPS times while it is on show,
+ * each within CHEAT_TAP_GAP frames of the last, shows it (kept in
+ * settings.txt); as many again hide it. Its cheats keep working either way.
+ * Tapping the tab on show does nothing else, so no one finds it by chance.
+ */
+#define CHEAT_TAPS 7
+#define CHEAT_TAP_GAP 60
+
+static u8 sCheatTaps;
+static u32 sCheatTapFrame;
+
+static void CountCheatTap(void)
+{
+    bool8 on;
+
+    if (sOptPage != CAT_GENERAL || sFrames - sCheatTapFrame > CHEAT_TAP_GAP)
+        sCheatTaps = 0;
+    sCheatTapFrame = sFrames;
+    if (sOptPage != CAT_GENERAL || ++sCheatTaps < CHEAT_TAPS)
+        return;
+    sCheatTaps = 0;
+    on = !CtrSettings_GetInt(CHEATS_KEY, 0);
+    CtrSettings_SetInt(CHEATS_KEY, on);
+    sOptPopup = on ? OPT_POPUP_CHEATS_ON : OPT_POPUP_CHEATS_OFF;
+    PlaySE(on ? SE_SUCCESS : SE_SELECT);
+}
+
 /* ------------------------------------------------------------------------ */
 /* Changing a row                                                           */
 /* ------------------------------------------------------------------------ */
@@ -436,8 +567,11 @@ static void StepRow(const OptRow *r, bool8 back)
     }
     if (RowKind(r) == KIND_ACTION)
     {
-        /* It plays its own sound (done, or not possible). */
-        if (!back)
+        /* It plays its own sound (done, or not possible); one that cannot
+         * be undone asks first. */
+        if (!back && r->def->confirm)
+            OpenConfirm(r);
+        else if (!back)
             CtrExtras_Step(r->extra, 1);
         return;
     }
@@ -470,10 +604,14 @@ static void SetRow(const OptRow *r, bool8 on)
 #define OPT_ROW_H ((OPT_PANEL_H - 4) / OPT_ROWS_MAX)
 #define OPT_ROW_Y(i) (OPT_PANEL_Y + 2 + (i) * OPT_ROW_H)
 #define OPT_RIGHT (AREA_X + AREA_W - 8)
+/* The ? before a row's label, and where the label starts. */
+#define OPT_HELP_X (AREA_X + 7)
+#define OPT_HELP_SIZE 13
+#define OPT_LABEL_X (AREA_X + 16)
 
 /* Hits: a category tab, a group tab, a row's back and on halves, a toggle's
  * halves (OFF on the back one). */
-enum { HIT_CAT = HIT_PAGE, HIT_GROUP = HIT_PAGE + 8 };
+enum { HIT_CAT = HIT_PAGE, HIT_GROUP = HIT_PAGE + 8, HIT_HELP = HIT_PAGE + 16 /* + row: its ? */ };
 
 /* The 4x7 arrow of a value, pointing left (dir < 0) or right. */
 static void DrawArrow(int x, int y, int dir, u16 colour)
@@ -580,6 +718,45 @@ static void FocusBox(int x, int y, int w, int h)
     FillRect(x + w - 1, y + 1, 1, h - 2, c);
 }
 
+/*
+ * Where the ? goes for its ink to sit in the middle of its plate (plate's
+ * top at oy). StyledCentre and TextY measure the font's shadow and its
+ * capitals, which white outlined text does not draw: placed so, the ? sits a
+ * pixel left and low. Here the ink alone counts, its outline being the same
+ * all round.
+ */
+static void HelpMarkAt(const Font *font, int oy, int *x, int *y)
+{
+    const u8 *str = Ascii("?");
+    u16 g = NextGlyph(&str);
+    int width = GlyphWidth(font, g) > 16 ? 16 : GlyphWidth(font, g);
+    int left = 16, right = -1, top = 16, bottom = -1;
+
+    for (int row = 0; row < font->height && row < 16; ++row)
+        for (int px = 0; px < width; ++px)
+        {
+            u16 bits = GlyphBits(font, g, row, px / 8);
+            u8 byte = (px & 7) < 4 ? bits >> 8 : bits & 0xFF;
+
+            if (((byte >> (6 - 2 * (px & 3))) & 3) == 1)
+            {
+                if (px < left) left = px;
+                if (px > right) right = px;
+                if (row < top) top = row;
+                if (row > bottom) bottom = row;
+            }
+        }
+    if (right < left)
+    {
+        *x = OPT_HELP_X + OPT_HELP_SIZE / 2 - width / 2;
+        *y = TextY(oy, OPT_HELP_SIZE, font);
+        return;
+    }
+    /* In half pixels: the plate's middle is its start + (size - 1) / 2. */
+    *x = (2 * OPT_HELP_X + OPT_HELP_SIZE - 1 - left - right + 1) / 2;
+    *y = (2 * oy + OPT_HELP_SIZE - 1 - top - bottom + 1) / 2;
+}
+
 static void DrawOptionRow(const ViewState *s, int i, const OptRow *r, const u8 options[OPTION_ROWS], bool8 voxel)
 {
     int ry = OPT_ROW_Y(i), rh = OPT_ROW_H, left = RowControlLeft(r, options), kind = RowKind(r);
@@ -647,11 +824,127 @@ static void DrawOptionRow(const ViewState *s, int i, const OptRow *r, const u8 o
         break;
     }
     }
-    TextIn(RowLabel(r), AREA_X + 2, ry, left - AREA_X - 4, rh, &sSmall, 'l',
+    TextIn(RowLabel(r), OPT_LABEL_X, ry, left - OPT_LABEL_X - 2, rh, &sSmall, 'l',
            kind == KIND_INFO || !live ? STYLE_GRAY : STYLE_INK, 6);
+    /* Its ?, greyed rows too: the help says what they need. The hit goes
+     * on top of the row's, and is a little wider than the plate. */
+    if (RowHelp(r))
+    {
+        bool8 held = s->pressed == HIT_HELP + i;
+        int hy = ry + (rh - OPT_HELP_SIZE) / 2, mx, my;
+        int oy = PlateEx(OPT_HELP_X, hy, OPT_HELP_SIZE, OPT_HELP_SIZE, held ? sEmerald : sSlate,
+                         held ? PLATE_STATE_PRESSED : PLATE_STATE_NORMAL, 0, 30, 4, 0);
+
+        HelpMarkAt(&sSmall, oy, &mx, &my);
+        StyledStr(&sSmall, Ascii("?"), mx, my, STYLE_WHITE);
+        AddHit(AREA_X + 2, ry, OPT_HELP_X + OPT_HELP_SIZE + 3 - (AREA_X + 2), rh, HIT_HELP + i);
+    }
     if (s->optFocus == i)
         FocusBox(AREA_X + 4, ry + 1, AREA_W - 8, rh - 1);
 }
+
+/* A window over the options: an option's help, a confirmation, or the
+ * CHEATS tab found or hidden. Its buttons are its only hits. */
+#define POP_X (AREA_X + 6)
+#define POP_Y (AREA_Y + 4)
+#define POP_W (AREA_W - 12)
+#define POP_H (AREA_H - 8)
+#define POP_TITLE_H 20
+#define POP_BUTTON_H 22
+#define POP_BUTTON_Y (POP_Y + POP_H - POP_BUTTON_H - 8)
+#define POP_LINE_H 13
+
+static void PopupButton(int x, int w, Rgb colour, const char *label, u8 hit, bool8 marked, const ViewState *s)
+{
+    bool8 held = s->pressed == hit;
+    int oy = PlateEx(x, POP_BUTTON_Y, w, POP_BUTTON_H, held ? sEmerald : colour,
+                     held ? PLATE_STATE_PRESSED : marked ? PLATE_STATE_FOCUS : PLATE_STATE_NORMAL, 0, 30, 3, 0);
+
+    TextIn(Ascii(label), x, oy, w, POP_BUTTON_H, &sSmall, 'c', STYLE_WHITE, 3);
+    AddHit(x, POP_BUTTON_Y, w, POP_BUTTON_H + 2, hit);
+}
+
+static void DrawOptionPopup(const ViewState *s)
+{
+    static u8 body[512];
+    OptRow rows[OPT_ROWS_MAX];
+    int n = ShownRows(rows);
+    u8 title[48];
+    const char *text = NULL;
+    int top = POP_Y + 6 + POP_TITLE_H + 6, room = POP_BUTTON_Y - 4 - top, lines, oy;
+    bool8 confirm = s->optPopup == OPT_POPUP_CONFIRM;
+
+    switch (s->optPopup)
+    {
+    case OPT_POPUP_HELP:
+        if (s->optPopupRow >= n)
+            return;
+        StringCopy(title, RowLabel(&rows[s->optPopupRow]));
+        text = RowHelp(&rows[s->optPopupRow]);
+        break;
+    case OPT_POPUP_CONFIRM:
+        if (s->optPopupRow >= n)
+            return;
+        StringCopy(title, Ascii(sHelpConfirmTitle));
+        text = sHelpConfirm;
+        break;
+    default:
+        StringCopy(title, Ascii(sCats[CAT_CHEATS].name));
+        text = s->optPopup == OPT_POPUP_CHEATS_ON ? sHelpCheatsOn : sHelpCheatsOff;
+        break;
+    }
+    Plate(POP_X, POP_Y, POP_W, POP_H, sCreamPlate, PLATE_STATE_NORMAL);
+    oy = PlateEx(POP_X + 6, POP_Y + 6, POP_W - 12, POP_TITLE_H, confirm ? sRedPlate : sSlate, PLATE_STATE_NORMAL,
+                 0, 30, 3, 0);
+    TextIn(title, POP_X + 6, oy, POP_W - 12, POP_TITLE_H, FitFont(&sSmall, title, POP_W - 24), 'c', STYLE_WHITE, 6);
+    CtrLocale_ToGame(body, sizeof(body), text ? text : "");
+    lines = TextLines(body, 0, 0, POP_W - 24, POP_LINE_H, room / POP_LINE_H, &sSmall, STYLE_INK, FALSE);
+    TextLines(body, POP_X + 12, top + (room - lines * POP_LINE_H) / 2, POP_W - 24, POP_LINE_H, room / POP_LINE_H,
+              &sSmall, STYLE_INK, TRUE);
+    if (confirm)
+    {
+        int bw = (POP_W - 12 - 6) / 2;
+
+        PopupButton(POP_X + 6, bw, sRedPlate, sHelpAccept, HIT_YES, s->optPopupSel == 0, s);
+        PopupButton(POP_X + POP_W - 6 - bw, bw, sCancelGrey, sHelpCancel, HIT_NO, s->optPopupSel == 1, s);
+    }
+    else
+        PopupButton(POP_X + (POP_W - 120) / 2, 120, sSlate, sHelpClose, HIT_OK, FALSE, s);
+}
+
+#ifdef CTR_STEREO_BATTLE
+/*
+ * Under the 3D Pokémon's rows, in the room the panel leaves: EXPERIMENTAL in
+ * red and why (the community's depth packs are not complete, an Old 3DS may
+ * slow down); or, when the planes' texture found no memory, that warning
+ * instead. No window interrupts a battle or writes a save.
+ */
+static void DrawStereoNote(int n)
+{
+    static u8 text[256];
+    int top = OPT_ROW_Y(n), room = OPT_PANEL_Y + OPT_PANEL_H - 4 - top;
+
+    FillRgb(AREA_X + 8, top, AREA_W - 16, 1, sRule);
+    if (CtrStereoBattle_TextureFailed())
+    {
+        TextIn(Ascii(CTR_TEXT("3D POKéMON: NOT ENOUGH MEMORY", "POKéMON 3D: MEMORIA INSUFICIENTE",
+                              "POKéMON 3D: MÉMOIRE INSUFFISANTE", "POKéMON 3D: MEMORIA INSUFFICIENTE",
+                              "POKéMON 3D: MEMÓRIA INSUFICIENTE", "3D-POKéMON: ZU WENIG SPEICHER",
+                              "3D ポケモン: メモリが たりません")),
+               AREA_X, top, AREA_W, OPT_ROW_H, &sSmall, 'c', STYLE_RED, 6);
+        TextIn(Ascii(CTR_TEXT("USING 2D SPRITES - RESTART TO RETRY", "SPRITES 2D - REINICIA PARA REINTENTAR",
+                              "SPRITES 2D - REDÉMARRER POUR RÉESSAYER", "SPRITE 2D - RIAVVIA PER RIPROVARE",
+                              "SPRITES 2D - REINICIE PARA TENTAR", "2D-SPRITES - NEUSTART ZUM VERSUCHEN",
+                              "2Dで ひょうじ - さいきどうで リトライ")),
+               AREA_X, top + OPT_ROW_H, AREA_W, OPT_ROW_H, &sSmall, 'c', STYLE_INK, 6);
+        return;
+    }
+    TextIn(Ascii(sStereoExperimental), AREA_X, top, AREA_W, OPT_ROW_H, &sSmall, 'c', STYLE_RED, 6);
+    CtrLocale_ToGame(text, sizeof(text), sStereoNote);
+    TextLines(text, AREA_X + 12, top + OPT_ROW_H, AREA_W - 24, 13, (room - OPT_ROW_H) / 13, &sSmall, STYLE_RED,
+              TRUE);
+}
+#endif
 
 static void DrawOptions(const ViewState *s)
 {
@@ -660,12 +953,41 @@ static void DrawOptions(const ViewState *s)
     int n = ShownRows(rows);
     bool8 voxel = OPTION_SHOWN > OPT_VOXEL && s->options[OPT_VOXEL];
 
+    if (s->optPopup != OPT_POPUP_NONE)
+    {
+        DrawOptionPopup(s);
+        return;
+    }
     memcpy(options, s->options, sizeof(options));
     DrawOptionTabs(s);
     DrawGroupTabs(s);
     Plate(AREA_X, OPT_PANEL_Y, AREA_W, OPT_PANEL_H, sCreamPlate, PLATE_STATE_NORMAL);
     for (int i = 0; i < n; ++i)
         DrawOptionRow(s, i, &rows[i], options, voxel);
+#ifdef CTR_STEREO_BATTLE
+    if (n > 0 && rows[0].extra && strcmp(rows[0].extra->key, "battle_mon_3d") == 0)
+        DrawStereoNote(n);
+#endif
+}
+
+/*
+ * The page opened from the main menu has no dock to leave it by: a plate in
+ * the room the dock would take closes it, as B does (CtrBottom_MenuOptions).
+ */
+#define OPT_CLOSE_Y (AREA_Y + AREA_H + 2)
+#define OPT_CLOSE_H 18
+
+static void DrawOptionsClose(const ViewState *s)
+{
+    bool8 pressed = s->pressed == HIT_CANCEL;
+    int oy = PlateEx(AREA_X, OPT_CLOSE_Y, AREA_W, OPT_CLOSE_H, pressed ? sEmerald : sCancelGrey,
+                     pressed ? PLATE_STATE_PRESSED : PLATE_STATE_NORMAL, 0, 30, 3, 0);
+
+    TextIn(Ascii(CTR_TEXT("CLOSE", "CERRAR", "FERMER", "CHIUDI", "FECHAR", "SCHLIESSEN", "とじる")), AREA_X, oy,
+           AREA_W, OPT_CLOSE_H, &sSmall, 'c', STYLE_WHITE, 3);
+    /* A window over the page is closed first, by its own button. */
+    if (s->optPopup == OPT_POPUP_NONE)
+        AddHit(AREA_X, OPT_CLOSE_Y, AREA_W, OPT_CLOSE_H, HIT_CANCEL);
 }
 
 /* The options' panel on screen, for a redraw of it alone. */
@@ -689,6 +1011,7 @@ static void ShowOptionGroup(u8 cat, u8 group)
     sOptPage = cat;
     sOptSub = group;
     sOptFocus = 0;
+    sOptPopup = OPT_POPUP_NONE;
     PlaySE(SE_SELECT);
 }
 
@@ -699,7 +1022,7 @@ void CtrExtras_ShowScreen(unsigned page, unsigned screen)
     if (page == CTR_EXTRAS_CHEATS && screen == 1)
         ShowOptionGroup(CAT_CHEATS, 3);
     else if (page == CTR_EXTRAS_CHEATS && screen == 2)
-        ShowOptionGroup(CAT_MODES, 1);
+        ShowOptionGroup(CAT_GAME, 3);
     else if (page == CTR_EXTRAS_ENHANCEMENTS && screen == 2 && (EnabledScreens() >> SCR_NUZLOCKE & 1))
         sScreen = SCR_NUZLOCKE;
 }
@@ -709,9 +1032,25 @@ static void ActivateOption(u8 id)
     OptRow rows[OPT_ROWS_MAX];
     int n = ShownRows(rows);
 
+    if (sOptPopup != OPT_POPUP_NONE)
+    {
+        if (id == HIT_YES && sOptPopup == OPT_POPUP_CONFIRM)
+            AcceptPopup();
+        else if (id == HIT_OK || id == HIT_NO)
+            ClosePopup();
+        return;
+    }
+    if (id >= HIT_HELP && id < HIT_HELP + OPT_ROWS_MAX)
+    {
+        OpenHelp(id - HIT_HELP);
+        return;
+    }
     if (id >= HIT_CAT && id < HIT_CAT + CAT_COUNT)
     {
-        ShowOptionGroup(id - HIT_CAT, 0);
+        if (id == HIT_CAT + CAT_GENERAL)
+            CountCheatTap();
+        if (sOptPopup == OPT_POPUP_NONE)
+            ShowOptionGroup(id - HIT_CAT, 0);
         return;
     }
     if (id >= HIT_GROUP && id < HIT_GROUP + OPT_GROUPS_MAX)
@@ -776,15 +1115,41 @@ static void StepGroup(int dir)
 
 static void MoveFocus(u8 *focus, u8 to);
 
+/* A window over the options has the buttons: LEFT and RIGHT mark ACCEPT or
+ * CANCEL, A presses the marked one or CLOSE, B cancels or closes. */
+static void PopupKeys(u16 down)
+{
+    if (sOptPopup == OPT_POPUP_CONFIRM)
+    {
+        if (down & (DPAD_LEFT | DPAD_RIGHT))
+            MoveFocus(&sOptPopupSel, !sOptPopupSel);
+        else if (down & A_BUTTON)
+            ActivateOption(sOptPopupSel ? HIT_NO : HIT_YES);
+        else if (down & B_BUTTON)
+            ActivateOption(HIT_NO);
+    }
+    else if (down & (A_BUTTON | B_BUTTON))
+        ActivateOption(HIT_OK);
+}
+
 static void OptionKeys(u16 down)
 {
     OptRow rows[OPT_ROWS_MAX];
     int n = ShownRows(rows);
 
+    if (sOptPopup != OPT_POPUP_NONE)
+    {
+        PopupKeys(down);
+        return;
+    }
     if (down & B_BUTTON)
     {
+        /* B leaves the page: the map is the section again, as a tap on the
+         * dock's MAP button leaves it, with the focus on that button. The
+         * page the main menu opens is closed by the game side instead
+         * (main_menu.c, CB2_CtrOptionMenu), which keeps B from here. */
         sInside = INSIDE_NONE;
-        sFocus = SCR_OPTION;
+        sScreen = sFocus = SCR_MAP;
         PlaySE(SE_SELECT);
         return;
     }
@@ -795,7 +1160,10 @@ static void OptionKeys(u16 down)
     }
     if (sOptFocus >= n)
         sOptFocus = OptionStep(0xFF, 1) == 0xFF ? 0 : OptionStep(0xFF, 1);
-    if (down & DPAD_UP)
+    /* Y (or SELECT): the marked row's help. */
+    if ((down & SELECT_BUTTON) || (CtrInput_Get()->physicalDown & CTR_KEY_Y))
+        OpenHelp(sOptFocus);
+    else if (down & DPAD_UP)
         MoveFocus(&sOptFocus, OptionStep(sOptFocus, -1));
     else if (down & DPAD_DOWN)
         MoveFocus(&sOptFocus, OptionStep(sOptFocus, 1));

@@ -15,7 +15,7 @@ In OPTION → ENHANCEMENTS:
 | DAY / NIGHT | OFF, AUTO | OFF |
 | CLOCK SPEED | 1X, 6X, 12X, 24X, 60X, 120X | 1X |
 | WILD POKEMON | ORIGINAL, TIMED | ORIGINAL |
-| SHOW CLOCK | OFF, ON | OFF |
+| SHOW CLOCK SPEED | OFF, ON | OFF |
 | SYNC CLOCK | action (shows SAVE TO KEEP) | — |
 
 The port persists `day_night=0|1` and `clock_speed=0..5` in its existing
@@ -86,8 +86,13 @@ offset/fraction persistence is not guaranteed; the failure is logged.
 
 ## Bottom-screen indicator
 
-SHOW CLOCK displays `HH:MM`, MORNING / DAY / EVENING / NIGHT and the selected rate
-in a compact plate below the location name on the MAP screen. It does not
+The header of the bottom screen always shows the time, with a sun, evening
+star or moon for the part of the day. SHOW CLOCK SPEED adds the selected rate
+(1X to 120X) beside it, whether or not DAY / NIGHT is on, and keeps the clock
+running like DAY / NIGHT does.
+
+Older layout, kept for reference: the clock was a compact plate below the
+location name on the MAP screen. It does not
 overlap the map, right-hand buttons, menus or battle UI. Spanish builds show
 MAÑANA / DÍA / TARDE / NOCHE. The name plate uses the small font while the clock is
 visible; disabling it restores the original layout. Redraws track minutes,
@@ -97,7 +102,8 @@ An unavailable clock displays `--:--` and timed encounters fall back to ORIGINAL
 ## Timed land encounters
 
 WILD POKEMON → TIMED (Spanish: POKéMON SALV. → POR HORARIO) switches
-selected grass slots on eleven Hoenn routes using the same effective clock:
+selected grass slots on twelve Hoenn routes, Mt. Pyre's slopes, Victory Road
+and the Sky Pillar using the same effective clock:
 morning 04:00–09:59, day 10:00–19:59, night 20:00–03:59.
 The clock display splits the day band at 16:00 into DAY / EVENING
 (Spanish: MAÑANA / DÍA / TARDE / NOCHE). This is display-only;
@@ -107,7 +113,7 @@ encounters and berry growth, but not to the original daily events.
 This is a custom, conservative Hoenn schedule, not HGSS encounter data.
 Slots are zero-based; their weights remain Emerald's original weights.
 
-| Route | Slot (weight) | Original | Morning | Day | Night |
+| Map | Slot (weight) | Original | Morning | Day | Night |
 | --- | --- | --- | --- | --- | --- |
 | 101 | 2 (10%) | Wurmple | Taillow | Wurmple | Poochyena |
 | 101 | 6 (5%) | Wurmple | Wurmple | Zigzagoon | Poochyena |
@@ -128,8 +134,32 @@ Slots are zero-based; their weights remain Emerald's original weights.
 | 121, 123 | 3 (10%) | Shuppet | Oddish | Gloom | Shuppet |
 | 121, 123 | 9 (4%) | Wingull | Wingull | Wingull | Duskull |
 
+The same rules bring back the wild Pokémon of Ruby and Sapphire that
+Emerald's tables lost, where those games had them, so each can be caught
+with TIMED (Roselia is Route 117's day above; Lunatone replaces Solrock in
+Meteor Falls at night in either mode):
+
+| Map | Slot (weight) | Original | Morning | Day | Night |
+| --- | --- | --- | --- | --- | --- |
+| 102 | 4 (10%) | Lotad | Surskit | Lotad | Lotad |
+| 114 | 4 (10%) | Lotad | Surskit | Lotad | Lotad |
+| 114 | 8 (4%) | Seviper | Zangoose | Zangoose | Seviper |
+| 114 | 9, 10 (4%, 1%) | Seviper | Seviper | Zangoose | Seviper |
+| 117 | 4 (10%) | Marill | Surskit | Marill | Marill |
+| 120 | 4 (10%) | Marill | Surskit | Marill | Marill |
+| Mt. Pyre (outside) | 1 (20%) | Shuppet | Meditite | Meditite | Shuppet |
+| Mt. Pyre (outside) | 3 (10%) | Shuppet | Meditite | Shuppet | Duskull |
+| Victory Road B1F | 3 (10%) | Lairon | Medicham | Lairon | Lairon |
+| Victory Road B1F | 9 (4%) | Mawile | Meditite | Meditite | Mawile |
+| Victory Road B2F | 3 (10%) | Lairon | Medicham | Medicham | Lairon |
+| Victory Road B2F | 9 (4%) | Mawile | Medicham | Mawile | Mawile |
+| Sky Pillar 1F, 3F, 5F | 5 (10%) | Banette | Banette | Banette | Dusclops |
+
+The same rules listed by Pokémon, with each one's chance at every time of
+day, are in [TIMED_ENCOUNTERS.md](TIMED_ENCOUNTERS.md).
+
 All other slots/maps, levels and encounter rates remain unchanged. Water,
-fishing/Feebas, Rock Smash, caves, facilities, roamers and scripted encounters
+fishing/Feebas, Rock Smash, other caves, facilities, roamers and scripted encounters
 remain original. ORIGINAL returns the exact original table without consuming
 RNG. Repel, type-attracting abilities, level selection and shiny generation
 continue through the existing engine. Ordinary encounters, Sweet Scent,
@@ -485,7 +515,7 @@ Do not replace a release executable while keeping an incompatible data pack.
    replacing the battle background. Battle text and Pokémon must not tint.
 8. Switch accelerated rates and return to 1X: no phase reset.
    Disable visual clock consumers and re-enable: the offset stays intact.
-   Toggle only the lighting while SHOW CLOCK is ON and confirm phase continuity.
+   Toggle only the lighting while SHOW CLOCK SPEED is ON and confirm phase continuity.
    Use game fast-forward and
    verify the visual clock still advances at the selected clock rate.
 9. Close/reopen the lid and use HOME/suspend. The effective clock and berries

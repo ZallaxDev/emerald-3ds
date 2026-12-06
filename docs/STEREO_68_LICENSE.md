@@ -1,0 +1,60 @@
+# PR #68 source attribution and licence
+
+Original stereoscopic battle-sprite implementation: **Arnoud Warschauer
+(@darkmattericecoffee)**, [PR #68](https://github.com/ZallaxDev/emerald-3ds/pull/68),
+commit `d188bc72ae1028d6be399bec1d11df47af09d0c6`.
+Forward-port and compatibility changes: Matt Krieger (@mkrieger95).
+
+## Imported source: MIT
+
+The original commit's [LICENSE-PORT.md](https://github.com/ZallaxDev/emerald-3ds/blob/d188bc72ae1028d6be399bec1d11df47af09d0c6/LICENSE-PORT.md)
+explicitly licenses original port code, tooling and documentation under MIT,
+excluding game content and other third-party material. Preserve that notice
+for the imported portions of these files and their subsequent adaptations:
+
+- `3ds_port/include/3ds_stereo_mon.h`
+- `3ds_port/src/3ds_stereo_mon.c`, `3ds_stereo_mon_decode.c`,
+  `3ds_stereo_battle.c`, `3ds_stereo_mon_game.c`
+- `3ds_port/scripts/collapse_stereo_planes.py`, `extract_stereo_fronts.py`,
+  `gen_stereo_backs.py`, `gen_stereo_mons.py`, `stereo_depth_groups.py`
+- `3ds_port/tests/stereo_anatomy_test.py`, `stereo_collapse_test.py`,
+  `stereo_depth_groups_test.py`, `stereo_mon_test.c`, `stereo_rom_extract_test.py`
+
+The project's current `LICENSE-PORT.md` continues to cover original
+forward-port contributions. It does not replace the imported source's MIT
+notice or grant rights in game content.
+
+```text
+Copyright (c) 2026 ZallaxDev and Pokémon Emerald 3Ds Dual Screen contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## External depth packs: permission still needs confirmation
+
+No `mons.bin`, `backs.bin`, sprite art, or authored depth-pack binaries are
+included in this PR. Builds accept optional local files; CI uses synthetic
+fixtures or empty headers. There is no automatic pack download.
+
+The code's MIT notice does not establish permission to redistribute the
+separately published packs or their game-derived material. This forward-port
+assigns no licence to those packs. Explicit pack terms need confirmation
+from @darkmattericecoffee and any relevant rights holders before anyone
+bundles or redistributes them. Until then, keep the real packs out of
+repository commits, public CI artifacts and release bundles.

@@ -91,6 +91,15 @@ void VoxelWorld_BuildInstances(void);
  * those alone. True if it built.
  */
 bool VoxelWorld_UpdateInstances(void);
+/* Are the instances the ones a build now would make (nothing they were read
+ * from has changed since)? Reads only. */
+bool VoxelWorld_InstancesAreCurrent(void);
+/* The current map's grid copied for the chunk build's worker, which reads
+ * the copy (voxel_who.h): taken by the render thread as it hands a job over. */
+void VoxelWorld_SnapshotLive(void);
+/* Has the worker met the game's maps changed under it since the last
+ * snapshot? Its job is then to be dropped, not uploaded. */
+bool VoxelWorld_WorkerMissed(void);
 /* Builds so far: moves with every build of the instances, for whatever is
  * worked out from them to tell it is still theirs. */
 unsigned VoxelWorld_InstanceBuilds(void);
@@ -137,7 +146,28 @@ bool VoxelWorld_MapIsConnected(void);
 /* The edges of the current map (instance 0) where the camera stops, chosen
  * map by map (GetMapClosedEdges, field_camera.c; CTR_FIELD_EDGE_*). */
 unsigned VoxelWorld_ClosedEdges(void);
+/* The pan a script shakes the 2D field with, GBA pixels: right and down
+ * (GetScriptCameraPanning, field_camera.c). Zero but for those shakes. */
+void VoxelWorld_GetScriptPan(int *x, int *y);
 void VoxelWorld_GetPlayerWorldCoords(float *worldX, float *worldZ);
+/*
+ * A map whose sides fade to one colour (VoxelWorld_EdgeFade, CtrVoxel_Draw):
+ * the haze closes in towards each side named, from `start` tiles inside the
+ * map's edge, until at `full` tiles inside it nothing but the colour is left,
+ * and past it the colour is all there is - the backdrop's too. So the end of
+ * the map is never seen. rgb is 0xBBGGRR; 0 takes the map's own border
+ * colour; either is scaled by `bright` (0.5: half as light, same hue). The
+ * colour is lit as the ground is by the hour.
+ */
+typedef struct
+{
+    unsigned sides;   /* CTR_FIELD_EDGE_* (3ds_field_view.h) */
+    float start, full; /* tiles inside the edge: the fade begins, it is whole */
+    uint32_t rgb;
+    float bright;      /* the colour x this: under 1 towards black, same hue */
+} VoxelEdgeFade;
+/* The current map's, false for none (indoors, in a battle's world: none). */
+bool VoxelWorld_EdgeFade(VoxelEdgeFade *fade);
 void VoxelWorld_GetLocation(int *mapGroup, int *mapNum);
 /* Small renderer-facing classification of the original field weather state. */
 typedef enum {
@@ -160,8 +190,13 @@ float VoxelWorld_Lightning(void);
 /* How thick the game's fog is right now, 0-1: its sprites' blend as it fades
  * in and out, 0 when there are none (voxel_world.c). */
 float VoxelWorld_FogDensity(void);
-/* A cave, tunnel or other map under the ground (MAP_TYPE_UNDERGROUND). */
+/* A cave, tunnel or other map under the ground (MAP_TYPE_UNDERGROUND), but
+ * for one under the open sky (relief_fixes.json "open_air",
+ * VoxelRelief_OpenAir): what the cave look keys on. */
 bool VoxelWorld_Underground(void);
+/* The map is one of the game's dark caves (flashLevel above 0): the field
+ * draws its circle of light round the player (VoxelFlashLight). */
+bool VoxelWorld_FlashDark(void);
 /* The palette fade on the backgrounds as a blend towards rgb (0-1) by amount,
  * false when there is none (voxel_world.c). */
 bool VoxelWorld_ScreenFade(float *amount, float rgb[3]);

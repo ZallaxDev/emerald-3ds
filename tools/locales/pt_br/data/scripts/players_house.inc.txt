@@ -1,0 +1,24 @@
+# A casa do jogador: a carta da MAMÃE com o bilhete (pós-jogo).
+
+[PlayersHouse_1F_Text_MomLetterArrived] b95bc61b2d
+Ah, {PLAYER}{KUN}! Chegou uma carta\n
+para você enquanto estava fora.\p
+Não tem nome nenhum…$
+
+[PlayersHouse_1F_Text_MomEonKnows] 70e862cf00
+Oh! Parece que o seu {STR_VAR_1}\n
+sabe algo sobre isso!$
+
+[PlayersHouse_1F_Text_MomLetterContents] dbf33fceed
+Vejamos… “Ao TREINADOR que voa\n
+com o POKéMON EON:\p
+seu parente o espera numa ilha\n
+do sul. Mostre este bilhete no\l
+porto de LILYCOVE.”\p
+E tem um bilhete aqui dentro.\n
+Tome, meu bem.$
+
+[PlayersHouse_1F_Text_MomEonReminder] f00b53ea1e
+A balsa de LILYCOVE aceita esse\n
+{STR_VAR_1}.\p
+Tome muito cuidado, meu bem.$
