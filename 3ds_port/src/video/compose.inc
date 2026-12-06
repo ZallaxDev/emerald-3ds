@@ -242,6 +242,9 @@ static void TransitionObjInset(void)
             sClipX1 < TRANSITION_OBJ_X1 ? sClipX1 : TRANSITION_OBJ_X1, sClipY1);
 }
 
+static bool WindowLightShown(void);
+static void WindowLight(void);
+
 static void Layers(unsigned mask)
 {
     unsigned display = Reg(0), mode = display & 7;
@@ -268,6 +271,14 @@ static void Layers(unsigned mask)
                 sQualityMosaic = true;
             }
             if (LayerLeftToWorld((unsigned)bg, mask & 32)) continue;
+            /* BG0 seen through window 0's lines on the field: the light of
+             * the orbs (WindowLight). */
+            if (bg == 0 && WindowLightShown())
+            {
+                Blend(0, mask & 32, false);
+                WindowLight();
+                continue;
+            }
             int clipY0 = sClipY0, clipY1 = sClipY1, viewY = sViewY, drop = StageLayerDrop(bg);
 
             sViewY += drop;
@@ -425,6 +436,13 @@ static struct
     uint16_t across[2][160];
     uint16_t control[160];
 } sLineWindows;
+/* The orbs' light (WindowLight): window 0's circle read back from the lines,
+ * in GBA pixels; known while the windows show it. */
+static struct
+{
+    bool known, centred;
+    float x, y, radius;
+} sWindowLight;
 
 /* The band being composed: its lines, and the line-driven windows' edges there. */
 static struct
@@ -451,21 +469,253 @@ static bool DrawBandBgTex(unsigned bg)
     return true;
 }
 
+static void WindowLightRead(const uint16_t *across);
+static bool WindowLightSetUp(void);
+
 void CtrVideo_SetLineWindow(const uint16_t *values, unsigned lines, bool both)
 {
     sLineWindows.windows = values ? (both ? 3u : 1u) : 0u;
-    if (!values) return;
+    /* The orbs' light (WindowLight): kept after the lines stop while the
+     * windows still show it, forgotten once they do not. */
+    if (!values)
+    {
+        if (!WindowLightSetUp()) sWindowLight.known = sWindowLight.centred = false;
+        return;
+    }
     for (unsigned y = 0; y < 160; ++y)
     {
         sLineWindows.across[0][y] = y < lines ? values[both ? y * 2 : y] : 0;
         sLineWindows.across[1][y] = y < lines && both ? values[y * 2 + 1] : 0;
     }
+    if (!both && WindowLightSetUp()) WindowLightRead(sLineWindows.across[0]);
+    else sWindowLight.known = sWindowLight.centred = false;
 }
 
 void CtrVideo_SetLineWindowInside(const uint16_t *values)
 {
     sLineWindows.inside = values != NULL;
     if (values) memcpy(sLineWindows.control, values, sizeof(sLineWindows.control));
+}
+
+/*
+ * The light of the orbs (src/field_screen_effect.c Task_OrbEffect, the Red
+ * and Blue Orbs waking Groudon and Kyogre): BG0 filled with one colour,
+ * blended over the field, and seen only inside window 0, whose edges an
+ * HBlank DMA writes line by line as a circle that grows from the orb until
+ * it covers the screen (SetOrbFlashScanlineEffectWindowBoundaries). WININ
+ * shows BG0, WINOUT does not. The field does not compose its windows line by
+ * line, so BG0 came out whole: a tinted rectangle the size of its map. Here
+ * the circle is read back from the lines - its middle from the first lines
+ * it opens, its radius from the rows it spans or a chord - and drawn as
+ * such, in BG0's colour at its middle, under BG0's blend. Its middle goes to
+ * the wide view as the GBA screen's middle does (in the voxel world, the
+ * player as VoxelFlashLight places it), and the radius grows so that the
+ * GBA's whole screen, which its circle ends by covering, is the whole view.
+ * After the DMA stops the window keeps what it last wrote: the last circle
+ * is kept while window 0 still shows BG0 and nothing else does (the
+ * circle itself is sWindowLight, by sLineWindows).
+ */
+/* The GBA's screen, whose lines the table holds. */
+#define WINDOW_LIGHT_W 240
+#define WINDOW_LIGHT_H 160
+
+/* Window 0 on, BG0 on and shown in it and not outside it, on the field. */
+static bool WindowLightSetUp(void)
+{
+    unsigned display = Reg(0);
+
+    return (display & 0x2100) == 0x2100 && (Reg(0x48) & 1) && !(Reg(0x4a) & 1)
+        && !sStage && !sBattle && !sCentred && !sTransitionCompose && !sFieldLight.on;
+}
+
+/* The circle in one frame's lines: entry y + 1 of the table is line y + 1's
+ * (the DMA's first transfer is at the end of line 0). */
+static void WindowLightRead(const uint16_t *across)
+{
+    int top = -1, bottom = -1;
+    float widest = -1.0f;
+
+    for (int i = 0; i < WINDOW_LIGHT_H; ++i)
+    {
+        int left = across[i] >> 8, right = across[i] & 255;
+
+        if (right <= left) continue;
+        if (top < 0) top = i + 1;
+        bottom = i + 1;
+    }
+    if (top < 0)
+    {
+        /* Nothing open: no light this frame (BG0 hidden), the middle kept. */
+        sWindowLight.radius = 0.0f;
+        sWindowLight.known = true;
+        return;
+    }
+    if (top > 1 && bottom < WINDOW_LIGHT_H)
+    {
+        int left = across[top - 1] >> 8, right = across[top - 1] & 255;
+
+        /* Whole on the screen: its rows are its height. */
+        sWindowLight.y = (top + bottom) * 0.5f;
+        sWindowLight.radius = (bottom - top) * 0.5f;
+        if (left > 0 && right < WINDOW_LIGHT_W)
+            sWindowLight.x = (left + right) * 0.5f;
+        sWindowLight.centred = true;
+        sWindowLight.known = true;
+        return;
+    }
+    if (!sWindowLight.centred)
+    {
+        sWindowLight.x = WINDOW_LIGHT_W / 2;
+        sWindowLight.y = WINDOW_LIGHT_H / 2;
+        sWindowLight.centred = true;
+    }
+    /* Past the top or bottom: the widest chord not cut by the sides, about
+     * the middle known; cut by them all, it covers the screen. */
+    for (int i = 0; i < WINDOW_LIGHT_H; ++i)
+    {
+        int left = across[i] >> 8, right = across[i] & 255;
+        float half = (right - left) * 0.5f, dy = (float)(i + 1) - sWindowLight.y;
+
+        if (right <= left || left <= 0 || right >= WINDOW_LIGHT_W) continue;
+        half = sqrtf(half * half + dy * dy);
+        if (half > widest) widest = half;
+    }
+    if (widest < 0.0f)
+    {
+        float dx = sWindowLight.x > WINDOW_LIGHT_W / 2 ? sWindowLight.x : WINDOW_LIGHT_W - sWindowLight.x;
+        float dy = sWindowLight.y > WINDOW_LIGHT_H / 2 ? sWindowLight.y : WINDOW_LIGHT_H - sWindowLight.y;
+
+        widest = sqrtf(dx * dx + dy * dy);
+    }
+    sWindowLight.radius = widest;
+    sWindowLight.known = true;
+}
+
+static bool WindowLightShown(void)
+{
+    return sWindowLight.known && WindowLightSetUp();
+}
+
+/* The colour of layer bg's pixel at (x, y) on the GBA screen, false where it
+ * is transparent. */
+static bool LayerColourAt(unsigned bg, int x, int y, uint32_t *rgba)
+{
+    unsigned control = Reg(8 + bg * 2), size = control >> 14;
+    unsigned w = (size & 1) ? 512 : 256, h = (size & 2) ? 512 : 256;
+    unsigned mx = (unsigned)(x + (int)(Reg(0x10 + bg * 4) & 511)) & (w - 1);
+    unsigned my = (unsigned)(y + (int)(Reg(0x12 + bg * 4) & 511)) & (h - 1);
+    unsigned block = (mx >> 8) + (my >> 8) * (w >> 8);
+    unsigned at = ((control >> 8) & 31) * 0x800 + block * 0x800 + (((my & 255) >> 3) * 32 + ((mx & 255) >> 3)) * 2;
+    unsigned entry, tile, px, py, chars = ((control >> 2) & 3) * 0x4000, index;
+
+    if (sMemory.vram == NULL || sMemory.palette == NULL || at + 1 >= 0x10000) return false;
+    entry = sMemory.vram[at] | sMemory.vram[at + 1] << 8;
+    tile = entry & 1023;
+    px = (entry & 0x400) ? 7 - (mx & 7) : mx & 7;
+    py = (entry & 0x800) ? 7 - (my & 7) : my & 7;
+    if (control & 0x80)
+    {
+        if (chars + tile * 64 + 64 > 0x10000) return false;
+        index = sMemory.vram[chars + tile * 64 + py * 8 + px];
+    }
+    else
+    {
+        unsigned byte;
+
+        if (chars + tile * 32 + 32 > 0x10000) return false;
+        byte = sMemory.vram[chars + tile * 32 + py * 4 + px / 2];
+        index = (px & 1) ? byte >> 4 : byte & 15;
+        if (index) index += (entry >> 12) * 16;
+    }
+    if (!index) return false;
+    *rgba = CtrVideo_RGBA8(sMemory.palette[index], true);
+    return true;
+}
+
+/* The light, under Blend(0, ...) as BG0 would be drawn (Layers). */
+static void WindowLight(void)
+{
+    float ox, oy, cx, cy, scale = 1.0f, radius, cover, left, right, top, bottom;
+    uint32_t rgba, colour;
+    unsigned r, g, b;
+
+    /* An empty window: nothing of BG0 shows. */
+    if (sWindowLight.radius <= 0.0f || !LayerColourAt(0, (int)sWindowLight.x, (int)sWindowLight.y, &rgba)) return;
+    r = rgba >> 24;
+    g = (rgba >> 16) & 255;
+    b = (rgba >> 8) & 255;
+    if (sSlotBlendPass == SLOT_BLEND_OVER)
+    {
+        /* Blend tints the layer's texels by EVA for this pass; a plain
+         * colour is scaled here instead. */
+        unsigned eva = Min(Reg(0x52) & 31, 16);
+
+        r = r * eva / 16;
+        g = g * eva / 16;
+        b = b * eva / 16;
+    }
+    colour = C2D_Color32(r, g, b, 255);
+    if (sFieldVoxel)
+    {
+        /* Laid over the voxel picture in its own pixels, as VoxelFlashLight. */
+        float sx = 1.0f, sy = 1.0f;
+
+        C2D_ViewReset();
+        ox = sLayerShift;
+        oy = 0.0f;
+        left = 0.0f, right = CTR_GAME_WIDTH, top = 0.0f, bottom = CTR_GAME_HEIGHT;
+        cx = CTR_GAME_WIDTH * 0.5f;
+        cy = CTR_GAME_HEIGHT * 0.5f;
+        if (CtrVoxel_PlayerLightSpot(&cx, &cy, &sx, &sy)) scale = sx;
+    }
+    else
+    {
+        ViewBase();
+        ox = CTR_VIEW_X + sLayerShift;
+        oy = CTR_VIEW_Y;
+        left = VIEW_LEFT, right = VIEW_RIGHT, top = VIEW_TOP, bottom = VIEW_BOTTOM;
+        cx = CTR_GAME_WIDTH * 0.5f;
+        cy = CTR_GAME_HEIGHT * 0.5f;
+    }
+    cx += (sWindowLight.x - WINDOW_LIGHT_W / 2) * scale;
+    cy += (sWindowLight.y - WINDOW_LIGHT_H / 2) * scale;
+    /* From its middle to the furthest corner of the view: what the GBA's
+     * radius of 160, the circle's last, is to cover. */
+    {
+        float dx = cx - left > right - cx ? cx - left : right - cx;
+        float dy = cy - top > bottom - cy ? cy - top : bottom - cy;
+
+        cover = sqrtf(dx * dx + dy * dy) / 160.0f;
+    }
+    radius = sWindowLight.radius * (cover > scale ? cover : scale);
+    /* Row by row, rows of the same width as one rectangle. */
+    {
+        int y0 = (int)floorf(cy - radius), y1 = (int)ceilf(cy + radius);
+
+        if (y0 < (int)floorf(top)) y0 = (int)floorf(top);
+        if (y1 > (int)ceilf(bottom)) y1 = (int)ceilf(bottom);
+        for (int y = y0, next; y < y1; y = next)
+        {
+            float dy = (float)y + 0.5f - cy, half2 = radius * radius - dy * dy;
+            int half = half2 > 0.0f ? (int)floorf(sqrtf(half2) + 0.5f) : 0;
+
+            for (next = y + 1; next < y1; ++next)
+            {
+                float ny = (float)next + 0.5f - cy, n2 = radius * radius - ny * ny;
+
+                if ((n2 > 0.0f ? (int)floorf(sqrtf(n2) + 0.5f) : 0) != half) break;
+            }
+            if (half <= 0) continue;
+            {
+                float x0 = floorf(cx) - half, x1 = floorf(cx) + half;
+
+                if (x0 < left) x0 = left;
+                if (x1 > right) x1 = right;
+                if (x0 < x1)
+                    C2D_DrawRectSolid(ox + x0, oy + y, 0, x1 - x0, (float)(next - y), colour);
+            }
+        }
+    }
 }
 
 static bool LineWindows(void)
@@ -480,8 +730,9 @@ static void WindowRect(unsigned w, int *x0, int *x1, int *y0, int *y1)
     unsigned across = Reg(0x40 + 2 * w), over = WindowOver(w, across);
 
     if (sLineBand.on && (sLineWindows.windows & (1u << w))) across = sLineBand.across[w], over = 0;
-    /* The cave's circle is drawn as such (FieldDarkness): window 0 stays whole. */
-    if (w == 0 && FieldLightShown()) across = 0x00FF, over = 0;
+    /* The cave's circle is drawn as such (FieldDarkness), and so is the
+     * orbs' light (WindowLight): window 0 stays whole. */
+    if (w == 0 && (FieldLightShown() || WindowLightShown())) across = 0x00FF, over = 0;
     WindowSpan(across, over, false, x0, x1);
     WindowSpan(Reg(0x44 + 2 * w), 0, true, y0, y1);
     if (sLineBand.on)
@@ -502,9 +753,23 @@ static bool Inside(int px, int py, unsigned w)
 
 /*
  * The rectangles lines [top, bottom) split into by the windows, each with the
- * layer mask it shows: WIN0 > WIN1 > outside. At most 5 x 5 of them.
+ * layer mask it shows: WIN0 > WIN1 > outside. At most WINDOW_RECTS of them
+ * (hud.inc): 5 x 5, and 6 x 5 with the contest's boxes' edge cut too.
  */
-#define WINDOW_RECTS 25
+/*
+ * The layers the contest hall shows right of its boxes' edge (x 144): not the
+ * boxes (BG0, their text, hearts and symbols; BG2, their frames), nor the
+ * curtain over them while it is up (BG1 on the boxes' tiles, char base 0:
+ * SetBgForCurtainDrop); BG1 as a move's animation keeps the whole width.
+ */
+static unsigned ContestColumnMask(void)
+{
+    unsigned mask = ~5u;
+
+    if ((Reg(0) & 0x200) && ((Reg(0xa) >> 2) & 3) == 0) mask &= ~2u;
+    return mask;
+}
+
 static unsigned WindowPartition(int top, int bottom, int rects[WINDOW_RECTS][4],
                                 unsigned masks[WINDOW_RECTS])
 {
@@ -512,7 +777,7 @@ static unsigned WindowPartition(int top, int bottom, int rects[WINDOW_RECTS][4],
     /* Window rectangles are GBA coordinates; the partition covers the whole
      * viewport so the margins keep the "outside" mask. */
     bool gba = sTransitionCompose;
-    int xs[6] = {gba ? 0 : VIEW_LEFT, gba ? 240 : VIEW_RIGHT};
+    int xs[8] = {gba ? 0 : VIEW_LEFT, gba ? 240 : VIEW_RIGHT};
     int ys[6] = {top, bottom};
     unsigned nx = 2, ny = 2;
     for (unsigned w = 0; w < 2; ++w)
@@ -543,6 +808,9 @@ static unsigned WindowPartition(int top, int bottom, int rects[WINDOW_RECTS][4],
             ys[ny++] = y0;
             ys[ny++] = y1;
         }
+    /* The contest hall's boxes' column, drawn on the bottom screen: cut off
+     * from the picture's layers (ContestColumnMask). */
+    if (sStageContest) xs[nx++] = CTR_CONTEST_BOXES_X;
     for (unsigned i = 0; i < nx; ++i) for (unsigned j = i + 1; j < nx; ++j)
         if (xs[j] < xs[i]) { int t=xs[j]; xs[j]=xs[i]; xs[i]=t; }
     for (unsigned i = 0; i < ny; ++i) for (unsigned j = i + 1; j < ny; ++j)
@@ -556,6 +824,7 @@ static unsigned WindowPartition(int top, int bottom, int rects[WINDOW_RECTS][4],
         for (int w = 1; w >= 0; --w)
             if ((display & (0x2000u << w)) && Inside(xs[x], ys[y], (unsigned)w))
                 mask = (Reg(0x48) >> (8*w)) & 63;
+        if (sStageContest && xs[x] >= CTR_CONTEST_BOXES_X) mask &= ContestColumnMask();
         rects[count][0] = xs[x];
         rects[count][1] = ys[y];
         rects[count][2] = xs[x+1];
@@ -1024,14 +1293,14 @@ static void ComposeLines(void)
      * the bag or party menu, which leave windows 0 and 1 off - outside it is
      * WINOUT's: composed as if there were no windows, the stat pattern
      * covered the whole screen. */
-    if (!(display & 0xE000)) { Layers(63); return; }
+    if (!(display & 0xE000) && !sStageContest) { Layers(63); return; }
     if (!LineWindows())
     {
         /* Windows line by line off the PokeNav: the first line's for all,
          * counted once a frame when the lines differ (sQuality). */
         static uint32_t looked = ~0u;
 
-        if (sLineWindows.windows && (display & 0x6000) && looked != sStats.frames)
+        if (sLineWindows.windows && (display & 0x6000) && looked != sStats.frames && !WindowLightShown())
         {
             looked = sStats.frames;
             for (unsigned y = 1; y < 160 && !sQualityLineDropped; ++y)

@@ -23,6 +23,15 @@ third-party components. Each keeps its own terms; `LICENSE-PORT.md`
   `3ds_port/emerald3ds.ld.in` is a modified copy and stays under the MPL 2.0
   (https://mozilla.org/MPL/2.0/).
 
+## Optional stereoscopic battle sprites (PR #68)
+
+Original code and tools by Arnoud Warschauer (@darkmattericecoffee),
+forward-ported by Matt Krieger (@mkrieger95). The imported source was
+published under MIT at commit `d188bc72ae1028d6be399bec1d11df47af09d0c6`.
+See [the exact scope and preserved MIT notice](docs/STEREO_68_LICENSE.md).
+External depth packs are not included or relicensed; redistribution
+permission for those packs remains unconfirmed.
+
 ## Libraries used by the build
 
 - **libctru, citro2d, citro3d** (devkitPro), zlib licence — linked into the 3DSX.

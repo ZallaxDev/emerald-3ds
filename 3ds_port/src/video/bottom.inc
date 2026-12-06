@@ -302,6 +302,40 @@ static void SurfaceFilter(GPU_TEXTURE_FILTER_PARAM filter)
     C3D_TexBind(0, &sSurface);
 }
 
+/*
+ * The contest hall (ctr_contest_layout.h) from a surface in the logical
+ * layout - the composed picture, or one of the depth planes (BlitBands) -
+ * `dx` screen pixels across: the stage, the GBA picture's x 0..200 doubled,
+ * sharp, down to where the text box starts; then the text box 1:1 over the
+ * bottom 48 lines, from the same picture's rows 112..160. The box has no
+ * right edge of its own (the first contestant box's column draws it): its
+ * left cap, columns 0..144 with the message, the cap's last column (the
+ * frame and the plain inside, never the message, which starts at x 8)
+ * carried on, and the cap mirrored on the right. The stage stops above the
+ * box, which covers it anyway: a nearer plane's stage would otherwise be
+ * drawn over the box of the planes behind it.
+ */
+static void ContestBlit(C3D_Tex *tex, float dx)
+{
+    const float sx = CTR_STAGE_X, sy = CTR_STAGE_Y, vw = CTR_CONTEST_VIEW_W;
+    const float vh = (CTR_GAME_HEIGHT - 48) / CTR_CONTEST_ZOOM;
+    const float boxTop = sy + 112, boxBottom = sy + 160;
+    const Tex3DS_SubTexture stage = {(u16)vw, (u16)vh, sx / 512.0f, 1 - sy / 256.0f,
+        (sx + vw) / 512.0f, 1 - (sy + vh) / 256.0f};
+    const Tex3DS_SubTexture left = {CTR_CONTEST_BOXES_X, 48, sx / 512.0f, 1 - boxTop / 256.0f,
+        (sx + CTR_CONTEST_BOXES_X) / 512.0f, 1 - boxBottom / 256.0f};
+    const Tex3DS_SubTexture middle = {1, 48, (sx + 7) / 512.0f, 1 - boxTop / 256.0f,
+        (sx + 8) / 512.0f, 1 - boxBottom / 256.0f};
+    const Tex3DS_SubTexture right = {8, 48, (sx + 8) / 512.0f, 1 - boxTop / 256.0f,
+        sx / 512.0f, 1 - boxBottom / 256.0f};
+
+    C2D_DrawImageAt((C2D_Image){tex, &stage}, dx, 0, 0, NULL, CTR_CONTEST_ZOOM, CTR_CONTEST_ZOOM);
+    C2D_DrawImageAt((C2D_Image){tex, &left}, dx, CTR_GAME_HEIGHT - 48, 0, NULL, 1, 1);
+    C2D_DrawImageAt((C2D_Image){tex, &middle}, dx + CTR_CONTEST_BOXES_X, CTR_GAME_HEIGHT - 48, 0, NULL,
+                    CTR_GAME_WIDTH - CTR_CONTEST_BOXES_X - 8, 1);
+    C2D_DrawImageAt((C2D_Image){tex, &right}, dx + CTR_GAME_WIDTH - 8, CTR_GAME_HEIGHT - 48, 0, NULL, 1, 1);
+}
+
 static void RenderEye(C3D_RenderTarget *target, uint32_t clear, float parallax)
 {
     const Tex3DS_SubTexture logical = {CTR_GAME_WIDTH, CTR_GAME_HEIGHT, 0, 1,
@@ -396,6 +430,12 @@ static void RenderEye(C3D_RenderTarget *target, uint32_t clear, float parallax)
                 C2D_DrawImageAt((C2D_Image){&sStripTex, &foot}, CTR_BOTTOM_WIN_X, CTR_BOTTOM_WIN_Y + 160, 0, NULL, 1, 1);
             }
         }
+    }
+    else if (sStageContest)
+    {
+        C2D_ViewReset();
+        Blend(5, false, false);
+        ContestBlit(&sSurface, 0.0f);
     }
     else if (sStageZoomed)
     {

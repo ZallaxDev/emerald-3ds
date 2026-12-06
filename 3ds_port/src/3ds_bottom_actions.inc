@@ -35,6 +35,17 @@ static void OpenAsked(u8 mode)
          || (lastMode == MODE_PARTY_MENU && sScreen == SCR_POKEMON) || (lastMode == MODE_POKENAV && sScreen == SCR_POKENAV)
          || (lastMode == MODE_CARD && sScreen == SCR_CARD && sClassicMenus))
             sScreen = SCR_MAP;
+        /* Reaching the field the first time, or from any other screen: the
+         * map, unless a screen was chosen to open there. */
+        else if (mode == MODE_FIELD && !sLeaveWanted)
+            sScreen = SCR_MAP;
+        /* The choice is spent once its game screen is the one open, or the
+         * field is reached. */
+        if (mode == MODE_FIELD || mode >= MODE_BATTLE_INFO
+         || (mode == MODE_BAG_MENU && sScreen == SCR_BAG) || (mode == MODE_POKEDEX && sScreen == SCR_POKEDEX)
+         || ((mode == MODE_PARTY_MENU || mode == MODE_SUMMARY) && sScreen == SCR_POKEMON)
+         || (mode == MODE_POKENAV && sScreen == SCR_POKENAV) || (mode == MODE_CARD && sScreen == SCR_CARD))
+            sLeaveWanted = FALSE;
         lastMode = mode;
         waited = 0;
     }
@@ -241,6 +252,16 @@ static void Activate(u8 id, u8 mode)
     /* The buttons act as they are held (PadKeysHeld), not as a tap. */
     if (mode == MODE_PAD && !sShown.fm.count && !sShown.fl.count)
         return;
+    /* The OPTIONS page opened from the main menu: its own rows, and the plate
+     * that closes it in the room the dock would take. */
+    if (mode == MODE_OFF && sShown.menuOptions)
+    {
+        if (id == HIT_CANCEL && sOptPopup == OPT_POPUP_NONE)
+            CtrBottom_MenuOptions(FALSE);
+        else
+            ActivateOption(id);
+        return;
+    }
     /* A menu or a list of the game's waiting: its buttons are the only things to tap. */
     if ((mode == MODE_FIELD || mode == MODE_PAD || mode == MODE_OFF) && (sShown.fm.count || sShown.fl.count))
     {
@@ -501,6 +522,8 @@ static void Activate(u8 id, u8 mode)
             if (sSaveStep == SAVE_ASK && gSaveFileStatus != SAVE_STATUS_EMPTY && gSaveFileStatus != SAVE_STATUS_CORRUPT)
             {
                 sSaveStep = SAVE_OVERWRITE;
+                /* As the game's own box: another file's warning starts on NO. */
+                sSaveSel = gDifferentSaveFile ? 1 : 0;
                 StringExpandPlaceholders(sSaveMessage, gDifferentSaveFile ? gText_DifferentSaveFile
                                                                          : gText_AlreadySavedFile);
             }
@@ -521,14 +544,14 @@ static void Activate(u8 id, u8 mode)
 
 #ifdef CTR_TEST_SWOOP
 /* Azahar aid (3ds_game_full.c): the OPTIONS screen opened on the bottom, on
- * WORLD > 3D, then VOXEL 3D tapped there, as the player does it (bottom
+ * 3D > CAMERA, then VOXEL 3D tapped there, as the player does it (bottom
  * redraws between). */
 void CtrBottom_TestSwoop(unsigned step)
 {
     if (step == 0)
     {
         sScreen = SCR_OPTION;
-        sOptPage = CAT_WORLD;
+        sOptPage = CAT_3D;
         sOptSub = 0;
     }
     else

@@ -103,8 +103,10 @@ static void VoxelShadowManage(void)
         sShadowClaimFails = 0;
         return;
     }
+    /* Nor on a stage: one in 3D may have taken the map's room for its
+     * layers (StageTakesWorldVram); it is claimed back with the field. */
     if (sStats.frames < sShadowRetryFrame || CtrVoxel_InBattle() || sBattle || sBattleRequested
-        || sTransition || sTransitionRequested || VoxelSwoop_Active(&sSwoop))
+        || sTransition || sTransitionRequested || VoxelSwoop_Active(&sSwoop) || sStage)
         return;
     if (sStats.frames - sWorldDrawnFrame <= 1u)
     {
@@ -120,6 +122,20 @@ static void VoxelShadowManage(void)
                      "retrying every %u frames", (unsigned long)vramSpaceFree(),
                      (unsigned long)CtrGpuMem_LargestVram(), VOXEL_UNPARK_RETRY_FRAMES);
     sShadowRetryFrame = sStats.frames + VOXEL_UNPARK_RETRY_FRAMES;
+}
+
+/*
+ * A stage's layer texture with no room beside its depth planes (LayersPrepare):
+ * before a plane goes, the voxel world's shadow map and atlases, with the
+ * world not drawn for two frames - nothing queued reads them. They come back
+ * with the world (CtrVoxel_ReleaseForStage). Whether anything went.
+ */
+static bool StageTakesWorldVram(void)
+{
+    /* Not on an Old 3DS, whose stages stay flat with the world up (the
+     * contest hall, FrameStereo): planes kept from the screen before would
+     * have taken the world's VRAM for nothing. */
+    return !sOldModel && sStats.frames - sWorldDrawnFrame >= 2u && CtrVoxel_ReleaseForStage() != 0;
 }
 
 static void VoxelVramManage(void)

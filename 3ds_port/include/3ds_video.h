@@ -52,6 +52,10 @@ typedef struct
     /* Of the last frame: when the GPU was set to work, from the frame's start
      * (its early start, or FrameEnd); whether the voxel world was updated. */
     float gpuStartMs;
+    /* Of the last frame too: when its GPU work was over, from the frame's
+     * start (0 = not known). gpuMs is not that: it only counts from FrameEnd,
+     * and the GPU is set to work well before it. */
+    float gpuDoneMs;
     bool voxelFrame;
     /* For the frame profiler's records (3ds_prof.c), of the frame just made:
      * the time since the previous FrameBegin and when the CPU got back to it;
@@ -433,6 +437,10 @@ bool CtrVideo_StageZoomed(void);
  * rows cut to fit (the cable car); the bottom screen is not darkened for it,
  * as it is for a zoomed one. */
 void CtrVideo_SetStageCovered(bool covered);
+/* The contest hall (ctr_contest_layout.h): its stage doubled with the text
+ * box 1:1 under it, the boxes' column left out of the picture; drawn as a
+ * magnified stage otherwise (no stereo, the bottom screen its own). */
+void CtrVideo_SetStageContest(bool contest);
 /* Whether a field move's banner is up: BG0 then wraps across the whole
  * screen instead of being the text band (src/field_effect.c). */
 void CtrVideo_SetFieldBanner(bool banner);

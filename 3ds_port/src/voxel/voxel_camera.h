@@ -65,5 +65,17 @@ void VoxelCamera_Frame(VoxelCamera *cam, float targetX, float targetZ, float gro
  * Snap/Update; the field of view goes with it.
  */
 void VoxelCamera_Swoop(VoxelCamera *cam, float t);
+/*
+ * The 2D field's pan (SetCameraPanning: the quakes a script shakes the view
+ * with) on the camera as it is, unsmoothed: the eye and the target moved by
+ * as much ground as `pixelsX` right and `pixelsY` down the picture are at the
+ * target, so the world and the cards on it move as the GBA picture does.
+ * Taken off again before the next follow step, as the swoop's shift is.
+ * Call last, after Swoop and anything else that places the camera.
+ */
+void VoxelCamera_Pan(VoxelCamera *cam, float pixelsX, float pixelsY);
+/* The ground, in tiles, a picture's pixel is at the target: across it and
+ * up it (foreshortened by the pitch). */
+void VoxelCamera_PixelGround(const VoxelCamera *cam, float *across, float *along);
 
 #endif

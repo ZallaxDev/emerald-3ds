@@ -42,12 +42,15 @@ const VoxelMapInstance *VoxelWorld_GetInstanceAt(int x,int y)
 {
     return x>=sMap.originX && y>=sMap.originY && x<sMap.originX+8 && y<sMap.originY+8 ? &sMap : NULL;
 }
-/* Set: every cell's own metatile, for the ground variant check. */
+/* Set: every cell's own metatile, for the ground variant check. A cell of
+ * the towns the sliced-model check builds has no grid here: no metatile, so
+ * a model standing only while a cell holds one (when) stands in neither
+ * build. */
 static int sOwnMetatile=-1;
 int VoxelWorld_GetMetatileId(int x,int y)
 {
     if (sOwnMetatile>=0) return sOwnMetatile;
-    assert(VoxelWorld_GetInstanceAt(x,y));
+    if (!VoxelWorld_GetInstanceAt(x,y)) return -1;
     return (y-sMap.originY)*8+x-sMap.originX;
 }
 /* One pond cell; the rest is ground, blocked or not - a house's cells, a
