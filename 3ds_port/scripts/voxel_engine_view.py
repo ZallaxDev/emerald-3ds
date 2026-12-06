@@ -126,6 +126,8 @@ class Buildings:
         nverts, nvar, ndecks = struct.unpack_from("<IHH", b, 16)
         # VXB9: the placements' conditions (voxel_building.c PlacementLive)
         nconds = struct.unpack_from("<H", b, 24)[0] if b[:4] == b"VXB9" else 0
+        # and the models hung between two cells (voxel_cable.py), after them
+        nspans = struct.unpack_from("<H", b, 26)[0] if b[:4] == b"VXB9" else 0
         head = o = 28 if b[:4] == b"VXB9" else 24
         raw_pages = [struct.unpack_from("<HHI", b, o + 8 * i) for i in range(npages)]
         self.page_glow = [b[:4] in (b"VXB8", b"VXB9") and bool(height & 0x8000)
@@ -158,6 +160,12 @@ class Buildings:
             k, metatile, x, y = struct.unpack_from("<HHBB", b, o + 6 * i)
             self.conditions[k] = (metatile, x, y)
         o += nconds * 6
+        # model -> (ax, ay, bx, by, x0, x1): voxel_building.c's spans
+        self.spans = {}
+        for i in range(nspans):
+            k, ax, ay, bx, by, x0, x1, _ = struct.unpack_from("<HbbbbhhH", b, o + 12 * i)
+            self.spans[k] = (ax, ay, bx, by, x0, x1)
+        o += nspans * 12
         o += (-o) & 3
         self.vert_at = o
         self._pages = {}

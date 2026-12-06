@@ -6,18 +6,20 @@
  * then NEW GAME and OPTION, the very entries the bottom screen has as its
  * buttons. The top screen shows that game's trainer card instead, in the
  * bottom screen's style, on the menu's backdrop made 400 wide: where the game
- * goes on and CONTINUE, the card's rows, the trainer at twice his size, the
- * badges (3ds_top_panel.h). The entries stay the bottom screen's.
+ * goes on, the card's rows, the trainer at twice his size, the badges
+ * (3ds_top_panel.h). The entries stay the bottom screen's, CONTINUE among
+ * them, so the panel does not repeat it.
  *
  * main_menu.c says when (CtrMainMenu_CardUp, 0095-main-menu-top-card.patch):
- * from the menu's first highlight until its fade out; the card fades with the
- * game's picture, to black or to white (CtrTopPanel_Keep, CtrTopPanel_KeepWhite).
+ * from the menu's very first frame until its fade out, so none of the menu's
+ * own windows is ever seen; the panel fades with the game's picture, to black
+ * or to white (CtrTopPanel_Keep, CtrTopPanel_KeepWhite). Before a new game
+ * there is nothing to show on it (CtrMainMenu_SavedGame): the backdrop alone.
  */
 #define TTOP_X 14
 #define TTOP_W (FTOP_W - 2 * TTOP_X)
 #define TTOP_BAR_Y 8
 #define TTOP_BAR_H 26
-#define TTOP_GO_W 132
 #define TTOP_CARD_Y 40
 #define TTOP_CARD_H 158
 #define TTOP_ROW 25
@@ -50,6 +52,12 @@ static void TitleTopRow(int i, int oy, const u8 *label, const u8 *value)
     StyledRight(FitFont(&sNormal, value, w / 2), value, TTOP_X + w, TextY(ry, 22, &sNormal), STYLE_INK);
 }
 
+/* The panel with nothing on it: the backdrop, for a menu with no game to show. */
+static void DrawTitleTopPlain(void)
+{
+    FacTopPaint(sDst);
+}
+
 static void DrawTitleTop(const ViewState *c)
 {
     const struct MapHeader *map = Overworld_GetMapHeaderByGroupAndId(gSaveBlock1Ptr->location.mapGroup,
@@ -57,14 +65,12 @@ static void DrawTitleTop(const ViewState *c)
     u8 text[32];
     int oy, row = 0;
 
-    FacTopPaint(sDst);
-    /* Where the game goes on, and CONTINUE lit beside it. */
-    oy = PlateEx(TTOP_X, TTOP_BAR_Y, TTOP_W - TTOP_GO_W - 6, TTOP_BAR_H, sLight, PLATE_STATE_NORMAL,
-                 TTOP_W - TTOP_GO_W - 16, 30, PlateCut(TTOP_BAR_H), 0);
+    DrawTitleTopPlain();
+    /* Where the game goes on, across the panel. */
+    oy = PlateEx(TTOP_X, TTOP_BAR_Y, TTOP_W, TTOP_BAR_H, sLight, PLATE_STATE_NORMAL,
+                 TTOP_W - 10, 30, PlateCut(TTOP_BAR_H), 0);
     GetMapName(text, map->regionMapSectionId, 0);
-    TextIn(text, TTOP_X, oy, TTOP_W - TTOP_GO_W - 14, TTOP_BAR_H, &sNormal, 'l', STYLE_INK, 7);
-    oy = Plate(TTOP_X + TTOP_W - TTOP_GO_W, TTOP_BAR_Y, TTOP_GO_W, TTOP_BAR_H, sEmerald, PLATE_STATE_FOCUS);
-    TextIn(gText_MainMenuContinue, TTOP_X + TTOP_W - TTOP_GO_W, oy, TTOP_GO_W, TTOP_BAR_H, &sNormal, 'c', STYLE_WHITE, 6);
+    TextIn(text, TTOP_X, oy, TTOP_W - 8, TTOP_BAR_H, &sNormal, 'l', STYLE_INK, 7);
 
     /* The card's front, as the bottom screen's card has it. */
     oy = PlateEx(TTOP_X, TTOP_CARD_Y, TTOP_W, TTOP_CARD_H, sCardGreen, PLATE_STATE_NORMAL, TTOP_W - 118, 25,
@@ -124,21 +130,29 @@ static void TitleTopFrame(void)
         sTitleTopShown = FALSE;
     if (!sTitleTopShown)
     {
+        bool8 saved = CtrMainMenu_SavedGame();
+
         /* The saved game does not change while the menu is up; its Pokédex
          * count and stars are counted afresh each time the card is drawn,
          * not taken from the field card's twice-a-second cache. */
-        memset(&card, 0, sizeof(card));
-        SnapshotCard(&card);
-        card.dex = CardDexCount(card.hasDex);
-        card.stars = CardStars();
-        card.gender = gSaveBlock2Ptr->playerGender ? FEMALE : MALE;
+        if (saved)
+        {
+            memset(&card, 0, sizeof(card));
+            SnapshotCard(&card);
+            card.dex = CardDexCount(card.hasDex);
+            card.stars = CardStars();
+            card.gender = gSaveBlock2Ptr->playerGender ? FEMALE : MALE;
+        }
         FactoryTopWarm();
         sDst = CtrTopPanel_Canvas();
         sOX = 0;
         sClipX0 = sClipY0 = 0;
         sClipX1 = FTOP_W;
         sClipY1 = FTOP_H;
-        DrawTitleTop(&card);
+        if (saved)
+            DrawTitleTop(&card);
+        else
+            DrawTitleTopPlain();
         sDst = dst;
         sOX = ox;
         sClipX0 = cx0;
@@ -147,7 +161,7 @@ static void TitleTopFrame(void)
         sClipY1 = cy1;
         CtrTopPanel_Show();
         sTitleTopShown = TRUE;
-        CtrLog_Write(CTR_LOG_VIDEO, "title top: card drawn");
+        CtrLog_Write(CTR_LOG_VIDEO, saved ? "title top: card drawn" : "title top: plain panel drawn");
     }
     TitleTopKeep();
 }

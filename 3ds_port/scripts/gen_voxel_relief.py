@@ -173,6 +173,7 @@ import voxel_cache
 import voxel_cells as vc  # noqa: E402
 from voxel_image import image_pixels, rgb_palette  # noqa: E402
 import voxel_props  # noqa: E402
+import voxel_cable  # noqa: E402
 import voxel_relief_fixes  # noqa: E402
 
 PORT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
@@ -542,7 +543,7 @@ def layout_art(lid):
     """The layout's drawing for the analysis (cached)."""
     if lid not in _ART:
         a = alias_of(lid)
-        _ART[lid] = AliasArt(lid, a) if a else vb.LayoutArt(lid)
+        _ART[lid] = voxel_cable.plain(AliasArt(lid, a) if a else vb.LayoutArt(lid))
     return _ART[lid]
 
 
@@ -563,7 +564,7 @@ def terrace_art(lid):
         return layout_art(lid)
     if lid not in _TERRACE_ART:
         a = alias_of(lid, ALIAS_TERRACES)
-        _TERRACE_ART[lid] = AliasArt(lid, a) if a else vb.LayoutArt(lid)
+        _TERRACE_ART[lid] = voxel_cable.plain(AliasArt(lid, a) if a else vb.LayoutArt(lid))
     return _TERRACE_ART[lid]
 
 
@@ -573,7 +574,7 @@ _OWN_ART = {}
 def own_art(lid):
     """The layout's own drawing, its own ids and colours (cached)."""
     if lid not in _OWN_ART:
-        _OWN_ART[lid] = vb.LayoutArt(lid)
+        _OWN_ART[lid] = voxel_cable.plain(vb.LayoutArt(lid))
     return _OWN_ART[lid]
 
 

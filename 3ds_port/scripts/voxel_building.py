@@ -953,7 +953,8 @@ class Relief:
 
     def __init__(self, name, art, height, side, hull=0, bridge=0, foot=None, solid=False,
                  back=None, top_tile=None, against=False, seam=None, flank_tile=None,
-                 seam_x=((), ()), proj_back=False, skirt=1.0, see_through=False):
+                 seam_x=((), ()), proj_back=False, skirt=1.0, see_through=False,
+                 flank_min=16):
         self.name, self.art, self.height, self.side = name, art, height, side
         # A frame or a wire the room is seen through (a bed's open head, a
         # tap): its back is its front again, holes and all, so it is seen
@@ -981,6 +982,10 @@ class Relief:
         # railing where it runs along a row, dresses its sides, their gaps
         # kept.
         self.flank_tile = flank_tile
+        # the shortest run down a column that is such a railing: a town's
+        # railings along a row end in stubs shorter than a cell; a room's
+        # side railing, declared one, is one whatever its length
+        self.flank_min = flank_min
         # the rows (in cells) where the block goes on west and east of its
         # art: a seam, where no flank stands
         self.seam_x = seam_x
@@ -1022,7 +1027,7 @@ class Relief:
     def runs(self):
         W, H = self.art.size
         if self.flank_tile is not None:
-            H = self.flank_tile.rect[1]     # the bars' band below is no drawing
+            H = min(H, self.flank_tile.rect[1])     # the bars' band below is no drawing
         px = self.art.load()
         cols = []
         for u in range(W):
@@ -1164,7 +1169,7 @@ class Relief:
                                                                  int(math.ceil(zb)) // 16 + 1)
                                         if r * 16 < zb):
                             continue    # the run goes on into the next block
-                        if self.flank_tile is not None and zb - za >= 16:
+                        if self.flank_tile is not None and zb - za >= self.flank_min:
                             # a railing running down a column: one plane of
                             # bars down its middle, not one on each side - a
                             # box with bars on both faces read as a wall with

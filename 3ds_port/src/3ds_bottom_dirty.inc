@@ -7,6 +7,78 @@
  * options' panel (a value, the focus), the options' tabs. FALSE when anything
  * else differs, or the part cannot be told.
  */
+/*
+ * The contest's boxes (3ds_bottom_contest.inc): the part of a box that
+ * changed - its hearts, stars, symbol, track, NEXT TURN or icon, the whole
+ * plate for a light or another contestant - and the curtain down to the lower
+ * of its two places and its shadow. FALSE with the move choice up, a wipe
+ * going on, or anything else of the view changed.
+ */
+static bool8 ContestDirty(const ViewState *now, const ViewState *shown, Rect *r)
+{
+    static ViewState probe;
+    const ContestAnim *a = &now->ca, *b = &shown->ca;
+
+    if (!now->cb.state || !shown->cb.state || now->co.state || shown->co.state || a->wipe || b->wipe)
+        return FALSE;
+    probe = *now;
+    probe.cb = shown->cb;
+    probe.ca = shown->ca;
+    probe.pressed = shown->pressed;
+    if (memcmp(&probe, shown, sizeof(probe)) != 0)
+        return FALSE;
+    RectInit(r);
+    for (int row = 0; row < CTR_CONTEST_BOXES; ++row)
+    {
+        const struct CtrContestBox *n = &now->cb.box[row], *o = &shown->cb.box[row];
+        int x = CB_X, y = ContestBoxY(row);
+
+        if (n->species != o->species || n->personality != o->personality || n->player != o->player
+         || memcmp(n->nick, o->nick, sizeof(n->nick)) != 0 || memcmp(n->trainer, o->trainer, sizeof(n->trainer)) != 0
+         || a->lit[row] != b->lit[row])
+        {
+            int x0, y0, x1, y1;
+
+            ContestBoxBounds(row, &x0, &y0, &x1, &y1);
+            RectAdd(r, x0, y0, x1, y1);
+            continue;
+        }
+        if (a->iconFrame[row] != b->iconFrame[row])
+            RectAdd(r, x + CB_ICON_X, y + CB_ICON_Y, x + CB_ICON_X + 32, y + CB_ICON_Y + 32);
+        /* A popping heart and its sparks reach 7 px past its tile. */
+        if (memcmp(n->hearts, o->hearts, sizeof(n->hearts)) != 0 || a->heartAge[row] != b->heartAge[row]
+         || a->popFrom[row] != b->popFrom[row])
+            RectAdd(r, x + CB_HEARTS_X - 8, y + CB_HEARTS_Y - 8,
+                    x + CB_HEARTS_X + CTR_CONTEST_BOX_HEARTS * CB_HEART_STEP + 8, y + CB_HEARTS_Y + 16);
+        if (n->stars != o->stars || a->starAge[row] != b->starAge[row])
+            RectAdd(r, x + CB_STARS_RIGHT - 8 - 3 * CB_HEART_STEP - 8, y + CB_HEARTS_Y - 8, x + CB_STARS_RIGHT + 8,
+                    y + CB_HEARTS_Y + 16);
+        if (n->symbol != o->symbol || a->symbolAge[row] != b->symbolAge[row])
+            RectAdd(r, x + CB_SYMBOL_X, y + CB_SYMBOL_Y - 2, x + CB_SYMBOL_X + 16, y + CB_SYMBOL_Y + 16);
+        if (n->slider != o->slider)
+            RectAdd(r, x + CB_TRACK_X0 - 4, y + CB_TRACK_Y - 3, x + CB_TRACK_X1 + 4, y + CB_TRACK_Y + 5);
+        if (n->nextTurn != o->nextTurn || a->badgeAge[row] != b->badgeAge[row])
+            RectAdd(r, x + 3, y + 2, x + CB_W - 3, y + CB_BADGE_Y + 8);
+    }
+    if (now->cb.round != shown->cb.round || now->cb.rounds != shown->cb.rounds
+     || now->cb.category != shown->cb.category || now->cb.rank != shown->cb.rank)
+    {
+        RectAdd(r, 0, H - 16, W, H);
+        if (a->curtainY > -CONTEST_CURTAIN_H)
+            RectAdd(r, 0, 0, W, a->curtainY + CONTEST_CURTAIN_H);
+    }
+    if (a->curtainY != b->curtainY || a->dropped != b->dropped)
+    {
+        int bottom = (a->curtainY > b->curtainY ? a->curtainY : b->curtainY) + CONTEST_CURTAIN_H + 2;
+
+        if (bottom > 0)
+            RectAdd(r, 0, 0, W, bottom);
+    }
+    /* Nothing that shows changed (the game's curtain all the way up, say):
+     * TRUE with an empty rect, which draws nothing. */
+    return TRUE;
+}
+
 static bool8 DirtyRect(const ViewState *now, const ViewState *shown, Rect *r)
 {
     static ViewState probe;
@@ -18,6 +90,8 @@ static bool8 DirtyRect(const ViewState *now, const ViewState *shown, Rect *r)
     /* The keyboards: the key, the cursor or the text that changed (3ds_bottom_naming.inc, _chat.inc). */
     if (now->mode == MODE_NAMING)
         return now->chat == shown->chat && (now->chat ? ChatDirty(now, shown, r) : NamingDirty(now, shown, r));
+    if (now->mode == MODE_PAD)
+        return ContestDirty(now, shown, r);
     if (!battle && !now->dock)
         return FALSE;
     probe = *now;
@@ -52,6 +126,7 @@ static bool8 DirtyRect(const ViewState *now, const ViewState *shown, Rect *r)
 
     /* The header's clock and Repel. */
     probe.clockShown = shown->clockShown;
+    probe.clockSpeed = shown->clockSpeed;
     probe.clockValid = shown->clockValid;
     probe.clockRate = shown->clockRate;
     probe.clockPhase = shown->clockPhase;
@@ -118,7 +193,7 @@ static bool8 DirtyRect(const ViewState *now, const ViewState *shown, Rect *r)
                         || memcmp(&now->dx, &shown->dx, sizeof(now->dx)) != 0
                         || memcmp(now->party, shown->party, sizeof(now->party)) != 0))
         AreaRect(r);
-    if (now->clockShown != shown->clockShown || now->clockValid != shown->clockValid
+    if (now->clockShown != shown->clockShown || now->clockSpeed != shown->clockSpeed || now->clockValid != shown->clockValid
      || now->clockRate != shown->clockRate || now->clockPhase != shown->clockPhase
      || now->clockMinute != shown->clockMinute)
     {
