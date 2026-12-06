@@ -83,6 +83,15 @@ static const OptRowDef sRowsEffects[] = {
     EXTRA_ROW("battle_speed_fx"),
     EXTRA_ROW("fly_enhanced"),
 };
+#ifdef CTR_STEREO_BATTLE
+/* The battle's Pokémon in depth planes (3ds_stereo_battle.c), experimental:
+ * the rows the panel leaves free say so, in red (DrawStereoNote). */
+static const OptRowDef sRowsStereo[] = {
+    EXTRA_ROW("battle_mon_3d"),
+    EXTRA_ROW("battle_plane_spread"),
+    EXTRA_ROW("battle_plane_pivot"),
+};
+#endif
 static const OptRowDef sRowsField[] = {
     EXTRA_ROW("visible_wild"),
     EXTRA_ROW("wild_chase"),
@@ -156,6 +165,9 @@ static const OptGroupDef sGroups3d[] = {
     GROUP(CTR_TEXT("CAMERA", "CÁMARA", "CAMÉRA", "CAMERA", "CÂMERA", "KAMERA", "カメラ"), sRowsCamera),
     GROUP(CTR_TEXT("PICTURE", "IMAGEN", "IMAGE", "IMMAGINE", "IMAGEM", "BILD", "がしつ"), sRowsPicture),
     GROUP(CTR_TEXT("EFFECTS", "EFECTOS", "EFFETS", "EFFETTI", "EFEITOS", "EFFEKTE", "えんしゅつ"), sRowsEffects),
+#ifdef CTR_STEREO_BATTLE
+    GROUP(CTR_TEXT("POKéMON", "POKéMON", "POKéMON", "POKéMON", "POKéMON", "POKéMON", "ポケモン"), sRowsStereo),
+#endif
 };
 static const OptGroupDef sGroupsWorld[] = {
     GROUP(CTR_TEXT("FIELD", "CAMPO", "TERRAIN", "CAMPO", "CAMPO", "FELD", "フィールド"), sRowsField),
@@ -214,7 +226,12 @@ static bool8 RowExists(const OptRowDef *def)
     if (def->type == ROW_GAME)
         return OptionExists(def->game);
     if (def->type == ROW_EXTRA)
-        return ExtraByKey(def->key) != NULL;
+    {
+        const CtrExtra *extra = ExtraByKey(def->key);
+
+        /* An extra may also be absent for want of its data (the depth packs). */
+        return extra != NULL && CtrExtras_Available(extra);
+    }
     return TRUE;
 }
 
@@ -397,6 +414,12 @@ static const u8 *RowLabel(const OptRow *r)
  * game's own options and the lines of information. */
 static const char *RowHelp(const OptRow *r)
 {
+#ifdef CTR_STEREO_BATTLE
+    if (r->def->type == ROW_EXTRA)
+        for (unsigned i = 0; i < ARRAY_COUNT(sOptHelpStereo); ++i)
+            if (strcmp(sOptHelpStereo[i].key, r->def->key) == 0)
+                return sOptHelpStereo[i].text;
+#endif
     for (unsigned i = 0; i < ARRAY_COUNT(sOptHelp); ++i)
     {
         const OptHelp *h = &sOptHelp[i];
@@ -889,6 +912,40 @@ static void DrawOptionPopup(const ViewState *s)
         PopupButton(POP_X + (POP_W - 120) / 2, 120, sSlate, sHelpClose, HIT_OK, FALSE, s);
 }
 
+#ifdef CTR_STEREO_BATTLE
+/*
+ * Under the 3D Pokémon's rows, in the room the panel leaves: EXPERIMENTAL in
+ * red and why (the community's depth packs are not complete, an Old 3DS may
+ * slow down); or, when the planes' texture found no memory, that warning
+ * instead. No window interrupts a battle or writes a save.
+ */
+static void DrawStereoNote(int n)
+{
+    static u8 text[256];
+    int top = OPT_ROW_Y(n), room = OPT_PANEL_Y + OPT_PANEL_H - 4 - top;
+
+    FillRgb(AREA_X + 8, top, AREA_W - 16, 1, sRule);
+    if (CtrStereoBattle_TextureFailed())
+    {
+        TextIn(Ascii(CTR_TEXT("3D POKéMON: NOT ENOUGH MEMORY", "POKéMON 3D: MEMORIA INSUFICIENTE",
+                              "POKéMON 3D: MÉMOIRE INSUFFISANTE", "POKéMON 3D: MEMORIA INSUFFICIENTE",
+                              "POKéMON 3D: MEMÓRIA INSUFICIENTE", "3D-POKéMON: ZU WENIG SPEICHER",
+                              "3D ポケモン: メモリが たりません")),
+               AREA_X, top, AREA_W, OPT_ROW_H, &sSmall, 'c', STYLE_RED, 6);
+        TextIn(Ascii(CTR_TEXT("USING 2D SPRITES - RESTART TO RETRY", "SPRITES 2D - REINICIA PARA REINTENTAR",
+                              "SPRITES 2D - REDÉMARRER POUR RÉESSAYER", "SPRITE 2D - RIAVVIA PER RIPROVARE",
+                              "SPRITES 2D - REINICIE PARA TENTAR", "2D-SPRITES - NEUSTART ZUM VERSUCHEN",
+                              "2Dで ひょうじ - さいきどうで リトライ")),
+               AREA_X, top + OPT_ROW_H, AREA_W, OPT_ROW_H, &sSmall, 'c', STYLE_INK, 6);
+        return;
+    }
+    TextIn(Ascii(sStereoExperimental), AREA_X, top, AREA_W, OPT_ROW_H, &sSmall, 'c', STYLE_RED, 6);
+    CtrLocale_ToGame(text, sizeof(text), sStereoNote);
+    TextLines(text, AREA_X + 12, top + OPT_ROW_H, AREA_W - 24, 13, (room - OPT_ROW_H) / 13, &sSmall, STYLE_RED,
+              TRUE);
+}
+#endif
+
 static void DrawOptions(const ViewState *s)
 {
     OptRow rows[OPT_ROWS_MAX];
@@ -907,6 +964,10 @@ static void DrawOptions(const ViewState *s)
     Plate(AREA_X, OPT_PANEL_Y, AREA_W, OPT_PANEL_H, sCreamPlate, PLATE_STATE_NORMAL);
     for (int i = 0; i < n; ++i)
         DrawOptionRow(s, i, &rows[i], options, voxel);
+#ifdef CTR_STEREO_BATTLE
+    if (n > 0 && rows[0].extra && strcmp(rows[0].extra->key, "battle_mon_3d") == 0)
+        DrawStereoNote(n);
+#endif
 }
 
 /*

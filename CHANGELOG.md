@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Experimental: the battle's Pokémon in depth planes for the 3D slider,
+  OPTIONS > 3D > POKéMON (3D POKéMON, PLANE SPREAD, PLANES SIT). It is only in
+  builds made with `STEREO_BATTLE=1` and depth packs supplied at build time,
+  and off until turned on; the group says EXPERIMENTAL in red: the depth
+  sprites are still being adapted by the community, not every Pokémon has
+  one, and an Old 3DS may slow down. Original work by @darkmattericecoffee
+  (pull request #68); brought forward to the current code by @mkrieger95
+  (pull request #312). Scope and licence: `docs/STEREO_68_LICENSE.md`.
 - OPTIONS regrouped into fewer, clearer tabs, with every option kept:
   GENERAL (the original game's six options together, MENUS, SYSTEM), 3D
   (CAMERA, PICTURE, EFFECTS: everything the voxel world needs), WORLD (FIELD,

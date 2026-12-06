@@ -90,6 +90,9 @@
 #include "3ds_daynight.h"
 #include "3ds_encounters.h"
 #include "3ds_locale_text.h"
+#ifdef CTR_STEREO_BATTLE
+#include "3ds_stereo_mon.h"
+#endif
 #include "mail.h"
 #include "main.h"
 #include "money.h"
@@ -634,7 +637,24 @@ static bool8 OptionLive(int row, bool8 voxel)
  * off, as the voxel camera's rows are. */
 static bool8 ExtraLive(const CtrExtra *extra, bool8 voxel)
 {
+#ifndef CTR_STEREO_BATTLE
+    /* Preserve the unmodified OPTIONS behavior in an ordinary build. */
     return voxel || !CtrExtras_NeedsVoxel(extra);
+#else
+    if (!voxel && CtrExtras_NeedsVoxel(extra))
+        return FALSE;
+    if ((strcmp(extra->key, "battle_mon_3d") == 0
+         || strcmp(extra->key, "battle_plane_spread") == 0
+         || strcmp(extra->key, "battle_plane_pivot") == 0)
+        && CtrStereoBattle_TextureFailed())
+        return FALSE;
+    /* Spacing and placement are inactive until the feature is turned on,
+     * matching the existing disabled-setting styling and touch protection. */
+    if (strcmp(extra->key, "battle_plane_spread") == 0
+        || strcmp(extra->key, "battle_plane_pivot") == 0)
+        return CtrSettings_GetInt("battle_mon_3d", 0) == 1 && CtrExtras_Available(extra);
+    return TRUE;
+#endif
 }
 
 /* The OPTIONS category (CAT_*) and group on show (3ds_bottom_options.inc). */
@@ -670,6 +690,12 @@ static u16 ExtraShownValue(const CtrExtra *extra)
 {
     u16 sum = 0;
 
+#ifdef CTR_STEREO_BATTLE
+    /* Redraw the warning even if the toggle was already OFF when allocation
+     * failed (for example the boot-time reservation). */
+    if (strcmp(extra->key, "battle_mon_3d") == 0 && CtrStereoBattle_TextureFailed())
+        return 0x100;
+#endif
     if (!extra->text)
         return extra->step ? CtrSettings_GetInt(extra->key, extra->fallback) : CtrExtras_Value(extra);
     for (const u8 *c = extra->text(); *c != EOS; ++c)

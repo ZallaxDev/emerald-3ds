@@ -625,6 +625,12 @@ VIDEO_PIECE void FrameStereo(PresentFrame *f)
     f->dexTop = f->down && CtrDexTop_Active();
     if (f->dexTop) f->stereo = sTopRight && f->slider > 0.02f;
     else CtrDexTop_Idle();
+#ifdef CTR_STEREO_BATTLE
+    /* Use the latched, effective slider after the render route is known.
+     * Flat frames clear previous matches without composing any textures. */
+    sStereoMonCount = CtrStereoBattle_Frame(&sMemory, sBattle && !sTransition,
+                                           f->stereo ? f->slider : 0.0f, sStereoMonSkip);
+#endif
 }
 
 /* The planes' parallax ramp (sPlaneRamp): in while they are used, out

@@ -498,6 +498,46 @@ static const OptHelp sOptHelp[] = {
         "えらんだ どうぐを バッグに いれます.")},
 };
 
+#ifdef CTR_STEREO_BATTLE
+/* 3D > POKéMON (experimental, 3ds_stereo_battle.c). */
+static const OptHelp sOptHelpStereo[] = {
+    {"battle_mon_3d", 0, CTR_TEXT(
+        "EXPERIMENTAL. Battle Pokémon in depth planes for the 3D slider, from the depth data this build carries. Pokémon without data keep their flat sprite.",
+        "EXPERIMENTAL. Los Pokémon de los combates se dibujan en planos de profundidad para el regulador 3D, con los datos de profundidad de esta versión. Los que no tienen datos siguen planos.",
+        "EXPÉRIMENTAL. Les Pokémon en combat sont dessinés en plans de profondeur pour le curseur 3D, avec les données de profondeur de cette version. Ceux sans données restent plats.",
+        "SPERIMENTALE. I Pokémon in lotta sono disegnati su piani di profondità per il cursore 3D, con i dati di profondità di questa versione. Quelli senza dati restano piatti.",
+        "EXPERIMENTAL. Os Pokémon das batalhas são desenhados em planos de profundidade para o controle 3D, com os dados de profundidade desta versão. Os sem dados continuam planos.",
+        "EXPERIMENTELL. Pokémon im Kampf werden in Tiefenebenen für den 3D-Regler gezeichnet, aus den Tiefendaten dieser Version. Pokémon ohne Daten bleiben flach.",
+        "じっけんてき. バトルの ポケモンを 3D ボリュームで りったいに みせます. おくゆきの データが ない ポケモンは ひらたい ままです.")},
+    {"battle_plane_spread", 0, CTR_TEXT(
+        "How far apart the depth planes are: more pixels, deeper Pokémon.",
+        "Distancia entre los planos de profundidad: más píxeles, Pokémon más profundos.",
+        "L'écart entre les plans de profondeur: plus de pixels, Pokémon plus profonds.",
+        "La distanza tra i piani di profondità: più pixel, Pokémon più profondi.",
+        "A distância entre os planos de profundidade: mais pixels, Pokémon mais profundos.",
+        "Der Abstand der Tiefenebenen: mehr Pixel, tiefere Pokémon.",
+        "おくゆきの めんの あいだの はばです. おおきいほど ふかく みえます.")},
+    {"battle_plane_pivot", 0, CTR_TEXT(
+        "Where the planes sit against the screen: BEHIND it, AROUND it or IN FRONT of it.",
+        "Dónde quedan los planos respecto a la pantalla: DETRÁS, ALREDEDOR o DELANTE.",
+        "Où se placent les plans par rapport à l'écran: DERRIÈRE, AUTOUR ou DEVANT.",
+        "Dove stanno i piani rispetto allo schermo: DIETRO, INTORNO o DAVANTI.",
+        "Onde ficam os planos em relação à tela: ATRÁS, AO REDOR ou À FRENTE.",
+        "Wo die Ebenen zum Bildschirm liegen: DAHINTER, UMHER oder DAVOR.",
+        "めんを がめんの うしろ まわり まえの どこに おくかです.")},
+};
+static const char *const sStereoExperimental = CTR_TEXT("EXPERIMENTAL", "EXPERIMENTAL", "EXPÉRIMENTAL", "SPERIMENTALE",
+                                                        "EXPERIMENTAL", "EXPERIMENTELL", "じっけんてき");
+static const char *const sStereoNote = CTR_TEXT(
+    "Sprites adapted by the community: not every Pokémon has one yet. May hurt performance on Old 3DS.",
+    "Sprites adaptados por la comunidad: aún no están todos los Pokémon. Puede bajar el rendimiento en Old 3DS.",
+    "Sprites adaptés par la communauté: tous les Pokémon ne sont pas encore prêts. Peut ralentir une Old 3DS.",
+    "Sprite adattati dalla comunità: non ci sono ancora tutti i Pokémon. Può rallentare una Old 3DS.",
+    "Sprites adaptados pela comunidade: ainda não estão todos os Pokémon. Pode reduzir o desempenho no Old 3DS.",
+    "Von der Community angepasste Sprites: noch nicht alle Pokémon. Kann einen Old 3DS verlangsamen.",
+    "コミュニティが つくっている データで まだ すべての ポケモンは ありません. Old 3DS では おもく なる ことが あります.");
+#endif
+
 /* The windows' own words. */
 static const char *const sHelpCheatsOn = CTR_TEXT(
     "You found the hidden CHEATS tab. Tap GENERAL seven times again to hide it.",
