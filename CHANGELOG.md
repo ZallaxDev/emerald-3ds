@@ -30,7 +30,9 @@
   their alarm sound and runs at them; it gives up after ten seconds or eight
   tiles. Lowering the setting sends the chasers away. By @lordMagmoon (pull
   request #310); see `docs/WILD_CHASE.md`.
-- Main menu: it is drawn on the port's own screens.
+- Main menu: it is drawn on the port's own screens, and its OPTION entry opens
+  the full options page on the bottom screen, so every option can be set
+  without starting or loading a game.
 - Save screen: the D-pad and A choose YES or NO with the buttons, the marked
   one glows round its own plate, and the D-pad leaves it alone while the field
   is busy.
