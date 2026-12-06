@@ -2,6 +2,110 @@
 
 ## Unreleased
 
+- Event legendaries, in the game itself and after the League. By @luksgrin
+  (pull request #316); the walkthrough and test list are in
+  `docs/LEGENDARY_EVENTS_TESTING.md`.
+  - Jirachi and Deoxys: the Space Center's scientist in Mossdeep reports a
+    signal from Meteor Falls and sends the player to Steven; with SOLROCK
+    leading, LUNATONE sixth (it lives in Meteor Falls at night) and one of
+    them knowing COSMIC POWER, a rock splits open on a new chamber with the
+    White Rock: JIRACHI, level 40. With JIRACHI caught, the scientist gives
+    the AURORA TICKET for Birth Island and DEOXYS, level 30.
+  - Celebi: a shrine in Ever Grande's walled meadow, reached from a new door
+    in Victory Road B1F. With JIRACHI caught, SWEET SCENT there turns the
+    meadow's flowers blue and the shrine holds CELEBI, level 40. The shrine is
+    modelled in the voxel world.
+  - Mew: the cracked floor of the Abandoned Ship's B1F storage room gives way
+    under a team that knows SURF and DIVE, into a flooded hold with the OLD
+    SEA MAP, which opens Faraway Island.
+  - Latias and Latios: with the roaming EON POKéMON in the party, Mom has a
+    letter with the EON TICKET for Southern Island.
+  - Lugia and Ho-Oh: with GROUDON, KYOGRE and RAYQUAZA in the party, the
+    Weather Institute's scientist gives the MYSTIC TICKET for Navel Rock,
+    level 70.
+  - Their texts are translated in every language build.
+- Aggressive visible wild Pokémon: OPTIONS > FIELD > WILD CHASE (OFF, SOME
+  or ALL; SOME by default), with VISIBLE WILD on. Some of them are aggressive:
+  one that notices the player within four tiles shows the trainers' "!" with
+  their alarm sound and runs at them; it gives up after ten seconds or eight
+  tiles. Lowering the setting sends the chasers away. By @lordMagmoon (pull
+  request #310); see `docs/WILD_CHASE.md`.
+- Main menu: it is drawn on the port's own screens, and its OPTION entry opens
+  the full options page on the bottom screen, so every option can be set
+  without starting or loading a game.
+- Save screen: the D-pad and A choose YES or NO with the buttons, the marked
+  one glows round its own plate, and the D-pad leaves it alone while the field
+  is busy.
+- Follower: it jumps the ledge behind the player.
+- 3D battle: the ground and the camera shot are placed better, by what the
+  room leaves free.
+- Bottom screen: the game's own menus as buttons. The menus the game waits on
+  (the Yes/No boxes and every other menu with a selection frame) and its
+  scrolling lists are offered as buttons on the bottom screen, and a tap
+  chooses as A would; the title menu and the professor's questions too. A
+  screen the bottom screen does not draw gets a controller (cross, A, B, L,
+  R, START, SELECT) held while touched.
+- Bottom screen: a touch keyboard. Naming a Pokémon or the player, and the
+  Union Room chat, have the keyboard on the bottom screen with touch, drawn
+  again only where a key, the cursor or the text changed. The classic menus
+  setting no longer applies to it.
+- Berry Blender: a new touch interface. While the bowl turns on the top
+  screen, the bottom screen shows who is blending and how each one is doing
+  (their berry and their best, good and missed hits), the revolutions now and
+  the best so far, how far the Pokéblock has got, and a button as large as the
+  screen leaves that the game reads as A while it is touched.
+- Bottom screen: Easy Chat (phrase, groups or alphabet, words) is worked by
+  touch, the game's own texts and rules as they are.
+- Battle Factory: a new interface throughout. The rental is chosen on the
+  bottom screen (three of six, swaps, SUMMARY and RENT, the game's own
+  questions) and the Pokémon's card, with its sprite doubled, ability, item,
+  nature, moves and team, is on the top screen.
+- Contests: redesigned for the two screens. The scene is enlarged on the top
+  screen, and the choice of a move is on the bottom screen (four plates with
+  hearts and COMBO marks, CANCEL and USE), worked by touch with the game's own
+  texts and rules. Still being polished, so it may show faults.
+- Live Pokémon and Bag browsing while walking: the bottom screen's party and
+  bag can be browsed in the field, each on its own switch in OPTIONS > GENERAL
+  (issue #202). By @mkrieger95 (pull requests #297, and #271, #272 below).
+- Area wild list: it shows the catch progress, and a tap on it filters the
+  list to the Pokémon not yet caught. By @mkrieger95 (pull requests #271,
+  #272).
+- Voxel: water shines. The sun's glitter plays on the water, shore cells
+  included, and at night the moon's, from its own place in the sky
+  (settings.txt `voxel_glitter`, on by default).
+- Voxel: the day and the night have a palette of their own: separate tints
+  for the sun, the shade and the haze through the day, moonlight at night, and
+  sun rays that follow the sun. Windows and glass doors of 53 outdoor models
+  glow at night and throw their light on the ground, and the night darkens
+  towards the edges of the screen and the far ground
+  (settings.txt `voxel_night_veil`). With SHADOW QUALITY HIGH a lit building
+  keeps its shadow.
+- Voxel: night. The moon lights the world: it casts its own faint, bluish
+  shadows and its shafts of light cross the night air, from the same place as
+  its glitter on the water. Fireflies drift low over the ground and glow in
+  turn (settings.txt `voxel_fireflies`, on by default).
+- Voxel: tall grass stands up, its tufts on a card over the ground it grows on,
+  and the wild Pokémon cast shadows as the other sprites do. The sprites at
+  the sides of the screen keep their width. Past a map's edge the ground
+  follows the nearest outdoor map's edge, which mends the north corner of
+  Routes 120 and 121.
+- Voxel: Meteor Falls (1F and B1F, both rooms) is drawn from a hand-made
+  mesh, with far fewer triangles than its relief, and the rock of the caves
+  is read as the mountains outside are: rims, faces, steps, boulders,
+  built decks and spans.
+- Voxel: caves have a look of their own: the still, dark air with a fog and a
+  drifting dust instead of the sun's, with no sun rays, glitter or fireflies
+  (settings.txt `voxel_cave_veil`, on by default). Flash lights it as before.
+- Voxel: OPTIONS > SPRITE FILTER (off by default) smooths the NPCs, the
+  followers and the other sprites of the overworld, so they are no longer
+  pixelated on the console.
+- Voxel: Mt. Chimney's summit fades into its own dark rock at the map's edges,
+  and the cable car's poles and cable, and the one-block rocks, stand in the
+  world with volume instead of lying flat on the ground.
+- Voxel: the chunks are built on the second core, with fixes for the bike ride
+  on Old 3DS; the split GPU kick is off by default, and the placements are
+  kept per layout.
+
 - OPTIONS > GENERAL > SYSTEM: RANDOM BOOT SEED defaults to ON and keeps the
   port's clock-based seed on boot and soft reset. Turn it OFF to use vanilla
   Emerald's zero seed. New-game trainer IDs use timing in either mode. By
