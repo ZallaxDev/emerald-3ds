@@ -14,6 +14,7 @@
 #include "3ds_nuzlocke_core.h"
 #include "3ds_nuzlocke_store.h"
 #include "3ds_nuzlocke_ui.h"
+#include "3ds_clock_store.h"
 #include "event_data.h"
 #include "fieldmap.h"
 #include "region_map.h"
@@ -213,9 +214,24 @@ static unsigned FaintedUnmarked(bool mark)
 
 /* Save hooks (3ds_nuzlocke.h). */
 
+/* The record names the slot the game is in, one half of the two it is given
+ * (3ds_clock_store.h has why): a save cut short in the other slot left the
+ * game on this one with a record of an image that was no more. */
+static const void *ActiveSlot(const void *save, size_t *size)
+{
+    *size /= 2;
+    return (const u8 *)save + (CtrSave_ActiveSlot() & 1u) * *size;
+}
+
 void CtrNuzlocke_Loaded(const void *save, size_t size)
 {
-    CtrNuzLink link = CtrNuzStore_Load(save, size, &sSession.state);
+    size_t slotSize = size;
+    const void *slot = ActiveSlot(save, &slotSize);
+    CtrNuzLink link = CtrNuzStore_Load(slot, slotSize, &sSession.state);
+
+    /* One written before, naming both slots. */
+    if (link != CTR_NUZ_LINK_MATCHED)
+        link = CtrNuzStore_Load(save, size, &sSession.state);
 
     CtrNuzSession_Loaded(&sSession, link);
     sArm = ARM_NONE;
@@ -225,7 +241,10 @@ void CtrNuzlocke_Loaded(const void *save, size_t size)
 void CtrNuzlocke_Saved(const void *save, size_t size)
 {
     if (CtrNuzSession_ShouldWrite(&sSession, Enabled()))
+    {
+        save = ActiveSlot(save, &size);
         CtrNuzSession_Written(&sSession, CtrNuzStore_Save(&sSession.state, save, size));
+    }
 }
 
 void CtrNuzlocke_NewGame(void)

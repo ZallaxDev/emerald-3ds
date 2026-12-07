@@ -41,6 +41,27 @@ static void OpenSave(void)
     StringExpandPlaceholders(sSaveMessage, gText_ConfirmSave);
 }
 
+/* YES: the notice now, the save once it has been shown (SaveTick). */
+static void StartSave(void)
+{
+    sSaveStep = SAVE_SAVING;
+    sSaveWait = 2;
+    StringExpandPlaceholders(sSaveMessage, gText_SavingDontTurnOff);
+}
+
+static void SaveTick(void)
+{
+    if (sSaveStep != SAVE_SAVING)
+        return;
+    /* Left meanwhile, or the field busy again: asked anew, nothing written. */
+    if (sScreen != SCR_SAVE || !FieldIdle())
+        OpenSave();
+    else if (sSaveWait != 0)
+        --sSaveWait;
+    else
+        DoSave();
+}
+
 /* A column screen chosen while one of the game's is on show, for when the
  * area is the bottom screen's again. sScreen may still be SAVE from before
  * that screen opened: SAVE opens on its question all the same. */

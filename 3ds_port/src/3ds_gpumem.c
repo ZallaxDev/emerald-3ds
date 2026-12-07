@@ -136,8 +136,10 @@ static void Removed(void *ptr)
         site->changed = 1;
         Pool(block.pool)->live -= block.size;
         Pool(block.pool)->count--;
-        /* Backward-shift deletion keeps every chain unbroken. */
-        for (unsigned j = (i + 1) % BLOCKS; sBlocks[j].ptr != NULL; j = (j + 1) % BLOCKS)
+        /* Backward-shift deletion keeps every chain unbroken. Once round at
+         * most: a full table has no empty entry to end the walk at. */
+        for (unsigned j = (i + 1) % BLOCKS, seen = 1; seen < BLOCKS && sBlocks[j].ptr != NULL;
+             j = (j + 1) % BLOCKS, ++seen)
         {
             unsigned home = Slot(sBlocks[j].ptr);
 
@@ -330,6 +332,9 @@ uint32_t CtrGpuMem_LargestVram(void)
  * The VRAM blocks held, but those at gone, in address order, and the largest
  * gap between them. The sizes are the ones asked for; the allocator's own
  * rounding (to its alignment) can make a real gap a little smaller.
+ *
+ * libctru keeps the VRAM as two banks of half each (VRAM_ALLOC_A and _B) and
+ * makes no block across them: a gap over the middle is two, one a bank.
  */
 uint32_t CtrGpuMem_LargestVramWithout(void *const *gone, unsigned count)
 {
@@ -337,6 +342,7 @@ uint32_t CtrGpuMem_LargestVramWithout(void *const *gone, unsigned count)
     static uintptr_t start[HELD_MAX];
     static uint32_t size[HELD_MAX];
     uint32_t base = OS_VRAM_VADDR, end = OS_VRAM_VADDR + OS_VRAM_SIZE, at = base, largest = 0;
+    uint32_t middle = OS_VRAM_VADDR + OS_VRAM_SIZE / 2;
     unsigned n = 0;
     /* A block the table had no room for is held where it cannot see. */
     bool whole = sStats.untracked == 0;
@@ -371,7 +377,14 @@ uint32_t CtrGpuMem_LargestVramWithout(void *const *gone, unsigned count)
     {
         uint32_t from = i < n ? (uint32_t)start[i] : end;
 
-        if (from > at && from - at > largest) largest = from - at;
+        if (from > at)
+        {
+            uint32_t gap = from - at;
+
+            if (at < middle && from > middle)
+                gap = middle - at > from - middle ? middle - at : from - middle;
+            if (gap > largest) largest = gap;
+        }
         if (i < n && from + size[i] > at) at = from + size[i];
     }
     return largest;

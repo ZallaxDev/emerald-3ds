@@ -740,7 +740,11 @@ static u8 sSaveSel;
 /* Room for the longest, gText_DifferentSaveFile (some 230 bytes). */
 static u8 sSaveMessage[256];
 
-enum { SAVE_ASK, SAVE_OVERWRITE, SAVE_DONE };
+enum { SAVE_ASK, SAVE_OVERWRITE, SAVE_DONE, SAVE_SAVING };
+/* Frames left before the save is written: "SAVING..." is on the screen first,
+ * as the game's own menu has it. The write waits on the SD card with nothing
+ * drawn meanwhile, and the question stayed up, YES pressed, all through it. */
+static u8 sSaveWait;
 
 /* Learned once: the party menu's running callback (static in party_menu.c). */
 static MainCallback sPartyMenuCallback;
@@ -1267,6 +1271,7 @@ void CtrBottom_Frame(void)
     sPadHeld = mode == MODE_PAD && sShown.bl.state == CTR_BLENDER_PLAY && !sShown.fm.count && !sShown.fl.count
         ? PadKeysHeld(sTouch.active, sTouch.lastX, sTouch.lastY) : 0;
     ProcessKeys(mode);
+    SaveTick();
     OpenAsked(mode);
     RunPlan();
     RunNav(mode);

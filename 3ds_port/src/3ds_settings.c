@@ -23,6 +23,8 @@
 /* Written first, then put in the file's place (WriteText). */
 #define SETTINGS_TEMP "settings.txt.tmp"
 #define SETTINGS_BACKUP "settings.txt.bak"
+/* The file's last line: no "key=value", so every reader skips it. */
+#define SETTINGS_END "#end"
 
 /* The voxel overworld is opt-in: the classic 2D field is the default. */
 static bool sVoxel = false;
@@ -193,9 +195,29 @@ void CtrSettings_Load(void)
     FILE *file = CtrFs_OpenData(SETTINGS_FILE, "r");
     char line[64];
 
-    /* A complete staged file or the previous settings may survive a failed rename. */
+    /* A complete staged file or the previous settings may survive a failed
+     * rename. The staged one only if it is whole (its last line, Save): one
+     * cut short while it was written is not taken before the settings there
+     * were. */
     if (file == NULL)
+    {
         file = CtrFs_OpenData(SETTINGS_TEMP, "r");
+        if (file != NULL)
+        {
+            bool whole = false;
+
+            while (fgets(line, sizeof(line), file))
+                whole = strcmp(line, SETTINGS_END "\n") == 0;
+            if (whole && !ferror(file))
+                rewind(file);
+            else
+            {
+                fclose(file);
+                file = NULL;
+                CtrLog_Write(CTR_LOG_FS, "settings: staged file is not whole, not read");
+            }
+        }
+    }
     if (file == NULL)
         file = CtrFs_OpenData(SETTINGS_BACKUP, "r");
     if (file == NULL)
@@ -290,6 +312,14 @@ static void Save(void)
     if (sSaveQuit || sFrozen)
         return;
     int length = CtrSettings_Text(text, sizeof(text));
+    /* The last line says the file is whole (CtrSettings_Load). */
+    if (length >= 0 && (size_t)length + sizeof(SETTINGS_END "\n") <= sizeof(text))
+    {
+        memcpy(text + length, SETTINGS_END "\n", sizeof(SETTINGS_END "\n"));
+        length += (int)sizeof(SETTINGS_END "\n") - 1;
+    }
+    else
+        length = -1;
     if (length < 0 || (size_t)length >= sizeof(text))
     {
         CtrLog_Write(CTR_LOG_ERROR, "settings: could not serialize the complete file");

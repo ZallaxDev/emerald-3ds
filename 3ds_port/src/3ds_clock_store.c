@@ -47,6 +47,21 @@ bool CtrClockStore_NeedsNotice(CtrClockStoreStatus status)
     return status == CTR_CLOCK_STORE_MISSING || status == CTR_CLOCK_STORE_INVALID || status == CTR_CLOCK_STORE_MISMATCH;
 }
 
+static size_t Bound(size_t size)
+{
+    return size < CTR_CLOCK_SLOT_BYTES ? size : CTR_CLOCK_SLOT_BYTES;
+}
+
+/* The CRC a record of this save carries: of the slot in use. */
+static uint32_t SlotCrc(const void *save, size_t size)
+{
+    size_t slot = CTR_CLOCK_SLOT_BYTES / 2;
+
+    if (size < CTR_CLOCK_SLOT_BYTES)
+        return CtrPak_Crc32(0, save, size);
+    return CtrPak_Crc32(0, (const unsigned char *)save + (CtrSave_ActiveSlot() & 1u) * slot, slot);
+}
+
 bool CtrClockStore_Load(const void *save, size_t size)
 {
     unsigned char bytes[CLOCK_BYTES];
@@ -83,7 +98,9 @@ bool CtrClockStore_Load(const void *save, size_t size)
          || ReadNumber(bytes + 36, 4) != CtrPak_Crc32(0, bytes, 36)
          || ReadNumber(bytes + 28, 8) > INT64_MAX)
             continue;
-        if (ReadNumber(bytes + 8, 4) != CtrPak_Crc32(0, save, size))
+        if (ReadNumber(bytes + 8, 4) != SlotCrc(save, size)
+         && ReadNumber(bytes + 8, 4) != CtrPak_Crc32(0, save, Bound(size))
+         && ReadNumber(bytes + 8, 4) != CtrPak_Crc32(0, save, size))
         {
             mismatch = true;
             continue;
@@ -115,7 +132,7 @@ bool CtrClockStore_Save(const void *save, size_t size)
     if (save == NULL || size == 0 || !CtrDayNight_Snapshot(&snapshot))
         return false;
     memcpy(bytes, "EM3DCLK1", 8);
-    WriteNumber(bytes + 8, CtrPak_Crc32(0, save, size), 4);
+    WriteNumber(bytes + 8, SlotCrc(save, size), 4);
     bytes[12] = snapshot.shifted;
     WriteNumber(bytes + 16, snapshot.timeMs, 4);
     WriteNumber(bytes + 20, snapshot.berryBonusMs, 8);

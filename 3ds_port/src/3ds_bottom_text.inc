@@ -867,7 +867,13 @@ static void DrawSmoothStr(const Font *font, const u8 *str, int x, int y, int k, 
             t->hasShadow = shadow != NULL;
             t->shadow = shadow ? *shadow : outline;
             if (!StartSmoothJob(t, font))
+            {
+                /* No memory for it: plain on the screen rather than nothing
+                 * (never into a cache, which would keep it). */
+                if (sDst == sCanvas)
+                    DrawFlatStr(font, str, x, y, k, fg, outline);
                 return;
+            }
         }
         if (timed)
         {
@@ -884,11 +890,11 @@ static void DrawSmoothStr(const Font *font, const u8 *str, int x, int y, int k, 
             sSliceStart = sliceStart;
             if (!done)
             {
+                /* Not yet, or given up for want of memory (no job left):
+                 * plain meanwhile, and built again later only if it goes on. */
+                DrawFlatStr(font, str, x, y, k, fg, outline);
                 if (sJob.t)
-                {
-                    DrawFlatStr(font, str, x, y, k, fg, outline);
                     sRefineLabels = TRUE;
-                }
                 return;
             }
         }

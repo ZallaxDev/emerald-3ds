@@ -1253,8 +1253,11 @@ static void DrawSave(const ViewState *s)
                    Ascii(CTR_TEXT("OK", "ACEPTAR", "OK", "OK", "OK", "OK", "けってい")), sEmerald, TRUE, HIT_OK, s);
     else
     {
-        SaveButton(AREA_X + askW + 3, SAVE_BUTTON_W, askY, askH, gText_Yes, sEmerald, s->canSave, HIT_YES, s);
-        SaveButton(AREA_X + askW + 6 + SAVE_BUTTON_W, SAVE_BUTTON_W, askY, askH, gText_No, sCancelGrey, TRUE, HIT_NO, s);
+        /* While it is written the two stay where they are, off. */
+        bool8 asking = s->saveStep != SAVE_SAVING;
+
+        SaveButton(AREA_X + askW + 3, SAVE_BUTTON_W, askY, askH, gText_Yes, sEmerald, asking && s->canSave, HIT_YES, s);
+        SaveButton(AREA_X + askW + 6 + SAVE_BUTTON_W, SAVE_BUTTON_W, askY, askH, gText_No, sCancelGrey, asking, HIT_NO, s);
     }
 }
 

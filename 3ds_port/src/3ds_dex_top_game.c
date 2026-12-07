@@ -46,25 +46,6 @@ static u8 sHold;
  * so a new Pokémon on the same one sends nothing again. */
 static s16 sBackdropTerrain = -1;
 
-/* LZ77 data of a game symbol (an asset stub, resolved from the game data)
- * into a buffer of `capacity` bytes; the size comes from the stream's own
- * header. As 3ds_bottom_ui.c's Unlz, without the heap: the game's is nearly
- * full by the time the field is up. */
-static u32 Unlz(const void *src, void *dst, u32 capacity)
-{
-    const u8 *res = src ? Port_ResolveAssetPointer(src) : NULL;
-    u32 header, size;
-
-    if (!res)
-        return 0;
-    header = res[0] | (res[1] << 8) | (res[2] << 16) | ((u32)res[3] << 24);
-    size = header >> 8;
-    if ((header & 0xFF) != 0x10 || size == 0 || size > capacity)
-        return 0;
-    LZ77UnCompWram((const u32 *)res, dst);
-    return size;
-}
-
 /* A species' front picture as 64x64 RGBA5551 frames (rows top to bottom,
  * 0 = transparent): the first two of its frames (Castform has four). */
 static unsigned DecodePicture(u16 species, u16 *out)
@@ -72,9 +53,9 @@ static unsigned DecodePicture(u16 species, u16 *out)
     static u8 tiles[4 * FRAME_BYTES];
     static u16 pal[16];
     unsigned frames;
-    u32 size = Unlz(gMonFrontPicTable[species].data, tiles, sizeof(tiles));
+    u32 size = Port_UnlzAsset(gMonFrontPicTable[species].data, tiles, sizeof(tiles));
 
-    if (size < FRAME_BYTES || Unlz(gMonPaletteTable[species].data, pal, sizeof(pal)) != sizeof(pal))
+    if (size < FRAME_BYTES || Port_UnlzAsset(gMonPaletteTable[species].data, pal, sizeof(pal)) != sizeof(pal))
         return 0;
     frames = size >= 2 * FRAME_BYTES ? 2 : 1;
     for (unsigned f = 0; f < frames; ++f)
@@ -186,8 +167,8 @@ static void Backdrop(u16 species)
         return;
     sBackdropTerrain = -1;
     CtrDexTop_BackdropBegin();
-    if (Unlz(t->tiles, tiles, sizeof(tiles)) == 0 || Unlz(t->tilemap, map, sizeof(map)) == 0
-        || Unlz(t->palette, pal, sizeof(pal)) < sizeof(pal))
+    if (Port_UnlzAsset(t->tiles, tiles, sizeof(tiles)) == 0 || Port_UnlzAsset(t->tilemap, map, sizeof(map)) == 0
+        || Port_UnlzAsset(t->palette, pal, sizeof(pal)) < sizeof(pal))
         return;
     for (unsigned y = 0; y < CTR_DEX_TOP_BACKDROP_H; ++y)
     {

@@ -88,6 +88,9 @@ static void WriteRecord(const unsigned char *bytes, size_t size)
     assert(fclose(file) == 0);
 }
 
+static unsigned sSlot;
+unsigned CtrSave_ActiveSlot(void) { return sSlot; }
+
 static void UpdateChecksum(unsigned char bytes[40])
 {
     uint32_t checksum = CtrPak_Crc32(0, bytes, 36);
@@ -157,6 +160,32 @@ int main(void)
     ReadRecord(probe);
     assert(memcmp(record, probe, 40) == 0);
     assert(memcmp(save, unchanged, sizeof(save)) == 0);
+    /* Bound to the slot in use: not to what follows the slots (a recorded
+     * battle is written without a save), nor to the other slot (a save cut
+     * short there). */
+    save[sizeof(save) - 1] ^= 1;
+    save[CTR_CLOCK_SLOT_BYTES / 2 + 5] ^= 1;
+    assert(CtrClockStore_Load(save, sizeof(save)));
+    assert(CtrClockStore_Status() == CTR_CLOCK_STORE_RESTORED);
+    sSlot = 1;  /* the other slot's game is another image */
+    assert(!CtrClockStore_Load(save, sizeof(save)));
+    assert(CtrClockStore_Status() == CTR_CLOCK_STORE_MISMATCH);
+    sSlot = 0;
+    save[sizeof(save) - 1] ^= 1;
+    save[CTR_CLOCK_SLOT_BYTES / 2 + 5] ^= 1;
+    /* Records bound to both slots, and to the whole image, are still read. */
+    for (unsigned older = 0; older < 2; ++older)
+    {
+        uint32_t crc = CtrPak_Crc32(0, save, older ? sizeof(save) : CTR_CLOCK_SLOT_BYTES);
+
+        memcpy(probe, record, 40);
+        for (unsigned i = 0; i < 4; ++i) probe[8 + i] = (unsigned char)(crc >> (8 * i));
+        UpdateChecksum(probe);
+        WriteRecord(probe, 40);
+        assert(CtrClockStore_Load(save, sizeof(save)));
+        assert(CtrClockStore_Status() == CTR_CLOCK_STORE_RESTORED);
+    }
+    WriteRecord(record, 40);
     save[123] ^= 1;
     assert(!CtrClockStore_Load(save, sizeof(save)));
     assert(CtrClockStore_Status() == CTR_CLOCK_STORE_MISMATCH);

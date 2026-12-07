@@ -411,6 +411,20 @@ _Static_assert(VOXEL_ATLAS_SLOTS <= VOXEL_ANIM_PAIRS, "a pass numbers its pairs 
 #define VOXEL_BUILDING_ANIM_BYTES 4096u
 static uint8_t sBuildingAnimDirty[128];
 static bool sBuildingAnimPending;
+/* A pass over the runs takes the tiles written until it began and goes on
+ * where the frame's room ended (sBuildingAnimNext): begun again from the
+ * first run each frame, with room for four copies, the runs past the fourth
+ * were never redrawn and the first four every frame (Mauville's Gym, twelve
+ * to its barriers). What is written meanwhile is the next pass's. */
+static uint8_t sBuildingAnimPass[128];
+static unsigned sBuildingAnimNext;
+static bool sBuildingAnimPassing;
+static void BuildingAnimForget(void)
+{
+    memset(sBuildingAnimDirty, 0, sizeof(sBuildingAnimDirty));
+    sBuildingAnimPending = sBuildingAnimPassing = false;
+    sBuildingAnimNext = 0;
+}
 static uint16_t *sBuildingAnimOut;
 static void AnimForget(VoxelAtlasSlot *slot)
 {
@@ -3335,8 +3349,7 @@ void CtrVoxel_Shutdown(void)
     sAnimWaitFrom = 0;
     linearFree(sBuildingAnimOut);
     sBuildingAnimOut = NULL;
-    memset(sBuildingAnimDirty, 0, sizeof(sBuildingAnimDirty));
-    sBuildingAnimPending = false;
+    BuildingAnimForget();
     linearFree(sAtlasStaging);
     sAtlasStaging = NULL;
     for (unsigned i = 0; i < VOXEL_ATLAS_SLOTS; ++i)
@@ -5027,6 +5040,11 @@ static void BuildWorkerStart(void)
 
     int share = CtrSettings_GetInt("voxel_core_share", 70);
 
+    /* Still up: the stream's own memory was not to be had the time before
+     * (StreamStart), and it is started again for it. A second worker over
+     * the first's state, its thread never joined, otherwise. */
+    if (sAway.thread != NULL)
+        return;
     memset(&sAway, 0, sizeof(sAway));
     sBuildCore = CtrSettings_GetInt("voxel_build_core", 2);
     if (sBuildCore == 0)
@@ -10455,7 +10473,14 @@ static void AnimateBuildings(const VoxelMapInstance *inst)
         sBuildingAnimPending = false;
         return;
     }
-    for (unsigned run = 0; run < VoxelBuildings_AnimRunCount(); ++run)
+    if (!sBuildingAnimPassing)
+    {
+        memcpy(sBuildingAnimPass, sBuildingAnimDirty, sizeof(sBuildingAnimPass));
+        memset(sBuildingAnimDirty, 0, sizeof(sBuildingAnimDirty));
+        sBuildingAnimNext = 0;
+        sBuildingAnimPassing = true;
+    }
+    for (unsigned run = sBuildingAnimNext; run < VoxelBuildings_AnimRunCount(); ++run)
     {
         unsigned page, offset, bytes;
         int layout;
@@ -10464,14 +10489,17 @@ static void AnimateBuildings(const VoxelMapInstance *inst)
 
         if (!VoxelBuildings_AnimRun(run, &page, &layout, &offset, &bytes)
          || layout != VoxelBuildings_LayoutOf(inst)
-         || !VoxelBuildings_AnimRunDirty(run, sBuildingAnimDirty))
+         || !VoxelBuildings_AnimRunDirty(run, sBuildingAnimPass))
             continue;
         slot = FindPage((int)page);
         if (slot == NULL || slot->loaded < slot->w * slot->h)
             continue;   /* not drawn now; redrawn at the next write once it is */
+        if (bytes > VOXEL_BUILDING_ANIM_BYTES)
+            continue;   /* never fits: the pass is not held at it for good */
         if (used + bytes > VOXEL_BUILDING_ANIM_BYTES || !CtrVideo_TryVoxelUpload())
         {
             left = true;    /* this frame is full: the rest at the next */
+            sBuildingAnimNext = run;
             break;
         }
         out = (uint16_t *)((uint8_t *)sBuildingAnimOut + used);
@@ -10483,8 +10511,11 @@ static void AnimateBuildings(const VoxelMapInstance *inst)
     }
     if (!left)
     {
-        memset(sBuildingAnimDirty, 0, sizeof(sBuildingAnimDirty));
+        /* The pass is whole; the tiles written during it are the next one's. */
+        sBuildingAnimPassing = false;
         sBuildingAnimPending = false;
+        for (unsigned i = 0; i < sizeof(sBuildingAnimDirty) && !sBuildingAnimPending; ++i)
+            sBuildingAnimPending = sBuildingAnimDirty[i] != 0;
     }
 }
 
@@ -10494,9 +10525,7 @@ static void DropTileAnimation(void)
         memset(sAnimDirty, 0, sizeof(sAnimDirty));
     sAnimPending = sAnimActive = sAnimFresh = false;
     sAnimWaitFrom = 0;
-    if (sBuildingAnimPending)
-        memset(sBuildingAnimDirty, 0, sizeof(sBuildingAnimDirty));
-    sBuildingAnimPending = false;
+    BuildingAnimForget();
 }
 
 /*

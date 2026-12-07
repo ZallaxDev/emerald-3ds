@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Voxel: no black wall round underground rooms any more (the Abandoned
+  Ship's cabins and corridors, the Sky Pillar's floors), and console review
+  fixes to many modelled rooms: link rooms, Battle Pike pillars, Battle Tower
+  lamps, the Abandoned Ship's doors, cabins and beds, the Elite Four's
+  entrances and lamps, Trick House walls, Record Corner, both Fan Clubs, the
+  Day Care, the Weather Institute, Battle Factory, Arena and Palace rooms, the
+  Herb Shop, Lilycove Museum 2F's picture stands, the Union Room, the Bike
+  Shop and the Mystery Events House's chairs. Original work by @Deunnis
+  (pull requests #199, #206, #207, #208, #210); brought forward to the
+  current code by @mkrieger95 (pull requests #304, #305, #306, #307, #308).
 - Experimental: the battle's Pokémon in depth planes for the 3D slider,
   OPTIONS > 3D > POKéMON (3D POKéMON, PLANE SPREAD, PLANES SIT), off until
   turned on. The author's depth packs ship with the game, with their

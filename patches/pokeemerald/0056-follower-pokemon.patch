@@ -11,7 +11,7 @@ diff --git a/include/follower_mon.h b/include/follower_mon.h
 new file mode 100644
 --- /dev/null
 +++ b/include/follower_mon.h
-@@ -0,0 +1,43 @@
+@@ -0,0 +1,45 @@
 +#ifndef GUARD_FOLLOWER_MON_H
 +#define GUARD_FOLLOWER_MON_H
 +
@@ -39,6 +39,8 @@ new file mode 100644
 +void FollowerMon_CameraShift(s16 dx, s16 dy);
 +/* A door warp (field_screen_effect.c): it walks in behind the player. */
 +void FollowerMon_DoorBegin(void);
++/* applymovement (scrcmd.c): a script walking someone about puts it in its ball. */
++void FollowerMon_ScriptMovement(u16 localId, const u8 *movement);
 +bool8 FollowerMon_DoorDone(void);
 +/* The visible wild Pokemon (wild_encounter.c) on the same sprites, a slot each:
 + * MAX_SPRITES when there is none for it (they keep their icons then). */
@@ -265,7 +267,7 @@ diff --git a/src/follower_mon.c b/src/follower_mon.c
 new file mode 100644
 --- /dev/null
 +++ b/src/follower_mon.c
-@@ -0,0 +1,1673 @@
+@@ -0,0 +1,1723 @@
 +#include <stdio.h>
 +#include <stdlib.h>
 +#include <string.h>
@@ -372,6 +374,7 @@ new file mode 100644
 +    bool8 door;                   /* walking in through a door behind the player */
 +    u8 doorTimer;
 +    u8 swapTimer;                 /* going into its ball where it stands, for another lead */
++    bool8 scripted;               /* in its ball while a script moves the scene */
 +} sFollower = {.objectEventId = OBJECT_EVENTS_COUNT};
 +
 +static struct ObjectEventGraphicsInfo sGraphicsInfo;
@@ -960,6 +963,10 @@ new file mode 100644
 +    if (TestPlayerAvatarFlags(PLAYER_AVATAR_FLAG_SURFING | PLAYER_AVATAR_FLAG_UNDERWATER
 +                            | PLAYER_AVATAR_FLAG_MACH_BIKE | PLAYER_AVATAR_FLAG_ACRO_BIKE))
 +        return TRUE;
++    /* A script walks someone about (FollowerMon_ScriptMovement): frozen where
++     * it stood it would be walked through, so it waits in its ball. */
++    if (sFollower.scripted)
++        return TRUE;
 +    /* Through a door the player goes first, unseen; it follows (FollowerMon_DoorBegin). */
 +    if ((player->invisible && !sFollower.door) || gMapHeader.mapType == MAP_TYPE_UNDERWATER)
 +        return TRUE;
@@ -1114,6 +1121,49 @@ new file mode 100644
 +    return FALSE;
 +}
 +
++/*
++ * A movement that takes someone off its tile: a walk, a run, a slide, a jump
++ * that lands elsewhere. Turning, waiting, emotes and jumps in place leave the
++ * scene as it stands.
++ */
++static bool8 IsDisplacingAction(u8 action)
++{
++    return (action >= MOVEMENT_ACTION_WALK_SLOW_DOWN && action <= MOVEMENT_ACTION_JUMP_2_RIGHT)
++        || (action >= MOVEMENT_ACTION_WALK_FAST_DOWN && action <= MOVEMENT_ACTION_WALK_FAST_RIGHT)
++        || (action >= MOVEMENT_ACTION_RIDE_WATER_CURRENT_DOWN && action <= MOVEMENT_ACTION_PLAYER_RUN_RIGHT)
++        || (action >= MOVEMENT_ACTION_JUMP_SPECIAL_DOWN && action <= MOVEMENT_ACTION_JUMP_SPECIAL_RIGHT)
++        || (action >= MOVEMENT_ACTION_JUMP_DOWN && action <= MOVEMENT_ACTION_JUMP_RIGHT)
++        || action == MOVEMENT_ACTION_WALK_DOWN_START_AFFINE || action == MOVEMENT_ACTION_WALK_DOWN_AFFINE
++        || (action >= MOVEMENT_ACTION_ACRO_WHEELIE_HOP_DOWN && action <= MOVEMENT_ACTION_ACRO_WHEELIE_JUMP_RIGHT)
++        || (action >= MOVEMENT_ACTION_ACRO_POP_WHEELIE_MOVE_DOWN
++            && action <= MOVEMENT_ACTION_WALK_SLOW_DIAGONAL_DOWN_RIGHT)
++        || action == MOVEMENT_ACTION_WALK_LEFT_AFFINE || action == MOVEMENT_ACTION_WALK_RIGHT_AFFINE;
++}
++
++/*
++ * applymovement (scrcmd.c): a script that walks the player or someone else
++ * about would walk them through the follower, frozen where it stood. It goes
++ * into its ball as on a bike (MustHide) and comes out once the script is over
++ * and the player steps off. A talk that only turns heads or shows an emote
++ * leaves it out; its own talk script moves it and is no such scene.
++ */
++void FollowerMon_ScriptMovement(u16 localId, const u8 *movement)
++{
++    u32 i;
++
++    if (sFollower.scripted || localId == LOCALID_FOLLOWER || movement == NULL || FindFollower() == NULL)
++        return;
++    for (i = 0; i < 256 && movement[i] != MOVEMENT_ACTION_STEP_END; i++)
++    {
++        if (IsDisplacingAction(movement[i]))
++        {
++            sFollower.scripted = TRUE;
++            CtrLog_Write(CTR_LOG_GAME, "follower: into its ball for a scripted movement (object %u)", localId);
++            return;
++        }
++    }
++}
++
 +void FollowerMon_CameraShift(s16 dx, s16 dy)
 +{
 +    u32 i;
@@ -1264,6 +1314,8 @@ new file mode 100644
 +    follower->mapGroup = gSaveBlock1Ptr->location.mapGroup;
 +    if (sFollower.talking && !ScriptContext_IsEnabled() && !ArePlayerFieldControlsLocked())
 +        sFollower.talking = FALSE;
++    if (sFollower.scripted && !ScriptContext_IsEnabled() && !ArePlayerFieldControlsLocked())
++        sFollower.scripted = FALSE;
 +
 +    if (playerMoved)
 +    {
@@ -1984,6 +2036,39 @@ diff --git a/src/overworld.c b/src/overworld.c
  #endif
  }
  
+diff --git a/src/scrcmd.c b/src/scrcmd.c
+--- a/src/scrcmd.c
++++ b/src/scrcmd.c
+@@ -16,6 +16,9 @@
+ #include "event_data.h"
+ #include "field_door.h"
+ #include "field_effect.h"
++#ifdef PLATFORM_3DS
++#include "follower_mon.h"
++#endif
+ #include "event_object_lock.h"
+ #include "event_object_movement.h"
+ #include "field_message_box.h"
+@@ -1017,6 +1020,9 @@ bool8 ScrCmd_applymovement(struct ScriptContext *ctx)
+     const void *movementScript = (const void *)ScriptReadWord(ctx);
+     bool8 failed;
+ 
++#ifdef PLATFORM_3DS
++    FollowerMon_ScriptMovement(localId, movementScript);
++#endif
+     failed = ScriptMovement_StartObjectMovementScript(localId, gSaveBlock1Ptr->location.mapNum, gSaveBlock1Ptr->location.mapGroup, movementScript);
+ #ifdef PORT_BRIDGE
+     Port_SetBirchDebugEx(0x0420,
+@@ -1036,6 +1042,9 @@ bool8 ScrCmd_applymovementat(struct ScriptContext *ctx)
+     u8 mapGroup = ScriptReadByte(ctx);
+     u8 mapNum = ScriptReadByte(ctx);
+ 
++#ifdef PLATFORM_3DS
++    FollowerMon_ScriptMovement(localId, movementScript);
++#endif
+     ScriptMovement_StartObjectMovementScript(localId, mapNum, mapGroup, movementScript);
+     sMovingNpcId = localId;
+     return FALSE;
 diff --git a/src/wild_encounter.c b/src/wild_encounter.c
 --- a/src/wild_encounter.c
 +++ b/src/wild_encounter.c

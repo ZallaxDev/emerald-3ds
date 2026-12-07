@@ -52,7 +52,8 @@ int main(int argc, char **argv) {
 ''')
         subprocess.run([args.cc, '-std=gnu99', '-O2', '-DPORTABLE', '-DMODERN=1',
                         '-D__INTELLISENSE__', '-iquote', str(port / 'compat'),
-                        '-iquote', str(port.parent / 'include'), '-I' + str(port / 'src/voxel'),
+                        '-iquote', str(port.parent / 'include'), '-I' + str(port / 'include'),
+                        '-I' + str(port / 'src/voxel'),
                         str(c), '-o', str(exe)], check=True)
         for path in paths:
             actual = bytes.fromhex(subprocess.check_output([str(exe), str(path)], text=True))

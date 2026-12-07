@@ -40,25 +40,6 @@ typedef struct
 static GameArena *sGame;
 
 
-/* LZ77 data of a game symbol (an asset stub, resolved from the game data)
- * into a buffer of `capacity` bytes; the size comes from the stream's own
- * header. As 3ds_bottom_ui.c's Unlz, without the heap: the game's is nearly
- * full by the time the field is up. */
-static u32 Unlz(const void *src, void *dst, u32 capacity)
-{
-    const u8 *res = src ? Port_ResolveAssetPointer(src) : NULL;
-    u32 header, size;
-
-    if (!res)
-        return 0;
-    header = res[0] | (res[1] << 8) | (res[2] << 16) | ((u32)res[3] << 24);
-    size = header >> 8;
-    if ((header & 0xFF) != 0x10 || size == 0 || size > capacity)
-        return 0;
-    LZ77UnCompWram((const u32 *)res, dst);
-    return size;
-}
-
 /* The picture an id names (CTR_STEREO_ID_*): a species' front (Castform's
  * has four frames, every other one or two; the battle takes two) or back,
  * a trainer's front, or a player's back (an uncompressed sheet of up to
@@ -90,15 +71,15 @@ static unsigned LoadPicture(u16 id, const u8 **tilesOut, u16 *pal)
         const u8 *sheet = Port_ResolveAssetPointer(gTrainerBackPicTable[number].data);
 
         size = gTrainerBackPicTable[number].size;
-        if (sheet == NULL || size < FRAME_BYTES || Unlz(gTrainerBackPicPaletteTable[number].data, pal, 32) != 32)
+        if (sheet == NULL || size < FRAME_BYTES || Port_UnlzAsset(gTrainerBackPicPaletteTable[number].data, pal, 32) != 32)
             return 0;
         frames = size / FRAME_BYTES;
         if (frames > CTR_STEREO_MON_MAX_FRAMES) frames = CTR_STEREO_MON_MAX_FRAMES;
         *tilesOut = sheet;
         return frames;
     }
-    size = Unlz(tilesLz, tiles, sizeof(sGame->tiles));
-    if (size >= FRAME_BYTES && Unlz(palLz, pal, 32) == 32)
+    size = Port_UnlzAsset(tilesLz, tiles, sizeof(sGame->tiles));
+    if (size >= FRAME_BYTES && Port_UnlzAsset(palLz, pal, 32) == 32)
     {
         frames = size >= 2 * FRAME_BYTES ? 2 : 1;
         *tilesOut = tiles;

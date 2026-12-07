@@ -224,7 +224,10 @@ static void LoadResources(void)
     /* The dock's icons: the game's own item icons, and the PokéNav's. */
     LoadItemIcon(&sRes.column[SCR_MAP], gItemIcon_TownMap, gItemIconPalette_TownMap);
     LoadItemIcon(&sRes.column[SCR_POKEMON], gItemIcon_PokeBall, gItemIconPalette_PokeBall);
-    LoadItemIcon(&sRes.column[SCR_BAG], gItemIcon_BerryPouch, gItemIconPalette_BerryPouch);
+    /* Emerald's only bag item icon is the Berry Pouch; port art (the player's green bag). */
+    sRes.column[SCR_BAG].tiles = (u8 *)sArtBag;
+    sRes.column[SCR_BAG].size = 3;
+    ToPals(&sRes.column[SCR_BAG].pal, sArtPalette3, 1);
     LoadItemIcon(&sRes.column[SCR_CARD], gItemIcon_ContestPass, gItemIconPalette_ContestPass);
     /* Emerald has no Pokédex item icon; port art (Platinum menu Pokédex). */
     sRes.column[SCR_POKEDEX].tiles = (u8 *)sArtPokedex;

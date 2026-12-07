@@ -1511,10 +1511,20 @@ index a1ce702c5948964aed3b07827739189a80082812..7b476ea8bc09bf2e6ae41b517101fae4
          {
              LZDecompressVram(gBattleEnvironmentTilemap_Building, (void *)(BG_SCREEN_ADDR(26)));
 diff --git a/src/battle_controller_link_opponent.c b/src/battle_controller_link_opponent.c
-index 7ef9d3e9cf66de771df59ce6c47fa91f0282c0ca..ff73bf46a13a7de126f3f46d8b466b48b77b719a 100644
+index 7ef9d3e9cf66de771df59ce6c47fa91f0282c0ca..5aab2abdaca97a9732b5dd26e635a2810fa3f8fa 100644
 --- a/src/battle_controller_link_opponent.c
 +++ b/src/battle_controller_link_opponent.c
-@@ -1289,7 +1289,7 @@ static void LinkOpponentHandleDrawTrainerPic(void)
+@@ -543,7 +543,8 @@ static void LinkOpponentHandleGetMonData(void)
+         monToCheck = gBattleBufferA[gActiveBattler][2];
+         for (i = 0; i < PARTY_SIZE; i++)
+         {
+-            if (monToCheck & 1)
++            // (a mask of more than two is no request of the game's: no room past the second)
++            if ((monToCheck & 1) && size + sizeof(struct BattlePokemon) <= sizeof(monData))
+                 size += CopyLinkOpponentMonData(i, monData + size);
+             monToCheck >>= 1;
+         }
+@@ -1289,7 +1290,7 @@ static void LinkOpponentHandleDrawTrainerPic(void)
      SetMultiuseSpriteTemplateToTrainerBack(trainerPicId, GetBattlerPosition(gActiveBattler));
      gBattlerSpriteIds[gActiveBattler] = CreateSprite(&gMultiuseSpriteTemplate,
                                                 xPos,
@@ -1523,7 +1533,7 @@ index 7ef9d3e9cf66de771df59ce6c47fa91f0282c0ca..ff73bf46a13a7de126f3f46d8b466b48
                                                 GetBattlerSpriteSubpriority(gActiveBattler));
  
      gSprites[gBattlerSpriteIds[gActiveBattler]].x2 = -DISPLAY_WIDTH;
-@@ -1312,7 +1312,7 @@ static void LinkOpponentHandleTrainerSlide(void)
+@@ -1312,7 +1313,7 @@ static void LinkOpponentHandleTrainerSlide(void)
  
      DecompressTrainerFrontPic(trainerPicId, gActiveBattler);
      SetMultiuseSpriteTemplateToTrainerBack(trainerPicId, GetBattlerPosition(gActiveBattler));
@@ -1533,10 +1543,20 @@ index 7ef9d3e9cf66de771df59ce6c47fa91f0282c0ca..ff73bf46a13a7de126f3f46d8b466b48
      gSprites[gBattlerSpriteIds[gActiveBattler]].x2 = 96;
      gSprites[gBattlerSpriteIds[gActiveBattler]].x += 32;
 diff --git a/src/battle_controller_link_partner.c b/src/battle_controller_link_partner.c
-index 1a486b93f2aac2ba7770eceffc18e969bf7f7793..f2dd2753afe34bee50db82b5c0d0dfa5856c7369 100644
+index 1a486b93f2aac2ba7770eceffc18e969bf7f7793..9770e043c10a3ebbfeaccaeda4cbd4f616787fed 100644
 --- a/src/battle_controller_link_partner.c
 +++ b/src/battle_controller_link_partner.c
-@@ -1140,7 +1140,7 @@ static void LinkPartnerHandleDrawTrainerPic(void)
+@@ -437,7 +437,8 @@ static void LinkPartnerHandleGetMonData(void)
+         monToCheck = gBattleBufferA[gActiveBattler][2];
+         for (i = 0; i < PARTY_SIZE; i++)
+         {
+-            if (monToCheck & 1)
++            // (a mask of more than two is no request of the game's: no room past the second)
++            if ((monToCheck & 1) && size + sizeof(struct BattlePokemon) <= sizeof(monData))
+                 size += CopyLinkPartnerMonData(i, monData + size);
+             monToCheck >>= 1;
+         }
+@@ -1140,7 +1141,7 @@ static void LinkPartnerHandleDrawTrainerPic(void)
  
      DecompressTrainerBackPic(trainerPicId, gActiveBattler);
      SetMultiuseSpriteTemplateToTrainerBack(trainerPicId, GetBattlerPosition(gActiveBattler));
@@ -1546,10 +1566,20 @@ index 1a486b93f2aac2ba7770eceffc18e969bf7f7793..f2dd2753afe34bee50db82b5c0d0dfa5
      gSprites[gBattlerSpriteIds[gActiveBattler]].oam.paletteNum = gActiveBattler;
      gSprites[gBattlerSpriteIds[gActiveBattler]].x2 = DISPLAY_WIDTH;
 diff --git a/src/battle_controller_opponent.c b/src/battle_controller_opponent.c
-index 21431053ea1b9499ae477d669f893058d24b32a5..b2cdd6c4ba3f5cebf1c6d7ba68388cc84ac36dc4 100644
+index 21431053ea1b9499ae477d669f893058d24b32a5..b3f846b3eccaf9ebaa8fd2358bf44544c3c6cae8 100644
 --- a/src/battle_controller_opponent.c
 +++ b/src/battle_controller_opponent.c
-@@ -1310,7 +1310,7 @@ static void OpponentHandleDrawTrainerPic(void)
+@@ -556,7 +556,8 @@ static void OpponentHandleGetMonData(void)
+         monToCheck = gBattleBufferA[gActiveBattler][2];
+         for (i = 0; i < PARTY_SIZE; i++)
+         {
+-            if (monToCheck & 1)
++            // (a mask of more than two is no request of the game's: no room past the second)
++            if ((monToCheck & 1) && size + sizeof(struct BattlePokemon) <= sizeof(monData))
+                 size += GetOpponentMonData(i, monData + size);
+             monToCheck >>= 1;
+         }
+@@ -1310,7 +1311,7 @@ static void OpponentHandleDrawTrainerPic(void)
      SetMultiuseSpriteTemplateToTrainerBack(trainerPicId, GetBattlerPosition(gActiveBattler));
      gBattlerSpriteIds[gActiveBattler] = CreateSprite(&gMultiuseSpriteTemplate,
                                                 xPos,
@@ -1558,7 +1588,7 @@ index 21431053ea1b9499ae477d669f893058d24b32a5..b2cdd6c4ba3f5cebf1c6d7ba68388cc8
                                                 GetBattlerSpriteSubpriority(gActiveBattler));
  
      gSprites[gBattlerSpriteIds[gActiveBattler]].x2 = -DISPLAY_WIDTH;
-@@ -1380,7 +1380,7 @@ static void OpponentHandleTrainerSlide(void)
+@@ -1380,7 +1381,7 @@ static void OpponentHandleTrainerSlide(void)
  
      DecompressTrainerFrontPic(trainerPicId, gActiveBattler);
      SetMultiuseSpriteTemplateToTrainerBack(trainerPicId, GetBattlerPosition(gActiveBattler));
@@ -1568,7 +1598,7 @@ index 21431053ea1b9499ae477d669f893058d24b32a5..b2cdd6c4ba3f5cebf1c6d7ba68388cc8
      gSprites[gBattlerSpriteIds[gActiveBattler]].x2 = 96;
      gSprites[gBattlerSpriteIds[gActiveBattler]].x += 32;
 diff --git a/src/battle_controller_player.c b/src/battle_controller_player.c
-index 4b564ad141f4a8308b33b99997f60cae760117c3..8f32c228c17a3e31fdea08dc4dfd06fb7da034d6 100644
+index 4b564ad141f4a8308b33b99997f60cae760117c3..389c5c388dcaa72e9ca12504150aa176599db695 100644
 --- a/src/battle_controller_player.c
 +++ b/src/battle_controller_player.c
 @@ -242,6 +242,10 @@ static void HandleInputChooseAction(void)
@@ -1604,7 +1634,17 @@ index 4b564ad141f4a8308b33b99997f60cae760117c3..8f32c228c17a3e31fdea08dc4dfd06fb
      if (JOY_NEW(A_BUTTON))
      {
          u8 moveTarget;
-@@ -2304,18 +2316,18 @@ static void PlayerHandleDrawTrainerPic(void)
+@@ -1595,7 +1607,8 @@ static void PlayerHandleGetMonData(void)
+         monToCheck = gBattleBufferA[gActiveBattler][2];
+         for (i = 0; i < PARTY_SIZE; i++)
+         {
+-            if (monToCheck & 1)
++            // (a mask of more than two is no request of the game's: no room past the second)
++            if ((monToCheck & 1) && size + sizeof(struct BattlePokemon) <= sizeof(monData))
+                 size += CopyPlayerMonData(i, monData + size);
+             monToCheck >>= 1;
+         }
+@@ -2304,18 +2317,18 @@ static void PlayerHandleDrawTrainerPic(void)
          if (gBattleTypeFlags & BATTLE_TYPE_INGAME_PARTNER && gPartnerTrainerId != TRAINER_STEVEN_PARTNER)
          {
              xPos = 90;
@@ -1626,7 +1666,7 @@ index 4b564ad141f4a8308b33b99997f60cae760117c3..8f32c228c17a3e31fdea08dc4dfd06fb
      }
  
      // Use front pic table for any tag battles unless your partner is Steven.
-@@ -2378,7 +2390,7 @@ static void PlayerHandleTrainerSlide(void)
+@@ -2378,7 +2391,7 @@ static void PlayerHandleTrainerSlide(void)
  
      DecompressTrainerBackPic(trainerPicId, gActiveBattler);
      SetMultiuseSpriteTemplateToTrainerBack(trainerPicId, GetBattlerPosition(gActiveBattler));
@@ -1635,7 +1675,7 @@ index 4b564ad141f4a8308b33b99997f60cae760117c3..8f32c228c17a3e31fdea08dc4dfd06fb
  
      gSprites[gBattlerSpriteIds[gActiveBattler]].oam.paletteNum = gActiveBattler;
      gSprites[gBattlerSpriteIds[gActiveBattler]].x2 = -96;
-@@ -2568,6 +2580,11 @@ static void HandleChooseActionAfterDma3(void)
+@@ -2568,6 +2581,11 @@ static void HandleChooseActionAfterDma3(void)
      {
          gBattle_BG0_X = 0;
          gBattle_BG0_Y = DISPLAY_HEIGHT;
@@ -1647,7 +1687,7 @@ index 4b564ad141f4a8308b33b99997f60cae760117c3..8f32c228c17a3e31fdea08dc4dfd06fb
          gBattlerControllerFuncs[gActiveBattler] = HandleInputChooseAction;
      }
  }
-@@ -2578,6 +2595,15 @@ static void PlayerHandleChooseAction(void)
+@@ -2578,6 +2596,15 @@ static void PlayerHandleChooseAction(void)
  
      gBattlerControllerFuncs[gActiveBattler] = HandleChooseActionAfterDma3;
      BattleTv_ClearExplosionFaintCause();
@@ -1663,7 +1703,7 @@ index 4b564ad141f4a8308b33b99997f60cae760117c3..8f32c228c17a3e31fdea08dc4dfd06fb
      BattlePutTextOnWindow(gText_BattleMenu, B_WIN_ACTION_MENU);
  
      for (i = 0; i < 4; i++)
-@@ -2610,6 +2636,10 @@ static void HandleChooseMoveAfterDma3(void)
+@@ -2610,6 +2637,10 @@ static void HandleChooseMoveAfterDma3(void)
      {
          gBattle_BG0_X = 0;
          gBattle_BG0_Y = DISPLAY_HEIGHT * 2;
@@ -1674,7 +1714,7 @@ index 4b564ad141f4a8308b33b99997f60cae760117c3..8f32c228c17a3e31fdea08dc4dfd06fb
          gBattlerControllerFuncs[gActiveBattler] = HandleInputChooseMove;
      }
  }
-@@ -2633,6 +2663,22 @@ static void PlayerHandleChooseMove(void)
+@@ -2633,6 +2664,22 @@ static void PlayerHandleChooseMove(void)
          *(gBattleStruct->arenaMindPoints + gActiveBattler) = 8;
          gBattlerControllerFuncs[gActiveBattler] = PlayerChooseMoveInBattlePalace;
      }
@@ -1698,10 +1738,20 @@ index 4b564ad141f4a8308b33b99997f60cae760117c3..8f32c228c17a3e31fdea08dc4dfd06fb
      {
          InitMoveSelectionsVarsAndStrings();
 diff --git a/src/battle_controller_player_partner.c b/src/battle_controller_player_partner.c
-index a5d00c4740e5400f4c5f47522034ce45d547535a..511685212ccb5e362f69f3af45b130902fc01b60 100644
+index a5d00c4740e5400f4c5f47522034ce45d547535a..0b35df315fdbb25e3438085b12f108980ded0902 100644
 --- a/src/battle_controller_player_partner.c
 +++ b/src/battle_controller_player_partner.c
-@@ -1302,13 +1302,13 @@ static void PlayerPartnerHandleDrawTrainerPic(void)
+@@ -621,7 +621,8 @@ static void PlayerPartnerHandleGetMonData(void)
+         monToCheck = gBattleBufferA[gActiveBattler][2];
+         for (i = 0; i < PARTY_SIZE; i++)
+         {
+-            if (monToCheck & 1)
++            // (a mask of more than two is no request of the game's: no room past the second)
++            if ((monToCheck & 1) && size + sizeof(struct BattlePokemon) <= sizeof(monData))
+                 size += CopyPlayerPartnerMonData(i, monData + size);
+             monToCheck >>= 1;
+         }
+@@ -1302,13 +1303,13 @@ static void PlayerPartnerHandleDrawTrainerPic(void)
      {
          trainerPicId = TRAINER_BACK_PIC_STEVEN;
          xPos = 90;
@@ -1718,10 +1768,20 @@ index a5d00c4740e5400f4c5f47522034ce45d547535a..511685212ccb5e362f69f3af45b13090
  
      // Use back pic only if the partner is Steven
 diff --git a/src/battle_controller_recorded_opponent.c b/src/battle_controller_recorded_opponent.c
-index 518086cbb749247fbb77b20570b5eba5412e23fe..d559a42aedb1d0f674b06e46f805fd35d900ffc6 100644
+index 518086cbb749247fbb77b20570b5eba5412e23fe..74d57bbd0b1612fc774915a69ed5b3bffbcfa420 100644
 --- a/src/battle_controller_recorded_opponent.c
 +++ b/src/battle_controller_recorded_opponent.c
-@@ -1239,7 +1239,7 @@ static void RecordedOpponentHandleDrawTrainerPic(void)
+@@ -529,7 +529,8 @@ static void RecordedOpponentHandleGetMonData(void)
+         monToCheck = gBattleBufferA[gActiveBattler][2];
+         for (i = 0; i < PARTY_SIZE; i++)
+         {
+-            if (monToCheck & 1)
++            // (a mask of more than two is no request of the game's: no room past the second)
++            if ((monToCheck & 1) && size + sizeof(struct BattlePokemon) <= sizeof(monData))
+                 size += CopyRecordedOpponentMonData(i, monData + size);
+             monToCheck >>= 1;
+         }
+@@ -1239,7 +1240,7 @@ static void RecordedOpponentHandleDrawTrainerPic(void)
      SetMultiuseSpriteTemplateToTrainerBack(trainerPicId, GetBattlerPosition(gActiveBattler));
      gBattlerSpriteIds[gActiveBattler] = CreateSprite(&gMultiuseSpriteTemplate,
                                                 xPos,
@@ -1731,10 +1791,20 @@ index 518086cbb749247fbb77b20570b5eba5412e23fe..d559a42aedb1d0f674b06e46f805fd35
  
      gSprites[gBattlerSpriteIds[gActiveBattler]].x2 = -DISPLAY_WIDTH;
 diff --git a/src/battle_controller_recorded_player.c b/src/battle_controller_recorded_player.c
-index 6b061487b46c8bcc4504b509b6b6820050bfbca2..c89e6e5a263a3c9e12f06071530120e2d3352d0c 100644
+index 6b061487b46c8bcc4504b509b6b6820050bfbca2..cbb833884979af60d8b184d820124e0f564de5f6 100644
 --- a/src/battle_controller_recorded_player.c
 +++ b/src/battle_controller_recorded_player.c
-@@ -1208,18 +1208,18 @@ static void RecordedPlayerHandleDrawTrainerPic(void)
+@@ -512,7 +512,8 @@ static void RecordedPlayerHandleGetMonData(void)
+         monToCheck = gBattleBufferA[gActiveBattler][2];
+         for (i = 0; i < PARTY_SIZE; i++)
+         {
+-            if (monToCheck & 1)
++            // (a mask of more than two is no request of the game's: no room past the second)
++            if ((monToCheck & 1) && size + sizeof(struct BattlePokemon) <= sizeof(monData))
+                 size += CopyRecordedPlayerMonData(i, monData + size);
+             monToCheck >>= 1;
+         }
+@@ -1208,18 +1209,18 @@ static void RecordedPlayerHandleDrawTrainerPic(void)
          if (gBattleTypeFlags & BATTLE_TYPE_INGAME_PARTNER)
          {
              xPos = 90;
@@ -1808,7 +1878,7 @@ index c432fcbb649e711895ac02eec65bb2837d2aa163..cbb5c0da2b80baa68da39f403a151f2c
  
      for (i = 0; i < 4; i++)
 diff --git a/src/battle_controller_wally.c b/src/battle_controller_wally.c
-index 11d7a851f4e4e83c1f90f88f6d5bf1a5e52e47d8..2c63355c7f51377e9006246813675342a22f94c1 100644
+index 11d7a851f4e4e83c1f90f88f6d5bf1a5e52e47d8..634ee8869eea4fe957dad5203d0044ab92d7d55a 100644
 --- a/src/battle_controller_wally.c
 +++ b/src/battle_controller_wally.c
 @@ -187,6 +187,11 @@ static void WallyBufferRunCommand(void)
@@ -1841,7 +1911,17 @@ index 11d7a851f4e4e83c1f90f88f6d5bf1a5e52e47d8..2c63355c7f51377e9006246813675342
              gBattleStruct->wallyWaitFrames = B_WAIT_TIME_LONG;
              gBattleStruct->wallyBattleState++;
          }
-@@ -1038,7 +1050,7 @@ static void WallyHandleDrawTrainerPic(void)
+@@ -439,7 +451,8 @@ static void WallyHandleGetMonData(void)
+         monToCheck = gBattleBufferA[gActiveBattler][2];
+         for (i = 0; i < PARTY_SIZE; i++)
+         {
+-            if (monToCheck & 1)
++            // (a mask of more than two is no request of the game's: no room past the second)
++            if ((monToCheck & 1) && size + sizeof(struct BattlePokemon) <= sizeof(monData))
+                 size += CopyWallyMonData(i, monData + size);
+             monToCheck >>= 1;
+         }
+@@ -1038,7 +1051,7 @@ static void WallyHandleDrawTrainerPic(void)
      SetMultiuseSpriteTemplateToTrainerBack(TRAINER_BACK_PIC_WALLY, GetBattlerPosition(gActiveBattler));
      gBattlerSpriteIds[gActiveBattler] = CreateSprite(&gMultiuseSpriteTemplate,
                                                 80,
@@ -1850,7 +1930,7 @@ index 11d7a851f4e4e83c1f90f88f6d5bf1a5e52e47d8..2c63355c7f51377e9006246813675342
                                                 30);
      gSprites[gBattlerSpriteIds[gActiveBattler]].oam.paletteNum = gActiveBattler;
      gSprites[gBattlerSpriteIds[gActiveBattler]].x2 = DISPLAY_WIDTH;
-@@ -1053,7 +1065,7 @@ static void WallyHandleTrainerSlide(void)
+@@ -1053,7 +1066,7 @@ static void WallyHandleTrainerSlide(void)
      SetMultiuseSpriteTemplateToTrainerBack(TRAINER_BACK_PIC_WALLY, GetBattlerPosition(gActiveBattler));
      gBattlerSpriteIds[gActiveBattler] = CreateSprite(&gMultiuseSpriteTemplate,
                                                 80,
@@ -1859,7 +1939,7 @@ index 11d7a851f4e4e83c1f90f88f6d5bf1a5e52e47d8..2c63355c7f51377e9006246813675342
                                                 30);
      gSprites[gBattlerSpriteIds[gActiveBattler]].oam.paletteNum = gActiveBattler;
      gSprites[gBattlerSpriteIds[gActiveBattler]].x2 = -96;
-@@ -1196,6 +1208,11 @@ static void HandleChooseActionAfterDma3(void)
+@@ -1196,6 +1209,11 @@ static void HandleChooseActionAfterDma3(void)
      {
          gBattle_BG0_X = 0;
          gBattle_BG0_Y = DISPLAY_HEIGHT;
@@ -1871,7 +1951,7 @@ index 11d7a851f4e4e83c1f90f88f6d5bf1a5e52e47d8..2c63355c7f51377e9006246813675342
          gBattlerControllerFuncs[gActiveBattler] = WallyHandleActions;
      }
  }
-@@ -1205,6 +1222,16 @@ static void WallyHandleChooseAction(void)
+@@ -1205,6 +1223,16 @@ static void WallyHandleChooseAction(void)
      s32 i;
  
      gBattlerControllerFuncs[gActiveBattler] = HandleChooseActionAfterDma3;
@@ -1888,7 +1968,7 @@ index 11d7a851f4e4e83c1f90f88f6d5bf1a5e52e47d8..2c63355c7f51377e9006246813675342
      BattlePutTextOnWindow(gText_BattleMenu, B_WIN_ACTION_MENU);
  
      for (i = 0; i < 4; i++)
-@@ -1222,9 +1249,24 @@ static void WallyHandleYesNoBox(void)
+@@ -1222,9 +1250,24 @@ static void WallyHandleYesNoBox(void)
  
  static void WallyHandleChooseMove(void)
  {
@@ -1913,7 +1993,7 @@ index 11d7a851f4e4e83c1f90f88f6d5bf1a5e52e47d8..2c63355c7f51377e9006246813675342
          InitMoveSelectionsVarsAndStrings();
          gBattleStruct->wallyMovesState++;
          gBattleStruct->wallyMoveFrames = 80;
-@@ -1234,6 +1276,10 @@ static void WallyHandleChooseMove(void)
+@@ -1234,6 +1277,10 @@ static void WallyHandleChooseMove(void)
          {
              gBattle_BG0_X = 0;
              gBattle_BG0_Y = DISPLAY_HEIGHT * 2;
@@ -1955,6 +2035,24 @@ index f7e9fef40609fbb3a6c5437daa01effa94cecdc6..fb52024b86901d779737504745941034
      PrepareBufferDataTransfer(bufferId, sBattleBuffersTransferData, 5);
  }
  
+diff --git a/src/battle_dome.c b/src/battle_dome.c
+index 62ad04cedb9f315bd27fcf95d65f801b906b2f93..8ea5c49fb5bec72d8ccd06dfdc2a915fa8d92668 100644
+--- a/src/battle_dome.c
++++ b/src/battle_dome.c
+@@ -6032,6 +6032,13 @@ static void DecideRoundWinners(u8 roundId)
+ 
+         tournamentId1 = i;
+         tournamentId2 = TournamentIdOfOpponent(roundId, DOME_TRAINERS[tournamentId1].trainerId);
++#ifdef UBFIX
++        // The opponent is already out (it lost to this trainer earlier in this
++        // same pass, or to the player): 0xFF is no index into DOME_TRAINERS,
++        // which the second check below read with it.
++        if (tournamentId2 == 0xFF)
++            continue;
++#endif
+         // Frontier Brain always wins, check tournamentId1.
+         if (DOME_TRAINERS[tournamentId1].trainerId == TRAINER_FRONTIER_BRAIN && tournamentId2 != 0xFF)
+         {
 diff --git a/src/battle_factory_screen.c b/src/battle_factory_screen.c
 index 8726770f18cee8264d032ab9d980366d5064043a..4898b62e537dee9b249377d0ef3ab4457f648fe0 100644
 --- a/src/battle_factory_screen.c
@@ -4298,10 +4396,20 @@ index eb9a5fdeb0cb9c85ea5392d6136005d0645a8535..5ebe255b3922d917c3c603042d4cf292
  
      CreateMon(mon, species, EGG_HATCH_LEVEL, USE_RANDOM_IVS, FALSE, 0, OT_ID_PLAYER_ID, 0);
 diff --git a/src/decompress.c b/src/decompress.c
-index 491ae8587f7740f64727d8ffc9f8582c9d54d033..58b3a2d2ca5c1407fd57b8db970c58e93047892b 100644
+index 491ae8587f7740f64727d8ffc9f8582c9d54d033..551324b4e8770ac58b938b2118b2725baf14ebd8 100644
 --- a/src/decompress.c
 +++ b/src/decompress.c
-@@ -268,6 +268,14 @@ static void UNUSED StitchObjectsOn8x8Canvas(s32 object_size, s32 object_count, u
+@@ -4,6 +4,9 @@
+ #include "decompress.h"
+ #include "pokemon.h"
+ #include "text.h"
++#ifdef PORT_BRIDGE
++#include "port_platform.h"
++#endif
+ 
+ EWRAM_DATA ALIGNED(4) u8 gDecompressionBuffer[0x4000] = {0};
+ 
+@@ -268,6 +271,14 @@ static void UNUSED StitchObjectsOn8x8Canvas(s32 object_size, s32 object_count, u
  
  u32 GetDecompressedDataSize(const u32 *ptr)
  {
@@ -4316,7 +4424,7 @@ index 491ae8587f7740f64727d8ffc9f8582c9d54d033..58b3a2d2ca5c1407fd57b8db970c58e9
      const u8 *ptr8 = (const u8 *)ptr;
      return (ptr8[3] << 16) | (ptr8[2] << 8) | (ptr8[1]);
  }
-@@ -277,7 +285,7 @@ bool8 LoadCompressedSpriteSheetUsingHeap(const struct CompressedSpriteSheet *src
+@@ -277,7 +288,7 @@ bool8 LoadCompressedSpriteSheetUsingHeap(const struct CompressedSpriteSheet *src
      struct SpriteSheet dest;
      void *buffer;
  
@@ -4325,7 +4433,7 @@ index 491ae8587f7740f64727d8ffc9f8582c9d54d033..58b3a2d2ca5c1407fd57b8db970c58e9
      LZ77UnCompWram(src->data, buffer);
  
      dest.data = buffer;
-@@ -294,7 +302,7 @@ bool8 LoadCompressedSpritePaletteUsingHeap(const struct CompressedSpritePalette
+@@ -294,7 +305,7 @@ bool8 LoadCompressedSpritePaletteUsingHeap(const struct CompressedSpritePalette
      struct SpritePalette dest;
      void *buffer;
  
@@ -4470,7 +4578,7 @@ index d774efe8cef23b955bb5d9950370f32b7303dadc..a978fc1af38d78e2651d683007c8cde8
      cursor = sDma3RequestCursor;
  
 diff --git a/src/dodrio_berry_picking.c b/src/dodrio_berry_picking.c
-index 456cead41e9ac22e53016297792a8224f974c393..16ea035c7cc55bf5e93948c311550ef4f47dfe2f 100644
+index 456cead41e9ac22e53016297792a8224f974c393..623dd6370a508b8c6312fdb9fab3d22fbc767890 100644
 --- a/src/dodrio_berry_picking.c
 +++ b/src/dodrio_berry_picking.c
 @@ -10,6 +10,7 @@
@@ -4499,6 +4607,20 @@ index 456cead41e9ac22e53016297792a8224f974c393..16ea035c7cc55bf5e93948c311550ef4
  {
      sExitingGame = FALSE;
  
+@@ -2769,7 +2770,13 @@ static u32 GetScoreByRanking(u8 ranking)
+     u8 numPlayers = sGame->numPlayers;
+ 
+     for (i = 0; i < numPlayers; i++)
++#ifdef UBFIX
++        // As the results are kept (SetScoreResults): a score past the most,
++        // found by none of them, left the ranking going round for good.
++        scores[i] = temp = Min(GetScore(i), MAX_SCORE);
++#else
+         scores[i] = temp = GetScore(i);
++#endif
+ 
+     // Sort the scores in the array highest to lowest
+     while (unsorted)
 diff --git a/src/easy_chat.c b/src/easy_chat.c
 index 760b07e382f31eed650f84faa61abe9b46f0f309..6bbc7401ccdd1d053928a296bac13e1289ae8759 100644
 --- a/src/easy_chat.c
@@ -12692,22 +12814,23 @@ index f77c82608a3758f56be66c67f9b7f6af79d9dc2a..6162dbf47b48e1217a757fee69aca22b
      x = 0x10000;
      return x / y;
 diff --git a/src/menu.c b/src/menu.c
-index dd43e310dc8c83c350a0bb714113cc95cc46969e..c72587bba861d66990accb60c9934fc6e1351bf0 100644
+index dd43e310dc8c83c350a0bb714113cc95cc46969e..8428b2eadbfda0e424704aa11435c562bacb6e82 100644
 --- a/src/menu.c
 +++ b/src/menu.c
-@@ -20,6 +20,11 @@
+@@ -20,6 +20,12 @@
  #include "window.h"
  #include "constants/songs.h"
  
 +#ifdef PORT_BRIDGE
 +#include "port_log.h"
 +#include "port_platform.h"
++#include "decompress.h"
 +#endif
 +
  #define DLG_WINDOW_PALETTE_NUM 15
  #define DLG_WINDOW_BASE_TILE_NUM 0x200
  #define STD_WINDOW_PALETTE_NUM 14
-@@ -66,6 +71,11 @@ static EWRAM_DATA struct Menu sMenu = {0};
+@@ -66,6 +72,11 @@ static EWRAM_DATA struct Menu sMenu = {0};
  static EWRAM_DATA u16 sTileNum = 0;
  static EWRAM_DATA u8 sPaletteNum = 0;
  static EWRAM_DATA u8 sYesNoWindowId = 0;
@@ -12719,7 +12842,7 @@ index dd43e310dc8c83c350a0bb714113cc95cc46969e..c72587bba861d66990accb60c9934fc6
  static EWRAM_DATA u8 sHofPCTopBarWindowId = 0;
  static EWRAM_DATA u16 sFiller = 0;  // needed to align
  static EWRAM_DATA bool8 sScheduledBgCopiesToVram[4] = {FALSE};
-@@ -85,8 +95,18 @@ static const struct WindowTemplate sStandardTextBox_WindowTemplates[] =
+@@ -85,8 +96,18 @@ static const struct WindowTemplate sStandardTextBox_WindowTemplates[] =
  {
      {
          .bg = 0,
@@ -12738,7 +12861,7 @@ index dd43e310dc8c83c350a0bb714113cc95cc46969e..c72587bba861d66990accb60c9934fc6
          .width = 27,
          .height = 4,
          .paletteNum = 15,
-@@ -98,8 +118,15 @@ static const struct WindowTemplate sStandardTextBox_WindowTemplates[] =
+@@ -98,8 +119,15 @@ static const struct WindowTemplate sStandardTextBox_WindowTemplates[] =
  static const struct WindowTemplate sYesNo_WindowTemplates =
  {
      .bg = 0,
@@ -12754,7 +12877,7 @@ index dd43e310dc8c83c350a0bb714113cc95cc46969e..c72587bba861d66990accb60c9934fc6
      .width = 5,
      .height = 4,
      .paletteNum = 15,
-@@ -776,6 +803,31 @@ void ClearStdWindowAndFrameToTransparent(u8 windowId, bool8 copyToVram)
+@@ -776,6 +804,31 @@ void ClearStdWindowAndFrameToTransparent(u8 windowId, bool8 copyToVram)
          CopyWindowToVram(windowId, COPYWIN_FULL);
  }
  
@@ -12786,7 +12909,7 @@ index dd43e310dc8c83c350a0bb714113cc95cc46969e..c72587bba861d66990accb60c9934fc6
  static void WindowFunc_ClearStdWindowAndFrameToTransparent(u8 bg, u8 tilemapLeft, u8 tilemapTop, u8 width, u8 height, u8 paletteNum)
  {
      FillBgTilemapBufferRect(bg, 0, tilemapLeft - 1, tilemapTop - 1, width + 2, height + 2, 0);
-@@ -911,6 +963,15 @@ static u8 InitMenu(u8 windowId, u8 fontId, u8 left, u8 top, u8 cursorHeight, u8
+@@ -911,6 +964,15 @@ static u8 InitMenu(u8 windowId, u8 fontId, u8 left, u8 top, u8 cursorHeight, u8
      sMenu.fontId = fontId;
      sMenu.optionHeight = cursorHeight;
      sMenu.APressMuted = muteAPress;
@@ -12802,7 +12925,7 @@ index dd43e310dc8c83c350a0bb714113cc95cc46969e..c72587bba861d66990accb60c9934fc6
  
      pos = initialCursorPos;
  
-@@ -982,12 +1043,26 @@ u8 Menu_GetCursorPos(void)
+@@ -982,12 +1044,26 @@ u8 Menu_GetCursorPos(void)
      return sMenu.cursorPos;
  }
  
@@ -12829,7 +12952,7 @@ index dd43e310dc8c83c350a0bb714113cc95cc46969e..c72587bba861d66990accb60c9934fc6
          return sMenu.cursorPos;
      }
      else if (JOY_NEW(B_BUTTON))
-@@ -1014,6 +1089,8 @@ s8 Menu_ProcessInputNoWrap(void)
+@@ -1014,6 +1090,8 @@ s8 Menu_ProcessInputNoWrap(void)
  {
      u8 oldPos = sMenu.cursorPos;
  
@@ -12838,7 +12961,7 @@ index dd43e310dc8c83c350a0bb714113cc95cc46969e..c72587bba861d66990accb60c9934fc6
      if (JOY_NEW(A_BUTTON))
      {
          if (!sMenu.APressMuted)
-@@ -1201,6 +1278,9 @@ static void CreateYesNoMenuAtPos(const struct WindowTemplate *window, u8 fontId,
+@@ -1201,6 +1279,9 @@ static void CreateYesNoMenuAtPos(const struct WindowTemplate *window, u8 fontId,
      AddTextPrinter(&printer, TEXT_SKIP_DRAW, NULL);
  
      InitMenuNormal(sYesNoWindowId, fontId, left, top, GetFontAttribute(fontId, FONTATTR_MAX_LETTER_HEIGHT), 2, initialCursorPos);
@@ -12848,7 +12971,7 @@ index dd43e310dc8c83c350a0bb714113cc95cc46969e..c72587bba861d66990accb60c9934fc6
  }
  
  static void UNUSED CreateYesNoMenuInTopLeft(const struct WindowTemplate *window, u8 fontId, u16 baseTileNum, u8 paletteNum)
-@@ -1211,6 +1291,15 @@ static void UNUSED CreateYesNoMenuInTopLeft(const struct WindowTemplate *window,
+@@ -1211,6 +1292,15 @@ static void UNUSED CreateYesNoMenuInTopLeft(const struct WindowTemplate *window,
  s8 Menu_ProcessInputNoWrapClearOnChoose(void)
  {
      s8 result = Menu_ProcessInputNoWrap();
@@ -12864,7 +12987,7 @@ index dd43e310dc8c83c350a0bb714113cc95cc46969e..c72587bba861d66990accb60c9934fc6
      if (result != MENU_NOTHING_CHOSEN)
          EraseYesNoWindow();
      return result;
-@@ -1218,8 +1307,20 @@ s8 Menu_ProcessInputNoWrapClearOnChoose(void)
+@@ -1218,8 +1308,20 @@ s8 Menu_ProcessInputNoWrapClearOnChoose(void)
  
  void EraseYesNoWindow(void)
  {
@@ -12885,7 +13008,7 @@ index dd43e310dc8c83c350a0bb714113cc95cc46969e..c72587bba861d66990accb60c9934fc6
  }
  
  static void PrintMenuActionGridText(u8 windowId, u8 fontId, u8 left, u8 top, u8 width, u8 height, u8 columns, u8 rows, const struct MenuAction *menuActions)
-@@ -1289,6 +1390,10 @@ static u8 InitMenuGrid(u8 windowId, u8 fontId, u8 left, u8 top, u8 optionWidth,
+@@ -1289,6 +1391,10 @@ static u8 InitMenuGrid(u8 windowId, u8 fontId, u8 left, u8 top, u8 optionWidth,
      sMenu.optionHeight = optionHeight;
      sMenu.columns = columns;
      sMenu.rows = rows;
@@ -12896,7 +13019,7 @@ index dd43e310dc8c83c350a0bb714113cc95cc46969e..c72587bba861d66990accb60c9934fc6
  
      pos = cursorPos;
  
-@@ -1437,6 +1542,8 @@ s8 Menu_ProcessGridInput(void)
+@@ -1437,6 +1543,8 @@ s8 Menu_ProcessGridInput(void)
  {
      u8 oldPos = sMenu.cursorPos;
  
@@ -12905,7 +13028,7 @@ index dd43e310dc8c83c350a0bb714113cc95cc46969e..c72587bba861d66990accb60c9934fc6
      if (JOY_NEW(A_BUTTON))
      {
          PlaySE(SE_SELECT);
-@@ -1566,6 +1673,15 @@ u8 InitMenuInUpperLeftCorner(u8 windowId, u8 itemCount, u8 initialCursorPos, boo
+@@ -1566,6 +1674,15 @@ u8 InitMenuInUpperLeftCorner(u8 windowId, u8 itemCount, u8 initialCursorPos, boo
      sMenu.fontId = FONT_NORMAL;
      sMenu.optionHeight = 16;
      sMenu.APressMuted = APressMuted;
@@ -12921,7 +13044,7 @@ index dd43e310dc8c83c350a0bb714113cc95cc46969e..c72587bba861d66990accb60c9934fc6
  
      pos = initialCursorPos;
  
-@@ -1643,6 +1759,9 @@ void CreateYesNoMenu(const struct WindowTemplate *window, u16 baseTileNum, u8 pa
+@@ -1643,6 +1760,9 @@ void CreateYesNoMenu(const struct WindowTemplate *window, u16 baseTileNum, u8 pa
  
      AddTextPrinter(&printer, TEXT_SKIP_DRAW, NULL);
      InitMenuInUpperLeftCornerNormal(sYesNoWindowId, 2, initialCursorPos);
@@ -12931,7 +13054,7 @@ index dd43e310dc8c83c350a0bb714113cc95cc46969e..c72587bba861d66990accb60c9934fc6
  }
  
  void PrintMenuGridTable(u8 windowId, u8 optionWidth, u8 columns, u8 rows, const struct MenuAction *menuActions)
-@@ -1702,6 +1821,10 @@ u8 InitMenuActionGrid(u8 windowId, u8 optionWidth, u8 columns, u8 rows, u8 initi
+@@ -1702,6 +1822,10 @@ u8 InitMenuActionGrid(u8 windowId, u8 optionWidth, u8 columns, u8 rows, u8 initi
      sMenu.optionHeight = 16;
      sMenu.columns = columns;
      sMenu.rows = rows;
@@ -12942,7 +13065,7 @@ index dd43e310dc8c83c350a0bb714113cc95cc46969e..c72587bba861d66990accb60c9934fc6
  
      pos = initialCursorPos;
  
-@@ -1783,11 +1906,24 @@ void *DecompressAndCopyTileDataToVram(u8 bgId, const void *src, u32 size, u16 of
+@@ -1783,11 +1907,24 @@ void *DecompressAndCopyTileDataToVram(u8 bgId, const void *src, u32 size, u16 of
      if (sTempTileDataBufferIdx < ARRAY_COUNT(sTempTileDataBuffer))
      {
          void *ptr = malloc_and_decompress(src, &sizeOut);
@@ -12967,7 +13090,7 @@ index dd43e310dc8c83c350a0bb714113cc95cc46969e..c72587bba861d66990accb60c9934fc6
              sTempTileDataBuffer[sTempTileDataBufferIdx++] = ptr;
          }
          return ptr;
-@@ -1799,13 +1935,26 @@ void DecompressAndLoadBgGfxUsingHeap(u8 bgId, const void *src, u32 size, u16 off
+@@ -1799,13 +1936,26 @@ void DecompressAndLoadBgGfxUsingHeap(u8 bgId, const void *src, u32 size, u16 off
  {
      u32 sizeOut;
      void *ptr = malloc_and_decompress(src, &sizeOut);
@@ -12994,7 +13117,7 @@ index dd43e310dc8c83c350a0bb714113cc95cc46969e..c72587bba861d66990accb60c9934fc6
      }
  }
  
-@@ -1821,18 +1970,67 @@ void task_free_buf_after_copying_tile_data_to_vram(u8 taskId)
+@@ -1821,18 +1971,67 @@ void task_free_buf_after_copying_tile_data_to_vram(u8 taskId)
  void *malloc_and_decompress(const void *src, u32 *size)
  {
      void *ptr;
@@ -13070,7 +13193,7 @@ index dd43e310dc8c83c350a0bb714113cc95cc46969e..c72587bba861d66990accb60c9934fc6
  }
  
  u16 copy_decompressed_tile_data_to_vram(u8 bgId, const void *src, u16 size, u16 offset, u8 mode)
-@@ -2097,7 +2295,7 @@ void ListMenuLoadStdPalAt(u8 palOffset, u8 palId)
+@@ -2097,7 +2296,7 @@ void ListMenuLoadStdPalAt(u8 palOffset, u8 palId)
  
  void BlitMenuInfoIcon(u8 windowId, u8 iconId, u16 x, u16 y)
  {
@@ -13079,7 +13202,7 @@ index dd43e310dc8c83c350a0bb714113cc95cc46969e..c72587bba861d66990accb60c9934fc6
  }
  
  void BufferSaveMenuText(u8 textId, u8 *dest, u8 color)
-@@ -2145,3 +2343,152 @@ void BufferSaveMenuText(u8 textId, u8 *dest, u8 color)
+@@ -2145,3 +2344,152 @@ void BufferSaveMenuText(u8 textId, u8 *dest, u8 color)
              break;
      }
  }
@@ -15618,10 +15741,10 @@ index 43239582ce6cb1653a489f55cf9048c0eb9bc018..50f6fd4e7a2b60efd5f5b2878bc208db
  
  static void Task_ItemStorage_Deposit(u8 taskId)
 diff --git a/src/pokeball.c b/src/pokeball.c
-index 5bbeb5c96a7dfbaccbb29506ea62a04976525cd5..4b8b886db2f03df9fffe28c9da245c8909d4cc06 100644
+index 5bbeb5c96a7dfbaccbb29506ea62a04976525cd5..694565417b716b5273b5427012ca9d6bbe4a6b39 100644
 --- a/src/pokeball.c
 +++ b/src/pokeball.c
-@@ -9,6 +9,7 @@
+@@ -9,11 +9,15 @@
  #include "pokemon.h"
  #include "sound.h"
  #include "sprite.h"
@@ -15629,7 +15752,15 @@ index 5bbeb5c96a7dfbaccbb29506ea62a04976525cd5..4b8b886db2f03df9fffe28c9da245c89
  #include "task.h"
  #include "trig.h"
  #include "util.h"
-@@ -384,6 +385,10 @@ static void Task_DoPokeballSendOutAnim(u8 taskId)
+ #include "data.h"
+ #include "constants/songs.h"
++#ifdef PORT_BRIDGE
++#include "port_platform.h"
++#endif
+ 
+ static void Task_DoPokeballSendOutAnim(u8 taskId);
+ static void SpriteCB_PlayerMonSendOut_1(struct Sprite *sprite);
+@@ -384,6 +388,10 @@ static void Task_DoPokeballSendOutAnim(u8 taskId)
          gBattlerTarget = battler;
          gSprites[ballSpriteId].x = 24;
          gSprites[ballSpriteId].y = 68;
@@ -15640,7 +15771,7 @@ index 5bbeb5c96a7dfbaccbb29506ea62a04976525cd5..4b8b886db2f03df9fffe28c9da245c89
          gSprites[ballSpriteId].callback = SpriteCB_PlayerMonSendOut_1;
          break;
      case POKEBALL_OPPONENT_SENDOUT:
-@@ -669,7 +674,11 @@ static void Task_PlayCryWhenReleasedFromBall(u8 taskId)
+@@ -669,7 +677,11 @@ static void Task_PlayCryWhenReleasedFromBall(u8 taskId)
      u16 species = gTasks[taskId].tCryTaskSpecies;
      u8 battler = gTasks[taskId].tCryTaskBattler;
      u8 monSpriteId = gTasks[taskId].tCryTaskMonSpriteId;
@@ -15652,7 +15783,7 @@ index 5bbeb5c96a7dfbaccbb29506ea62a04976525cd5..4b8b886db2f03df9fffe28c9da245c89
  
      switch (gTasks[taskId].tCryTaskState)
      {
-@@ -1032,6 +1041,10 @@ void CreatePokeballSpriteToReleaseMon(u8 monSpriteId, u8 monPalNum, u8 x, u8 y,
+@@ -1032,6 +1044,10 @@ void CreatePokeballSpriteToReleaseMon(u8 monSpriteId, u8 monPalNum, u8 x, u8 y,
  {
      u8 spriteId;
  
@@ -15663,7 +15794,7 @@ index 5bbeb5c96a7dfbaccbb29506ea62a04976525cd5..4b8b886db2f03df9fffe28c9da245c89
      LoadCompressedSpriteSheetUsingHeap(&gBallSpriteSheets[BALL_POKE]);
      LoadCompressedSpritePaletteUsingHeap(&gBallSpritePalettes[BALL_POKE]);
      spriteId = CreateSprite(&gBallSpriteTemplates[BALL_POKE], x, y, subpriority);
-@@ -1044,6 +1057,10 @@ void CreatePokeballSpriteToReleaseMon(u8 monSpriteId, u8 monPalNum, u8 x, u8 y,
+@@ -1044,6 +1060,10 @@ void CreatePokeballSpriteToReleaseMon(u8 monSpriteId, u8 monPalNum, u8 x, u8 y,
      gSprites[monSpriteId].y = y;
      gSprites[monSpriteId].sSpecies = species;
  
@@ -21682,7 +21813,7 @@ index 54c176dbafe6942b1e48712bdace6c564a421c95..08d5ec4c982d6a4faf74fb96709d329d
      dest = ConvertIntToHexStringN(dest, year, STR_CONV_MODE_LEADING_ZEROS, 4);
      *dest++ = CHAR_HYPHEN;
 diff --git a/src/save.c b/src/save.c
-index 5c5d7b1b8b3eb2161b0a5cd19b9b93fd99fd65fe..6b19b979ba84f5df48b710b09f46ab858988c1b8 100644
+index 5c5d7b1b8b3eb2161b0a5cd19b9b93fd99fd65fe..4ab0997e693857213bb8237bfbcb67d38bbdd9b8 100644
 --- a/src/save.c
 +++ b/src/save.c
 @@ -1,4 +1,5 @@
@@ -21708,7 +21839,23 @@ index 5c5d7b1b8b3eb2161b0a5cd19b9b93fd99fd65fe..6b19b979ba84f5df48b710b09f46ab85
  COMMON_DATA struct SaveSectorLocation gRamSaveSectorLocations[NUM_SECTORS_PER_SLOT] = {0};
  COMMON_DATA u16 gSaveUnusedVar2 = 0;
  COMMON_DATA u16 gSaveAttemptStatus = 0;
-@@ -338,6 +340,14 @@ static u8 HandleReplaceSector(u16 sectorId, const struct SaveSectorLocation *loc
+@@ -114,6 +116,15 @@ void Save_ResetSaveCounters(void)
+     gDamagedSaveSectors = 0;
+ }
+ 
++#ifdef PLATFORM_3DS
++// The slot the game is in: the one just written, or the one a load chose
++// (3ds_clock_store.h; the clock's and the Nuzlocke tracker's records name it).
++unsigned CtrSave_ActiveSlot(void)
++{
++    return gSaveCounter % NUM_SAVE_SLOTS;
++}
++#endif
++
+ static bool32 SetDamagedSectorBits(u8 op, u8 sectorId)
+ {
+     bool32 retVal = FALSE;
+@@ -338,6 +349,14 @@ static u8 HandleReplaceSector(u16 sectorId, const struct SaveSectorLocation *loc
  
      gReadWriteSector->checksum = CalculateChecksum(data, size);
  
@@ -21723,7 +21870,7 @@ index 5c5d7b1b8b3eb2161b0a5cd19b9b93fd99fd65fe..6b19b979ba84f5df48b710b09f46ab85
      // Erase old save data
      EraseFlashSector(sector);
  
-@@ -388,6 +398,7 @@ static u8 HandleReplaceSector(u16 sectorId, const struct SaveSectorLocation *loc
+@@ -388,6 +407,7 @@ static u8 HandleReplaceSector(u16 sectorId, const struct SaveSectorLocation *loc
              return SAVE_STATUS_OK;
          }
      }
@@ -21731,7 +21878,7 @@ index 5c5d7b1b8b3eb2161b0a5cd19b9b93fd99fd65fe..6b19b979ba84f5df48b710b09f46ab85
  }
  
  static u8 WriteSectorSignatureByte_NoOffset(u16 sectorId, const struct SaveSectorLocation *locations)
-@@ -475,7 +486,8 @@ static u8 TryLoadSaveSlot(u16 sectorId, struct SaveSectorLocation *locations)
+@@ -475,7 +495,8 @@ static u8 TryLoadSaveSlot(u16 sectorId, struct SaveSectorLocation *locations)
      else
      {
          status = GetSaveValidStatus(locations);
@@ -21741,7 +21888,7 @@ index 5c5d7b1b8b3eb2161b0a5cd19b9b93fd99fd65fe..6b19b979ba84f5df48b710b09f46ab85
      }
  
      return status;
-@@ -494,6 +506,8 @@ static u8 CopySaveSlotData(u16 sectorId, struct SaveSectorLocation *locations)
+@@ -494,6 +515,8 @@ static u8 CopySaveSlotData(u16 sectorId, struct SaveSectorLocation *locations)
          ReadFlashSector(i + slotOffset, gReadWriteSector);
  
          id = gReadWriteSector->id;
@@ -21750,7 +21897,7 @@ index 5c5d7b1b8b3eb2161b0a5cd19b9b93fd99fd65fe..6b19b979ba84f5df48b710b09f46ab85
          if (id == 0)
              gLastWrittenSector = i;
  
-@@ -529,6 +543,8 @@ static u8 GetSaveValidStatus(const struct SaveSectorLocation *locations)
+@@ -529,6 +552,8 @@ static u8 GetSaveValidStatus(const struct SaveSectorLocation *locations)
          if (gReadWriteSector->signature == SECTOR_SIGNATURE)
          {
              signatureValid = TRUE;
@@ -21759,7 +21906,7 @@ index 5c5d7b1b8b3eb2161b0a5cd19b9b93fd99fd65fe..6b19b979ba84f5df48b710b09f46ab85
              checksum = CalculateChecksum(gReadWriteSector->data, locations[gReadWriteSector->id].size);
              if (gReadWriteSector->checksum == checksum)
              {
-@@ -561,6 +577,8 @@ static u8 GetSaveValidStatus(const struct SaveSectorLocation *locations)
+@@ -561,6 +586,8 @@ static u8 GetSaveValidStatus(const struct SaveSectorLocation *locations)
          if (gReadWriteSector->signature == SECTOR_SIGNATURE)
          {
              signatureValid = TRUE;
@@ -21768,7 +21915,37 @@ index 5c5d7b1b8b3eb2161b0a5cd19b9b93fd99fd65fe..6b19b979ba84f5df48b710b09f46ab85
              checksum = CalculateChecksum(gReadWriteSector->data, locations[gReadWriteSector->id].size);
              if (gReadWriteSector->checksum == checksum)
              {
-@@ -758,6 +776,7 @@ u8 HandleSavingData(u8 saveType)
+@@ -743,8 +770,29 @@ u8 HandleSavingData(u8 saveType)
+         // Used by link / Battle Frontier
+         // Write only SaveBlocks 1 and 2 (skips the PC)
+         CopyPartyAndObjectsToSave();
++#ifdef PLATFORM_3DS
++        // (What the clock's record is bound to, 3ds_clock_store.h.)
++        _Static_assert(CTR_CLOCK_SLOT_BYTES == SECTOR_ID_HOF_1 * SECTOR_SIZE
++                    && SECTOR_ID_HOF_1 == NUM_SAVE_SLOTS * NUM_SECTORS_PER_SLOT && NUM_SAVE_SLOTS == 2,
++                       "the two save slots");
++        // A sector whose data failed to write was signed all the same, and
++        // the signature's success cleared its damaged bit: the save was told
++        // good with that sector still the old one. None is signed then, so
++        // the slot does not read as a save and the failure is reported (the
++        // failed sector's bit stays set).
++        {
++            bool8 failed = FALSE;
++
++            for(i = SECTOR_ID_SAVEBLOCK2; i <= SECTOR_ID_SAVEBLOCK1_END; i++)
++                if (HandleReplaceSector(i, gRamSaveSectorLocations) != SAVE_STATUS_OK)
++                    failed = TRUE;
++            if (failed)
++                break;
++        }
++#else
+         for(i = SECTOR_ID_SAVEBLOCK2; i <= SECTOR_ID_SAVEBLOCK1_END; i++)
+             HandleReplaceSector(i, gRamSaveSectorLocations);
++#endif
+         for(i = SECTOR_ID_SAVEBLOCK2; i <= SECTOR_ID_SAVEBLOCK1_END; i++)
+             WriteSectorSignatureByte_NoOffset(i, gRamSaveSectorLocations);
+         break;
+@@ -758,6 +806,7 @@ u8 HandleSavingData(u8 saveType)
          WriteSaveSectorOrSlot(FULL_SAVE_SLOT, gRamSaveSectorLocations);
          break;
      }
@@ -21776,7 +21953,7 @@ index 5c5d7b1b8b3eb2161b0a5cd19b9b93fd99fd65fe..6b19b979ba84f5df48b710b09f46ab85
      gTrainerHillVBlankCounter = backupVar;
      return 0;
  }
-@@ -886,7 +905,7 @@ u8 LoadGameSave(u8 saveType)
+@@ -886,7 +935,7 @@ u8 LoadGameSave(u8 saveType)
          status = TryLoadSaveSlot(FULL_SAVE_SLOT, gRamSaveSectorLocations);
          CopyPartyAndObjectsFromSave();
          gSaveFileStatus = status;
@@ -21852,10 +22029,10 @@ index 684c89546a933a19ffb8a6c21f8a8c90d0f862ef..e8cededb39eb4ba397bc7089bb50dd1d
  }
  
 diff --git a/src/scrcmd.c b/src/scrcmd.c
-index 9c7dd864e53704e274e1f5d88dcc131822a1c805..72e65a8f8d10f2526848e8c525116dc0a134650b 100644
+index 9c7dd864e53704e274e1f5d88dcc131822a1c805..3735affa9342434bf81032445002537f22a4844e 100644
 --- a/src/scrcmd.c
 +++ b/src/scrcmd.c
-@@ -48,6 +48,9 @@
+@@ -48,7 +48,11 @@
  #include "trainer_see.h"
  #include "tv.h"
  #include "window.h"
@@ -21863,9 +22040,11 @@ index 9c7dd864e53704e274e1f5d88dcc131822a1c805..72e65a8f8d10f2526848e8c525116dc0
 +#include "port_platform.h"
 +#endif
  #include "constants/event_objects.h"
++#include "malloc.h"
  
  typedef u16 (*SpecialFunc)(void);
-@@ -111,6 +114,7 @@ bool8 ScrCmd_gotonative(struct ScriptContext *ctx)
+ typedef void (*NativeFunc)(void);
+@@ -111,6 +115,7 @@ bool8 ScrCmd_gotonative(struct ScriptContext *ctx)
  {
      bool8 (*addr)(void) = (bool8 (*)(void))ScriptReadWord(ctx);
  
@@ -21873,7 +22052,7 @@ index 9c7dd864e53704e274e1f5d88dcc131822a1c805..72e65a8f8d10f2526848e8c525116dc0
      SetupNativeScript(ctx, addr);
      return TRUE;
  }
-@@ -135,6 +139,7 @@ bool8 ScrCmd_callnative(struct ScriptContext *ctx)
+@@ -135,6 +140,7 @@ bool8 ScrCmd_callnative(struct ScriptContext *ctx)
  {
      NativeFunc func = (NativeFunc)ScriptReadWord(ctx);
  
@@ -21881,7 +22060,7 @@ index 9c7dd864e53704e274e1f5d88dcc131822a1c805..72e65a8f8d10f2526848e8c525116dc0
      func();
      return FALSE;
  }
-@@ -367,7 +372,11 @@ bool8 ScrCmd_setvar(struct ScriptContext *ctx)
+@@ -367,7 +373,11 @@ bool8 ScrCmd_setvar(struct ScriptContext *ctx)
  bool8 ScrCmd_copyvar(struct ScriptContext *ctx)
  {
      u16 *ptr = GetVarPointer(ScriptReadHalfword(ctx));
@@ -21893,7 +22072,7 @@ index 9c7dd864e53704e274e1f5d88dcc131822a1c805..72e65a8f8d10f2526848e8c525116dc0
      return FALSE;
  }
  
-@@ -623,9 +632,19 @@ static bool8 IsPaletteNotActive(void)
+@@ -623,9 +633,19 @@ static bool8 IsPaletteNotActive(void)
          return FALSE;
  }
  
@@ -21914,7 +22093,7 @@ index 9c7dd864e53704e274e1f5d88dcc131822a1c805..72e65a8f8d10f2526848e8c525116dc0
      SetupNativeScript(ctx, IsPaletteNotActive);
      return TRUE;
  }
-@@ -649,12 +668,12 @@ bool8 ScrCmd_fadescreenswapbuffers(struct ScriptContext *ctx)
+@@ -649,12 +669,12 @@ bool8 ScrCmd_fadescreenswapbuffers(struct ScriptContext *ctx)
      case FADE_TO_BLACK:
      case FADE_TO_WHITE:
      default:
@@ -21929,7 +22108,7 @@ index 9c7dd864e53704e274e1f5d88dcc131822a1c805..72e65a8f8d10f2526848e8c525116dc0
          FadeScreen(mode, 0);
          break;
      }
-@@ -993,8 +1012,16 @@ bool8 ScrCmd_applymovement(struct ScriptContext *ctx)
+@@ -993,8 +1013,16 @@ bool8 ScrCmd_applymovement(struct ScriptContext *ctx)
  {
      u16 localId = VarGet(ScriptReadHalfword(ctx));
      const void *movementScript = (const void *)ScriptReadWord(ctx);
@@ -21948,7 +22127,7 @@ index 9c7dd864e53704e274e1f5d88dcc131822a1c805..72e65a8f8d10f2526848e8c525116dc0
      sMovingNpcId = localId;
      return FALSE;
  }
-@@ -1013,7 +1040,16 @@ bool8 ScrCmd_applymovementat(struct ScriptContext *ctx)
+@@ -1013,7 +1041,16 @@ bool8 ScrCmd_applymovementat(struct ScriptContext *ctx)
  
  static bool8 WaitForMovementFinish(void)
  {
@@ -21966,7 +22145,7 @@ index 9c7dd864e53704e274e1f5d88dcc131822a1c805..72e65a8f8d10f2526848e8c525116dc0
  }
  
  bool8 ScrCmd_waitmovement(struct ScriptContext *ctx)
-@@ -1065,8 +1101,15 @@ bool8 ScrCmd_removeobjectat(struct ScriptContext *ctx)
+@@ -1065,8 +1102,15 @@ bool8 ScrCmd_removeobjectat(struct ScriptContext *ctx)
  bool8 ScrCmd_addobject(struct ScriptContext *ctx)
  {
      u16 objectId = VarGet(ScriptReadHalfword(ctx));
@@ -21983,7 +22162,7 @@ index 9c7dd864e53704e274e1f5d88dcc131822a1c805..72e65a8f8d10f2526848e8c525116dc0
      return FALSE;
  }
  
-@@ -1206,6 +1249,23 @@ bool8 ScrCmd_lockall(struct ScriptContext *ctx)
+@@ -1206,6 +1250,23 @@ bool8 ScrCmd_lockall(struct ScriptContext *ctx)
      }
      else
      {
@@ -22007,7 +22186,7 @@ index 9c7dd864e53704e274e1f5d88dcc131822a1c805..72e65a8f8d10f2526848e8c525116dc0
          FreezeObjects_WaitForPlayer();
          SetupNativeScript(ctx, IsFreezePlayerFinished);
          return TRUE;
-@@ -1222,6 +1282,30 @@ bool8 ScrCmd_lock(struct ScriptContext *ctx)
+@@ -1222,6 +1283,30 @@ bool8 ScrCmd_lock(struct ScriptContext *ctx)
      }
      else
      {
@@ -22038,7 +22217,7 @@ index 9c7dd864e53704e274e1f5d88dcc131822a1c805..72e65a8f8d10f2526848e8c525116dc0
          if (gObjectEvents[gSelectedObjectEvent].active)
          {
              FreezeObjects_WaitForPlayerAndSelected();
-@@ -1242,6 +1326,13 @@ bool8 ScrCmd_releaseall(struct ScriptContext *ctx)
+@@ -1242,6 +1327,13 @@ bool8 ScrCmd_releaseall(struct ScriptContext *ctx)
  
      HideFieldMessageBox();
      playerObjectId = GetObjectEventIdByLocalIdAndMap(LOCALID_PLAYER, 0, 0);
@@ -22052,7 +22231,7 @@ index 9c7dd864e53704e274e1f5d88dcc131822a1c805..72e65a8f8d10f2526848e8c525116dc0
      ObjectEventClearHeldMovementIfFinished(&gObjectEvents[playerObjectId]);
      ScriptMovement_UnfreezeObjectEvents();
      UnfreezeObjectEvents();
-@@ -1268,6 +1359,9 @@ bool8 ScrCmd_message(struct ScriptContext *ctx)
+@@ -1268,6 +1360,9 @@ bool8 ScrCmd_message(struct ScriptContext *ctx)
  
      if (msg == NULL)
          msg = (const u8 *)ctx->data[0];
@@ -22062,7 +22241,7 @@ index 9c7dd864e53704e274e1f5d88dcc131822a1c805..72e65a8f8d10f2526848e8c525116dc0
      ShowFieldMessage(msg);
      return FALSE;
  }
-@@ -1278,6 +1372,9 @@ bool8 ScrCmd_pokenavcall(struct ScriptContext *ctx)
+@@ -1278,6 +1373,9 @@ bool8 ScrCmd_pokenavcall(struct ScriptContext *ctx)
  
      if (msg == NULL)
          msg = (const u8 *)ctx->data[0];
@@ -22072,7 +22251,7 @@ index 9c7dd864e53704e274e1f5d88dcc131822a1c805..72e65a8f8d10f2526848e8c525116dc0
      ShowPokenavFieldMessage(msg);
      return FALSE;
  }
-@@ -1288,6 +1385,9 @@ bool8 ScrCmd_messageautoscroll(struct ScriptContext *ctx)
+@@ -1288,6 +1386,9 @@ bool8 ScrCmd_messageautoscroll(struct ScriptContext *ctx)
  
      if (msg == NULL)
          msg = (const u8 *)ctx->data[0];
@@ -22082,7 +22261,7 @@ index 9c7dd864e53704e274e1f5d88dcc131822a1c805..72e65a8f8d10f2526848e8c525116dc0
      gTextFlags.autoScroll = TRUE;
      gTextFlags.forceMidTextSpeed = TRUE;
      ShowFieldAutoScrollMessage(msg);
-@@ -1301,6 +1401,9 @@ bool8 ScrCmd_messageinstant(struct ScriptContext *ctx)
+@@ -1301,6 +1402,9 @@ bool8 ScrCmd_messageinstant(struct ScriptContext *ctx)
  
      if (msg == NULL)
          msg = (const u8 *)ctx->data[0];
@@ -22092,7 +22271,7 @@ index 9c7dd864e53704e274e1f5d88dcc131822a1c805..72e65a8f8d10f2526848e8c525116dc0
      LoadMessageBoxAndBorderGfx();
      DrawDialogueFrame(0, TRUE);
      AddTextPrinterParameterized(0, FONT_NORMAL, msg, 0, 1, 0, NULL);
-@@ -1487,6 +1590,10 @@ bool8 ScrCmd_braillemessage(struct ScriptContext *ctx)
+@@ -1487,6 +1591,10 @@ bool8 ScrCmd_braillemessage(struct ScriptContext *ctx)
      u8 xWindow, yWindow, xText, yText;
      u8 temp;
  
@@ -22103,7 +22282,7 @@ index 9c7dd864e53704e274e1f5d88dcc131822a1c805..72e65a8f8d10f2526848e8c525116dc0
      // + 6 for the 6 bytes at the start of a braille message (brailleformat macro)
      // In RS these bytes are used to position the text and window, but
      // in Emerald they are unused and position is calculated below instead
-@@ -1820,7 +1927,7 @@ bool8 ScrCmd_updatecoinsbox(struct ScriptContext *ctx)
+@@ -1820,7 +1928,7 @@ bool8 ScrCmd_updatecoinsbox(struct ScriptContext *ctx)
  
  bool8 ScrCmd_trainerbattle(struct ScriptContext *ctx)
  {
@@ -22112,7 +22291,7 @@ index 9c7dd864e53704e274e1f5d88dcc131822a1c805..72e65a8f8d10f2526848e8c525116dc0
      return FALSE;
  }
  
-@@ -1832,13 +1939,13 @@ bool8 ScrCmd_dotrainerbattle(struct ScriptContext *ctx)
+@@ -1832,13 +1940,13 @@ bool8 ScrCmd_dotrainerbattle(struct ScriptContext *ctx)
  
  bool8 ScrCmd_gotopostbattlescript(struct ScriptContext *ctx)
  {
@@ -22128,7 +22307,7 @@ index 9c7dd864e53704e274e1f5d88dcc131822a1c805..72e65a8f8d10f2526848e8c525116dc0
      return FALSE;
  }
  
-@@ -2012,7 +2119,30 @@ bool8 ScrCmd_setrespawn(struct ScriptContext *ctx)
+@@ -2012,7 +2120,30 @@ bool8 ScrCmd_setrespawn(struct ScriptContext *ctx)
  
  bool8 ScrCmd_checkplayergender(struct ScriptContext *ctx)
  {
@@ -22160,7 +22339,7 @@ index 9c7dd864e53704e274e1f5d88dcc131822a1c805..72e65a8f8d10f2526848e8c525116dc0
      return FALSE;
  }
  
-@@ -2305,3 +2435,7 @@ bool8 ScrCmd_warpwhitefade(struct ScriptContext *ctx)
+@@ -2305,3 +2436,7 @@ bool8 ScrCmd_warpwhitefade(struct ScriptContext *ctx)
      ResetInitialPlayerAvatarState();
      return TRUE;
  }
@@ -25419,10 +25598,18 @@ index e9c2984087302e2858d7617fce6d0408d3427513..57c1bd6ff0d3d17e4537480d96d2120b
 diff --git a/src/trainer_card.c b/src/trainer_card.c
 old mode 100755
 new mode 100644
-index 78a4bb56fe5101e676e5d1192483f08e6f5ce25e..cbc8b2cac038ac5198c961d69000c6ae568aca71
+index 78a4bb56fe5101e676e5d1192483f08e6f5ce25e..0fdb0d704728a10a818299810f4110ffd36df4a6
 --- a/src/trainer_card.c
 +++ b/src/trainer_card.c
-@@ -77,7 +77,7 @@ struct TrainerCardData
+@@ -32,6 +32,7 @@
+ #include "constants/rgb.h"
+ #include "constants/trainers.h"
+ #include "constants/union_room.h"
++#include "menu_helpers.h"
+ 
+ enum {
+     WIN_MSG,
+@@ -77,7 +78,7 @@ struct TrainerCardData
      u8 cardType;
      bool8 isHoenn;
      u16 blendColor;
@@ -25431,7 +25618,7 @@ index 78a4bb56fe5101e676e5d1192483f08e6f5ce25e..cbc8b2cac038ac5198c961d69000c6ae
      struct TrainerCard trainerCard;
      u16 frontTilemap[600];
      u16 backTilemap[600];
-@@ -101,6 +101,15 @@ static void HblankCb_TrainerCard(void);
+@@ -101,6 +102,15 @@ static void HblankCb_TrainerCard(void);
  static void BlinkTimeColon(void);
  static void CB2_TrainerCard(void);
  static void CloseTrainerCard(u8 task);
@@ -25447,7 +25634,7 @@ index 78a4bb56fe5101e676e5d1192483f08e6f5ce25e..cbc8b2cac038ac5198c961d69000c6ae
  static bool8 PrintAllOnCardFront(void);
  static void DrawTrainerCardWindow(u8);
  static void CreateTrainerCardTrainerPic(void);
-@@ -359,10 +368,13 @@ static void CB2_TrainerCard(void)
+@@ -359,10 +369,13 @@ static void CB2_TrainerCard(void)
  
  static void CloseTrainerCard(u8 taskId)
  {
@@ -25462,7 +25649,7 @@ index 78a4bb56fe5101e676e5d1192483f08e6f5ce25e..cbc8b2cac038ac5198c961d69000c6ae
  }
  
  // States for Task_TrainerCard. Skips the initial states, which are done once in order
-@@ -858,7 +870,7 @@ static void InitGpuRegs(void)
+@@ -858,7 +871,7 @@ static void InitGpuRegs(void)
      SetGpuReg(REG_OFFSET_WININ, WININ_WIN0_BG_ALL | WININ_WIN0_OBJ | WININ_WIN0_CLR);
      SetGpuReg(REG_OFFSET_WINOUT, WINOUT_WIN01_BG1 | WINOUT_WIN01_BG2 | WINOUT_WIN01_BG3 | WINOUT_WIN01_OBJ);
      SetGpuReg(REG_OFFSET_WIN0V, DISPLAY_HEIGHT);
@@ -25471,7 +25658,7 @@ index 78a4bb56fe5101e676e5d1192483f08e6f5ce25e..cbc8b2cac038ac5198c961d69000c6ae
      if (gReceivedRemoteLinkPlayers)
          EnableInterrupts(INTR_FLAG_VBLANK | INTR_FLAG_HBLANK | INTR_FLAG_VCOUNT | INTR_FLAG_TIMER3 | INTR_FLAG_SERIAL);
      else
-@@ -1900,3 +1912,26 @@ static void CreateTrainerCardTrainerPic(void)
+@@ -1900,3 +1913,26 @@ static void CreateTrainerCardTrainerPic(void)
                      WIN_TRAINER_PIC);
      }
  }
@@ -25521,10 +25708,20 @@ index f2037b20d810011a23495db08989572b3a44251d..40b8ec8ba4a5f792df5ec2eda71c1c0e
      // Dimensions include border area loaded beyond map
      gBackupMapLayout.width = HILL_FLOOR_WIDTH + 15;
 diff --git a/src/trainer_pokemon_sprites.c b/src/trainer_pokemon_sprites.c
-index 909b86ab8c667cd0ad2eb625860c705b30f98334..3c4b5abbe303854470444e246a199c1c0d2c3023 100644
+index 909b86ab8c667cd0ad2eb625860c705b30f98334..bb3d13bdabcb25825eb4a7d74a3feba1e1be47ab 100644
 --- a/src/trainer_pokemon_sprites.c
 +++ b/src/trainer_pokemon_sprites.c
-@@ -57,11 +57,10 @@ bool16 ResetAllPicSprites(void)
+@@ -8,6 +8,9 @@
+ #include "data.h"
+ #include "pokemon.h"
+ #include "constants/trainers.h"
++#ifdef PORT_BRIDGE
++#include "port_platform.h"
++#endif
+ 
+ #define PICS_COUNT 8
+ 
+@@ -57,11 +60,10 @@ bool16 ResetAllPicSprites(void)
      return FALSE;
  }
  
@@ -25537,7 +25734,7 @@ index 909b86ab8c667cd0ad2eb625860c705b30f98334..3c4b5abbe303854470444e246a199c1c
          if (isFrontPic)
          {
              if (!ignoreDeoxys)
-@@ -79,23 +78,10 @@ static bool16 DecompressPic(u16 picId, u32 personality, bool8 isFrontPic, u8 *de
+@@ -79,23 +81,10 @@ static bool16 DecompressPic(u16 picId, u32 personality, bool8 isFrontPic, u8 *de
      }
      else
      {
@@ -25563,7 +25760,7 @@ index 909b86ab8c667cd0ad2eb625860c705b30f98334..3c4b5abbe303854470444e246a199c1c
      }
      return FALSE;
  }
-@@ -171,7 +157,7 @@ static u16 CreatePicSprite(u16 species, u32 otId, u32 personality, bool8 isFront
+@@ -171,7 +160,7 @@ static u16 CreatePicSprite(u16 species, u32 otId, u32 personality, bool8 isFront
      if (!framePics)
          return 0xFFFF;
  
@@ -25572,7 +25769,7 @@ index 909b86ab8c667cd0ad2eb625860c705b30f98334..3c4b5abbe303854470444e246a199c1c
      if (!images)
      {
          Free(framePics);
-@@ -240,7 +226,7 @@ u16 CreateMonPicSprite_Affine(u16 species, u32 otId, u32 personality, u8 flags,
+@@ -240,7 +229,7 @@ u16 CreateMonPicSprite_Affine(u16 species, u32 otId, u32 personality, u8 flags,
      {
          type = flags;
      }
@@ -25581,7 +25778,7 @@ index 909b86ab8c667cd0ad2eb625860c705b30f98334..3c4b5abbe303854470444e246a199c1c
      if (!images)
      {
          Free(framePics);
-@@ -279,6 +265,9 @@ u16 CreateMonPicSprite_Affine(u16 species, u32 otId, u32 personality, u8 flags,
+@@ -279,6 +268,9 @@ u16 CreateMonPicSprite_Affine(u16 species, u32 otId, u32 personality, u8 flags,
      spriteId = CreateSprite(&sCreatingSpriteTemplate, x, y, 0);
      if (paletteTag == TAG_NONE)
          gSprites[spriteId].oam.paletteNum = paletteSlot;

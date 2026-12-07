@@ -326,6 +326,12 @@ def main() -> None:
     for rel in ("3ds_port/src/voxel/NOTICE.md",):
         shutil.copy2(ROOT / rel, licenses / "voxel-NOTICE.md")
 
+    # What an earlier run left in dist is not this release's: a failed run
+    # kept the old sums beside new files, and a variant no longer built kept
+    # its old executable there, to be attached with the rest.
+    for stale in [DIST / "SHA256SUMS.txt", DIST / CIA_NAME] + sorted(DIST.glob("Emerald3DS*.3dsx")) \
+            + sorted(DIST.glob("Emerald3DS*.smdh")):
+        stale.unlink(missing_ok=True)
     archive = DIST / ("Emerald3DS-%s-%s.zip" % (tag, args.platform))
     write_builder_zip(release, archive, args.platform)
 

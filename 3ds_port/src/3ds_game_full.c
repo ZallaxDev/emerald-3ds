@@ -77,6 +77,7 @@
 #include "constants/maps.h"
 #endif
 #include "region_map.h"
+#include "script.h"
 #include "constants/region_map_sections.h"
 #include "port_platform.h"
 #include "port_log.h"

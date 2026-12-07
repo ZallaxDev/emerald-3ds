@@ -37,6 +37,11 @@ bool Port_LoadAssetPointerToBufferSized(const void *ptr, void *dest, u32 size);
 bool Port_LoadAssetRangeToBuffer(const void *base, u32 offset, void *dest, u32 size);
 const void *Port_ResolveAssetPointer(const void *ptr);
 const void *Port_ResolveAssetPointerSized(const void *ptr, u32 size);
+/* LZ77 data of a game symbol (an asset stub, resolved from the game data)
+ * into a buffer of `capacity` bytes, without the heap (the game's is nearly
+ * full by the time the field is up); the size comes from the stream's own
+ * header. 0 when it is no LZ77 stream or would not fit. 3ds_game_bridge.c. */
+u32 Port_UnlzAsset(const void *src, void *dst, u32 capacity);
 u32 Port_GetSpriteFrameSize(const void *base, u32 declaredSize);
 const void *Port_ResolveSpriteFramePointer(const void *base, u32 size, u32 offset);
 /* The same, only if the frame is already in memory: NULL rather than a read. */

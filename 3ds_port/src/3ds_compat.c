@@ -385,18 +385,35 @@ void Port_PreloadLatinFonts(void)
 #define SAVE_TRAILER_MAX 512
 
 static bool sSaveAvailable;
+/* Where this session's save is read and written. */
+static const char *sSavePath = CTR_SAVE_PATH;
 
 static void MigrateOldSave(void)
 {
     FILE *probe = fopen(CTR_SAVE_PATH, "rb");
 
+    sSavePath = CTR_SAVE_PATH;
     if (probe != NULL)
     {
         fclose(probe);
         return;
     }
     if (rename(CTR_OLD_SAVE_PATH, CTR_SAVE_PATH) == 0)
+    {
         CtrLog_Write(CTR_LOG_FS, "save moved from %s", CTR_OLD_SAVE_PATH);
+        return;
+    }
+    /* It is there and would not move: played where it is. A new game was
+     * offered instead, and its first save at the new place hid the old one
+     * from every start after it. */
+    probe = fopen(CTR_OLD_SAVE_PATH, "rb");
+    if (probe != NULL)
+    {
+        fclose(probe);
+        sSavePath = CTR_OLD_SAVE_PATH;
+        CtrLog_Write(CTR_LOG_ERROR, "save at %s could not be moved (errno=%d); used where it is",
+                     CTR_OLD_SAVE_PATH, errno);
+    }
 }
 
 void Port_SaveInit(void)
@@ -405,13 +422,14 @@ void Port_SaveInit(void)
     long size, flashBytes;
     bool loaded;
     /* A measured scenario plays from the save it was recorded with. */
-    const char *path = CtrScenario_SavePath() ? CtrScenario_SavePath() : CTR_SAVE_PATH;
+    const char *path;
 
     memset(FLASH_BASE, 0xFF, sizeof(FLASH_BASE));
     sSaveAvailable = false;
 
     if (!CtrScenario_SavePath())
         MigrateOldSave();
+    path = CtrScenario_SavePath() ? CtrScenario_SavePath() : sSavePath;
     file = fopen(path, "rb");
     if (file == NULL)
     {
@@ -477,7 +495,7 @@ u16 Port_WriteFlash(u32 offset, const void *data, u32 size)
         return 0;
     }
 
-    if (CtrFlash_WriteRange(CTR_SAVE_PATH, FLASH_BASE, sizeof(FLASH_BASE), SAVE_TRAILER_MAX,
+    if (CtrFlash_WriteRange(sSavePath, FLASH_BASE, sizeof(FLASH_BASE), SAVE_TRAILER_MAX,
                             offset, data, size))
         return 0;
     CtrLog_Write(CTR_LOG_ERROR, "save write failed: offset=%lu size=%lu errno=%d",

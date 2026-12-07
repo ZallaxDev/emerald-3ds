@@ -844,7 +844,7 @@ verify-voxel-runtime:
 
 .PHONY: verify-wide-windows
 VERIFY_HOST_CHECKS += verify-wide-windows
-verify-wide-windows:
+verify-wide-windows: $(HOST_MAP_HEADERS)
 	"$(PYTHON)" tests/wide_window_test.py --cc "$(HOSTCC)"
 
 .PHONY: verify-slot-pack
