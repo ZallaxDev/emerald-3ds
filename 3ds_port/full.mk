@@ -941,6 +941,15 @@ verify-pokedex-capture:
 verify-voxel-dewford:
 	"$(PYTHON)" -B tests/voxel_dewford_test.py --tree "$(ROOT)"
 
+# The game's own tables and berry clock, from the tree's sources.
+.PHONY: verify-encounter-tables verify-berry-clock
+VERIFY_HOST_CHECKS += verify-encounter-tables verify-berry-clock
+verify-encounter-tables:
+	"$(PYTHON)" -B tests/encounter_tables_test.py --tree "$(ROOT)"
+
+verify-berry-clock:
+	"$(PYTHON)" -B tests/berry_clock_test.py --tree "$(ROOT)" --cc "$(HOSTCC)"
+
 # What the console builds of every map, checked by the engine's own code over
 # the shipped data (scripts/voxel_engine_view.py check, tests/voxel_scene_dump.c):
 # chunks that would refuse triangles, static models over their memory. A

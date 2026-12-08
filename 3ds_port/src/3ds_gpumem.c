@@ -162,26 +162,39 @@ static void Failed(size_t size, unsigned pool, uint32_t caller)
     /* A request retried every frame is one finding: logged the first time,
      * then with its count every 64 tries. */
     static uint32_t sLastSite, sLastSize, sRepeats;
-    uint32_t site = tOuter ? tOuter : caller;
+    uint32_t site = tOuter ? tOuter : caller, tries, live;
+    unsigned lines;
+    bool silent;
 
+    /* Counted under the lock (the linear heap fails on more than one
+     * thread); the log and the allocator's own figures after it. */
+    LightLock_Lock(&sLock);
     ++Pool(pool)->failures;
-    if (site == sLastSite && size == sLastSize && ++sRepeats % 64 != 0)
+    silent = site == sLastSite && size == sLastSize && ++sRepeats % 64 != 0;
+    if (!silent)
+    {
+        if (site != sLastSite || size != sLastSize)
+            sRepeats = 0;
+        sLastSite = site;
+        sLastSize = size;
+        silent = sFailLines >= FAIL_LINES;
+        if (!silent)
+            ++sFailLines;
+    }
+    tries = sRepeats + 1;
+    lines = sFailLines;
+    live = Pool(pool)->live;
+    LightLock_Unlock(&sLock);
+    if (silent)
         return;
-    if (site != sLastSite || size != sLastSize)
-        sRepeats = 0;
-    sLastSite = site;
-    sLastSize = size;
-    if (sFailLines >= FAIL_LINES)
-        return;
-    ++sFailLines;
     CtrLog_Write(CTR_LOG_ERROR, "GPUMEM fail %s size=%lu site=%08lx tries=%lu free=%lu largest=%lu live=%lu",
                  pool == POOL_VRAM ? "vram" : "linear", (unsigned long)size,
-                 (unsigned long)site, (unsigned long)sRepeats + 1,
+                 (unsigned long)site, (unsigned long)tries,
                  (unsigned long)(pool == POOL_VRAM ? vramSpaceFree() : linearSpaceFree()),
                  (unsigned long)(pool == POOL_VRAM ? CtrGpuMem_LargestVram() : 0),
-                 (unsigned long)Pool(pool)->live);
+                 (unsigned long)live);
     /* Where the free VRAM lies between what is held: the first few times. */
-    if (pool == POOL_VRAM && sFailLines <= 8)
+    if (pool == POOL_VRAM && lines <= 8)
         MapVram();
 }
 
@@ -345,9 +358,10 @@ uint32_t CtrGpuMem_LargestVramWithout(void *const *gone, unsigned count)
     uint32_t middle = OS_VRAM_VADDR + OS_VRAM_SIZE / 2;
     unsigned n = 0;
     /* A block the table had no room for is held where it cannot see. */
-    bool whole = sStats.untracked == 0;
+    bool whole;
 
     LightLock_Lock(&sLock);
+    whole = sStats.untracked == 0;
     for (unsigned i = 0; i < BLOCKS && whole; ++i)
     {
         bool freed = false;
@@ -392,16 +406,23 @@ uint32_t CtrGpuMem_LargestVramWithout(void *const *gone, unsigned count)
 
 void CtrGpuMem_Report(const char *why)
 {
+    CtrGpuMemStats now;
+
     if (!CtrLog_Enabled())
         return;
+    /* The totals as they stood together, not read one by one while another
+     * thread allocates. */
+    LightLock_Lock(&sLock);
+    now = sStats;
+    LightLock_Unlock(&sLock);
     CtrLog_Write(CTR_LOG_VIDEO, "GPUMEM %s: vram live=%luK peak=%luK n=%lu free=%luK largest=%luK fails=%lu"
                  " | linear live=%luK peak=%luK n=%lu free=%luK fails=%lu untracked=%lu",
-                 why, (unsigned long)(sStats.vram.live >> 10), (unsigned long)(sStats.vram.peak >> 10),
-                 (unsigned long)sStats.vram.count, (unsigned long)(vramSpaceFree() >> 10),
-                 (unsigned long)(CtrGpuMem_LargestVram() >> 10), (unsigned long)sStats.vram.failures,
-                 (unsigned long)(sStats.linear.live >> 10), (unsigned long)(sStats.linear.peak >> 10),
-                 (unsigned long)sStats.linear.count, (unsigned long)(linearSpaceFree() >> 10),
-                 (unsigned long)sStats.linear.failures, (unsigned long)sStats.untracked);
+                 why, (unsigned long)(now.vram.live >> 10), (unsigned long)(now.vram.peak >> 10),
+                 (unsigned long)now.vram.count, (unsigned long)(vramSpaceFree() >> 10),
+                 (unsigned long)(CtrGpuMem_LargestVram() >> 10), (unsigned long)now.vram.failures,
+                 (unsigned long)(now.linear.live >> 10), (unsigned long)(now.linear.peak >> 10),
+                 (unsigned long)now.linear.count, (unsigned long)(linearSpaceFree() >> 10),
+                 (unsigned long)now.linear.failures, (unsigned long)now.untracked);
     /* Several sites to a line: "pool:site=live/peak xcount". */
     char line[360];
     int used = 0;

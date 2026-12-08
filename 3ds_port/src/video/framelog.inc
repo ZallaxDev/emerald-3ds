@@ -188,13 +188,15 @@ VIDEO_PIECE void StereoLog600(void)
     if (sStats.frames % 600 == 599 && (sEarlyFrames || sStereoSplit[0] || sStereoSplit[1]))
     {
         CtrLog_Write(CTR_LOG_VIDEO, "GPU early %s (fps %.1f): in %u frames, still busy at FrameEnd in %.0f%%, "
-                     "%.1f cache flushes of %.3f ms a frame; "
+                     "%.1f cache flushes of %.3f ms a frame "
+                     "(every flush: %.2f calls, %.0f KiB a frame); "
                      "3D battle frames: %u scenery and sprites apart, %u whole "
                      "(blend %u mosaic %u bg-front %u slots %u), scenery kept in %u, edges in %u",
                      GpuEarlyThisFrame() ? "on" : "off", sStats.fps,
                      sEarlyFrames, sEarlyFrames ? 100.0f * sEarlyWaitSum / sEarlyFrames : 0.0f,
                      sEarlyFrames ? sFlushes / (float)sEarlyFrames : 0.0f,
                      sFlushes ? sFlushTicks * 1000.0f / SYSCLOCK_ARM11 / sFlushes : 0.0f,
+                     sFlushCalls / 600.0f, sFlushBytes / 1024.0f / 600.0f,
                      sStereoSplit[0], sStereoSplit[1], sStereoWhy[0], sStereoWhy[1], sStereoWhy[2],
                      sStereoWhy[3], sSceneReused, sEdgesKept);
         if (sSceneEmptyReused)
@@ -283,6 +285,8 @@ VIDEO_PIECE void StereoLog600(void)
         sSceneEmptyReused = 0;
         sFlushTicks = 0;
         sFlushes = 0;
+        sFlushCalls = 0;
+        sFlushBytes = 0;
         sEarlyWaitSum = 0;
         sEarlyFrames = 0;
         sStereoSplit[0] = sStereoSplit[1] = 0;

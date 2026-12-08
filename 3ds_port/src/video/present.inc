@@ -975,6 +975,7 @@ VIDEO_PIECE float FrameSubmit(uint64_t start)
     }
     sGpuStage = CTR_STAGE_END;
     C3D_FrameEnd(running ? GX_CMDLIST_FLUSH : 0);
+    if (running) QueueDoneLate();
     sGpuEarly = false;
     return gpuStartMs;
 }

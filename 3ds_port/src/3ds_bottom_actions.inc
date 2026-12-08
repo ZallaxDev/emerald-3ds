@@ -222,36 +222,35 @@ static bool8 IsGameScreenItem(u8 item)
 
 static void LeaveFocus(void);
 
-static void Activate(u8 id, u8 mode)
+/* Whatever of the game's is up and takes every tap before the dock and the
+ * screens do, in this order: TRUE when the tap was its, or nobody's. */
+static bool8 ActivateGameUi(u8 id, u8 mode)
 {
-    if (id == HIT_NONE)
-        return;
-    CtrLog_Write(CTR_LOG_INPUT, "bottom screen: tap %02x (mode %u screen %u)", id, mode, sShown.screen);
     /* The field's map and dock still up while another screen of the game is on its way: nothing of
      * theirs is to be had from there. */
     if (mode == MODE_FIELD && gMain.callback2 != CB2_Overworld)
-        return;
+        return TRUE;
     /* The contest's move choice: its plates are taps. */
     if (mode == MODE_PAD && sShown.co.state && !sShown.fm.count && !sShown.fl.count)
     {
         ContestTap(id);
-        return;
+        return TRUE;
     }
     /* Easy Chat: its buttons are taps, carried out as the keys the game reads. */
     if (mode == MODE_PAD && sShown.ec.state && !sShown.fm.count && !sShown.fl.count)
     {
         EasyChatTap(id);
-        return;
+        return TRUE;
     }
     /* The Rental Pokemon screens: carried out as the keys the game reads. */
     if (mode == MODE_PAD && sShown.fac.screen && !sShown.fm.count && !sShown.fl.count)
     {
         FactoryTap(id);
-        return;
+        return TRUE;
     }
     /* The buttons act as they are held (PadKeysHeld), not as a tap. */
     if (mode == MODE_PAD && !sShown.fm.count && !sShown.fl.count)
-        return;
+        return TRUE;
     /* The OPTIONS page opened from the main menu: its own rows, and the plate
      * that closes it in the room the dock would take. */
     if (mode == MODE_OFF && sShown.menuOptions)
@@ -260,7 +259,7 @@ static void Activate(u8 id, u8 mode)
             CtrBottom_MenuOptions(FALSE);
         else
             ActivateOption(id);
-        return;
+        return TRUE;
     }
     /* A menu or a list of the game's waiting: its buttons are the only things to tap. */
     if ((mode == MODE_FIELD || mode == MODE_PAD || mode == MODE_OFF) && (sShown.fm.count || sShown.fl.count))
@@ -269,7 +268,7 @@ static void Activate(u8 id, u8 mode)
             FieldListTap(&sShown, id);
         else
             FieldMenuTap(id);
-        return;
+        return TRUE;
     }
     if (mode == MODE_NAMING)
     {
@@ -277,225 +276,192 @@ static void Activate(u8 id, u8 mode)
             ChatTap(id);
         else
             NamingTap(id);
-        return;
+        return TRUE;
     }
     if (mode >= MODE_BATTLE_INFO)
     {
         /* The controller waiting for it takes it on its next frame. */
         if (mode != MODE_BATTLE_INFO)
             sBattleTap = id;
+        return TRUE;
+    }
+    return FALSE;
+}
+
+/* A button of the dock: what it does over each screen of the game on show,
+ * and in the field. */
+static void ActivateDock(u8 screen, u8 mode)
+{
+    /* The Fly map: the dock is locked; MAP, its own, cancels it. */
+    if (sShown.mapFly)
+    {
+        if (screen == SCR_MAP)
+            CancelFlyMap();
         return;
     }
-
-    /* Y: SELECT in the field, the registered item. RUN: running by default. */
-    if (id == HIT_COLUMN + COL_Y)
-    {
-        if (mode == MODE_FIELD && FieldIdle() && gSaveBlock1Ptr->registeredItem != ITEM_NONE)
-            PressOnce(SELECT_BUTTON);
+    /* A battle's party menu, summary or bag, or the bag at the PC or a
+     * shop: only its own button, their B. */
+    if ((gMain.inBattle || sShown.dockLocked) && screen != sShown.screen)
         return;
-    }
-    if (id == HIT_COLUMN + COL_RUN)
+
+    if (mode == MODE_POKENAV)
     {
-        if (FlagGet(FLAG_SYS_B_DASH))
-        {
-            CtrSettings_SetRunAlways(!CtrSettings_RunAlways());
-            PlaySE(SE_SELECT);
-        }
-        return;
-    }
-    if (id >= HIT_COLUMN && id < HIT_COLUMN + SCR_COUNT)
-    {
-        u8 screen = id - HIT_COLUMN;
-
-        /* The Fly map: the dock is locked; MAP, its own, cancels it. */
-        if (sShown.mapFly)
-        {
-            if (screen == SCR_MAP)
-                CancelFlyMap();
-            return;
-        }
-        /* A battle's party menu, summary or bag, or the bag at the PC or a
-         * shop: only its own button, their B. */
-        if ((gMain.inBattle || sShown.dockLocked) && screen != sShown.screen)
-            return;
-
-        if (mode == MODE_POKENAV)
-        {
-            /* Its own button is its B; any other leaves it for that screen. */
-            if (screen == SCR_POKENAV)
-                NavPress(B_BUTTON);
-            else
-            {
-                /* Off from the menu on show, straight to that screen
-                 * (Task_Pokenav, CtrBottom_LeaveTo). */
-                NavStop();
-                CtrPokenav_Leave();
-                LeaveForScreen(screen);
-            }
-            return;
-        }
-        /* The game's card: its own button closes it (B on its front, A on
-         * its back); any other closes it for that screen. The pass the
-         * same with B, which on its map goes back to the pass first: the
-         * map closing for another screen goes straight to it
-         * (CtrFrontierPass_Leave). */
-        if (mode == MODE_CARD)
-        {
-            u8 side = CtrTrainerCard_Side();
-
-            if (side != 2)
-            {
-                PressOnce(side == 0 ? B_BUTTON : A_BUTTON);
-                if (screen != SCR_CARD)
-                    LeaveForScreen(screen);
-            }
-            else if (!CtrTrainerCard_FieldOpen() && CtrFrontierPass_Waiting())
-            {
-                PressOnce(B_BUTTON);
-                if (screen != SCR_CARD)
-                    LeaveForScreen(screen);
-            }
-            return;
-        }
-        /* The bag on show: its own button closes it, as B does; any other
-         * closes it for that screen. */
-        if (mode == MODE_BAG_MENU)
-        {
-            if (CtrBag_Close() && screen != SCR_BAG)
-                LeaveForScreen(screen);
-            return;
-        }
-        /* The Pokédex's is its B; any other leaves it for that screen, B
-         * after B, as the PokéNav's do. */
-        if (mode == MODE_POKEDEX)
-        {
-            if (screen == SCR_POKEDEX)
-                CtrPokedex_Close(FALSE);
-            else if (CtrPokedex_Close(TRUE))
-                LeaveForScreen(screen);
-            return;
-        }
-        /* The game's party menu on show: its own button is B, as the bag's
-         * and the Pokédex's are; any other closes it for that screen. */
-        /* The summary opened from the party menu: POKéMON is its B, back to
-         * the menu; any other goes back and leaves the menu for its screen.
-         * With a move chosen or being moved, B only ends that: no leave. */
-        if (mode == MODE_SUMMARY)
-        {
-            static struct CtrSummaryView view;
-            bool8 closes = CtrSummary_GetView(&view) && view.movesMode == CTR_SUM_MOVES_VIEW;
-
-            if (screen != SCR_POKEMON && closes)
-            {
-                LeaveForScreen(screen);
-                CtrSummary_NativeTap(CTR_SUM_TAP_LEAVE, 0);
-            }
-            else
-                CtrSummary_NativeTap(CTR_SUM_TAP_BACK, 0);
-            return;
-        }
-        if (mode == MODE_PARTY_MENU)
-        {
-            if (screen == SCR_POKEMON)
-                CtrParty_Close(FALSE);
-            else if (CtrParty_Close(TRUE))
-                LeaveForScreen(screen);
-            return;
-        }
-        if (mode != MODE_FIELD)
-            return;
-        /* The optional read-only Pokémon view never starts a hidden menu.
-         * Pressing its own dock icon again returns to MAP. */
-        if (!sClassicMenus
-         && ((screen == SCR_POKEMON && CtrExtras_Get("live_party") == 1)
-          || (screen == SCR_BAG && CtrExtras_Get("live_bag") == 1)))
-        {
-            sScreen = sScreen == screen ? SCR_MAP : screen;
-            sLivePartyPending = PARTY_SIZE;
-            sLiveBagPending = FALSE;
-            PlaySE(SE_SELECT);
-            return;
-        }
-        if (!sClassicMenus && sScreen == SCR_POKEMON && CtrExtras_Get("live_party") == 1)
-        {
-            sScreen = SCR_MAP;
-            sLivePartyPending = PARTY_SIZE;
-        }
-        if (!sClassicMenus && sScreen == SCR_BAG && CtrExtras_Get("live_bag") == 1)
-        {
-            sScreen = SCR_MAP;
-            sLiveBagPending = FALSE;
-        }
-        /* The PokéNav takes the area when it opens; the top keeps the world
-         * from the moment it is asked for, fade included. */
+        /* Its own button is its B; any other leaves it for that screen. */
         if (screen == SCR_POKENAV)
+            NavPress(B_BUTTON);
+        else
         {
-            if (FieldIdle())
-            {
-                StartPlan(PLAN_START, START_POKENAV);
-                BeginSession(FALSE);
-            }
-            return;
+            /* Off from the menu on show, straight to that screen
+             * (Task_Pokenav, CtrBottom_LeaveTo). */
+            NavStop();
+            CtrPokenav_Leave();
+            LeaveForScreen(screen);
         }
-        /* The game's card with the classic menus, as the PokéNav. */
-        if (screen == SCR_CARD && sClassicMenus)
-        {
-            if (FieldIdle())
-            {
-                StartPlan(PLAN_START, START_PLAYER);
-                BeginSession(FALSE);
-            }
-            return;
-        }
-        /* The game's bag and Pokédex, as the PokéNav: they take the area
-         * when they open. */
-        if (screen == SCR_BAG || screen == SCR_POKEDEX || screen == SCR_POKEMON)
-        {
-            OpenGameScreen(screen);
-            return;
-        }
-        if (screen == SCR_SAVE && sScreen != SCR_SAVE)
-            OpenSave();
-        if (screen == SCR_CARD && sScreen != SCR_CARD)
-        {
-            sCardBack = FALSE;
-            sCardView = CARD_VIEW_CARD;
-        }
-        /* Its own button on the pass or its map: back a step, as B. */
-        else if (screen == SCR_CARD && sCardView != CARD_VIEW_CARD)
-        {
-            PassBack();
-            return;
-        }
-        if (screen != sScreen)
-            PlaySE(SE_SELECT);
-        sScreen = screen;
-        sPickMapsec = MAPSEC_NONE;
         return;
     }
-    /* The title: the wild list's toggle, on the map. */
-    if (id == HIT_MAP_INFO)
+    /* The game's card: its own button closes it (B on its front, A on
+     * its back); any other closes it for that screen. The pass the
+     * same with B, which on its map goes back to the pass first: the
+     * map closing for another screen goes straight to it
+     * (CtrFrontierPass_Leave). */
+    if (mode == MODE_CARD)
     {
-        MapExtrasTap(id);
-        return;
-    }
+        u8 side = CtrTrainerCard_Side();
 
-    /* The game's screen drawn here: the tap its own code takes. Not on a
-     * view kept from before while the game's has none to read: whatever
-     * menu is up now would take it (a YES on a new question). */
-    if (sShown.native)
-    {
-        if (!sNativeStale)
+        if (side != 2)
         {
-            if (sShown.liveParty)
-                LivePartyTap(id);
-            else if (sShown.liveBag)
-                LiveBagTap(id);
-            else
-                GameViewTap(&sShown, id);
+            PressOnce(side == 0 ? B_BUTTON : A_BUTTON);
+            if (screen != SCR_CARD)
+                LeaveForScreen(screen);
+        }
+        else if (!CtrTrainerCard_FieldOpen() && CtrFrontierPass_Waiting())
+        {
+            PressOnce(B_BUTTON);
+            if (screen != SCR_CARD)
+                LeaveForScreen(screen);
         }
         return;
     }
+    /* The bag on show: its own button closes it, as B does; any other
+     * closes it for that screen. */
+    if (mode == MODE_BAG_MENU)
+    {
+        if (CtrBag_Close() && screen != SCR_BAG)
+            LeaveForScreen(screen);
+        return;
+    }
+    /* The Pokédex's is its B; any other leaves it for that screen, B
+     * after B, as the PokéNav's do. */
+    if (mode == MODE_POKEDEX)
+    {
+        if (screen == SCR_POKEDEX)
+            CtrPokedex_Close(FALSE);
+        else if (CtrPokedex_Close(TRUE))
+            LeaveForScreen(screen);
+        return;
+    }
+    /* The game's party menu on show: its own button is B, as the bag's
+     * and the Pokédex's are; any other closes it for that screen. */
+    /* The summary opened from the party menu: POKéMON is its B, back to
+     * the menu; any other goes back and leaves the menu for its screen.
+     * With a move chosen or being moved, B only ends that: no leave. */
+    if (mode == MODE_SUMMARY)
+    {
+        static struct CtrSummaryView view;
+        bool8 closes = CtrSummary_GetView(&view) && view.movesMode == CTR_SUM_MOVES_VIEW;
+
+        if (screen != SCR_POKEMON && closes)
+        {
+            LeaveForScreen(screen);
+            CtrSummary_NativeTap(CTR_SUM_TAP_LEAVE, 0);
+        }
+        else
+            CtrSummary_NativeTap(CTR_SUM_TAP_BACK, 0);
+        return;
+    }
+    if (mode == MODE_PARTY_MENU)
+    {
+        if (screen == SCR_POKEMON)
+            CtrParty_Close(FALSE);
+        else if (CtrParty_Close(TRUE))
+            LeaveForScreen(screen);
+        return;
+    }
+    if (mode != MODE_FIELD)
+        return;
+    /* The optional read-only Pokémon view never starts a hidden menu.
+     * Pressing its own dock icon again returns to MAP. */
+    if (!sClassicMenus
+     && ((screen == SCR_POKEMON && CtrExtras_Get("live_party") == 1)
+      || (screen == SCR_BAG && CtrExtras_Get("live_bag") == 1)))
+    {
+        sScreen = sScreen == screen ? SCR_MAP : screen;
+        sLivePartyPending = PARTY_SIZE;
+        sLiveBagPending = FALSE;
+        PlaySE(SE_SELECT);
+        return;
+    }
+    if (!sClassicMenus && sScreen == SCR_POKEMON && CtrExtras_Get("live_party") == 1)
+    {
+        sScreen = SCR_MAP;
+        sLivePartyPending = PARTY_SIZE;
+    }
+    if (!sClassicMenus && sScreen == SCR_BAG && CtrExtras_Get("live_bag") == 1)
+    {
+        sScreen = SCR_MAP;
+        sLiveBagPending = FALSE;
+    }
+    /* The PokéNav takes the area when it opens; the top keeps the world
+     * from the moment it is asked for, fade included. */
+    if (screen == SCR_POKENAV)
+    {
+        if (FieldIdle())
+        {
+            StartPlan(PLAN_START, START_POKENAV);
+            BeginSession(FALSE);
+        }
+        return;
+    }
+    /* The game's card with the classic menus, as the PokéNav. */
+    if (screen == SCR_CARD && sClassicMenus)
+    {
+        if (FieldIdle())
+        {
+            StartPlan(PLAN_START, START_PLAYER);
+            BeginSession(FALSE);
+        }
+        return;
+    }
+    /* The game's bag and Pokédex, as the PokéNav: they take the area
+     * when they open. */
+    if (screen == SCR_BAG || screen == SCR_POKEDEX || screen == SCR_POKEMON)
+    {
+        OpenGameScreen(screen);
+        return;
+    }
+    if (screen == SCR_SAVE && sScreen != SCR_SAVE)
+        OpenSave();
+    if (screen == SCR_CARD && sScreen != SCR_CARD)
+    {
+        sCardBack = FALSE;
+        sCardView = CARD_VIEW_CARD;
+    }
+    /* Its own button on the pass or its map: back a step, as B. */
+    else if (screen == SCR_CARD && sCardView != CARD_VIEW_CARD)
+    {
+        PassBack();
+        return;
+    }
+    if (screen != sScreen)
+        PlaySE(SE_SELECT);
+    sScreen = screen;
+    sPickMapsec = MAPSEC_NONE;
+    return;
+}
+
+/* A button of the screen drawn here. */
+static void ActivateScreen(u8 id)
+{
     switch (sShown.screen)
     {
     case SCR_MAP:
@@ -544,6 +510,61 @@ static void Activate(u8 id, u8 mode)
     }
 }
 
+static void Activate(u8 id, u8 mode)
+{
+    if (id == HIT_NONE)
+        return;
+    CtrLog_Write(CTR_LOG_INPUT, "bottom screen: tap %02x (mode %u screen %u)", id, mode, sShown.screen);
+    if (ActivateGameUi(id, mode))
+        return;
+
+    /* Y: SELECT in the field, the registered item. RUN: running by default. */
+    if (id == HIT_COLUMN + COL_Y)
+    {
+        if (mode == MODE_FIELD && FieldIdle() && gSaveBlock1Ptr->registeredItem != ITEM_NONE)
+            PressOnce(SELECT_BUTTON);
+        return;
+    }
+    if (id == HIT_COLUMN + COL_RUN)
+    {
+        if (FlagGet(FLAG_SYS_B_DASH))
+        {
+            CtrSettings_SetRunAlways(!CtrSettings_RunAlways());
+            PlaySE(SE_SELECT);
+        }
+        return;
+    }
+    if (id >= HIT_COLUMN && id < HIT_COLUMN + SCR_COUNT)
+    {
+        ActivateDock(id - HIT_COLUMN, mode);
+        return;
+    }
+    /* The title: the wild list's toggle, on the map. */
+    if (id == HIT_MAP_INFO)
+    {
+        MapExtrasTap(id);
+        return;
+    }
+
+    /* The game's screen drawn here: the tap its own code takes. Not on a
+     * view kept from before while the game's has none to read: whatever
+     * menu is up now would take it (a YES on a new question). */
+    if (sShown.native)
+    {
+        if (!sNativeStale)
+        {
+            if (sShown.liveParty)
+                LivePartyTap(id);
+            else if (sShown.liveBag)
+                LiveBagTap(id);
+            else
+                GameViewTap(&sShown, id);
+        }
+        return;
+    }
+    ActivateScreen(id);
+}
+
 #ifdef CTR_TEST_SWOOP
 /* Azahar aid (3ds_game_full.c): the OPTIONS screen opened on the bottom, on
  * 3D > CAMERA, then VOXEL 3D tapped there, as the player does it (bottom
@@ -569,24 +590,10 @@ static bool8 InGameWindow(int x, int y)
         && y < CTR_BOTTOM_WIN_Y + 160;
 }
 
-/* Returns the id to show as pressed. */
-static u8 ProcessTouch(u8 mode)
+/* A touch that goes, as it moves, to a list or a picture of the game's (the
+ * shop, the bag, the Pokédex): TRUE when it was taken there. */
+static bool8 TouchToGamePicture(const CtrInput *in, u8 mode)
 {
-    const CtrInput *in = CtrInput_Get();
-
-    if (mode != sShown.mode)
-    {
-        /* A touch that began on another screen does not act on this one. */
-        if (sTouch.bag)
-        {
-            CtrBag_Touch(BAG_TOUCH_CANCEL, 0, 0);
-            CtrPokedex_Touch(BAG_TOUCH_CANCEL, 0, 0);
-            CtrShop_Touch(BAG_TOUCH_CANCEL, 0, 0);
-        }
-        sTouch.active = FALSE;
-        sTouch.bag = FALSE;
-        return HIT_NONE;
-    }
     /* The shop's BUY screen: its picture in the middle of the whole screen,
      * the touch in pixels of it, as it goes (drags scroll its list). */
     if ((in->touchDown && ShopShown(mode)) || (sTouch.bag && sTouch.active && ShopShown(mode)))
@@ -605,7 +612,7 @@ static u8 ProcessTouch(u8 mode)
             sTouch.active = sTouch.bag = FALSE;
             CtrShop_Touch(BAG_TOUCH_UP, 0, 0);
         }
-        return HIT_NONE;
+        return TRUE;
     }
     /* The bag drawn here: a touch on its list's rows goes to the bag's own
      * list touch, at the same row of its list, as it goes. */
@@ -622,7 +629,7 @@ static u8 ProcessTouch(u8 mode)
             sTouch.active = sTouch.bag = FALSE;
             CtrBag_Touch(BAG_TOUCH_UP, 0, 0);
         }
-        return HIT_NONE;
+        return TRUE;
     }
     /* The game's bag: its picture in its window, the touch in pixels of it,
      * as it goes. With the whole screen, anywhere. */
@@ -644,7 +651,7 @@ static u8 ProcessTouch(u8 mode)
             sTouch.active = sTouch.bag = FALSE;
             CtrBag_Touch(BAG_TOUCH_UP, 0, 0);
         }
-        return HIT_NONE;
+        return TRUE;
     }
     /* The Pokédex drawn here: a touch on its list or over an entry goes to
      * its own touch, at the same place of its picture, as it goes. */
@@ -661,7 +668,7 @@ static u8 ProcessTouch(u8 mode)
             sTouch.active = sTouch.bag = FALSE;
             DexTouch(&sShown, BAG_TOUCH_UP, 0, 0, FALSE);
         }
-        return HIT_NONE;
+        return TRUE;
     }
     /* The game's Pokédex, the same way. */
     if ((in->touchDown && DexShown(mode) && !sShown.native && InGameWindow(in->touchX, in->touchY))
@@ -681,8 +688,159 @@ static u8 ProcessTouch(u8 mode)
             sTouch.active = sTouch.bag = FALSE;
             CtrPokedex_Touch(BAG_TOUCH_UP, 0, 0);
         }
+        return TRUE;
+    }
+    return FALSE;
+}
+
+/* A touch let go: who takes the tap, in this order. */
+static void TouchReleased(u8 mode)
+{
+    /* Swiping a passive bag's list scrolls its own snapshot, never
+     * CtrBag_Touch (which requires a running original bag task). */
+    if (mode == MODE_FIELD && sShown.liveBag && sTouch.dragged
+     && sTouch.startX >= BAG_LIST_X && sTouch.startX < BAG_LIST_X + BAG_LIST_W
+     && sTouch.startY >= BAG_LIST_TOP && sTouch.startY < BAG_LIST_TOP + BAG_LIST_H)
+    {
+        int shift = LiveBagSwipeRows(sTouch.startY, sTouch.lastY);
+        int maxScroll, scroll;
+
+        if (shift == 0)
+            return;
+        maxScroll = sShown.bv.total > CTR_BAG_ROWS ? sShown.bv.total - CTR_BAG_ROWS : 0;
+        scroll = sLiveBagScroll[sLiveBagPocket] + shift;
+
+        if (scroll < 0) scroll = 0;
+        if (scroll > maxScroll) scroll = maxScroll;
+        if (scroll != sLiveBagScroll[sLiveBagPocket])
+        {
+            sLiveBagScroll[sLiveBagPocket] = scroll;
+            if (sLiveBagCursor[sLiveBagPocket] < scroll)
+                sLiveBagCursor[sLiveBagPocket] = scroll;
+            if (sLiveBagCursor[sLiveBagPocket] >= scroll + CTR_BAG_ROWS)
+                sLiveBagCursor[sLiveBagPocket] = scroll + CTR_BAG_ROWS - 1;
+        }
+        return;
+    }
+    /* The game's party menu, its picture in its window: the tap goes to
+     * whatever waits for input in it (a mon, the buttons, its menu, a
+     * question, a message), in pixels of that picture. The header's and
+     * the dock's buttons are ours. */
+    if (mode == MODE_PARTY_MENU && !sShown.native
+     && (sShown.bagView == BAG_VIEW_WHOLE || InGameWindow(sTouch.startX, sTouch.startY)))
+    {
+        int ox = CTR_BOTTOM_WIN_X, oy = CTR_BOTTOM_WIN_Y;
+
+        if (!sTouch.dragged)
+            CtrMenu_PostTap(sTouch.lastX - ox, sTouch.lastY - oy);
+        return;
+    }
+    /* The boxes have the whole screen, their picture in the middle of it,
+     * and take the tap themselves, in pixels of that picture. */
+    if (mode == MODE_STORAGE)
+    {
+        int x = sTouch.lastX - CTR_BOTTOM_WIN_X, y = sTouch.lastY - CTR_BOTTOM_WIN_Y;
+
+        /* Or a summary opened from them, the same way. So does the
+         * trade menu. */
+        if (!sTouch.dragged && CtrStorage_IsOpen())
+            CtrStorage_Tap(x, y);
+        else if (!sTouch.dragged && CtrTrade_IsOpen())
+            CtrMenu_PostTap(x, y);
+        else if (!sTouch.dragged)
+            CtrSummary_Tap(x, y);
+        return;
+    }
+    if (mode == MODE_CARD && InGameWindow(sTouch.startX, sTouch.startY))
+    {
+        u8 side = CtrTrainerCard_Side();
+
+        if (CtrTrainerCard_FieldOpen())
+        {
+            if (!sTouch.dragged && side != 2)
+                PressOnce(side == 0 ? A_BUTTON : B_BUTTON);
+        }
+        /* The pass and its map take the tap where it is. */
+        else if (!sTouch.dragged)
+            CtrFrontierPass_Tap(sTouch.lastX - CTR_BOTTOM_WIN_X, sTouch.lastY - CTR_BOTTOM_WIN_Y);
+        return;
+    }
+    if (mode == MODE_POKENAV && InGameWindow(sTouch.startX, sTouch.startY))
+    {
+        if (!sTouch.dragged)
+            NavTap(sTouch.lastX - CTR_BOTTOM_WIN_X, CtrVideo_BottomPictureY(sTouch.lastY));
+        else if (sTouch.lastY - sTouch.startY > 24 || sTouch.lastY - sTouch.startY < -24)
+            NavSwipe(sTouch.lastY - sTouch.startY);
+        return;
+    }
+    /* While the turn plays out the screen is the backdrop: a tap on it is
+     * A, on with the text. */
+    if (mode == MODE_BATTLE_INFO)
+    {
+        if (!sTouch.dragged)
+            PressOnce(A_BUTTON);
+        return;
+    }
+    /* A message in the field (a sign, a person, the text after a
+     * battle): a tap off the buttons goes on with it, as in a battle.
+     * Only what waits on a message takes it (CtrMenu_PostAck), never a
+     * menu or a yes/no box, and the map picks no place meanwhile. On the
+     * map a tap may slide a little and still be one, as the map takes it
+     * below: it goes on with the message too, rather than pick a place,
+     * as long as it is let go over the map. A touch let go anywhere but
+     * where it began (the dock or another button, even a few pixels off
+     * the map's edge) is no tap, as anywhere else on the screen. */
+    if (mode == MODE_FIELD && FieldMessageUp()
+     && (!sTouch.dragged || sTouch.pressed == HIT_MAP)
+     && HitTest(sTouch.lastX, sTouch.lastY) == sTouch.pressed
+     && (sTouch.pressed == HIT_NONE || sTouch.pressed == HIT_MAP || sTouch.pressed == HIT_MAP_PANEL))
+    {
+        CtrMenu_PostAck();
+        return;
+    }
+    /* Off every button of a screen drawn over the backdrop, or on the idle backdrop itself: a tap
+     * goes on with whatever message the game's screen waits on (the professor's speech, the
+     * contest's, the Berry Blender's results), as on the field. Never with a menu or a list up:
+     * what is not one of its buttons is nothing. */
+    if (!sTouch.dragged && sTouch.pressed == HIT_NONE && !sShown.fm.count && !sShown.fl.count
+     && (mode == MODE_PAD || (mode == MODE_OFF && sShown.dim)))
+    {
+        CtrMenu_PostAck();
+        return;
+    }
+    if ((!sTouch.dragged || sTouch.pressed == HIT_MAP) && HitTest(sTouch.lastX, sTouch.lastY) == sTouch.pressed)
+    {
+        u8 id = sTouch.pressed;
+
+        Activate(id, mode);
+        /* A game's screen opened by a tap while the dock had the focus
+         * (X): the buttons go to it, as when A chose it. */
+        if (id >= HIT_COLUMN && id < HIT_COLUMN + SCR_COUNT && IsGameScreenItem(id - HIT_COLUMN)
+         && (sFocus != FOCUS_NONE || sInside != INSIDE_NONE))
+            LeaveFocus();
+    }
+}
+
+/* Returns the id to show as pressed. */
+static u8 ProcessTouch(u8 mode)
+{
+    const CtrInput *in = CtrInput_Get();
+
+    if (mode != sShown.mode)
+    {
+        /* A touch that began on another screen does not act on this one. */
+        if (sTouch.bag)
+        {
+            CtrBag_Touch(BAG_TOUCH_CANCEL, 0, 0);
+            CtrPokedex_Touch(BAG_TOUCH_CANCEL, 0, 0);
+            CtrShop_Touch(BAG_TOUCH_CANCEL, 0, 0);
+        }
+        sTouch.active = FALSE;
+        sTouch.bag = FALSE;
         return HIT_NONE;
     }
+    if (TouchToGamePicture(in, mode))
+        return HIT_NONE;
     if (in->touchDown)
     {
         sTouch.active = TRUE;
@@ -703,129 +861,7 @@ static u8 ProcessTouch(u8 mode)
     else if (in->touchUp && sTouch.active)
     {
         sTouch.active = FALSE;
-        /* Swiping a passive bag's list scrolls its own snapshot, never
-         * CtrBag_Touch (which requires a running original bag task). */
-        if (mode == MODE_FIELD && sShown.liveBag && sTouch.dragged
-         && sTouch.startX >= BAG_LIST_X && sTouch.startX < BAG_LIST_X + BAG_LIST_W
-         && sTouch.startY >= BAG_LIST_TOP && sTouch.startY < BAG_LIST_TOP + BAG_LIST_H)
-        {
-            int shift = LiveBagSwipeRows(sTouch.startY, sTouch.lastY);
-            int maxScroll, scroll;
-
-            if (shift == 0)
-                return HIT_NONE;
-            maxScroll = sShown.bv.total > CTR_BAG_ROWS ? sShown.bv.total - CTR_BAG_ROWS : 0;
-            scroll = sLiveBagScroll[sLiveBagPocket] + shift;
-
-            if (scroll < 0) scroll = 0;
-            if (scroll > maxScroll) scroll = maxScroll;
-            if (scroll != sLiveBagScroll[sLiveBagPocket])
-            {
-                sLiveBagScroll[sLiveBagPocket] = scroll;
-                if (sLiveBagCursor[sLiveBagPocket] < scroll)
-                    sLiveBagCursor[sLiveBagPocket] = scroll;
-                if (sLiveBagCursor[sLiveBagPocket] >= scroll + CTR_BAG_ROWS)
-                    sLiveBagCursor[sLiveBagPocket] = scroll + CTR_BAG_ROWS - 1;
-            }
-            return HIT_NONE;
-        }
-        /* The game's party menu, its picture in its window: the tap goes to
-         * whatever waits for input in it (a mon, the buttons, its menu, a
-         * question, a message), in pixels of that picture. The header's and
-         * the dock's buttons are ours. */
-        if (mode == MODE_PARTY_MENU && !sShown.native
-         && (sShown.bagView == BAG_VIEW_WHOLE || InGameWindow(sTouch.startX, sTouch.startY)))
-        {
-            int ox = CTR_BOTTOM_WIN_X, oy = CTR_BOTTOM_WIN_Y;
-
-            if (!sTouch.dragged)
-                CtrMenu_PostTap(sTouch.lastX - ox, sTouch.lastY - oy);
-            return HIT_NONE;
-        }
-        /* The boxes have the whole screen, their picture in the middle of it,
-         * and take the tap themselves, in pixels of that picture. */
-        if (mode == MODE_STORAGE)
-        {
-            int x = sTouch.lastX - CTR_BOTTOM_WIN_X, y = sTouch.lastY - CTR_BOTTOM_WIN_Y;
-
-            /* Or a summary opened from them, the same way. So does the
-             * trade menu. */
-            if (!sTouch.dragged && CtrStorage_IsOpen())
-                CtrStorage_Tap(x, y);
-            else if (!sTouch.dragged && CtrTrade_IsOpen())
-                CtrMenu_PostTap(x, y);
-            else if (!sTouch.dragged)
-                CtrSummary_Tap(x, y);
-            return HIT_NONE;
-        }
-        if (mode == MODE_CARD && InGameWindow(sTouch.startX, sTouch.startY))
-        {
-            u8 side = CtrTrainerCard_Side();
-
-            if (CtrTrainerCard_FieldOpen())
-            {
-                if (!sTouch.dragged && side != 2)
-                    PressOnce(side == 0 ? A_BUTTON : B_BUTTON);
-            }
-            /* The pass and its map take the tap where it is. */
-            else if (!sTouch.dragged)
-                CtrFrontierPass_Tap(sTouch.lastX - CTR_BOTTOM_WIN_X, sTouch.lastY - CTR_BOTTOM_WIN_Y);
-            return HIT_NONE;
-        }
-        if (mode == MODE_POKENAV && InGameWindow(sTouch.startX, sTouch.startY))
-        {
-            if (!sTouch.dragged)
-                NavTap(sTouch.lastX - CTR_BOTTOM_WIN_X, CtrVideo_BottomPictureY(sTouch.lastY));
-            else if (sTouch.lastY - sTouch.startY > 24 || sTouch.lastY - sTouch.startY < -24)
-                NavSwipe(sTouch.lastY - sTouch.startY);
-            return HIT_NONE;
-        }
-        /* While the turn plays out the screen is the backdrop: a tap on it is
-         * A, on with the text. */
-        if (mode == MODE_BATTLE_INFO)
-        {
-            if (!sTouch.dragged)
-                PressOnce(A_BUTTON);
-            return HIT_NONE;
-        }
-        /* A message in the field (a sign, a person, the text after a
-         * battle): a tap off the buttons goes on with it, as in a battle.
-         * Only what waits on a message takes it (CtrMenu_PostAck), never a
-         * menu or a yes/no box, and the map picks no place meanwhile. On the
-         * map a tap may slide a little and still be one, as the map takes it
-         * below: it goes on with the message too, rather than pick a place,
-         * as long as it is let go over the map. A touch let go anywhere but
-         * where it began (the dock or another button, even a few pixels off
-         * the map's edge) is no tap, as anywhere else on the screen. */
-        if (mode == MODE_FIELD && FieldMessageUp()
-         && (!sTouch.dragged || sTouch.pressed == HIT_MAP)
-         && HitTest(sTouch.lastX, sTouch.lastY) == sTouch.pressed
-         && (sTouch.pressed == HIT_NONE || sTouch.pressed == HIT_MAP || sTouch.pressed == HIT_MAP_PANEL))
-        {
-            CtrMenu_PostAck();
-            return HIT_NONE;
-        }
-        /* Off every button of a screen drawn over the backdrop, or on the idle backdrop itself: a tap
-         * goes on with whatever message the game's screen waits on (the professor's speech, the
-         * contest's, the Berry Blender's results), as on the field. Never with a menu or a list up:
-         * what is not one of its buttons is nothing. */
-        if (!sTouch.dragged && sTouch.pressed == HIT_NONE && !sShown.fm.count && !sShown.fl.count
-         && (mode == MODE_PAD || (mode == MODE_OFF && sShown.dim)))
-        {
-            CtrMenu_PostAck();
-            return HIT_NONE;
-        }
-        if ((!sTouch.dragged || sTouch.pressed == HIT_MAP) && HitTest(sTouch.lastX, sTouch.lastY) == sTouch.pressed)
-        {
-            u8 id = sTouch.pressed;
-
-            Activate(id, mode);
-            /* A game's screen opened by a tap while the dock had the focus
-             * (X): the buttons go to it, as when A chose it. */
-            if (id >= HIT_COLUMN && id < HIT_COLUMN + SCR_COUNT && IsGameScreenItem(id - HIT_COLUMN)
-             && (sFocus != FOCUS_NONE || sInside != INSIDE_NONE))
-                LeaveFocus();
-        }
+        TouchReleased(mode);
         return HIT_NONE;
     }
     if (!sTouch.active || sTouch.dragged)

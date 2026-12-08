@@ -1499,6 +1499,7 @@ static struct
     uint16_t *buffer;   /* linear, VOXEL_PAGE_SLICE texels */
     bool glow;          /* the slice is of the page's window mask (bytes) */
     bool copyQueued;    /* the buffer is the source of this frame's copy */
+    bool flushed;       /* the worker put the slice out to memory (its cache) */
     bool systemCore;    /* the worker runs on the system core */
 } sStream;
 
@@ -1910,9 +1911,9 @@ static void StreamWorker(void *arg)
 
             /* Written from this core's cache: out to memory for the GPU's
              * copy before the render thread is told. */
-            if (ok)
-                GSPGPU_FlushDataCache(sStream.buffer,
-                                      sStream.count * (sStream.glow ? 1u : sizeof(uint16_t)));
+            sStream.flushed = ok
+                && R_SUCCEEDED(GSPGPU_FlushDataCache(sStream.buffer,
+                                                     sStream.count * (sStream.glow ? 1u : sizeof(uint16_t))));
             __sync_synchronize();
             sStream.state = ok ? STREAM_DONE : STREAM_FAILED;
         }
@@ -2600,9 +2601,13 @@ static unsigned SliceOf(const BuildingPageSlot *slot)
     return count > most ? most : count;
 }
 
-static void QueuePageCopy(BuildingPageSlot *slot, uint16_t *source, unsigned count)
+/* `flushed`: the thread that wrote the slice has put it out to memory
+ * (StreamWorker); the same 128 KiB is not gone over again from here, where
+ * nothing has written it. */
+static void QueuePageCopy(BuildingPageSlot *slot, uint16_t *source, unsigned count, bool flushed)
 {
-    GSPGPU_FlushDataCache(source, count * sizeof(uint16_t));
+    if (!flushed)
+        GSPGPU_FlushDataCache(source, count * sizeof(uint16_t));
     C3D_SyncTextureCopy((u32 *)source, 0,
                         (u32 *)((uint16_t *)slot->tex.data + slot->loaded), 0,
                         count * sizeof(uint16_t), 8);
@@ -2614,9 +2619,10 @@ static void QueuePageCopy(BuildingPageSlot *slot, uint16_t *source, unsigned cou
 
 /* A slice of the slot's mask, `count` bytes (whole 8x8 tiles: a page is
  * whole tiles), to its piece of VRAM. */
-static void QueueGlowCopy(BuildingPageSlot *slot, void *source, unsigned count)
+static void QueueGlowCopy(BuildingPageSlot *slot, void *source, unsigned count, bool flushed)
 {
-    GSPGPU_FlushDataCache(source, count);
+    if (!flushed)
+        GSPGPU_FlushDataCache(source, count);
     C3D_SyncTextureCopy((u32 *)source, 0, (u32 *)((uint8_t *)slot->glow.data + slot->glowLoaded), 0,
                         count, 8);
     slot->glowLoaded += count;
@@ -2669,12 +2675,12 @@ static bool PieceWipe(BuildingPageSlot *slot, bool glow)
 }
 
 /* A slice read for the slot, texels or mask: its copy queued. */
-static void QueueSlice(BuildingPageSlot *slot, bool glow, void *source, unsigned count)
+static void QueueSlice(BuildingPageSlot *slot, bool glow, void *source, unsigned count, bool flushed)
 {
     if (glow)
-        QueueGlowCopy(slot, source, count);
+        QueueGlowCopy(slot, source, count, flushed);
     else
-        QueuePageCopy(slot, source, count);
+        QueuePageCopy(slot, source, count, flushed);
 }
 
 /* One step of the page stream per frame: hand a finished slice to the GPU,
@@ -2716,7 +2722,7 @@ static void StreamPages(void)
             }
             return;
         }
-        QueueSlice(next, glow, sAtlasStaging, count);
+        QueueSlice(next, glow, sAtlasStaging, count, false);
         sAtlasUploadPending = true;
         return;
     }
@@ -2749,7 +2755,7 @@ static void StreamPages(void)
                 return;
             if (PieceWipe(slot, sStream.glow))
                 return;
-            QueueSlice(slot, sStream.glow, sStream.buffer, sStream.count);
+            QueueSlice(slot, sStream.glow, sStream.buffer, sStream.count, sStream.flushed);
             sStream.copyQueued = true;
         }
         sStream.state = STREAM_IDLE;
@@ -2770,6 +2776,7 @@ static void StreamPages(void)
     else
     {
         /* Picked up at the top of the next frame, like the worker's result. */
+        sStream.flushed = false;    /* read here: out to memory with its copy */
         sStream.state = ReadPageSlice(sStream.page, sStream.glow, sStream.first, sStream.count,
                                       sStream.buffer)
                       ? STREAM_DONE : STREAM_FAILED;
@@ -10793,9 +10800,21 @@ static void KeysLog(void)
     VoxelAtlasPlanCounts plan;
     unsigned meshes = 0;
 
+    unsigned yields, yieldedMeshes;
+    unsigned long coldKiB;
+
     VoxelAtlas_TakePlanCounts(&plan);
+    /* The cold cache is given up from whichever thread ran out of heap
+     * (ColdYield), under its lock: what it counted is read, and zeroed,
+     * under it too, or a yield during the log was lost from it. */
+    LightLock_Lock(&sColdLock);
     for (unsigned i = 0; i < VOXEL_COLD_MESHES; ++i)
         meshes += sCold[i].used;
+    yields = sKeyCounts.coldYields;
+    yieldedMeshes = sKeyCounts.coldYieldedMeshes;
+    sKeyCounts.coldYields = sKeyCounts.coldYieldedMeshes = 0;
+    coldKiB = (unsigned long)(sColdArena.used >> 10);
+    LightLock_Unlock(&sColdLock);
     CtrLog_Write(CTR_LOG_VIDEO, "VOXEL chunk keys in %u frames: builds %u (%.1f ms), missing frames %u, "
                  "ahead lost %u; uv kept %u changed %u, plan kept %u relayouts %u reseeds %u moved %u; cold hits %u "
                  "(%.1f ms) misses %u stale %u origin %u bad %u, stored %u same %u skipped %u evicted %u, yields %u "
@@ -10805,12 +10824,18 @@ static void KeysLog(void)
                  plan.relayouts, plan.reseeds, plan.moved, sKeyCounts.coldHits, sKeyCounts.coldMs,
                  sKeyCounts.coldMisses, sKeyCounts.coldStale, sKeyCounts.coldOrigin, sKeyCounts.coldBad,
                  sKeyCounts.coldStored, sKeyCounts.coldSame, sKeyCounts.coldSkipped, sKeyCounts.coldEvicted,
-                 sKeyCounts.coldYields, sKeyCounts.coldYieldedMeshes,
+                 yields, yieldedMeshes,
                  sKeyCounts.coldReleases, sKeyCounts.coldNoHeap, sKeyCounts.epochGlobal, meshes,
-                 (unsigned long)(sColdArena.used >> 10), sKeyCounts.audits, sKeyCounts.auditStale,
+                 coldKiB, sKeyCounts.audits, sKeyCounts.auditStale,
                  sKeyCounts.auditVoid);
     sAheadLostBefore = sAheadLost;
+    LightLock_Lock(&sColdLock);
+    yields = sKeyCounts.coldYields;     /* a yield since: kept for the next log */
+    yieldedMeshes = sKeyCounts.coldYieldedMeshes;
     memset(&sKeyCounts, 0, sizeof(sKeyCounts));
+    sKeyCounts.coldYields = yields;
+    sKeyCounts.coldYieldedMeshes = yieldedMeshes;
+    LightLock_Unlock(&sColdLock);
 }
 
 bool CtrVoxel_Update(void)

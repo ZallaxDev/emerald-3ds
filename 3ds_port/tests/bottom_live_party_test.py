@@ -5,6 +5,7 @@ This test verifies that aborted PLAN_START requests never tap another party
 selector, and that removed Pokémon cannot strand an ACTIONS selection.
 """
 from pathlib import Path
+import os
 import subprocess
 import tempfile
 
@@ -171,6 +172,6 @@ with tempfile.TemporaryDirectory() as tmp:
     inp = Path(tmp) / "live_party.c"
     out = Path(tmp) / "live_party"
     inp.write_text(source, encoding="utf-8")
-    subprocess.run(["gcc", "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror",
+    subprocess.run([os.environ.get("HOSTCC", "gcc"), "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror",
                     str(inp), "-o", str(out)], check=True)
     subprocess.run([str(out)], check=True)

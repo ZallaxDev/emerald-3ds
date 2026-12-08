@@ -71,12 +71,18 @@ static void DrainNote(uint32_t tick, unsigned stage)
     else sDrainHead = head + 1;
 }
 
-static void QueueDone(gxCmdQueue_s *queue)
+/* Citro3D's end of the queue runs one at a time: on the GSP thread, and here
+ * again after FrameEnd (QueueDoneLate). */
+static LightLock sQueueDoneLock = 1;
+
+static void QueueEnd(gxCmdQueue_s *queue, bool late)
 {
-    const u8 *before = gfxGetFramebuffer(GFX_TOP, GFX_LEFT, NULL, NULL);
+    const u8 *before;
     bool swapped;
     uint32_t tick;
 
+    LightLock_Lock(&sQueueDoneLock);
+    before = gfxGetFramebuffer(GFX_TOP, GFX_LEFT, NULL, NULL);
     sCitroQueueDone(queue);
     swapped = gfxGetFramebuffer(GFX_TOP, GFX_LEFT, NULL, NULL) != before;
     if (swapped)
@@ -86,8 +92,31 @@ static void QueueDone(gxCmdQueue_s *queue)
         __sync_synchronize();
         sSwaps++;
     }
-    tick = Port_ProfTick();
+    /* (run again with nothing owed, it is no drain of the queue's) */
+    tick = late && !swapped ? 0 : Port_ProfTick();
     if (tick != 0) DrainNote(tick, sGpuStage | (swapped ? CTR_STAGE_SWAP : 0));
+    LightLock_Unlock(&sQueueDoneLock);
+}
+
+static void QueueDone(gxCmdQueue_s *queue)
+{
+    QueueEnd(queue, false);
+}
+
+/*
+ * After a FrameEnd that joined a queue still running (GpuFinishEarly).
+ * Citro3D queues each screen's transfer and only then notes the swap it
+ * owes; a queue that ran dry between the two has had its end already, with
+ * no swap to make, and none comes after: the frame was shown one late. The
+ * end is run again here if the queue is dry - it swaps what is still owed
+ * and nothing otherwise.
+ */
+static void QueueDoneLate(void)
+{
+    if (sFrameQueue == NULL || sCitroQueueDone == NULL || sFrameQueue->callback != QueueDone)
+        return;
+    if (sFrameQueue->lastEntry == sFrameQueue->numEntries)
+        QueueEnd(sFrameQueue, true);
 }
 
 static void ChainQueueDone(void)

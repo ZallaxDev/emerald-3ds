@@ -5,6 +5,7 @@ No SDK, ROM, or packs. The production functions are extracted intact; only
 GPU, settings, sprite matching and drawing services are stubbed.
 """
 from pathlib import Path
+import os
 import re
 import subprocess
 import tempfile
@@ -61,7 +62,7 @@ typedef uint16_t u16;
 static Slot sSlotStore[SLOTS];
 static Slot *sSlots = sSlotStore;
 static unsigned sLogged, allocCalls, shownCalls, composeCalls, readyCalls;
-static bool sTexAllocated, sTexFailed, failAlloc;
+static bool sTexAllocated, sTexFailed, sTexWritten, failAlloc;
 static int enabled = 1;
 static uint16_t pixels[TEX_W * TEX_H];
 typedef struct { void *data; } C3D_Tex;
@@ -201,7 +202,7 @@ int main(void)
         cfile = Path(folder) / "runtime.c"
         binary = Path(folder) / "runtime"
         cfile.write_text(source)
-        subprocess.run(["cc", "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror",
+        subprocess.run([os.environ.get("HOSTCC", "cc"), "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror",
                         "-I" + str(PORT / "include"), str(cfile), "-lm", "-o", str(binary)], check=True)
         subprocess.run([str(binary)], check=True)
 

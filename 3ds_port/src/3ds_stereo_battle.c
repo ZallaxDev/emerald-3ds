@@ -99,6 +99,7 @@ typedef struct
     uint8_t *back;          /* BACK_FRAMES * FRAME_BYTES, player slots only */
     /* The planes the buffer could be showing, and the back's. */
     Planes mon, trainer, playerBack;
+    uint16_t backId;    /* the id playerBack was last asked for (SetSlot) */
     /* The first frame of the Pokémon's and the trainer's own pictures
      * (SetSlot), whether each was given; which of mon and trainer the
      * buffer holds (by silhouette), or NULL, and the candidates' state it
@@ -434,9 +435,13 @@ static unsigned CutOf(const uint8_t *vram, const uint8_t *tiles)
  * own picture, not the planes: they carry no outline. Pixel values may
  * differ (Spinda's spots), the silhouette may not; a Substitute's doll, a
  * Transform's other species or a trainer's picture do not match. */
-static bool SilhouetteMatches(const uint8_t *tiles, const uint8_t *picture, bool given, const Planes *p)
+static bool SilhouetteMatches(const uint8_t *tiles, const uint8_t *picture, bool given, const Planes *p,
+                              uint16_t id)
 {
-    if (!CtrStereoBattle_FlagAcquire(&p->ok) || !given) return false;
+    /* The planes of the id asked for: a read of the one before, still on its
+     * way when the id changed, comes in under the old id (PlanesFor leaves it
+     * to finish), and its planes went with the new picture for a frame. */
+    if (!CtrStereoBattle_FlagAcquire(&p->ok) || p->id != id || !given) return false;
     for (unsigned i = 0; i < FRAME_BYTES; ++i)
     {
         uint8_t a = tiles[i], b = picture[i];
@@ -519,6 +524,7 @@ void CtrStereoBattle_SetSlot(unsigned position, unsigned tileNum, const uint8_t 
             s->composed = false;
         }
         PlanesFor(&s->playerBack, playerId, BACK_FRAMES);
+        s->backId = playerId;
     }
     else
         s->backFrames = 0;
@@ -534,8 +540,9 @@ void CtrStereoBattle_SetSlot(unsigned position, unsigned tileNum, const uint8_t 
         {
             s->silhouetteKey = key;
             s->bufferPlanes = NULL;
-            if (SilhouetteMatches(s->buffer[0], s->monPicture, s->hasMonPicture, &s->mon)) s->bufferPlanes = &s->mon;
-            else if (SilhouetteMatches(s->buffer[0], s->trainerPicture, s->hasTrainerPicture, &s->trainer))
+            if (SilhouetteMatches(s->buffer[0], s->monPicture, s->hasMonPicture, &s->mon, monId))
+                s->bufferPlanes = &s->mon;
+            else if (SilhouetteMatches(s->buffer[0], s->trainerPicture, s->hasTrainerPicture, &s->trainer, trainerId))
                 s->bufferPlanes = &s->trainer;
         }
     }
@@ -549,6 +556,9 @@ void CtrStereoBattle_ClearBattlers(void)
     StereoProfileReport(); /* Include short battles, not only 600-frame runs. */
 #endif
     sLogged = 0;    /* a few lines per battle, not per session */
+    /* Memory that was not to be had may be there by another battle: tried
+     * again then, once (the arena, the texture), not for the session. */
+    sTexFailed = false;
     if (sSlots == NULL) return;
     for (unsigned i = 0; i < SLOTS; ++i)
     {
@@ -605,6 +615,9 @@ static void Picture(const uint8_t *tiles, const uint16_t *pal, uint16_t *out)
         }
 }
 
+/* Tiles composed into the texture since it was last flushed. */
+static bool sTexWritten;
+
 /* The slot's planes into its tiles of the texture, with this palette. */
 static void Compose(Slot *s, const Planes *p, const uint16_t *pal, unsigned groups, unsigned base)
 {
@@ -633,7 +646,8 @@ static void Compose(Slot *s, const Planes *p, const uint16_t *pal, unsigned grou
         CtrStereoMon_ComposeGroupedTile(picture, groupMap, g, sTex.data, TEX_W,
                                         (tile % 2) * DIM, (tile / 2) * DIM, SKIRT);
     }
-    C3D_TexFlush(&sTex);
+    /* (out to memory once the frame's slots are all composed, Frame) */
+    sTexWritten = true;
     s->composed = true;
     s->composedPlanes = p;
     s->composedId = p->id;
@@ -662,7 +676,7 @@ static unsigned Shown(Slot *s, const uint8_t *vram, int *frame, const Planes **p
             return SHOWS_BUFFER;
         }
     for (unsigned f = 0; f < s->backFrames && CtrStereoBattle_FlagAcquire(&s->playerBack.ok)
-                         && f < s->playerBack.frames; ++f)
+                         && s->playerBack.id == s->backId && f < s->playerBack.frames; ++f)
         if (memcmp(vram, s->back + f * FRAME_BYTES, FRAME_BYTES) == 0)
         {
             *frame = (int)f;
@@ -816,6 +830,14 @@ unsigned CtrStereoBattle_Frame(const void *memory, bool battle, float slider, ui
             CtrLog_Write(CTR_LOG_VIDEO, "stereo battle: slot %u id %04x frame %d as %u planes at OAM %d (%d,%d)", i,
                          shownPlanes[i]->id, s->frame, spriteGroups, s->oam, s->x, s->y);
         }
+    }
+    /* The texture's 128 KiB out to memory once, whatever number of slots
+     * were composed (four in a double battle: four times over, each),
+     * before anything is drawn from it. */
+    if (sTexWritten)
+    {
+        C3D_TexFlush(&sTex);
+        sTexWritten = false;
     }
 #ifdef CTR_STEREO_PROFILE
     StereoProfileEndFrame(profStart, found, false);

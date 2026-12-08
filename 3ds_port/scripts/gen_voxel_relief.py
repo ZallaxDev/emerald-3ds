@@ -728,7 +728,30 @@ def _cave_loose(art, dark, rock, holds):
     return loose
 
 
-def _cave_side(art, dark, x, y, dry):
+CAVE_LUMPS = os.environ.get("VOXEL_CAVE_LUMPS", "1") != "0"
+CAVE_REACH = int(os.environ.get("VOXEL_CAVE_REACH", "8"))
+
+
+def _cave_long(dark, holds, x, y):
+    """Whether stairs are cut in the dark rock a cell is in, within
+    CAVE_REACH cells of it round the rock's corners. A wall climbing a
+    diagonal is drawn as steps a cell or two long, each with the floor
+    walked north of it (Seafloor Cavern Room 1: the wall between its floor
+    and the level its stairs climb to) - no rocks lying on the ground: the
+    stairs say the two floors are two levels."""
+    seen, todo = {(x, y)}, [(x, y)]
+    while todo:
+        i, j = todo.pop()
+        for n in ((i - 1, j), (i + 1, j), (i, j - 1), (i, j + 1)):
+            if holds(*n):
+                return True
+            if n in dark and n not in seen and abs(n[0] - x) < CAVE_REACH and abs(n[1] - y) < CAVE_REACH:
+                seen.add(n)
+                todo.append(n)
+    return False
+
+
+def _cave_side(art, dark, x, y, dry, holds=lambda x, y: False):
     """The piece a dark blocked cell plays, read off the dark run it is in:
     a run down a column is a band (falling towards the side walked on), a run
     across a row a face; a lump (no more than two cells either way) with the
@@ -752,7 +775,8 @@ def _cave_side(art, dark, x, y, dry):
         return 0 <= c[0] < art.w and 0 <= c[1] < art.h and c not in dark and _cave_blocked(art, *c)
     # (the floor dry: a pool's rounded corner, rock with the water north of
     # it, is the shore's cliff, not a rock lying in the pool)
-    if h <= 2 and v <= 2 and ((walked(nend) and dry(*nend)) or (light(nend) and light(send))):
+    if (h <= 2 and v <= 2 and ((walked(nend) and dry(*nend)) or (light(nend) and light(send)))
+            and not (CAVE_LUMPS and _cave_long(dark, holds, x, y))):
         return CAVE_LOOSE
     if v > h:
         if walked(wend) and not walked(eend):
@@ -886,7 +910,8 @@ class CaveArt(vb.LayoutArt):
                 elif (x, y) in loose:
                     g = CAVE_LOOSE
                 elif (x, y) in dark:
-                    g = _cave_side(self, dark, x, y, dry)
+                    g = _cave_side(self, dark, x, y, dry, lambda i, j: (0 <= i < self.w and 0 <= j < self.h
+                                                                    and self.own_metatile(i, j) in stairs))
                 elif all(0 <= i < self.w and 0 <= j < self.h and not _cave_blocked(self, i, j) and dry(i, j)
                          for i, j in ((x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1))):
                     # a light cell walked round on every side: a boulder, a

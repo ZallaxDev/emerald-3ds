@@ -545,6 +545,32 @@ build/pak_test.exe: tests/pak_test.c src/3ds_pak.c include/3ds_pak.h
 	@mkdir -p build
 	$(HOSTCC) -std=c99 -O2 -Wall -Wextra -Werror -Iinclude tests/pak_test.c src/3ds_pak.c -o $@
 
+# Checks that ran only in CI or by hand, so a change could break one unseen
+# (the stereo runtime fixture did): synthetic data and extracted functions,
+# none needs the ROM or the build's assets.
+VERIFY_HOST_CHECKS += verify-pak-bounds verify-bottom-live verify-stereo-tools verify-voxel-tools
+.PHONY: verify-pak-bounds verify-bottom-live verify-stereo-tools verify-voxel-tools
+verify-pak-bounds: build/pak_test.exe
+	"$(PYTHON)" -B tests/pak_bounds_test.py ./build/pak_test.exe
+
+verify-bottom-live:
+	HOSTCC="$(HOSTCC)" "$(PYTHON)" -B tests/bottom_live_bag_test.py
+	HOSTCC="$(HOSTCC)" "$(PYTHON)" -B tests/bottom_live_party_test.py
+
+verify-stereo-tools:
+	"$(PYTHON)" -B tests/stereo_anatomy_test.py
+	"$(PYTHON)" -B tests/stereo_asset_staging_test.py
+	"$(PYTHON)" -B tests/stereo_capture_compare_test.py
+	"$(PYTHON)" -B tests/stereo_collapse_test.py
+	"$(PYTHON)" -B tests/stereo_depth_groups_test.py
+	"$(PYTHON)" -B tests/stereo_pillow_test.py
+	"$(PYTHON)" -B tests/stereo_rom_extract_test.py
+	HOSTCC="$(HOSTCC)" "$(PYTHON)" -B tests/stereo_runtime_test.py
+
+verify-voxel-tools:
+	"$(PYTHON)" -B tests/voxel_make_deps_test.py
+	"$(PYTHON)" -B tests/voxel_tile_assets_test.py
+
 .PHONY: verify-host
 verify-host: $(VERIFY_HOST_CHECKS)
 

@@ -103,6 +103,8 @@ LOOSE = {0x0df, 0x0e0, 0x0e1, 0x0e2}
 # soft for treads, and as ground they sank to the foot of the face, a notch
 # with walls either side.
 CARVED_STEPS = {0x0e8, 0x0e9, 0x0ea, 0x0eb}
+# the cave tilesets whose ledges between two levels are curtains of rock, a face
+CURTAINS = {"gTileset_MeteorFalls"}
 # A diagonal edge is drawn as a staircase of face ends: the end of one
 # row's face over the other end of the next row's. Down a column the two are
 # one wall, one level - not two faces.
@@ -336,12 +338,15 @@ class Cells:
             roles = self.roles_of[lid] = gr.open_roles(lid)
             self.wet[lid] = water_twins(art, roles)
             ledges = gr.ledge_cells(roles)
-            if gr.is_cave(lid):
-                # a cave's own ledge between two levels is a whole row of rock
-                # drawn as a face (Meteor Falls' curtains of stalactites,
-                # jumped down): one level of face, as the cave reads it
-                # (gr.CaveArt) - with a ledge's lip it lay on its tread,
-                # spikes at its ends. On level ground it is a ledge
+            if gr.is_cave(lid) and art.secondary in CURTAINS:
+                # Meteor Falls' own ledge between two levels is a whole row of
+                # rock drawn as a face (its curtains of stalactites, jumped
+                # down): one level of face, as the cave reads it (gr.CaveArt) -
+                # with a ledge's lip it lay on its tread, spikes at its ends.
+                # On level ground it is a ledge. The Cave tileset's ledges are
+                # ledges as any outdoors (Granite Cave 1F's two in a row down
+                # one level, the floor between them half way: read as faces
+                # they were two levels of wall and no jump)
                 ledges = {k: v for k, v in ledges.items()
                           if art.own_metatile(*k) < vb.NUM_PRIMARY or art.cells.get(k) != gr.CAVE_FACE}
             entry = next(e for e in vb._layouts_json() if e["id"] == lid)
@@ -855,7 +860,7 @@ def runs_of(c):
     return runs
 
 
-def terraces(c, runs):
+def terraces(c, runs, loose=()):
     """{cell: terrace id} of the tops and grounds, joined like to like: tops
     top to top (not across a rim's back), grounds ground to ground and
     through what stands on them (trees, boulders, props). Never two cells a
@@ -999,6 +1004,10 @@ def terraces(c, runs):
             wa, wb = c.water((x, y)), c.water(n)
             if (x, y) in c.falls and n not in c.falls and n[1] == y + 1:
                 # the pool at a waterfall's foot: not the river above it
+                continue
+            if (x, y) in loose and n not in c.cave_decks:
+                # (`loose`: the decks of a cave's bridge tied to the bank at
+                # their west or north end alone - loose_decks)
                 continue
             if (k == GROUND and nk == GROUND and c.walked((x, y)) and c.walked(n)
                     and gr.is_cave(c.src[(x, y)][0]) and c.src[n][0] == c.src[(x, y)][0]
@@ -3376,6 +3385,12 @@ def _lay_rough(c, field, pieces, kept):
 # "level" and "foot") and a landing's level, in half levels.
 
 _LIPS = {}
+# the ledges' later rules (the lip a tile's own, a step's edge kept off rock
+# standing over it, a corner's top its arms'): VOXEL_LEDGE_FIXES=0 for the
+# ledges as they were before 2026-12-07
+LEDGE_FIXES = os.environ.get("VOXEL_LEDGE_FIXES", "1") != "0"
+LIP_SCRAP = 0.5         # of its tile's whole lip: read less than this, a lip is scraps
+LIP_LINE = 0.25         # of a line across a run's lip read as lip: the line is lip
 
 
 def ledge_lip(lid):
@@ -3397,6 +3412,45 @@ def ledge_lip(lid):
         for (x, y) in bare:
             for (i, j) in shape.get(art.metatile(x, y), ()):
                 lip[(x * 16 + i, y * 16 + j)] = True
+        if LEDGE_FIXES and gr.is_cave(lid):
+            # a cave draws its lips in its floor's own colours: where the
+            # ground a ledge is jumped down to has them (Granite Cave 1F's
+            # second ledge, onto the cave's darker floor) only scraps of
+            # the lip were read, a step toothed across its fall - it is the
+            # same tile's lip, read whole elsewhere on the map. (Outdoors a
+            # lip is read cell by cell as it was: the rings' corners of
+            # Lilycove and the Safari Zone, Route 118's berms)
+            full = {}
+            for (x, y) in cells:
+                m = art.metatile(x, y)
+                px = frozenset((i, j) for j in range(16) for i in range(16) if lip.get((x * 16 + i, y * 16 + j)))
+                if len(px) > len(full.get(m, ())):
+                    full[m] = px
+            for (x, y) in cells:
+                whole = full.get(art.metatile(x, y), frozenset())
+                px = {(i, j) for j in range(16) for i in range(16) if lip.get((x * 16 + i, y * 16 + j))}
+                if px < whole and len(px) < LIP_SCRAP * len(whole):
+                    for (i, j) in whole:
+                        lip[(x * 16 + i, y * 16 + j)] = True
+        if LEDGE_FIXES and gr.is_cave(lid):
+            # (caves alone, as above) a run's lip is straight: inside one (a ledge either side of it
+            # along the run) a line of the lip the drawing breaks with the
+            # ground's colours (Granite Cave 1F's ledge at the landing's
+            # back, its face shaded in the floor's browns) is read whole,
+            # else the step fell at one depth here and another there, its
+            # edge a row of teeth
+            for (x, y), dirs in cells.items():
+                if len(dirs) != 1:
+                    continue
+                dx, dy = dirs[0]
+                if (x - dy, y - dx) not in cells or (x + dy, y + dx) not in cells:
+                    continue
+                for a in range(16):
+                    line = [(x * 16 + (a if dx else b), y * 16 + (b if dx else a)) for b in range(16)]
+                    n = sum(1 for q in line if lip.get(q))
+                    if LIP_LINE * 16 <= n < 16:
+                        for q in line:
+                            lip[q] = True
         _LIPS[lid] = lip
     return _LIPS[lid]
 
@@ -3516,24 +3570,42 @@ def ledge_sides(c, pieces, flat, marks=None):
         x, y = cell
         out[cell] = {d: [ledge_level(c, pieces, flat, (x - d[0], y - d[1])),
                          ledge_level(c, pieces, flat, (x + d[0], y + d[1]))] for d in dirs}
-    for _ in range(64):
-        changed = False
-        for cell in sorted(out):
-            x, y = cell
-            for d, hl in out[cell].items():
-                for k in (0, 1):
-                    if hl[k] is not None:
-                        continue
-                    for n in ((x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)):
-                        if (abs(n[0] - x), abs(n[1] - y)) == (abs(d[0]), abs(d[1])) and chained(cell, n, d):
-                            continue    # behind or in front: the chain's, below
-                        v = out.get(n, {}).get(d)
-                        if v is not None and v[k] is not None:
-                            hl[k] = v[k]
-                            changed = True
-                            break
-        if not changed:
-            break
+    def spread(last=False):
+        for _ in range(64):
+            changed = False
+            for cell in sorted(out):
+                x, y = cell
+                for d, hl in out[cell].items():
+                    for k in (0, 1):
+                        if hl[k] is not None:
+                            continue
+                        for n in ((x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)):
+                            if (abs(n[0] - x), abs(n[1] - y)) == (abs(d[0]), abs(d[1])) and chained(cell, n, d):
+                                continue    # behind or in front: the chain's, below
+                            v = out.get(n, {}).get(d)
+                            if v is not None and v[k] is not None:
+                                hl[k] = v[k]
+                                changed = True
+                                break
+                            # a corner beside it is one piece of ground jumped
+                            # two ways: its top, known the other way, is the
+                            # top this ledge runs on from (Granite Cave 1F:
+                            # the ledge along the landing's back, rock behind
+                            # it, read no top off the corner beside it and
+                            # lay a slab over the landing). The corner keeps
+                            # its own reading; never a foot - a ring's corner
+                            # is jumped down to two grounds (Lilycove)
+                            if LEDGE_FIXES and k == 0 and last and len(out.get(n, ())) > 1:
+                                tops = [o[0] for o in out[n].values() if o[0] is not None]
+                                if tops:
+                                    hl[k] = tops[0]
+                                    changed = True
+                                    break
+            if not changed:
+                break
+
+    spread()
+    spread(last=True)       # (what the ledges beside gave first, as before)
     chains = []
     for cell in sorted(out):
         for d in out[cell]:
@@ -3647,11 +3719,19 @@ def meet_edges(c, pieces, cell, grid):
     sides = {(-1, 0): [(0, j) for j in range(N + 1)], (1, 0): [(N, j) for j in range(N + 1)],
              (0, -1): [(i, 0) for i in range(N + 1)], (0, 1): [(i, N) for i in range(N + 1)]}
     want = collections.defaultdict(list)
+    high = max(max(r) for r in grid)
     for (dx, dy), points in sides.items():
         n = (x + dx, y + dy)
         if n in c.keep or n not in pieces:
             continue
         g = piece_grid(*pieces[n])
+        if LEDGE_FIXES and pieces[n][0] == "F" and pieces[n][1] > high + 0.5:
+            # a level top standing over the whole step (the cave's wall at
+            # the end of a run - Granite Cave 1F) is no end the step comes
+            # up to: its edge taken up there stood a fin at the run's end.
+            # The wall between them is that block's. (A face it runs into
+            # is met as before: the cliff a ring of ledges ends at)
+            continue
         for (i, j) in points:
             v = g[j - dy * N][i - dx * N]
             if dy < 0 and v < grid[j][i]:
@@ -3756,6 +3836,7 @@ def lay_ledges(c, pieces, flat, kept, cuts, marks=None):
             if pieces is not None:
                 meet_edges(c, pieces, cell, kept[cell])
         x, y = cell
+        arms = {}
         for (dx, dy) in ((1, 0), (-1, 0), (0, 1), (0, -1)):
             n = (x + dx, y + dy)
             if n not in kept or len(c.jumps.get(n, ())) != 1:
@@ -3763,6 +3844,100 @@ def lay_ledges(c, pieces, flat, kept, cuts, marks=None):
             for k in range(N + 1):
                 i, j = (N if dx > 0 else 0, k) if dx else (k, N if dy > 0 else 0)
                 kept[cell][j][i] = kept[n][j - dy * N][i - dx * N]
+            arms[(dx, dy)] = n
+        # a corner against a mountain's face (Lilycove's rings where they
+        # start at the cliff): the face goes on through it, cut down to the
+        # ledge's top - each point the lower of its column's height at the
+        # row the corner is jumped from and of the face's fall at its row.
+        # Read off the arc's regions it was a level plate at half height
+        # set in the face, on another plane than the face (user,
+        # 2026-12-07)
+        if LEDGE_FIXES and pieces is not None:
+            g = kept[cell]
+            for dx in (-1, 1):
+                n = (x + dx, y)
+                if n in c.keep or n in c.jumps or pieces.get(n, ("",))[0] != "S" or (dx, 0) in arms:
+                    continue
+                face = [row[0 if dx < 0 else N] for row in g]       # (met already: the face's own edge)
+                want = [row[N if dx < 0 else 0] for row in piece_grid(*pieces[n])]
+                if face != want or face[0] != max(g[0]) or face[N] != min(g[N]) or face[0] - face[N] < LEVEL / 2:
+                    continue
+                # (the arms' edges stay as they are: where the corner leaves
+                # a landing at half height - Route 112's, by the sign - the
+                # face stops at it, at the lower of the edge across from the
+                # face and of the corner's foot)
+                far = [row[N if dx < 0 else 0] for row in g]
+                for j in range(1, N):
+                    for i in range(1, N):
+                        g[j][i] = min(g[0][i], max(face[j], min(far[j], g[N][i])))
+                break
+        # between two arms at right angles the corner's ground stands no
+        # higher than both arms' edges across from it: the top read off the
+        # arc's regions ran on past where the arms fall (Granite Cave 1F's
+        # inner corner, its top spilt a quarter cell over the lip)
+        ew = [d for d in arms if d[0]]
+        ns = [d for d in arms if d[1]]
+        if LEDGE_FIXES and gr.is_cave(lid) and len(ew) == 1 and len(ns) == 1:
+            ia, jb = (N if ew[0][0] > 0 else 0), (N if ns[0][1] > 0 else 0)
+            g = kept[cell]
+            edges = [g[j][ia] for j in range(N + 1)] + [g[jb][i] for i in range(N + 1)]
+            # (an inner corner: its arms meet at their feet. A ring's outer
+            # corner, its arms met at their tops, rounds off as drawn; and
+            # caves alone - outdoors the inner corners of Lilycove's and the
+            # Safari Zone's rings and Route 112's stay as they were laid)
+            if g[jb][ia] <= min(edges) and g[jb][ia] < max(edges) - 0.5:
+                for j in range(1, N):
+                    for i in range(1, N):
+                        g[j][i] = min(g[j][i], max(g[j][ia], g[jb][i]))
+    # an elbow: a ledge whose back is another ledge's end (Granite Cave 1F:
+    # the ledge along a landing's back runs into the one the landing is
+    # left by). No level lies behind it: its top is that ledge's edge, falling
+    # as it falls, and it falls from there as its own run does beside it -
+    # read alone, off a level and a corner's lip, it met neither
+    for cell in sorted(steps if LEDGE_FIXES else ()):
+        if len(c.jumps[cell]) != 1 or (marks or {}).get(cell, {}).get("level") is not None:
+            continue
+        d = c.jumps[cell][0]
+        a = (cell[0] - d[0], cell[1] - d[1])
+        if a not in steps or len(c.jumps[a]) != 1:
+            continue
+        e = c.jumps[a][0]
+        b = (cell[0] + e[0], cell[1] + e[1])
+        if e[0] * d[0] + e[1] * d[1] or b not in steps or tuple(c.jumps[b]) != (d,):
+            continue
+        top = [kept[a][k][N if d[0] > 0 else 0] if d[0] else kept[a][N if d[1] > 0 else 0][k]
+               for k in range(N + 1)]
+        run = [kept[b][k][0 if e[0] > 0 else N] if e[0] else kept[b][0 if e[1] > 0 else N][k]
+               for k in range(N + 1)]
+        hi, lo = max(run), min(run)
+        if hi - lo < 0.5:
+            continue
+        fall = [(hi - v) / float(hi - lo) for v in run]
+        # the rock at its other end (the wall the two ledges start from),
+        # falling between the same two heights: the elbow leaves it as that
+        # rock falls, and comes to its run's fall across the cell
+        back, n = fall, (cell[0] - e[0], cell[1] - e[1])
+        if pieces is not None and n in pieces and n not in c.keep:
+            g = piece_grid(*pieces[n])
+            g = [g[k][N if e[0] > 0 else 0] if e[0] else g[N if e[1] > 0 else 0][k] for k in range(N + 1)]
+            if abs(max(g) - top[0 if e[0] + e[1] > 0 else N]) < 0.5 and abs(min(g) - lo) < 0.5:
+                back = [(max(g) - v) / float(max(g) - lo) for v in g]
+        grid = [[0.0] * (N + 1) for _ in range(N + 1)]
+        for j in range(N + 1):
+            for i in range(N + 1):
+                ka, kb = (j, i) if d[0] else (i, j)
+                s = ka / float(N) if e[0] + e[1] > 0 else 1.0 - ka / float(N)
+                v = top[ka] + (lo - top[ka]) * (back[kb] * (1.0 - s) + fall[kb] * s)
+                grid[j][i] = 2 * round(v / 2.0)
+        for k in range(N + 1):      # (its arms' edges, to the pixel)
+            i, j = (0 if d[0] > 0 else N, k) if d[0] else (k, 0 if d[1] > 0 else N)
+            grid[j][i] = top[k]
+        for k in range(N + 1):
+            i, j = (N if e[0] > 0 else 0, k) if e[0] else (k, N if e[1] > 0 else 0)
+            grid[j][i] = run[k]
+        kept[cell] = grid
+        if pieces is not None:
+            meet_edges(c, pieces, cell, kept[cell])
     return {"sides": sides, "steps": steps, "uphill": uphill}
 
 
@@ -3945,9 +4120,12 @@ def solve(layout_id, reference=None, marks=None, *, topology=None):
     return finish(solve_auto(layout_id, reference, topology=topology), marks)
 
 
-def solve_auto(layout_id, reference=None, *, topology=None):
+def solve_auto(layout_id, reference=None, *, topology=None, learn=None):
     """solve before the hand marks: what the drawing alone reads (the
-    editor keeps it, and lays the marks over it as they change)."""
+    editor keeps it, and lays the marks over it as they change). `learn`:
+    the table the hand marks of every map teach (voxel_terrace_learn) to
+    count its levels again with, False for none, None as
+    VOXEL_TERRACE_LEARN says."""
     if topology is None:
         topology = gr.map_topology()
     members = group_of(layout_id)
@@ -3957,6 +4135,33 @@ def solve_auto(layout_id, reference=None, *, topology=None):
     ref = reference_heights(reference, members) if reference is not None else None
     meets = seam_faces(reference, members, topology=topology) if reference is not None else None
     level, dropped = solve_levels(c, comp, runs, ref, meets)
+    # a cave's bridge the cartridge draws level between two banks drawn a
+    # face apart (Victory Road 1F: three faces under one bank, two under the
+    # other): tied to both, the lower bank was lifted a level over its own
+    # drawing, a face two levels tall round it. Each bridge in turn is tied
+    # to the bank at its west or north end alone; where fewer of the
+    # drawing's faces are then contradicted, it stays so - its other bank
+    # stands where its faces say, and the deck falls between the two
+    # (slope_decks). Where as many or more are (Victory Road B2F's east
+    # bridge, a bank known through the bridge alone), it stays tied to both
+    if BRIDGE_SLOPES and c.cave_decks:
+        loose, seen = set(), set()
+        for start in sorted(c.cave_decks):
+            if start in seen:
+                continue
+            deck, todo = {start}, [start]
+            while todo:
+                x, y = todo.pop()
+                for n in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
+                    if n in c.cave_decks and n not in deck:
+                        deck.add(n)
+                        todo.append(n)
+            seen |= deck
+            comp2 = terraces(c, runs, loose | deck)
+            level2, dropped2 = solve_levels(c, comp2, runs, ref, meets)
+            if sum(w for _, w in dropped2) < sum(w for _, w in dropped):
+                loose |= deck
+                comp, level, dropped = comp2, level2, dropped2
     # a scrap of ground no face or band counts, held apart from the ground
     # round it (Route 115's two cells of grass between the dirt patch and the
     # wood: lifted to where the old relief had them, two levels down, a
@@ -4212,10 +4417,70 @@ def solve_auto(layout_id, reference=None, *, topology=None):
     cave_bands(c, pieces, flat)
     if meets is not None:
         seam_edges(c, pieces, ref, meets, kept)
+    # what the hand marks of every map say of the tiles drawn here: the
+    # levels counted again where two tiles side by side were always marked
+    # the same levels apart, laid over the reading as the hand's own marks
+    # are (`drawn`: the reading before them, which the marks' zero is of)
+    drawn, learned = pieces, {}
+    import voxel_terrace_learn as vtl
+    if learn is None:
+        learn = vtl.model() if vtl.enabled(c) else False
+    if learn:
+        learned = vtl.learned_marks(learn, c, pieces, kept, seam_cells(c, links=topology[0]))
+        if learned:
+            drawn = dict(pieces)
+            apply_marks(c, pieces, flat, kept, learned)
     return {"cells": c, "comp": comp, "level": level, "U": U, "flat": flat, "kept": kept,
-            "pieces": pieces, "dropped": dropped, "keep_shift": keep_shift,
+            "pieces": pieces, "drawn": drawn, "learned": learned, "dropped": dropped, "keep_shift": keep_shift,
             "kept_cuts": kept_cuts, "kept_berm": kept_berm, "kept_cuts_berm": kept_cuts_berm,
             "landings": landings, "ledges": ledges}
+
+
+BRIDGE_SLOPES = os.environ.get("VOXEL_BRIDGE_SLOPES", "1") != "0"
+
+
+def slope_decks(c, flat, grids):
+    """A cave's bridge between two banks at different levels falls evenly
+    from one to the other, in place in `grids`: the cartridge draws it level
+    between a bank with three faces under it and one with two (Victory Road
+    1F) - laid level at one bank's height it met the other a level up, a
+    step in the way walked, or that bank was lifted a level over its own
+    drawing, a face two levels tall round it. Each row of planks across
+    the run on its own; a bridge between banks at one level is left as it
+    is. Returns the cells sloped."""
+    out = set()
+    if not BRIDGE_SLOPES:
+        return out
+    done = set()
+    for start in sorted(c.cave_decks):
+        if start in done:
+            continue
+        deck, todo = {start}, [start]
+        while todo:
+            x, y = todo.pop()
+            for n in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
+                if n in c.cave_decks and n not in deck:
+                    deck.add(n)
+                    todo.append(n)
+        done |= deck
+        xs, ys = [p[0] for p in deck], [p[1] for p in deck]
+        wide = max(xs) - min(xs) >= max(ys) - min(ys)
+        d = (1, 0) if wide else (0, 1)
+        for first in sorted(p for p in deck if (p[0] - d[0], p[1] - d[1]) not in deck):
+            run = [first]
+            while (run[-1][0] + d[0], run[-1][1] + d[1]) in deck:
+                run.append((run[-1][0] + d[0], run[-1][1] + d[1]))
+            a, b = (first[0] - d[0], first[1] - d[1]), (run[-1][0] + d[0], run[-1][1] + d[1])
+            if any(n not in flat or n not in grids or not c.walked(n) or n in c.bridges for n in (a, b)):
+                continue
+            if any(cell not in grids for cell in run) or abs(flat[a] - flat[b]) < 0.5:
+                continue
+            for k, cell in enumerate(run):
+                at = [flat[a] + (flat[b] - flat[a]) * (k + i / N) / len(run) for i in range(N + 1)]
+                grids[cell] = ([list(at) for _ in range(N + 1)] if wide
+                               else [[at[j]] * (N + 1) for j in range(N + 1)])
+                out.add(cell)
+    return out
 
 
 def finish(auto, marks=None, behind=None):
@@ -4242,6 +4507,22 @@ def finish(auto, marks=None, behind=None):
         kept.pop(cell, None)
         cuts.pop(cell, None)
     ledge_marks = {cell: m for cell, m in marks.items() if cell in c.jumps}
+    # a cave's ledge on level ground is that ground, no ledge: its lip is
+    # drawn on the floor, no mound stands there (Granite Cave B2F's, marked
+    # level by hand; the user, 2026-12-08: every cave's). Outdoors the berm
+    # stays (Lilycove's rings, Route 118's)
+    if LEDGE_FIXES:
+        level = {cell for cell, ways in ledge_sides(c, pieces, flat, ledge_marks).items()
+                 if cell not in marks and gr.is_cave(c.src[cell][0])
+                 and all(hl[0] is not None and hl[1] is not None and abs(hl[0] - hl[1]) <= 0.5
+                         for hl in ways.values())}
+        if level:
+            c = copy.copy(c)
+            c.jumps = {k: v for k, v in c.jumps.items() if k not in level}
+            c.keep, c.ledges = c.keep - level, c.ledges - level
+            for cell in level:
+                kept.pop(cell, None)
+                cuts.pop(cell, None)
     ledges = lay_ledges(c, pieces, flat, kept, cuts, ledge_marks)
     soil_marks = {cell: m for cell, m in marks.items() if cell in c.keep and cell not in c.jumps}
     lay_soil(c, pieces, kept, cuts, soil_marks, marked)
@@ -4253,6 +4534,7 @@ def finish(auto, marks=None, behind=None):
     grids = {cell: piece_grid(*p) for cell, p in pieces.items()}
     grids.update(kept)
     faces_at_landings(c, pieces, grids, ledges["steps"])
+    slope_decks(c, flat, grids)
     behind_trees(c, flat, grids, pieces, marked)
     # a cave's bridge over the floor walked under it: that floor is the layer
     # under its deck (relief.bin "UNDR"), so the rock either side of the way
@@ -4327,7 +4609,7 @@ def zero_of(auto):
     """The group's main ground, px: the level most of its flat ground lies at
     in a solve_auto (the drawing alone, no marks)."""
     c = auto["cells"]
-    tops = collections.Counter(LEVEL * round(p[1] / LEVEL) for cell, p in auto["pieces"].items()
+    tops = collections.Counter(LEVEL * round(p[1] / LEVEL) for cell, p in auto.get("drawn", auto["pieces"]).items()
                                if p[0] == "F" and c.kind.get(cell) == GROUND)
     return tops.most_common(1)[0][0] if tops else 0
 
@@ -4994,7 +5276,15 @@ def records(sol):
         if c.kind.get(cell) in (ROCK, TOP) or cell in c.keep or cell in c.bridges or not c.water(cell):
             continue
         x, y = cell
-        low = [min(min(r) for r in grids[n]) for n in ((x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1))
+        # (a waterfall beside it, where it meets the cell: a waterfall under
+        # a pool's corner starts at the pool's level - read at its foot, the
+        # corner was a boulder a level over it, its water sunk to the
+        # fall's foot: a hole each side of Victory Road B2F's falls)
+        low = [min(grids[n][j][i] for i, j in edge) if n in c.falls else min(min(r) for r in grids[n])
+               for n, edge in (((x - 1, y), [(N, j) for j in range(N + 1)]),
+                               ((x + 1, y), [(0, j) for j in range(N + 1)]),
+                               ((x, y - 1), [(i, N) for i in range(N + 1)]),
+                               ((x, y + 1), [(i, 0) for i in range(N + 1)]))
                if n in grids and c.kind.get(n) not in (ROCK, TOP)]
         # (lifted anywhere: a slope beside the boulder lifts its water too)
         if not low or max(max(r) for r in g) < min(low) + LEVEL - 0.5:

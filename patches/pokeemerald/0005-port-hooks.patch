@@ -1057,7 +1057,7 @@ index fb2817af992d03c73137f68500e831714b09cc5f..cf71973ddca81bcf3c07a7d9d7bdbea3
          LZDecompressVram(gBattleAnimBackgroundTable[bgId].image, (void *)BG_CHAR_ADDR(2));
          LoadCompressedPalette(gBattleAnimBackgroundTable[bgId].palette, BG_PLTT_ID(2), PLTT_SIZE_4BPP);
 diff --git a/src/battle_anim_effects_1.c b/src/battle_anim_effects_1.c
-index c2894894b68ae7275810097e3cbbb302241da206..a79ed0d263022d13d94f8ea730c9fe30bb3310d6 100644
+index c2894894b68ae7275810097e3cbbb302241da206..c1fd023f59eb5fafa6739214b84526ae58b5407d 100644
 --- a/src/battle_anim_effects_1.c
 +++ b/src/battle_anim_effects_1.c
 @@ -2351,7 +2351,12 @@ static void AnimHyperBeamOrb(struct Sprite *sprite)
@@ -1073,6 +1073,46 @@ index c2894894b68ae7275810097e3cbbb302241da206..a79ed0d263022d13d94f8ea730c9fe30
      sprite->x = GetBattlerSpriteCoord(gBattleAnimAttacker, BATTLER_COORD_X_2);
      sprite->y = GetBattlerSpriteCoord(gBattleAnimAttacker, BATTLER_COORD_Y_PIC_OFFSET);
      if (GetBattlerSide(gBattleAnimAttacker) != B_SIDE_PLAYER)
+@@ -3880,39 +3885,6 @@ static void AnimSlice_Step(struct Sprite *sprite)
+     }
+ }
+ 
+-static void UNUSED UnusedFlickerAnim(struct Sprite *sprite)
+-{
+-    if (sprite->data[2] > 1)
+-    {
+-        if (sprite->data[3] & 1)
+-        {
+-            sprite->invisible = FALSE;
+-            gSprites[sprite->data[0]].invisible = FALSE;
+-            gSprites[sprite->data[1]].invisible = FALSE;
+-        }
+-        else
+-        {
+-            sprite->invisible = TRUE;
+-            gSprites[sprite->data[0]].invisible = TRUE;
+-            gSprites[sprite->data[1]].invisible = TRUE;
+-        }
+-
+-        sprite->data[2] = 0;
+-        sprite->data[3]++;
+-    }
+-    else
+-    {
+-        sprite->data[2]++;
+-    }
+-
+-    if (sprite->data[3] == 10)
+-    {
+-        DestroySprite(&gSprites[sprite->data[0]]);
+-        DestroySprite(&gSprites[sprite->data[1]]);
+-        DestroyAnimSprite(sprite);
+-    }
+-}
+-
+ static void AnimCirclingMusicNote(struct Sprite *sprite)
+ {
+     sprite->data[0] = gBattleAnimArgs[2];
 diff --git a/src/battle_anim_effects_3.c b/src/battle_anim_effects_3.c
 old mode 100755
 new mode 100644
@@ -2303,10 +2343,30 @@ index 8726770f18cee8264d032ab9d980366d5064043a..4898b62e537dee9b249377d0ef3ab445
 +#include "3ds_factory_view.inc"
 +#endif
 diff --git a/src/battle_gfx_sfx_util.c b/src/battle_gfx_sfx_util.c
-index 9117f89b63ffd5c0015325258d082e1827136708..7047aaabcc45f7a63a2aaf57ef8becfc855660b1 100644
+index 9117f89b63ffd5c0015325258d082e1827136708..3dff2b32107c86a7ac69ed99005e276637da8ccd 100644
 --- a/src/battle_gfx_sfx_util.c
 +++ b/src/battle_gfx_sfx_util.c
-@@ -710,17 +710,9 @@ void DecompressTrainerFrontPic(u16 frontPicId, u8 battler)
+@@ -378,19 +378,6 @@ void SpriteCB_WaitForBattlerBallReleaseAnim(struct Sprite *sprite)
+     }
+ }
+ 
+-static void UNUSED UnusedDoBattleSpriteAffineAnim(struct Sprite *sprite, bool8 pointless)
+-{
+-    sprite->animPaused = TRUE;
+-    sprite->callback = SpriteCallbackDummy;
+-
+-    if (!pointless)
+-        StartSpriteAffineAnim(sprite, 1);
+-    else
+-        StartSpriteAffineAnim(sprite, 1);
+-
+-    AnimateSprite(sprite);
+-}
+-
+ #define sSpeedX data[0]
+ 
+ void SpriteCB_TrainerSlideIn(struct Sprite *sprite)
+@@ -710,17 +697,9 @@ void DecompressTrainerFrontPic(u16 frontPicId, u8 battler)
  void DecompressTrainerBackPic(u16 backPicId, u8 battler)
  {
      u8 position = GetBattlerPosition(battler);
@@ -4578,7 +4638,7 @@ index d774efe8cef23b955bb5d9950370f32b7303dadc..a978fc1af38d78e2651d683007c8cde8
      cursor = sDma3RequestCursor;
  
 diff --git a/src/dodrio_berry_picking.c b/src/dodrio_berry_picking.c
-index 456cead41e9ac22e53016297792a8224f974c393..623dd6370a508b8c6312fdb9fab3d22fbc767890 100644
+index 456cead41e9ac22e53016297792a8224f974c393..10a7d6e80a4c20723b4f4fe8e6228b1258577ef7 100644
 --- a/src/dodrio_berry_picking.c
 +++ b/src/dodrio_berry_picking.c
 @@ -10,6 +10,7 @@
@@ -4621,6 +4681,19 @@ index 456cead41e9ac22e53016297792a8224f974c393..623dd6370a508b8c6312fdb9fab3d22f
  
      // Sort the scores in the array highest to lowest
      while (unsorted)
+@@ -4258,12 +4265,6 @@ static void SetBerryAnim(u16 id, u8 animNum)
+     StartSpriteAnim(&gSprites[*sBerrySpriteIds[id]], animNum);
+ }
+ 
+-static void UNUSED UnusedSetSpritePos(u8 spriteId)
+-{
+-    gSprites[spriteId].x = 20 * spriteId + 50;
+-    gSprites[spriteId].y = 50;
+-}
+-
+ // Gamefreak made a mistake there and goes out of bounds for the data array as it holds 8 elements
+ // in turn overwriting sprite's subpriority and subsprites fields.
+ #ifdef UBFIX
 diff --git a/src/easy_chat.c b/src/easy_chat.c
 index 760b07e382f31eed650f84faa61abe9b46f0f309..6bbc7401ccdd1d053928a296bac13e1289ae8759 100644
 --- a/src/easy_chat.c

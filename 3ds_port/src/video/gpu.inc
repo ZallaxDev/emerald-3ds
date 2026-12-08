@@ -87,6 +87,10 @@ static uint64_t sGpuEarlyStart;
 
 static uint64_t sFlushTicks;
 static unsigned sFlushes;
+/* Every flush asked for, the heap's and the ranges', and their bytes: for
+ * the log (a count from more than one thread, so about right). */
+static unsigned sFlushCalls;
+static uint64_t sFlushBytes;
 
 /*
  * Every data cache flush - ours, Citro3D's at FrameEnd, the voxel uploads' -
@@ -127,6 +131,8 @@ Result __wrap_GSPGPU_FlushDataCache(const void *adr, u32 size)
     Result rc;
     int way;
 
+    ++sFlushCalls;
+    sFlushBytes += size;
     if (sFlushDirect == 0)
         return __real_GSPGPU_FlushDataCache(adr, size);
     if (size < FLUSH_LARGE)

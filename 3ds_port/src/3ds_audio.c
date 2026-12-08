@@ -286,6 +286,8 @@ static void (*sMix)(void);
  * worker must never mix again, or two cores would run the engine at once
  * when the clock is turned back on. */
 static volatile bool sGivenUp;
+/* The frames the game thread has asked of the worker, and those mixed. */
+static volatile uint32_t sMixAsked, sMixDone;
 
 static void DspFrame(void *arg)
 {
@@ -308,11 +310,13 @@ static void Worker(void *arg)
          * firmware) there is no clock to follow and nothing to queue; the
          * engine then runs once per shown frame as below, so that what the
          * game asks of it - a cry's end, a fanfare's - still comes. */
+        /* Which clock, told under the lock the change is made under
+         * (CtrAudio_SetClock): a wake-up of the DSP's taken just before the
+         * clock went back to the game's is not mixed as a frame the game
+         * asked for, nor told to it as one done. */
+        RecursiveLock_Lock(&sSoundLock);
         if (sClock && sReady)
         {
-            /* The game thread never waits in this mode, but leaves the idle
-             * event set so that leaving it finds the worker idle. */
-            LightEvent_Signal(&sIdle);
             /* Up to the target depth, one frame per DSP frame at the most
              * each: the next callback brings the rest, with the queue's
              * statuses updated in between. */
@@ -320,18 +324,22 @@ static void Worker(void *arg)
             {
                 uint32_t before = sStats.frames;
 
-                RecursiveLock_Lock(&sSoundLock);
                 sMix();
-                RecursiveLock_Unlock(&sSoundLock);
                 if (sStats.frames == before)
                     idleUntil = svcGetSystemTick() + (uint64_t)(CTR_AUDIO_CLOCK_IDLE_MS * SYSCLOCK_ARM11 / 1000.0f);
             }
-            continue;
         }
-        RecursiveLock_Lock(&sSoundLock);
-        sMix();
+        else if (sMixDone != sMixAsked)
+        {
+            /* A frame the game asked for (CtrAudio_Kick), once. */
+            sMixDone = sMixAsked;
+            sMix();
+        }
         RecursiveLock_Unlock(&sSoundLock);
-        LightEvent_Signal(&sIdle);
+        /* The game thread never waits on the DSP's clock, but finds the idle
+         * event set on leaving it; on its own, once what it asked is mixed. */
+        if (sMixDone == sMixAsked)
+            LightEvent_Signal(&sIdle);
     }
     LightEvent_Signal(&sIdle);
 }
@@ -340,7 +348,18 @@ void CtrAudio_SetClock(bool on)
 {
     if (on == sClock)
         return;
-    sClock = on;
+    if (sWorker != NULL)
+    {
+        /* With no mix in hand (the lock), and the DSP's last wake-up
+         * dropped when its clock is left. */
+        RecursiveLock_Lock(&sSoundLock);
+        sClock = on;
+        if (!on)
+            LightEvent_Clear(&sKick);
+        RecursiveLock_Unlock(&sSoundLock);
+    }
+    else
+        sClock = on;
     if (sWorker != NULL)
         CtrLog_Write(CTR_LOG_AUDIO, "sound engine %s", on ? "on the DSP's clock" : "once per shown frame");
 }
@@ -411,6 +430,7 @@ bool CtrAudio_Kick(void)
         }
     }
     LightEvent_Clear(&sIdle);
+    ++sMixAsked;
     LightEvent_Signal(&sKick);
     return true;
 }

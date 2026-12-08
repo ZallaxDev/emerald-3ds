@@ -353,11 +353,12 @@ static const u8 *MonIconFrame(u16 iconSpecies, bool8 deoxysForm, u8 frame)
     if (iconSpecies >= SPECIES_EGG + 28 || iconSpecies == SPECIES_NONE || !sIconBudget)
         return NULL;
     sIconBudget = FALSE;
-    src = Port_ResolveAssetPointer(gMonIconTable[iconSpecies]);
+    /* Deoxys's form icon is an asset of its own here: 0x400 past the normal
+     * one (where the GBA ROM keeps it) is outside that loaded asset. */
+    src = Port_ResolveAssetPointer(GetMonIconTiles(iconSpecies, deoxysForm));
     if (!src)
         return NULL;
-    /* Deoxys keeps its alternate form in the same file, 0x400 in. */
-    memcpy(sMonIcons[victim].tiles, src + (deoxysForm ? 0x400 : 0) + (frame ? 0x200 : 0), 512);
+    memcpy(sMonIcons[victim].tiles, src + (frame ? 0x200 : 0), 512);
     sMonIcons[victim].key = key;
     sMonIcons[victim].age = ++sIconClock;
     return sMonIcons[victim].tiles;

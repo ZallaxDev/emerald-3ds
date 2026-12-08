@@ -2474,18 +2474,32 @@ static bool LedgeStraight(const int16_t *g)
  * 2026-11-11). With the shared row leant as one, the corner piece keeps its
  * drawing whole and the run's first cell takes the slant up over its length.
  */
-static bool LedgeRef(const VoxelMapInstance *inst, int x, int y, const int16_t *g,
-                     float ref[VOXEL_RELIEF_SIDE * VOXEL_RELIEF_SIDE])
+static const int16_t *LedgeLattice(const VoxelMapInstance *inst, int x, int y)
+{
+    return VoxelWorld_GetInstanceAt(x, y) == inst ? VoxelRelief_Cell(inst, x, y) : NULL;
+}
+
+/* Does row d (0 north, 1 south) of a ledge's cell take its highest point's
+ * height: shared with another ledge cell where the ledge turns? */
+static bool LedgeTurn(const VoxelMapInstance *inst, int x, int y, const int16_t *g, int d)
+{
+    const int ny = y + (d == 0 ? -1 : 1);
+    const int16_t *o = LedgeLattice(inst, x, ny);
+
+    return o != NULL && LedgeCell(inst, x, ny) && !(LedgeStraight(g) && LedgeStraight(o));
+}
+
+/* The references of a cell's north and south rows (tiles); row `own` (0, 1;
+ * -1 none) by its own heights whatever turns there. */
+static void LedgeEdges(const VoxelMapInstance *inst, int x, int y, const int16_t *g, int own,
+                       float edge[2][VOXEL_RELIEF_SIDE])
 {
     const int n = VOXEL_RELIEF_SIDE - 1, R = VOXEL_RELIEF_SIDE;
-    float edge[2][VOXEL_RELIEF_SIDE];
-    bool any = false;
 
     for (int d = 0; d < 2; ++d)
     {
-        const int ny = y + (d == 0 ? -1 : 1), row = d == 0 ? 0 : n * R;
-        const int16_t *o = VoxelWorld_GetInstanceAt(x, ny) == inst ? VoxelRelief_Cell(inst, x, ny) : NULL;
-        const bool turn = o != NULL && LedgeCell(inst, x, ny) && !(LedgeStraight(g) && LedgeStraight(o));
+        const int row = d == 0 ? 0 : n * R;
+        const bool turn = d != own && LedgeTurn(inst, x, y, g, d);
         int top = g[row];
 
         for (int i = 1; i <= n; ++i)
@@ -2494,6 +2508,111 @@ static bool LedgeRef(const VoxelMapInstance *inst, int x, int y, const int16_t *
         for (int i = 0; i <= n; ++i)
             edge[d][i] = (turn ? top : g[row + i]) / 16.0f;
     }
+}
+
+/*
+ * A turning row that leans by its own heights after all. Granite Cave 1F
+ * (13, 9): the piece joining the ledge along a landing's back to the one down
+ * its side stood upright (the row it shares with that one taken up to its
+ * top), the ledge beside it leant from its top to its foot, and that ledge's
+ * top hung a quarter cell out over the corner (user, 2026-12-07). Only where
+ * all of this holds:
+ *  - the row falls from one ground to another (its ends a step apart), and
+ *    one of its two cells is the piece that joins two runs, no one's to jump
+ *    from (a ledge's own corner cell is drawn as an arc and keeps the turn);
+ *  - a ledge beside one of the two cells, west or east, has the same column
+ *    of heights, that column falls to the row (an inner corner: round an
+ *    outer one the turn stays - Lilycove's rings), the turn leaves it leant
+ *    another way than that ledge leans it and the row's own heights the very
+ *    same;
+ *  - the piece's ground falls with both runs, a valley between them (the
+ *    point inside the corner under the row's top): a piece level up to its
+ *    corner is the arc the turn keeps whole (Lilycove, the Safari Zone,
+ *    Route 112 - there a peak stood out of the corner; user, 2026-12-07);
+ *  - no side of the two cells is left further off the cell beside it.
+ * The row is two cells': both ask this of both.
+ */
+static bool LedgeRowOwn(const VoxelMapInstance *inst, int x, int y, const int16_t *g, int d)
+{
+    const int n = VOXEL_RELIEF_SIDE - 1, R = VOXEL_RELIEF_SIDE;
+    const int row = d == 0 ? 0 : n * R, oy = y + (d == 0 ? -1 : 1);
+    bool meets = false;
+
+    if (g[row] == g[row + n] || !LedgeTurn(inst, x, y, g, d))
+        return false;
+    if (LedgeRole(inst, x, y) && LedgeRole(inst, x, oy))
+        return false;
+    for (int k = 0; k < 2; ++k)
+    {
+        const int cy = k == 0 ? y : oy, cd = k == 0 ? d : 1 - d, rc = cd == 0 ? 0 : n * R;
+        const int16_t *c = k == 0 ? g : LedgeLattice(inst, x, cy);
+        float old[2][VOXEL_RELIEF_SIDE], own[2][VOXEL_RELIEF_SIDE], side[2][VOXEL_RELIEF_SIDE];
+
+        if (c == NULL)
+            return false;
+        LedgeEdges(inst, x, cy, c, -1, old);
+        LedgeEdges(inst, x, cy, c, cd, own);
+        for (int w = 0; w < 2; ++w)
+        {
+            const int qx = x + (w == 0 ? -1 : 1), i = w == 0 ? 0 : n, qi = n - i;
+            const int16_t *q = LedgeLattice(inst, qx, cy);
+            const bool ledge = q != NULL && LedgeCell(inst, qx, cy);
+            bool same = q != NULL, wasOn = true, nowOn = true;
+            float wasOut = 0.0f, nowOut = 0.0f;
+
+            for (int j = 0; same && j <= n; ++j)
+                same = c[j * R + i] == q[j * R + qi];
+            if (ledge && same)
+                LedgeEdges(inst, qx, cy, q, -1, side);
+            for (int j = 0; j <= n; ++j)
+            {
+                const float t = j / (float)n, h = c[j * R + i] / 16.0f;
+                const float was = old[0][i] + (old[1][i] - old[0][i]) * t;
+                const float now = own[0][i] + (own[1][i] - own[0][i]) * t;
+                /* (what the cell beside leans that column by: a ledge its
+                 * reference, anything else the heights) */
+                const float rq = ledge && same ? side[0][qi] + (side[1][qi] - side[0][qi]) * t : h;
+
+                if (fabsf(was - rq) > 1e-4f)
+                    wasOn = false;
+                if (fabsf(now - rq) > 1e-4f)
+                    nowOn = false;
+                wasOut += fabsf(was - rq);
+                nowOut += fabsf(now - rq);
+            }
+            if (nowOut > wasOut + 1e-4f)
+                return false;
+            if (ledge && same && !wasOn && nowOn
+             && c[(cd == 0 ? 0 : n) * R + i] < c[(cd == 0 ? n : 0) * R + i])
+            {
+                const int jr = cd == 0 ? 1 : n - 1, ir = i == 0 ? 1 : n - 1;
+                int top = c[rc];
+
+                for (int a = 1; a <= n; ++a)
+                    if (c[rc + a] > top)
+                        top = c[rc + a];
+                if (c[jr * R + ir] < top)
+                    meets = true;
+            }
+        }
+    }
+    return meets;
+}
+
+static bool LedgeRef(const VoxelMapInstance *inst, int x, int y, const int16_t *g,
+                     float ref[VOXEL_RELIEF_SIDE * VOXEL_RELIEF_SIDE])
+{
+    const int n = VOXEL_RELIEF_SIDE - 1, R = VOXEL_RELIEF_SIDE;
+    float edge[2][VOXEL_RELIEF_SIDE], own[2][VOXEL_RELIEF_SIDE];
+    bool any = false;
+
+    LedgeEdges(inst, x, y, g, -1, edge);
+    for (int d = 0; d < 2; ++d)
+        if (LedgeRowOwn(inst, x, y, g, d))
+        {
+            LedgeEdges(inst, x, y, g, d, own);
+            memcpy(edge[d], own[d], sizeof edge[d]);
+        }
     for (int j = 0; j <= n; ++j)
         for (int i = 0; i <= n; ++i)
         {

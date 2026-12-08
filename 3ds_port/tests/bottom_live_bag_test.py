@@ -5,6 +5,7 @@ No Pokemon ROM or devkitARM is needed. Keep the production snapshot function
 in the test, not a reimplementation: this catches indexing and clamp errors.
 """
 from pathlib import Path
+import os
 import re
 import subprocess
 import tempfile
@@ -209,6 +210,6 @@ with tempfile.TemporaryDirectory() as tmp:
     inp = Path(tmp) / "live_bag.c"
     out = Path(tmp) / "live_bag"
     inp.write_text(source, encoding="utf-8")
-    subprocess.run(["gcc", "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror",
+    subprocess.run([os.environ.get("HOSTCC", "gcc"), "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror",
                     str(inp), "-o", str(out)], check=True)
     subprocess.run([str(out)], check=True)
