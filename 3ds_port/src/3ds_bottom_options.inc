@@ -81,6 +81,9 @@ static const OptRowDef sRowsPicture[] = {
 static const OptRowDef sRowsEffects[] = {
     GAME_ROW(OPT_VOXEL_BATTLE, CTR_TEXT("3D BATTLE", "COMBATE 3D", "COMBAT 3D", "BATTAGLIA 3D", "BATALHA 3D", "3D-KAMPF", "3D バトル")),
     EXTRA_ROW("battle_speed_fx"),
+#ifdef CTR_BATTLE_TAUNT
+    EXTRA_ROW("battle_taunt"),
+#endif
     EXTRA_ROW("fly_enhanced"),
 };
 #ifdef CTR_STEREO_BATTLE

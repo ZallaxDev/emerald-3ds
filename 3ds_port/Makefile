@@ -98,6 +98,17 @@ endif
 LIBS := -lcitro2d -lcitro3d $(LIBS)
 OBJECTS := $(patsubst src/%.c,build/%.o,$(SOURCES))
 GAMEFLAGS := -DPORTABLE -DPLATFORM_3DS -D__3DS__ -DMODERN=1 -DUBFIX -D__INTELLISENSE__
+# Internal, experimental: an opposing Pokémon does its entrance (animation
+# and cry) again now and then while the player waits at the battle's action
+# menu (src/3ds_battle_taunt.c). BATTLE_TAUNT=0 leaves it out; in a build
+# with it, "battle_taunt=0" in settings.txt turns it off.
+BATTLE_TAUNT ?= 1
+ifneq ($(filter-out 0 1,$(BATTLE_TAUNT)),)
+$(error BATTLE_TAUNT must be 0 or 1)
+endif
+ifeq ($(BATTLE_TAUNT),1)
+GAMEFLAGS += -DCTR_BATTLE_TAUNT=1
+endif
 GAMEFLAGS += -iquote include -iquote ../include -iquote ../include/constants -iquote ..
 ifeq ($(STEREO_BATTLE),1)
 GAMEFLAGS += -DCTR_STEREO_BATTLE=1

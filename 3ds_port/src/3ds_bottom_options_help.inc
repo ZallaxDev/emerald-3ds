@@ -154,6 +154,16 @@ static const OptHelp sOptHelp[] = {
         "As batalhas acontecem sobre o mundo 3D ao seu redor em vez dos fundos originais.",
         "Kämpfe spielen in der 3D-Welt um dich herum, nicht vor den Originalhintergründen.",
         "バトルを もとの はいけいの かわりに まわりの 3D の せかいで おこないます.")},
+#ifdef CTR_BATTLE_TAUNT
+    {"battle_taunt", 0, CTR_TEXT(
+        "Idle animations every 5 to 10 seconds at the action menu. With BOTH, either side starts and the other answers.",
+        "Cada 5 a 10 segundos en el menú de combate. Con AMBOS, uno empieza y el otro responde.",
+        "Toutes les 5 à 10 secondes au menu de combat. Avec LES DEUX, chacun peut commencer et l'autre répond.",
+        "Ogni 5 a 10 secondi nel menu di lotta. Con ENTRAMBI, uno inizia e l'altro risponde.",
+        "A cada 5 a 10 segundos no menu de batalha. Com AMBOS, um começa e o outro responde.",
+        "Alle 5 bis 10 Sekunden im Kampfmenü. Bei BEIDE beginnt eine Seite und die andere antwortet.",
+        "バトルで 5から 10びょうごに うごきます。りょうほう なら あいても こたえます。")},
+#endif
     {"battle_speed_fx", 0, CTR_TEXT(
         "The zoom blur and speed lines when a 3D battle starts. The rest of the entrance stays either way.",
         "El desenfoque de zoom y las líneas de velocidad al empezar un combate 3D. El resto de la entrada se mantiene igual.",

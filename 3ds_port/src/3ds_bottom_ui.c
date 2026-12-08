@@ -166,6 +166,7 @@
 #include "3ds_nuzlocke_ui.h"
 #include "3ds_game_views.h"
 #include "3ds_log.h"
+#include "3ds_battle_taunt.h"
 #include "3ds_platform.h"
 #include "3ds_video.h"
 

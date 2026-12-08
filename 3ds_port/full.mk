@@ -112,6 +112,9 @@ SOUND_WRAPPED := m4aSoundVSync m4aSoundMain m4aSoundInit m4aSoundMode m4aSoundVS
 	SetPokemonCryTone IsPokemonCryPlaying ClearPokemonCrySongs
 # The field map's changes, announced to the voxel world (src/3ds_map_events.c).
 BACKEND_SRCS += src/3ds_map_events.c
+# The opponent's taunt at an untouched action menu (internal, experimental;
+# BATTLE_TAUNT=0 in the Makefile leaves it an empty function).
+BACKEND_SRCS += src/3ds_battle_taunt.c
 # Sprites' identities, numbered by sprite.c and completed here.
 BACKEND_SRCS += src/3ds_sprite_ids.c
 # The scene cycling test of phase F2 (empty unless built with CTR_CYCLE_TEST).

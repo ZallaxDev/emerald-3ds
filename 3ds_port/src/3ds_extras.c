@@ -57,6 +57,14 @@ static const char *const sShinyOdds[] = {"1/8192", "1/4096", "1/1024", "1/256", 
  * the slider's full travel goes, in percent of the renderer's depth. Read
  * only with the voxel overworld on: a build without it has no cells for
  * them, and with it off they are greyed (CtrExtras_NeedsVoxel). */
+#ifdef CTR_BATTLE_TAUNT
+static const char *const sTauntModes[] = {
+    CTR_TEXT("OFF", "NO", "NON", "NO", "NÃO", "AUS", "オフ"),
+    CTR_TEXT("FOE", "RIVAL", "ADVERSE", "RIVALE", "RIVAL", "GEGNER", "あいて"),
+    CTR_TEXT("YOURS", "TUYO", "ALLIÉ", "TUO", "SEU", "DEINS", "じぶん"),
+    CTR_TEXT("BOTH", "AMBOS", "LES DEUX", "ENTRAMBI", "AMBOS", "BEIDE", "りょうほう")
+};
+#endif
 static const char *const sVoxelStereo[] = {CTR_TEXT("AUTO", "AUTO", "AUTO", "AUTO", "AUTO", "AUTO", "オート"), CTR_TEXT("ON", "SÍ", "OUI", "SÌ", "SIM", "AN", "オン"), CTR_TEXT("OFF", "NO", "NON", "NO", "NENHUM", "AUS", "オフ")};
 static const char *const sVoxelDepths[] = {"25%", "50%", "75%", "100%", "125%", "150%", "200%"};
 /*
@@ -290,6 +298,9 @@ const CtrExtra gCtrExtras[] =
     /* The voxel world's sprites sampled smoothly (ctr_voxel.c, voxel_entities.c,
      * SPRITE FILTER): even pixels with the camera tilted, a little soft up close. */
     {CTR_EXTRAS_SCREEN(CTR_EXTRAS_OPTIONS, 1), CTR_TEXT("SPRITE FILTER", "FILTRO DE SPRITES", "FILTRE SPRITES", "FILTRO SPRITE", "FILTRO SPRITES", "SPRITE-FILTER", "スプライト フィルター"), "voxel_sprite_filter", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},
+#ifdef CTR_BATTLE_TAUNT
+    {CTR_EXTRAS_OPTIONS, CTR_TEXT("IDLE TAUNTS", "PROVOCACIONES", "PROVOCATIONS", "PROVOCAZIONI", "PROVOCAÇÕES", "PROVOKATION", "ちょうはつ"), "battle_taunt", 4, 1, sTauntModes, NULL, NULL, NULL},
+#endif
     {CTR_EXTRAS_SCREEN(CTR_EXTRAS_OPTIONS, 1), CTR_TEXT("SPEED EFFECTS", "EFECTOS VELOC.", "EFFETS VITESSE", "EFFETTI VELOC.", "EFEITOS VELOC.", "TEMPO-EFFEKTE", "スピード こうか"), "battle_speed_fx", 2, 1, gCtrExtrasOffOn, NULL, NULL, NULL},
 #ifdef CTR_STEREO_BATTLE
     /* Optional #68 stereoscopic Pokémon depth planes. These rows are present
