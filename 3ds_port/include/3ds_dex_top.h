@@ -3,8 +3,9 @@
 
 /*
  * The Pokédex on the top screen: while the Pokédex is open on the bottom
- * screen, the top shows the device itself - its red shell, the hinge, the
- * lens and the lights, a screen window - with the Pokémon the list's cursor
+ * screen, the top shows the device itself, the Hoenn one seen from near -
+ * its red shell, the dark panel, the wheel, the green button and the keys
+ * round a screen window - with the Pokémon the list's cursor
  * or the info page has in the window, its front picture at 2x over the
  * battle terrain of the place it is met.
  *
@@ -46,6 +47,14 @@ void CtrDexTop_BackdropBegin(void);
 void CtrDexTop_BackdropRow(unsigned y, const uint16_t *row);
 /* Whether every row of the backdrop kept is in. */
 bool CtrDexTop_BackdropComplete(void);
+/*
+ * The picture's pose this frame, from the game's own animation of the
+ * species (3ds_dex_top_game.c plays it on a sprite nobody sees): moved by
+ * (dx, dy) GBA pixels, through the sprite's affine matrix as the GBA holds
+ * it (target to texture; 1, 0, 0, 1 when plain), not drawn at all while
+ * `hidden`, its second frame while `second`. Show puts it back at rest.
+ */
+void CtrDexTop_Pose(int dx, int dy, float a, float b, float c, float d, bool hidden, bool second);
 /* The Pokédex is closed. */
 void CtrDexTop_Hide(void);
 bool CtrDexTop_Active(void);

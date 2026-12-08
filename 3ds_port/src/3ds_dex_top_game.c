@@ -8,6 +8,13 @@
  * (pokedex.c, patch 0058). While the list scrolls, or for a moment after the
  * Pokédex names none (a page turning), the window keeps what it shows rather
  * than blinking and decoding every Pokémon scrolled past.
+ *
+ * The picture moves as the Pokémon does when it comes into a battle: the
+ * game's own animation of the species (pokemon_animation.c) is played on a
+ * sprite of the game's that is never on the screen (the puppet), a moment
+ * after the Pokémon is shown and every few seconds after; the puppet's
+ * place, matrix and blinking are handed to the native side each frame
+ * (CtrDexTop_Pose), which draws the picture, or its planes, so.
  */
 #include <string.h>
 
@@ -17,6 +24,7 @@
 #include "pokemon.h"
 #include "graphics.h"
 #include "overworld.h"
+#include "sprite.h"
 #include "wild_encounter.h"
 #include "constants/battle.h"
 #include "constants/characters.h"
@@ -187,8 +195,119 @@ static void Backdrop(u16 species)
     sBackdropTerrain = terrain;
 }
 
+/* ── The puppet ────────────────────────────────────────────────────── */
+
+/* Where the puppet stands: past the GBA screen's right edge, double-size
+ * box and all, so that nothing of it is ever drawn. */
+#define PUPPET_X 400
+#define PUPPET_Y 80
+/* Frames a Pokémon is shown before it first moves, between two movements,
+ * and that a movement shows the second frame of the picture for. */
+#define MOVE_FIRST 40
+#define MOVE_PERIOD 300
+#define MOVE_SECOND_FRAMES 20
+
+static u8 sPuppet = MAX_SPRITES;
+static u16 sMoveRest, sMoveSince = 0xffff;
+
+/* The puppet is the game's to take away (every screen resets the sprites):
+ * it is ours only while it still stands where it was put. */
+static struct Sprite *Puppet(void)
+{
+    struct Sprite *sprite;
+
+    if (sPuppet >= MAX_SPRITES) return NULL;
+    sprite = &gSprites[sPuppet];
+    if (!sprite->inUse || sprite->template != &gDummySpriteTemplate || sprite->x != PUPPET_X || sprite->y != PUPPET_Y)
+    {
+        sPuppet = MAX_SPRITES;
+        return NULL;
+    }
+    return sprite;
+}
+
+static void PuppetRest(struct Sprite *sprite)
+{
+    /* A movement cut short: its task ends when it finds the sprite idle. */
+    sprite->callback = SpriteCallbackDummy;
+    sprite->x2 = sprite->y2 = 0;
+    sprite->invisible = FALSE;
+    sprite->oam.affineMode = ST_OAM_AFFINE_NORMAL;
+    gOamMatrices[sprite->oam.matrixNum].a = gOamMatrices[sprite->oam.matrixNum].d = 0x100;
+    gOamMatrices[sprite->oam.matrixNum].b = gOamMatrices[sprite->oam.matrixNum].c = 0;
+}
+
+static struct Sprite *PuppetMake(void)
+{
+    struct Sprite *sprite = Puppet();
+    u8 id, matrix;
+
+    if (sprite != NULL) return sprite;
+    id = CreateInvisibleSprite(SpriteCallbackDummy);
+    if (id >= MAX_SPRITES) return NULL;
+    matrix = AllocOamMatrix();
+    if (matrix == 0xFF)
+    {
+        DestroySprite(&gSprites[id]);
+        return NULL;
+    }
+    sprite = &gSprites[id];
+    sprite->x = PUPPET_X;
+    sprite->y = PUPPET_Y;
+    sprite->oam.shape = SPRITE_SHAPE(64x64);
+    sprite->oam.size = SPRITE_SIZE(64x64);
+    sprite->oam.paletteNum = 15;
+    sprite->oam.matrixNum = matrix;
+    sprite->animEnded = sprite->animPaused = TRUE;
+    sPuppet = id;
+    PuppetRest(sprite);
+    return sprite;
+}
+
+/* Once a frame with a Pokémon in the window: its movement started when it
+ * is due, and the puppet's pose handed over. */
+static void Move(u16 national)
+{
+    struct Sprite *sprite = Puppet();
+    u16 species = NationalPokedexNumToSpecies(national);
+
+    if (sMoveRest < 0xffff) ++sMoveRest;
+    if (sMoveSince < 0xffff) ++sMoveSince;
+    /* The puppet has no picture to animate: the movements that end by
+     * waiting for the picture's own frames (WaitAnimEnd) find them done. */
+    if (sprite != NULL) sprite->animEnded = sprite->animPaused = TRUE;
+    if (species != SPECIES_NONE && species < NUM_SPECIES
+     && (sMoveRest == MOVE_FIRST || (sMoveRest > MOVE_FIRST && (sMoveRest - MOVE_FIRST) % MOVE_PERIOD == 0))
+     && (sprite == NULL || sprite->callback == SpriteCallbackDummy) && (sprite = PuppetMake()) != NULL)
+    {
+        /* The entrance without its cry (the cry page has that). */
+        DoMonFrontSpriteAnimation(sprite, species, TRUE, 0);
+        sMoveSince = 0;
+    }
+    if (sprite == NULL)
+    {
+        CtrDexTop_Pose(0, 0, 1.0f, 0.0f, 0.0f, 1.0f, FALSE, FALSE);
+        return;
+    }
+    {
+        const struct OamMatrix *m = &gOamMatrices[sprite->oam.matrixNum];
+        bool8 affine = sprite->oam.affineMode != ST_OAM_AFFINE_OFF;
+
+        CtrDexTop_Pose(sprite->x2, sprite->y2, affine ? m->a / 256.0f : 1.0f, affine ? m->b / 256.0f : 0.0f,
+                       affine ? m->c / 256.0f : 0.0f, affine ? m->d / 256.0f : 1.0f, sprite->invisible,
+                       sMoveSince < MOVE_SECOND_FRAMES);
+    }
+}
+
 static void Show(u16 national)
 {
+    struct Sprite *puppet = Puppet();
+
+    /* Another Pokémon: at rest until its own first movement. */
+    if (puppet != NULL) PuppetRest(puppet);
+    sMoveRest = 0;
+    sMoveSince = 0xffff;
+
     static u16 picture[CTR_DEX_TOP_FRAMES][CTR_DEX_TOP_DIM * CTR_DEX_TOP_DIM];
     char name[CTR_DEX_TOP_NAME];
     u16 species = national ? NationalPokedexNumToSpecies(national) : SPECIES_NONE;
@@ -210,7 +329,19 @@ void CtrDexTopGame_Frame(void)
 
     if (!CtrPokedex_IsOpen())
     {
-        if (sOpen) CtrDexTop_Hide();
+        if (sOpen)
+        {
+            struct Sprite *puppet = Puppet();
+
+            if (puppet != NULL)
+            {
+                PuppetRest(puppet);
+                FreeOamMatrix(puppet->oam.matrixNum);
+                DestroySprite(puppet);
+            }
+            sPuppet = MAX_SPRITES;
+            CtrDexTop_Hide();
+        }
         sOpen = FALSE;
         sShown = sHold = 0;
         sBackdropTerrain = -1;
@@ -237,4 +368,5 @@ void CtrDexTopGame_Frame(void)
         sShown = national;
         Show(national);
     }
+    if (sShown != 0) Move(sShown);
 }
