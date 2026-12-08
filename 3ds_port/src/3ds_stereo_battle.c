@@ -51,18 +51,8 @@
  * lies at the sprite's own depth (3ds_stereo_mon.c). */
 #define DEPTH_SPAN 14.4f /* Original ten-plane span, independent of plane count. */
 #define PIVOT_FRACTION 0.62f
-/* The stack's depth on screen is OPTIONS' (3ds_extras.c): "MON PLANES",
- * the screen pixels per eye at the slider's top between the farthest and
- * the nearest plane (SPREAD_KEY), and "PLANES SIT", where the stack stands
- * against the sprite's own depth (BATTLE_SPRITE_DEPTH in 3ds_video.c):
- * behind it (the nearest plane at the sprite's depth), around it, or in
- * front of it (the farthest plane there). The world's 3D DEPTH no longer
- * touches it, so the two can be set against each other. Much past three
- * pixels the planes tear apart at the scene's magnification. */
-#define SPREAD_KEY "battle_plane_spread"
-#define PIVOT_KEY "battle_plane_pivot"
-static const float sSpreads[] = {1.0f, 2.0f, 3.0f, 4.0f, 6.0f, 8.0f};
-static const float sPivots[] = {1.0f, PIVOT_FRACTION, 0.0f};
+/* Fixed 3PX / AROUND. Ignore saved choices from earlier builds. */
+#define PLANE_SPREAD 3.0f
 /* Pixels of the planes behind carried on each card (CtrStereoMon_ComposeTile):
  * the gap a card's shift opens shows those, not the scene. */
 #define SKIRT 2
@@ -879,8 +869,11 @@ void CtrStereoBattle_Draw(unsigned oam, float x, float y, float scale, float eye
     const Slot *s = ByOam(oam);
     const CtrStereoMonHeader *header;
     unsigned groups;
-    float pivot, spacing, depth, spread;
-    int setting;
+    float pivot, spacing, depth;
+    /* The grid the cards go on: half a sprite pixel, a texel of the scene
+     * composed at 2x (3ds_video.c SCENE_ZOOM). */
+    const float grid = scale * 0.5f;
+    int shifts[CTR_STEREO_PLANE_SHIFTS] = {0};
 
     if (!s || !sTexAllocated || s->composedPlanes == NULL) return;
     header = HeaderOf(s->composedPlanes);
@@ -895,15 +888,17 @@ void CtrStereoBattle_Draw(unsigned oam, float x, float y, float scale, float eye
         sSmooth = smooth;
     }
     groups = s->composedGroups;
-    setting = CtrSettings_GetInt(PIVOT_KEY, 1);
-    pivot = sPivots[setting >= 0 && setting < (int)(sizeof(sPivots) / sizeof(sPivots[0])) ? setting : 1] * (groups - 1);
+    pivot = PIVOT_FRACTION * (groups - 1);
     spacing = DEPTH_SPAN / (float)(groups - 1);
-    setting = CtrSettings_GetInt(SPREAD_KEY, 2);
-    spread = sSpreads[setting >= 0 && setting < (int)(sizeof(sSpreads) / sizeof(sSpreads[0])) ? setting : 2];
     /* Screen pixels per eye per sprite pixel of the stack's depth. */
-    depth = eyeParallax * (spread / DEPTH_SPAN) * shiftScale;
+    depth = eyeParallax * (PLANE_SPREAD / DEPTH_SPAN) * shiftScale;
     if ((s->composedPlanes->id & 0xC000) == CTR_STEREO_ID_BACK || (s->composedPlanes->id & 0xC000) == CTR_STEREO_ID_PLAYER)
         depth *= BACK_DEPTH;
+    /* Each plane's place for this eye, in grid steps: the two eyes'
+     * difference from one plane to the next is twice an eye's shift
+     * (CtrStereoMon_PlaneShifts, which keeps the planes apart however low
+     * the slider). */
+    CtrStereoMon_PlaneShifts(groups, pivot, 2.0f * fabsf(depth) * spacing / grid, eyeParallax > 0.0f, shifts);
     {
         /* The sprite's matrix inverted (texture to target) about the box's
          * middle, with the target's scale: every card goes through it, the
@@ -920,25 +915,24 @@ void CtrStereoBattle_Draw(unsigned oam, float x, float y, float scale, float eye
         if (!plain) C2D_ViewSave(&saved);
         for (unsigned plane = 0; plane < groups; ++plane)
         {
-            /* The plane's depth towards the viewer in sprite pixels. The left
-             * eye sees what is nearer than the sprite shifted right. */
-            float z = (plane - pivot) * spacing;
+            /* The plane's shift for this eye: the left eye sees what is
+             * nearer than the sprite shifted right. */
+            float shift = shifts[plane] * grid;
             C2D_Image image = {&sTex, &sTiles[s->composedBase + plane]};
 
             if (plain)
             {
-                /* On whole pixels of the target: a card between two pixels
-                 * is sampled unevenly, and composed at 2x (3ds_video.c
-                 * MonCells) that is half a GBA pixel, the finest the eye
-                 * shift can be. */
-                C2D_DrawImageAt(image, roundf(x + depth * z), roundf(y), 0, NULL, scale, scale);
+                /* On the grid: a card between two texels of the target is
+                 * sampled unevenly. Composed at 2x that is half a GBA
+                 * pixel, the finest the eye shift can be. */
+                C2D_DrawImageAt(image, roundf(x / grid) * grid + shift, roundf(y), 0, NULL, scale, scale);
             }
             else
             {
                 C3D_Mtx m, view;
 
                 Mtx_Identity(&m);
-                m.r[0] = FVec4_New(ia, ib, 0, roundf(cx - (ia + ib) * DIM / 2.0f + depth * z));
+                m.r[0] = FVec4_New(ia, ib, 0, roundf((cx - (ia + ib) * DIM / 2.0f) / grid) * grid + shift);
                 m.r[1] = FVec4_New(ic, id, 0, roundf(cy - (ic + id) * DIM / 2.0f));
                 Mtx_Multiply(&view, &saved, &m);
                 C2D_ViewRestore(&view);

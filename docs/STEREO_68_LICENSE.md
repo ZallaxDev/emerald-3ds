@@ -48,9 +48,12 @@ SOFTWARE.
 
 ## Depth packs: bundled with the author's permission
 
-`3ds_port/assets/stereo/mons.bin` and `backs.bin` are the packs
-@darkmattericecoffee published in the release
-[stereo-packs-2026-10-15](https://github.com/darkmattericecoffee/pokeemerald-3Ds-dualscreen/releases/tag/stereo-packs-2026-10-15).
+`3ds_port/assets/stereo/mons.bin` and `backs.bin` are
+@darkmattericecoffee's packs: first those of the release
+[stereo-packs-2026-10-15](https://github.com/darkmattericecoffee/pokeemerald-3Ds-dualscreen/releases/tag/stereo-packs-2026-10-15),
+since 2026-12-08 the pictures finished by hand by the author and
+Nukularkoffee, with the few of that release marked good
+(`3ds_port/assets/stereo/README.md` lists them).
 They are in this repository and in release builds with the author's
 permission, coordinated with the project's maintainer. They hold a depth
 plane number per pixel and no sprite art: the picture is decoded from the

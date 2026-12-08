@@ -91,8 +91,6 @@ static const OptRowDef sRowsEffects[] = {
  * the rows the panel leaves free say so, in red (DrawStereoNote). */
 static const OptRowDef sRowsStereo[] = {
     EXTRA_ROW("battle_mon_3d"),
-    EXTRA_ROW("battle_plane_spread"),
-    EXTRA_ROW("battle_plane_pivot"),
 };
 #endif
 static const OptRowDef sRowsField[] = {

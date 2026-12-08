@@ -646,16 +646,8 @@ static bool8 ExtraLive(const CtrExtra *extra, bool8 voxel)
 #else
     if (!voxel && CtrExtras_NeedsVoxel(extra))
         return FALSE;
-    if ((strcmp(extra->key, "battle_mon_3d") == 0
-         || strcmp(extra->key, "battle_plane_spread") == 0
-         || strcmp(extra->key, "battle_plane_pivot") == 0)
-        && CtrStereoBattle_TextureFailed())
+    if (strcmp(extra->key, "battle_mon_3d") == 0 && CtrStereoBattle_TextureFailed())
         return FALSE;
-    /* Spacing and placement are inactive until the feature is turned on,
-     * matching the existing disabled-setting styling and touch protection. */
-    if (strcmp(extra->key, "battle_plane_spread") == 0
-        || strcmp(extra->key, "battle_plane_pivot") == 0)
-        return CtrSettings_GetInt("battle_mon_3d", 0) == 1 && CtrExtras_Available(extra);
     return TRUE;
 #endif
 }

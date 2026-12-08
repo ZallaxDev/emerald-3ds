@@ -527,22 +527,6 @@ static const OptHelp sOptHelpStereo[] = {
         "EXPERIMENTAL. Os Pokémon das batalhas são desenhados em planos de profundidade para o controle 3D, com os dados de profundidade desta versão. Os sem dados continuam planos.",
         "EXPERIMENTELL. Pokémon im Kampf werden in Tiefenebenen für den 3D-Regler gezeichnet, aus den Tiefendaten dieser Version. Pokémon ohne Daten bleiben flach.",
         "じっけんてき. バトルの ポケモンを 3D ボリュームで りったいに みせます. おくゆきの データが ない ポケモンは ひらたい ままです.")},
-    {"battle_plane_spread", 0, CTR_TEXT(
-        "How far apart the depth planes are: more pixels, deeper Pokémon.",
-        "Distancia entre los planos de profundidad: más píxeles, Pokémon más profundos.",
-        "L'écart entre les plans de profondeur: plus de pixels, Pokémon plus profonds.",
-        "La distanza tra i piani di profondità: più pixel, Pokémon più profondi.",
-        "A distância entre os planos de profundidade: mais pixels, Pokémon mais profundos.",
-        "Der Abstand der Tiefenebenen: mehr Pixel, tiefere Pokémon.",
-        "おくゆきの めんの あいだの はばです. おおきいほど ふかく みえます.")},
-    {"battle_plane_pivot", 0, CTR_TEXT(
-        "Where the planes sit against the screen: BEHIND it, AROUND it or IN FRONT of it.",
-        "Dónde quedan los planos respecto a la pantalla: DETRÁS, ALREDEDOR o DELANTE.",
-        "Où se placent les plans par rapport à l'écran: DERRIÈRE, AUTOUR ou DEVANT.",
-        "Dove stanno i piani rispetto allo schermo: DIETRO, INTORNO o DAVANTI.",
-        "Onde ficam os planos em relação à tela: ATRÁS, AO REDOR ou À FRENTE.",
-        "Wo die Ebenen zum Bildschirm liegen: DAHINTER, UMHER oder DAVOR.",
-        "めんを がめんの うしろ まわり まえの どこに おくかです.")},
 };
 static const char *const sStereoExperimental = CTR_TEXT("EXPERIMENTAL", "EXPERIMENTAL", "EXPÉRIMENTAL", "SPERIMENTALE",
                                                         "EXPERIMENTAL", "EXPERIMENTELL", "じっけんてき");

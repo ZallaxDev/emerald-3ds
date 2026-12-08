@@ -30,6 +30,10 @@ def main():
     extras = (PORT / "src/3ds_extras.c").read_text()
     ui = (PORT / "src/3ds_bottom_ui.c").read_text()
     options = (PORT / "src/3ds_bottom_options.inc").read_text()
+    # Fixed placement must ignore legacy saves and have no editable rows.
+    for key in ("battle_plane_spread", "battle_plane_pivot"):
+        assert key not in options and key not in extras and key not in battle
+        assert key not in (PORT / "src/3ds_dex_top.c").read_text()
     # Reuse the production Planes/Slot layouts, constants and enum.
     layouts = battle[battle.index("/* One picture's planes"):battle.index("/* Everything the compositor keeps")]
     constants = "\n".join(line for line in battle.splitlines()
@@ -170,10 +174,7 @@ int main(void)
     assert(!CtrStereoBattle_Enabled() && !CtrExtras_Value(&extra));
     assert(!ExtraLive(&extra, true) && ExtraShownValue(&extra) == 0x100);
     DrawStereoNote(1); assert(texts == 2 && experimental == 1 && notes == 1);
-    CtrExtra spread = {.key = "battle_plane_spread", .count = 6};
-    CtrExtra pivot = {.key = "battle_plane_pivot", .count = 3};
     CtrExtra unrelated = {.key = "unrelated", .count = 2};
-    assert(!ExtraLive(&spread, true) && !ExtraLive(&pivot, true));
     assert(ExtraLive(&unrelated, true));
     assert(!TextureReady() && allocCalls == 2); /* no per-frame allocation retry */
     enabled = 0; assert(!CtrStereoBattle_Enabled());
