@@ -2769,6 +2769,7 @@ typedef struct
     bool gate;               /* a rotating gate, turned on the ground (EmitTurnedDecal) */
     bool flyShadow;          /* Fly's Pokemon's shadow: its picture cast on its tile's ground */
     bool casts;              /* a creature standing on the ground (a visible wild Pokemon): casts a shadow */
+    bool swims;              /* one of those half sunk in the water (VisibleWild_IsSwimmer) */
 } VoxelEffectCard;
 
 /* What footPadImages points at for a slot whose effect has had its feet
@@ -2805,6 +2806,16 @@ static bool IsDecal(const struct SpriteTemplate *template)
 bool8 VisibleWild_IsSprite(u8 spriteId);
 
 bool8 __attribute__((weak)) VisibleWild_IsSprite(u8 spriteId)
+{
+    (void)spriteId;
+    return FALSE;
+}
+
+/* The same, of one floating half sunk: its picture is cut at the water and
+ * moved down (y2) so the water's edge stays where its feet would be. */
+bool8 VisibleWild_IsSwimmer(u8 spriteId);
+
+bool8 __attribute__((weak)) VisibleWild_IsSwimmer(u8 spriteId)
 {
     (void)spriteId;
     return FALSE;
@@ -3174,6 +3185,7 @@ void VoxelEntities_Emit(VoxelBuilder *builder, uint16_t *atlas, const VoxelCamer
         /* Only a creature stands in the sun and casts: a sparkle, a puff of
          * dust or an emote is a picture in the air, not a body. */
         effect->casts = VisibleWild_IsSprite((u8)id);
+        effect->swims = effect->casts && VisibleWild_IsSwimmer((u8)id);
         effect->owner = effect->decal || effect->tile || effect->casts
                       ? -1 : EffectOwner(sprite, objects);
         effect->front = effect->owner < 0 || DrawnOver(sprite, objects[effect->owner].sprite);
@@ -3336,6 +3348,7 @@ void VoxelEntities_Emit(VoxelBuilder *builder, uint16_t *atlas, const VoxelCamer
         const struct Sprite *sprite = effect->sprite;
         const VoxelObjectCard *reference;
         int h, x, base;
+        float swimRise;
 
         RefreshSlot(effect->slot, sprite, NULL, atlas);
         if (!sSlots[effect->slot].valid)
@@ -3350,7 +3363,8 @@ void VoxelEntities_Emit(VoxelBuilder *builder, uint16_t *atlas, const VoxelCamer
         {
             VoxelSpriteSlot *slot = &sSlots[effect->slot];
 
-            slot->footPad = !slot->color256 && !slot->flipY && slot->atlasWidth == slot->width
+            slot->footPad = !effect->swims && !slot->color256 && !slot->flipY
+                         && slot->atlasWidth == slot->width
                          && slot->sourceBytes >= (u32)(slot->width / 8 * (slot->height / 8)) * TILE_SIZE_4BPP
                           ? FootPadOf(slot->source, slot->width, slot->height) : 0;
             slot->footPadImages = &sFootMeasured;
@@ -3362,6 +3376,23 @@ void VoxelEntities_Emit(VoxelBuilder *builder, uint16_t *atlas, const VoxelCamer
              * its pad must not trim the newcomer. */
             sSlots[effect->slot].footPad = 0;
             sSlots[effect->slot].footPadImages = NULL;
+        }
+        /* A swimmer: the rows under its water's edge, which the GBA sinks
+         * by y2, are cut off instead, so that edge (or the bubbles) stands
+         * on its tile's water and its shadow starts there. Sunk, the leaning
+         * card took the edge up and north of the tile by as many rows, apart
+         * from where its bubbles had been. Every frame: the edge moves as it
+         * rises, and its first pictures, only bubbles, are no measure. */
+        swimRise = 0.0f;
+        if (effect->swims)
+        {
+            int under = sprite->y2 + 1;
+
+            sSlots[effect->slot].footPad = under > 0 ? under : 0;
+            /* Not measured: a creature given the slot next is. */
+            sSlots[effect->slot].footPadImages = NULL;
+            if (under < 0)
+                swimRise = -under * pixel;   /* a hop out of the water */
         }
         h = sSlots[effect->slot].height;
         x = sprite->x + sprite->x2;
@@ -3479,10 +3510,23 @@ void VoxelEntities_Emit(VoxelBuilder *builder, uint16_t *atlas, const VoxelCamer
 #endif
                     continue;
                 }
+                /* A ring is made 2 px over the feet of what set it off (its
+                 * picture's bottom edge, field_effect_helpers.c), which a card
+                 * has on its tile's middle: 8 px north of where the GBA draws
+                 * them, as the surf mon is moved. */
+                if (sprite->template == gFieldEffectObjectTemplatePointers[FLDEFFOBJ_RIPPLE])
+                    cz -= 8.0f / VOXEL_PIXELS_PER_TILE;
                 EmitDecal(builder, &sSlots[effect->slot], effect->slot, cx, cz, 0.0f, reference->shade);
                 continue;
             }
             cz = reference->worldZ + 0.5f + (base - reference->base) / VOXEL_PIXELS_PER_TILE;
+            /* Drawn lower (y2 > 0): on the GBA's slanted ground that is as
+             * far south, not under it - sunk, a card standing up went under
+             * the ground or the water and lost its bottom (the mark over a
+             * swimmer, whose picture is drawn that much lower). A creature
+             * keeps its own: a swimmer cuts its rows, a hop is up. */
+            if (!effect->casts && sprite->y2 > 0)
+                cz += sprite->y2 / VOXEL_PIXELS_PER_TILE;
             if (fabsf(cx - camera->targetX) > 24.0f || fabsf(cz - camera->targetZ) > 24.0f)
                 continue;
             float shade = reference->shade;
@@ -3505,7 +3549,8 @@ void VoxelEntities_Emit(VoxelBuilder *builder, uint16_t *atlas, const VoxelCamer
             }
 #endif
             EmitBillboard(builder, &sSlots[effect->slot], effect->slot, cx, cz, 0.0f, 0.0f,
-                          -sprite->y2 * pixel, reference->deck, rightX, rightZ, stretch,
+                          effect->swims ? swimRise : sprite->y2 > 0 && !effect->casts ? 0.0f : -sprite->y2 * pixel,
+                          reference->deck, rightX, rightZ, stretch,
                           shade, scale, NULL);
         }
     }

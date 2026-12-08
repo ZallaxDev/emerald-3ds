@@ -2210,7 +2210,7 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
  #include "pokemon_icon.h"
  #include "port_platform.h"
  #include "script.h"
-@@ -607,10 +621,19 @@ static bool8 AreLegendariesInSootopolisPreventingEncounters(void)
+@@ -607,23 +621,56 @@ static bool8 AreLegendariesInSootopolisPreventingEncounters(void)
  #include "constants/pokemon_icon.h"
  #include "constants/songs.h"
  
@@ -2233,8 +2233,12 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
  
  #define VW_MAX 6
  #define VW_MAGIC 0x5657          /* in data[7]: the sprite is one of these */
-@@ -618,12 +641,33 @@ static const u8 sVisibleMost[] = {0, 2, 4, 6};
+-#define VW_RANGE_X 11            /* tiles from the player they appear within */
++#define VW_RANGE_X 11            /* tiles from the player they appear within, on screen */
  #define VW_RANGE_Y 6
++#define VW_VIEW_X 12             /* tiles from the player to the screen's edge (400x240) */
++#define VW_VIEW_Y 7
++#define VW_AHEAD 3               /* how far past that edge they appear first, tiles */
  #define VW_NEAREST 3             /* never closer than this when they appear */
  #define VW_FORGET 15             /* gone beyond this */
 +#define VW_TRIES 24              /* tiles tried for one to appear on */
@@ -2268,7 +2272,7 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
      u16 species, idle, sparkle;
      s16 x, y;                    /* map coordinates (MAP_OFFSET included) */
      u32 personality;
-@@ -631,10 +675,27 @@ struct VisibleWild
+@@ -631,10 +678,27 @@ struct VisibleWild
  
  static struct VisibleWild sVisible[VW_MAX];
  static u8 sVisibleMapGroup = 0xFF, sVisibleMapNum = 0xFF;
@@ -2297,7 +2301,7 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
  static u32 VisibleOtId(void)
  {
      return gSaveBlock2Ptr->playerTrainerId[0]
-@@ -668,21 +729,59 @@ static bool8 VisibleLoadPalette(u16 species)
+@@ -668,21 +732,59 @@ static bool8 VisibleLoadPalette(u16 species)
      return IndexOfSpritePaletteTag(VisiblePaletteTag(species)) != 0xFF;
  }
  
@@ -2368,7 +2372,7 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
      v->active = FALSE;
  }
  
-@@ -694,6 +793,15 @@ static void VisibleRemoveAll(void)
+@@ -694,6 +796,15 @@ static void VisibleRemoveAll(void)
          VisibleRemove(&sVisible[i]);
  }
  
@@ -2384,7 +2388,7 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
  static struct VisibleWild *VisibleAt(s16 x, s16 y, const struct VisibleWild *except)
  {
      u32 i;
-@@ -710,18 +818,21 @@ static struct VisibleWild *VisibleAt(s16 x, s16 y, const struct VisibleWild *exc
+@@ -710,18 +821,21 @@ static struct VisibleWild *VisibleAt(s16 x, s16 y, const struct VisibleWild *exc
      return NULL;
  }
  
@@ -2412,7 +2416,7 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
  }
  
  u32 ShinyOdds_WildPersonality(void); // pokemon.c
-@@ -768,6 +879,500 @@ static void VisibleSparkle(const struct VisibleWild *v)
+@@ -768,6 +882,521 @@ static void VisibleSparkle(const struct VisibleWild *v)
      FieldEffectStart(FLDEFF_SPARKLE);
  }
  
@@ -2764,10 +2768,31 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
 +    return rows;
 +}
 +
++/*
++ * Its rings and splashes only while the player walks: each holds one of the
++ * field's four free OBJ palettes (12-15) for as long as it shows, and with
++ * the weather's two and both of the field effects' taken, the Pokemon a
++ * field move shows (Surf) found none and was drawn with another's colours.
++ */
++static bool8 VisibleSwimEffects(void)
++{
++    return !ArePlayerFieldControlsLocked() && !ScriptContext_IsEnabled();
++}
++
++/* A splash where it comes up or goes under. */
++static void VisibleSwimSplash(const struct VisibleWild *v)
++{
++    if (VisibleSwimEffects())
++        VisibleRustle(v);
++}
++
 +/* A ring on the water round it, as round a walker in shallow water. */
 +static void VisibleSwimRipple(const struct VisibleWild *v)
 +{
 +    const struct Sprite *sprite = &gSprites[v->spriteId];
++
++    if (!VisibleSwimEffects())
++        return;
 +
 +    gFieldEffectArguments[0] = sprite->x;
 +    gFieldEffectArguments[1] = sprite->y - sprite->centerToCornerVecY - 2;   /* its tile's bottom, less 2 */
@@ -2855,10 +2880,10 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
 +    if (!v->vanishing && v->scaleTime == 1)
 +        VisibleSwimRipple(v);
 +    if (!v->vanishing && v->scaleTime == breaks)
-+        VisibleRustle(v);
++        VisibleSwimSplash(v);
 +    if (v->vanishing && v->scaleTime == v->scaleFrames / 3)
 +    {
-+        VisibleRustle(v);
++        VisibleSwimSplash(v);
 +        VisibleSwimRipple(v);
 +    }
 +    if (v->scaleTime >= v->scaleFrames && !v->vanishing)
@@ -2913,7 +2938,7 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
  static void VisiblePlace(struct VisibleWild *v)
  {
      struct Sprite *sprite = &gSprites[v->spriteId];
-@@ -776,10 +1381,59 @@ static void VisiblePlace(struct VisibleWild *v)
+@@ -776,10 +1405,126 @@ static void VisiblePlace(struct VisibleWild *v)
      SetSpritePosToMapCoords(v->x, v->y, &x, &y);
      sprite->x = x + 8 + v->dx * step;
      sprite->y = y + v->dy * step;
@@ -2970,19 +2995,99 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
 +    return TRUE;
 +}
 +
++/*
++ * All there are, and the player has gone on: one left off screen behind the
++ * player (not running at the player) goes, unseen, for one to appear ahead.
++ * Not while the player stays put, which would only trade one unseen for
++ * another.
++ */
++static void VisibleLeaveBehind(const struct ObjectEvent *player)
++{
++    static s16 sLastX, sLastY;
++    s16 px = player->currentCoords.x, py = player->currentCoords.y;
++    s16 fx = 0, fy = 0;
++    u32 i;
++
++    if (px == sLastX && py == sLastY)
++        return;
++    sLastX = px;
++    sLastY = py;
++    switch (player->facingDirection)
++    {
++    case DIR_NORTH: fy = -1; break;
++    case DIR_SOUTH: fy = 1; break;
++    case DIR_WEST:  fx = -1; break;
++    case DIR_EAST:  fx = 1; break;
++    default: return;
++    }
++    for (i = 0; i < VW_MAX; i++)
++    {
++        struct VisibleWild *v = &sVisible[i];
++        s16 dx = v->x - px, dy = v->y - py;
++
++        if (!v->active || v->vanishing || v->chasing || v->spriteId == VW_NONE)
++            continue;
++        if (VW_ABS(dx) <= VW_VIEW_X && VW_ABS(dy) <= VW_VIEW_Y)
++            continue;
++        if (dx * fx + dy * fy >= 0)
++            continue;
++        VisibleRemove(v);
++        return;
++    }
++}
++
++/*
++ * A tile in the band just off screen (VW_AHEAD wide), on the side the player
++ * faces three times in four, on any side the fourth: along that side, the
++ * band's whole length, corners included.
++ */
++static void VisibleAheadTile(const struct ObjectEvent *player, s16 *x, s16 *y)
++{
++    u32 dir = (Random() & 3) != 0 ? player->facingDirection : DIR_SOUTH + Random() % 4;
++    s16 out = (s16)(Random() % VW_AHEAD) + 1;
++
++    switch (dir)
++    {
++    case DIR_NORTH:
++    case DIR_SOUTH:
++        *x = (s16)(Random() % (2 * (VW_VIEW_X + VW_AHEAD) + 1)) - (VW_VIEW_X + VW_AHEAD);
++        *y = dir == DIR_NORTH ? -(VW_VIEW_Y + out) : VW_VIEW_Y + out;
++        break;
++    default:
++        *x = dir == DIR_WEST ? -(VW_VIEW_X + out) : VW_VIEW_X + out;
++        *y = (s16)(Random() % (2 * (VW_VIEW_Y + VW_AHEAD) + 1)) - (VW_VIEW_Y + VW_AHEAD);
++        break;
++    }
++    *x += player->currentCoords.x;
++    *y += player->currentCoords.y;
++}
++
  static void VisibleTrySpawn(u16 headerId)
  {
      struct ObjectEvent *player = &gObjectEvents[gPlayerAvatar.objectEventId];
-@@ -795,7 +1449,7 @@ static void VisibleTrySpawn(u16 headerId)
+@@ -795,10 +1540,18 @@ static void VisibleTrySpawn(u16 headerId)
              v = &sVisible[i];
      if (v == NULL)
          return;
 -    for (tries = 0; tries < 12; tries++)
 +    for (tries = 0; tries < VW_TRIES; tries++)
      {
-         x = player->currentCoords.x + (s16)(Random() % (2 * VW_RANGE_X + 1)) - VW_RANGE_X;
-         y = player->currentCoords.y + (s16)(Random() % (2 * VW_RANGE_Y + 1)) - VW_RANGE_Y;
-@@ -812,36 +1466,83 @@ static void VisibleTrySpawn(u16 headerId)
+-        x = player->currentCoords.x + (s16)(Random() % (2 * VW_RANGE_X + 1)) - VW_RANGE_X;
+-        y = player->currentCoords.y + (s16)(Random() % (2 * VW_RANGE_Y + 1)) - VW_RANGE_Y;
++        /* Just past the screen's edge first, mostly the way the player
++         * faces: there before the player gets there, not born in sight. On
++         * screen only where the water or the grass is all in sight. */
++        if (tries < VW_TRIES * 2 / 3)
++            VisibleAheadTile(player, &x, &y);
++        else
++        {
++            x = player->currentCoords.x + (s16)(Random() % (2 * VW_RANGE_X + 1)) - VW_RANGE_X;
++            y = player->currentCoords.y + (s16)(Random() % (2 * VW_RANGE_Y + 1)) - VW_RANGE_Y;
++        }
+         if (VW_ABS(x - player->currentCoords.x) < VW_NEAREST && VW_ABS(y - player->currentCoords.y) < VW_NEAREST)
+             continue;
+         if (VisibleAt(x, y, NULL) != NULL)
+@@ -812,36 +1565,83 @@ static void VisibleTrySpawn(u16 headerId)
          wild = &info->wildPokemon[water ? ChooseWildMonIndex_WaterRock() : ChooseWildMonIndex_Land()];
          v->level = ChooseWildMonLevel(wild);
          if (!IsWildLevelAllowedByRepel(v->level))
@@ -3078,7 +3183,7 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
  }
  
  /* Touched: the battle with this Pokemon, as a random encounter starts one. */
-@@ -849,6 +1550,7 @@ static void VisibleStartBattle(struct VisibleWild *v)
+@@ -849,6 +1649,7 @@ static void VisibleStartBattle(struct VisibleWild *v)
  {
      ZeroEnemyPartyMons();
      CreateMon(&gEnemyParty[0], v->species, v->level, USE_RANDOM_IVS, TRUE, v->personality, OT_ID_PLAYER_ID, 0);
@@ -3086,7 +3191,7 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
      VisibleRemove(v);
      BattleSetup_StartWildBattle();
  }
-@@ -891,41 +1593,199 @@ static void VisibleMove(struct VisibleWild *v, s16 px, s16 py, bool8 surfing)
+@@ -891,41 +1692,230 @@ static void VisibleMove(struct VisibleWild *v, s16 px, s16 py, bool8 surfing)
          v->idle = 30;
          return;
      }
@@ -3161,6 +3266,37 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
 +    return FALSE;
 +}
 +
++/* One of them floating half sunk (VisibleSwimDraw): the voxel world leaves
++ * its picture whole, the rows under the water's edge sunk by y2 already. */
++bool8 VisibleWild_IsSwimmer(u8 spriteId)
++{
++    u32 i;
++
++    for (i = 0; i < VW_MAX; i++)
++        if (sVisible[i].active && sVisible[i].spriteId == spriteId && VisibleSpriteValid(&sVisible[i]))
++            return sVisible[i].swims;
++    return FALSE;
++}
++
++/*
++ * Each frame of the field (overworld.c). The effects they start - rings,
++ * splashes, grass, sparkles - fill gFieldEffectArguments, which a field move
++ * begun before reads frames later: with a swimmer ringing the water while
++ * Surf was shown, its Pokemon came out as another species, an egg, or with
++ * another palette (the arguments carry its species, trainer id and
++ * personality). Left as they were found.
++ */
++static void VisibleWildUpdate(void);
++
+ void VisibleWild_Update(void)
++{
++    s32 arguments[ARRAY_COUNT(gFieldEffectArguments)];
++
++    memcpy(arguments, gFieldEffectArguments, sizeof(arguments));
++    VisibleWildUpdate();
++    memcpy(gFieldEffectArguments, arguments, sizeof(arguments));
++}
++
 +/*
 + * On each new map, whatever decides if wild Pokemon are met there at all,
 + * random or visible: a console's port.log then tells a map without them
@@ -3186,7 +3322,7 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
 +                 VISIBLE_REPLACES_RANDOM());
 +}
 +
- void VisibleWild_Update(void)
++static void VisibleWildUpdate(void)
  {
      struct ObjectEvent *player;
      u16 headerId;
@@ -3299,7 +3435,7 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
      for (i = 0; i < VW_MAX; i++)
      {
          struct VisibleWild *v = &sVisible[i];
-@@ -937,7 +1797,31 @@ void VisibleWild_Update(void)
+@@ -937,7 +1927,31 @@ void VisibleWild_Update(void)
              VisibleRemove(v);
              continue;
          }
@@ -3332,7 +3468,7 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
          {
              bool8 touched = v->idle == 0xFFFF
                  || (v->x == player->currentCoords.x && v->y == player->currentCoords.y && !v->progress);
-@@ -960,10 +1844,39 @@ void VisibleWild_Update(void)
+@@ -960,10 +1974,42 @@ void VisibleWild_Update(void)
              }
          }
          VisiblePlace(v);
@@ -3369,11 +3505,14 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
 +    {
 +        sVisibleLastOut = sVisibleFrames;
 +    }
-+    if (!idle || !settled || headerId == HEADER_NONE || percent == 0 || sWildEncountersDisabled)
++    /* Walking too: they appear past the screen's edge, ahead, so the player
++     * walks into them. Stopped only, none came while the player went on. */
++    if (ArePlayerFieldControlsLocked() || ScriptContext_IsEnabled()
++     || !settled || headerId == HEADER_NONE || percent == 0 || sWildEncountersDisabled)
          return;
      if (sVisibleSpawnTimer)
      {
-@@ -973,14 +1886,8 @@ void VisibleWild_Update(void)
+@@ -973,14 +2019,10 @@ void VisibleWild_Update(void)
      /* One more every two seconds at the NORMAL encounter rate (1/2: every
       * four, 2X: every second), up to the setting's number. */
      sVisibleSpawnTimer = 120 * 100 / percent;
@@ -3385,12 +3524,14 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
 -        if (count < most)
 -            VisibleTrySpawn(headerId);
 -    }
++    if (VisibleCount() >= most)
++        VisibleLeaveBehind(player);
 +    if (VisibleCount() < most)
 +        VisibleTrySpawn(headerId);
  }
  #endif
  
-@@ -1049,7 +1956,7 @@ bool8 StandardWildEncounter(u16 curMetatileBehavior, u16 prevMetatileBehavior)
+@@ -1049,7 +2091,7 @@ bool8 StandardWildEncounter(u16 curMetatileBehavior, u16 prevMetatileBehavior)
              else
              {
  #ifdef PLATFORM_3DS
@@ -3399,7 +3540,7 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
                      return FALSE;
  #endif
                  if (DoMassOutbreakEncounterTest() == TRUE && SetUpMassOutbreakEncounter(WILD_CHECK_REPEL | WILD_CHECK_KEEN_EYE) == TRUE)
-@@ -1092,7 +1999,7 @@ bool8 StandardWildEncounter(u16 curMetatileBehavior, u16 prevMetatileBehavior)
+@@ -1092,7 +2134,7 @@ bool8 StandardWildEncounter(u16 curMetatileBehavior, u16 prevMetatileBehavior)
              else // try a regular surfing encounter
              {
  #ifdef PLATFORM_3DS

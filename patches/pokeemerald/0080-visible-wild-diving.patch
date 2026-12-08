@@ -71,7 +71,7 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
 +                 VISIBLE_REPLACES_RANDOM(), VisiblePlayerInWater());
  }
  
- void VisibleWild_Update(void)
+ static void VisibleWildUpdate(void)
 @@ -1301,7 +1310,7 @@ void VisibleWild_Update(void)
      struct ObjectEvent *player;
      u16 headerId;
