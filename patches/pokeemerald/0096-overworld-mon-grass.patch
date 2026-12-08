@@ -276,7 +276,7 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
  static void VisibleScaleStep(struct VisibleWild *v)
 @@ -1046,8 +1115,15 @@ static void VisiblePlace(struct VisibleWild *v)
          if (v->scaleFrames == 0)
-             FollowerMon_WildFace(sprite, v->faceX, v->faceY, v->progress != 0);
+             FollowerMon_WildFace(sprite, v->faceX, v->faceY, v->progress != 0 || v->flies);
      }
 -    /* Further down the screen, drawn over: as the map's objects are. */
 -    sprite->subpriority = 200 - ((sprite->y + 64) >> 1 & 0x7F);

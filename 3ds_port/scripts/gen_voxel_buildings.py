@@ -3162,6 +3162,11 @@ def build_models(only=None, *, jobs=1):
             # either side of the house)
             tops = cell_heights(model)
             model.bare = {(i, j) for (i, j) in model.owned if tops[j * w + i] <= 0}
+            if spec["relief_bare"] is not True:
+                # only these cells of its rectangle (the sea behind the Space
+                # Center's towers, levels under the plateau it stands on): the
+                # rest it stands over nothing of is its own ground all the same
+                model.bare &= set(spec["relief_bare"])
             # still its own, so that the console draws the relief there
             # without the house: the cell's drawing less the quarters of its
             # upper layer the house is drawn on (bare_quarters), the rock
@@ -4664,7 +4669,11 @@ def export(models, path, *, placement_cache=None):
                                    len(heights)))
         # 255: a cell of the rectangle the object does not own (a hedge's
         # rectangle holds the house it runs round)
-        heights += bytes(t if (i % w, i // w) in m.owned else 255
+        # nor a bare cell it draws nothing on (relief_bare): the map's own
+        # cell, whole, at its own height - claimed, the model's ground was
+        # laid there (grass squares on the sea behind the Space Center)
+        free = getattr(m, "bare", set()) - set(m.spec.get("quads", {}))
+        heights += bytes(t if (i % w, i // w) in m.owned and (i % w, i // w) not in free else 255
                          for i, t in enumerate(cell_heights(m)))
         quads = m.spec.get("quads", {})
         quarters += bytes(quads.get((i % w, i // w), 0) for i in range(w * h))

@@ -555,6 +555,15 @@ def apply(relief, fixes, report=None):
                             if rect and not (rect[0] <= x < rect[2] and rect[1] <= y < rect[3]):
                                 continue
                             g = t["cells"].get((x, y))
+                            # a piece is a shape on level ground: a ledge the
+                            # relief steps half a level or more (its corners
+                            # that far apart - a ledge down to a half-level
+                            # landing, Lilycove's, the Safari Zone's) keeps its
+                            # own lattice, the piece laid at its top would
+                            # flatten the step (a ledge's own lip is 6 px)
+                            corners = (g[0], g[4], g[20], g[24]) if g else (0,)
+                            if "level" not in cells_fix.get(key, {}) and max(corners) - min(corners) >= 8:
+                                break
                             lvl = cells_fix.get(key, {}).get("level", level_of(g))
                             t["cells"][(x, y)] = [lvl + v for v in pc["grid"]]
                             changed += 1

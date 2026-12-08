@@ -2067,6 +2067,71 @@ def flower_box(art):
     return [Grown(p, 2 * H) for p in parts], Mound.with_ring(art, ())
 
 
+def weather_institute(art):
+    """The Weather Institute on Route 119 (art 176 x 128), the same east and
+    west of x 88.
+
+        body    one flat-roofed block 56 high: a long hall whose ends are
+                rounded off in facets (the plan below, read off the foot of
+                the walls and the roof's outline). Its roof is rows 6-55 of
+                the middle (the louvred panels, the back edge's dark line)
+                and the brown tops of the ends; its front the walls: the
+                portico's facade at z 112, the brown panels and the glass
+                slanting back to the ends.
+        pillars the portico's four, 8 wide, standing 8 in front of the
+                facade and as high: their tops are the pale caps of rows
+                56-63, their feet row 119.
+        posts   the same four columns again at the roof's back edge, 3 high
+                (rows 3-5).
+        steps   the door's, rows 112-119, a slab 1 high.
+        domes   on each end's roof: a wide low one, the white radome on
+                its shoulder (drawn over it though it is further back, so
+                it stands higher), a small one on its front and another
+                beside it on the roof. A solid lifted onto the roof.
+
+    Route 119's trees are drawn over the west end's foot: there the walls
+    take the east end's pixels, mirrored, and the crowns stay the map's."""
+    W, H = art.size
+    L = 56.0
+    art = art.copy()
+    px = art.load()
+    east = {px[u, v][:3] for v in range(H) for u in range(W // 2, W) if px[u, v][3] >= 128}
+    for v in range(H):
+        for u in range(W // 2):
+            if px[u, v][3] >= 128 and px[u, v][:3] not in east:
+                px[u, v] = px[W - 1 - u, v]
+    tex = Mound.with_ring(art, ())
+    apx = art.load()
+    half = [(128, 62), (134, 64), (138, 66), (158, 70), (164, 75), (166, 79.5), (168, 83), (168, 93),
+            (166, 95), (164, 97.5), (161, 100), (151, 104), (143, 104.5), (128, 112)]
+    plan = half + [(W - x, z) for (x, z) in reversed(half)]
+    domes = Volume()
+    for m in (lambda x: x, lambda x: W - x):
+        (domes.dome(m(139.5), 32.4, 19.5, 17.1, 8.0)
+         .dome(m(144.5), 27.3, 13.5, 11.2, 11.2, y0=6.0)
+         .dome(m(143.5), 44.9, 5.5, 4.6, 4.6, y0=3.0)
+         .dome(m(157.0), 40.0, 6.0, 5.0, 5.0))
+    roofish = {}
+
+    def on_domes(u, v):
+        if (u, v) not in roofish:
+            roofish[(u, v)] = v < 52 and silhouette(domes, u, v, 64)
+        return roofish[(u, v)]
+    tex, band = own_bands(tex, H, {"domes": on_domes})
+    other = lambda u, v: apx[u, v][3] >= 128 and not on_domes(u, v)
+    box = lambda x0, x1, z0, z1: [(x0, z0), (x1, z0), (x1, z1), (x0, z1)]
+    parts = [PlanPrism("institute", plan, 0, L, (122, 126, 119))]
+    for a in (48, 72, 96, 120):
+        parts.append(PlanPrism("pillar", box(a, a + 8, 112, 120), 0, L, (a + 2, a + 6, 119)))
+        parts.append(PlanPrism("post", box(a, a + 8, 60, 62), L, L + 3, (a + 2, a + 6, 119),
+                               top=Tile(a + 1, 4, a + 7, 6)))
+    parts.append(PlanPrism("steps", box(80, 96, 113, 120), 0, 1, (82, 86, 119)))
+    parts = [Grown(p, 2 * H) for p in parts]
+    parts.append(HeightSolid("radomes", tex, H, domes, depth=(0.0, 64.0), step=1, mirror_z=32.0,
+                             cell=2, tol=1, band=band["domes"], lift=L, behind=other))
+    return parts, tex
+
+
 def sootopolis_posts(art):
     """The stone posts before the Cave of Origin (art 16x32, two cells of
     metatile 280), two to a cell: each 8 wide, a box 8 high on z 8-16 of
@@ -7423,12 +7488,27 @@ SPECS = [
         # Mossdeep's Space Center (144 x 224): see space_center(); the sea
         # behind the rocket stays the map's paint
         "name": "space_center",
+        # the towers and the rocket are drawn over the sea and the shore
+        # behind them, levels lower: those cells stay the relief's, drawn
+        # without them (relief_bare) - laid flat at the plateau's height
+        # they stood out over the sea, the building's shape cut out of them
+        "relief_bare": [(i, j) for j in range(4) for i in range(1, 7)],
+        # the sea and the shore's edge either side of them are no cells of
+        # its own at all
+        "owned": {(i, j) for j in range(14) for i in range(9)} - {(i, j) for j in range(4)
+                                                                  for i in (0, 7, 8)},
+        # the shore's edge and the grass either side of the towers are the
+        # map's: read as the launch pad's they stood 16 high
+        "keep": [(15, 0, 113, 96), (0, 96, 144, 224)],
         # a coarser grid for its round parts (2026-10-10: the console's
         # budgets), the drawing still projected wherever the view sees it
         "lod": (4, 4, 2),
         "layout": "LAYOUT_MOSSDEEP_CITY",
         "rect": (60, 2, 9, 14),
-        "ground": [0x170, GRASS, 0x002, 0x004],
+        # it stands on the plateau's grass, whatever its cells' ring counts
+        # (the sea is the commonest cell round its rectangle)
+        "ground": [GRASS, 0x170, 0x002, 0x004],
+        "ground_fixed": True,
         "ground_px": True,
         "parts_art": space_center,
         # the sea and the shore behind the rocket, as the map paints them
@@ -7819,6 +7899,26 @@ SPECS = [
             "height": 24, "upper": True,
         },
         "ground": [0x211],
+    },
+    {
+        # Route 119's Weather Institute: see weather_institute(). The cliff
+        # behind its roof and the grass at its feet are the map's; so are
+        # the two tufts either side of the steps.
+        "name": "weather_institute",
+        # a coarser grid for its radomes (the console's budget for a map's
+        # static models), the drawing still projected wherever the view
+        # sees it
+        "lod": (4, 4, 2),
+        "layout": "LAYOUT_ROUTE119",
+        "rect": (1, 26, 11, 8),
+        "ground": [GRASS, 0x07C, 0x0A9, 0x091, 0x089, 0x071, 0x074, 0x07D, 0x07A, 0x003],
+        "ground_px": True,
+        "ground_rgb": [(115, 197, 164), (164, 213, 197), (156, 115, 115), (131, 90, 90),
+                       (189, 148, 139), (98, 65, 82)],
+        "keep": [(0, 0, 176, 112), (48, 112, 56, 120), (72, 112, 104, 120), (120, 112, 128, 120)],
+        "parts_art": weather_institute,
+        "exact": [(48, 0, 176, 112), (0, 0, 48, 78), (48, 112, 56, 120), (72, 112, 104, 120),
+                  (120, 112, 128, 120)],
     },
     # Fortree's tree houses, decks and rope bridges in the treetops
     # (voxel_fortree.py): lifted 28 px over the forest floor, the console

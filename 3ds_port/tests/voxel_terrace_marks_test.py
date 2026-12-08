@@ -130,6 +130,10 @@ def test_real_map():
     assert vt.load_marks(auto["cells"], fixes, zero=zero) == {cell: {"level": top + L, "piece": None}}
     shifted = vt.load_marks(auto["cells"], fixes, zero=zero - L)
     assert shifted == {cell: {"level": top, "piece": None}}, shifted
+    # a map's "zero" moves the numbering alone: the same height is a level
+    # eleven levels higher counted from eleven levels under the main ground
+    moved = {"layouts": {lid: {"zero": -11, "terraces": {}}}}
+    assert vt.zero_of(auto, moved) == vt.zero_of(auto, {"layouts": {}}) - 11 * L
 
 
 class LedgeCells:

@@ -16,10 +16,10 @@ triangle it shows:
            need (teeth along a face's lip, slivers, notches)
 
 Cells under props, trees and houses (models the dump does not draw) and
-ledges and berry soil (never altered) are not judged.
+ledges and berry soil (never altered) are not judged, but with --ledges.
 
     python voxel_shape_check.py LAYOUT_ROUTE116 [--relief build/x.bin]
-                                [--at X,Y --view OUT.png] [--list 20]
+                                [--at X,Y --view OUT.png] [--list 20] [--ledges]
 """
 
 import argparse
@@ -40,6 +40,7 @@ STEP = 5                 # cells between cameras
 SMALL = 0.08             # of a tile's area on screen: a piece this small is a fault
 FLOOR = 0.3
 KINDS = ("hole", "deformed", "side", "tiny")
+LEDGES = False           # --ledges: judge the ledges too (holes beside them)
 
 _S = {}
 
@@ -92,7 +93,7 @@ def _setup(layout, trial):
             continue
         if k == vt.UNKNOWN or c.role(cell) in ("house", "building", "roof"):
             hidden |= {(x + i, y + j) for i in (-1, 0, 1) for j in (-1, 0, 1)}
-        if cell in c.keep:
+        if cell in c.keep and not LEDGES:
             hidden.add((x, y))
         if k in (vt.ROCK, vt.TOP):
             mine.add((x, y))
@@ -281,7 +282,10 @@ def main():
     ap.add_argument("--yaw", type=float, default=0.0)
     ap.add_argument("--view", default=None)
     ap.add_argument("--list", type=int, default=20)
+    ap.add_argument("--ledges", action="store_true")
     args = ap.parse_args()
+    global LEDGES
+    LEDGES = args.ledges
     trial = os.path.abspath(args.relief) if args.relief else None
     if args.view:
         view(args.layouts, tuple(int(v) for v in args.at.split(",")), args.yaw, args.view, trial)

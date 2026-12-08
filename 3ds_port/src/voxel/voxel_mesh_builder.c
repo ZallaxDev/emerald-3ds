@@ -1564,10 +1564,11 @@ static void EmitSeamSkirt(VoxelBuilder *b, const VoxelMapInstance *inst, int x, 
  */
 /*
  * Whether a back stands as a wall straight up (EmitNorthFace): the cell north
- * of it in the same map, a level and the fill's two pixels under it lower
- * somewhere along the edge.
+ * of it in the same map half a level lower somewhere along the edge (Jagged
+ * Pass's tops over landings half way down: at a whole level, the slit behind
+ * them stayed open).
  */
-#define VOXEL_NORTH_FACE_MIN 18     /* pixels: a level, and the fill's two under it */
+#define VOXEL_NORTH_FACE_MIN 8      /* pixels: half a level */
 
 static bool NorthFaceStands(const VoxelMapInstance *inst, int x, int y, const int16_t *g)
 {

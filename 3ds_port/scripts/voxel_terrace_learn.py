@@ -248,9 +248,10 @@ def train(exclude=(), fixes=None):
 _MODEL = {}
 
 
-def model(fixes=None):
-    """train() of every marked map, kept (in memory, and on disk by the
-    marks and the scripts it was read with)."""
+def model(fixes=None, exclude=()):
+    """train() of every marked map but those of `exclude` (layout ids), kept
+    (in memory, and on disk by the marks and the scripts it was read
+    with)."""
     import voxel_relief_fixes as vrf
     fixes = vrf.load_fixes() if fixes is None else fixes
     here = os.path.dirname(os.path.abspath(__file__))
@@ -258,6 +259,7 @@ def model(fixes=None):
     h.update(json.dumps({lid: spec.get("terraces") for lid, spec in sorted(fixes.get("layouts", {}).items())
                          if spec.get("terraces")}, sort_keys=True).encode())
     h.update(",".join(USE).encode())
+    h.update(("exclude " + ",".join(sorted(exclude))).encode())
     for name in ("voxel_terrace_learn.py", "voxel_terraces.py", "gen_voxel_relief.py"):
         st = os.stat(os.path.join(here, name))
         h.update(("%s %d %d" % (name, st.st_size, st.st_mtime_ns)).encode())
@@ -267,7 +269,7 @@ def model(fixes=None):
         try:
             _MODEL[key] = pickle.load(open(path, "rb"))
         except (OSError, EOFError, pickle.PickleError):
-            _MODEL[key] = train(fixes=fixes)
+            _MODEL[key] = train(exclude=exclude, fixes=fixes)
             tmp = "%s.%d" % (path, os.getpid())
             pickle.dump(_MODEL[key], open(tmp, "wb"))
             os.replace(tmp, path)

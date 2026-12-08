@@ -3681,6 +3681,27 @@ def step_grid(lip, x, y, sides):
                 v = max(on + behind)
             row.append(2 * round(v / 2.0))     # (relief.bin keeps 2-pixel units)
         grid.append(row)
+    # jumped one way, the step falls alike all across the cell, as
+    # Lilycove's straight lips are read: a lip drawn toothed (Jagged Pass's)
+    # read its teeth as a saw, spikes down to the foot at the gaps between
+    # them and points of the top standing in the step - each line along the
+    # lip rising and falling takes the height most of its points read
+    if LEDGE_FIXES and len(dirs) == 1:
+        dx, dy = dirs[0]
+        lo = 2 * round(sides[(dx, dy)][1] / 2.0)
+        for k in range(N + 1):
+            line = [grid[k][i] for i in range(N + 1)] if dy else [grid[j][k] for j in range(N + 1)]
+            v = collections.Counter(line).most_common(1)[0][0]
+            # (a line falling one way only is a run's end, as drawn - but
+            # for a point down at the foot where the line stands higher)
+            rise = [b - a for a, b in zip(line, line[1:]) if b != a]
+            wavy = not (all(d > 0 for d in rise) or all(d < 0 for d in rise))
+            for m in range(N + 1):
+                if wavy or (line[m] <= lo < v):
+                    if dy:
+                        grid[k][m] = v
+                    else:
+                        grid[m][k] = v
     return grid
 
 
@@ -4074,7 +4095,7 @@ def lay_soil(c, pieces, kept, cuts, marks, marked=()):
                 cuts[cell] = [cuts[cell][0], cuts[cell][1] + d] + list(cuts[cell][2:])
 
 
-def faces_at_landings(c, pieces, grids, steps=()):
+def faces_at_landings(c, pieces, grids, steps=(), sides=None):
     """A rock face ending beside ground that lies half way up it (a landing
     between ledges, Lilycove's lower ring): its side edge
     no higher than that ground, in place in `grids` - else the face's end
@@ -4111,6 +4132,142 @@ def faces_at_landings(c, pieces, grids, steps=()):
                 continue
             for j in range(N + 1):
                 g[j][i] = min(g[j][i], q[1])
+    # and a face whose foot stands on ground half way down it (Jagged Pass:
+    # a ridge of rock a whole level over the landings between its ledges,
+    # its faces falling a level while the landing at their foot lies half a
+    # level under the top): the face falls to that ground, its top as it
+    # was - else the landing's edge stands half a level over the face's
+    # foot, open between them. The ground is the landing's level, or the
+    # foot of a ledge laid there (along the face its foot follows the
+    # landing's edge); a ledge beside the face then comes no lower than
+    # the face's edge (a ledge corner followed the face down)
+    foot_side = {"W": (-1, 0), "E": (1, 0), "S": (0, 1)}
+    moved = []
+    for cell, p in pieces.items():
+        # (a face marked on ground the drawing reads as such too)
+        if p[0] not in foot_side or cell in c.keep or cell not in grids:
+            continue
+        dx, dy = foot_side[p[0]]
+        n = (cell[0] + dx, cell[1] + dy)
+        q = pieces.get(n)
+        g = grids[cell]
+        top, foot = max(max(row) for row in g), min(min(row) for row in g)
+        if top - foot < 0.5:
+            continue
+        def half(v):
+            return (v is not None and foot + 0.5 < v < top - 0.5
+                    and abs((v - foot) / float(LEVEL) % 1 - 0.5) <= 0.1)
+        if n in steps and n in grids and sides and sides.get(n):
+            lows = [hl[1] for hl in sides[n].values() if hl[1] is not None]
+            base = min(lows) if lows and half(min(lows)) else foot
+        elif q is not None and q[0] == "F" and n not in c.keep and n in grids and half(q[1]):
+            base = foot
+        elif n in c.jumps and n in grids:
+            base = foot         # (a berm: a ledge on level land)
+        else:
+            continue
+        # (along the face, its foot follows the edge at its foot where that
+        # stands higher - a landing's corner, a ledge's foot higher where
+        # the face beside it ends: else a wedge of void between them - or
+        # half a level lower, on a ledge)
+        ng = grids[n]
+        def at(k):
+            e = ng[k][N if dx < 0 else 0] if dx else ng[0][k]
+            # (a ledge's end climbing to the top is where it meets the top,
+            # not ground: the face's cut drawing keeps its foot there)
+            if e >= top - 0.5:
+                return base
+            # (and a ledge half a level under the foot - a berm's lip on a
+            # landing half way down: the face falls on to it, else a slit
+            # of void under the face's foot all along it)
+            if foot - LEVEL / 2 - 0.5 <= e < foot - 0.5 and n in c.jumps:
+                return e
+            # (a berm's lip bumps are no ground to stand the face on)
+            return max(base, e) if n in steps or n not in c.jumps else base
+        feet = [at(k) for k in range(N + 1)]
+        if all(abs(v - foot) <= 0.5 for v in feet):
+            continue
+        if dx:
+            grids[cell] = [[feet[j] + (v - foot) * (top - feet[j]) / float(top - foot) for v in row]
+                           for j, row in enumerate(g)]
+        else:
+            grids[cell] = [[feet[i] + (v - foot) * (top - feet[i]) / float(top - foot)
+                            for i, v in enumerate(row)] for row in g]
+        moved.append(cell)
+    for cell in moved:
+        x, y = cell
+        s = grids[cell]
+        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            n = (x + dx, y + dy)
+            if n not in steps or n not in grids:
+                continue
+            g = grids[n] = [list(row) for row in grids[n]]
+            for k in range(N + 1):
+                i, j = (0 if dx > 0 else N, k) if dx else (k, 0 if dy > 0 else N)
+                g[j][i] = max(g[j][i], s[j + dy * N][i + dx * N])
+    # its end against the top it stands out of (the ridge's north end, the
+    # plateau behind it): that top's edge comes down to the face's end, and
+    # the point it shares with the ledge at the face's foot and the top
+    # beside that ledge - else wedges of void either side of the end. (The
+    # face's own end stays as it is: its cut drawing keeps its foot there)
+    for cell in moved:
+        p = pieces[cell]
+        if p[0] not in ("W", "E"):
+            continue
+        x, y = cell
+        fdx = foot_side[p[0]][0]
+        fi = 0 if fdx < 0 else N
+        s = grids[cell]
+        top = max(max(row) for row in s)
+        for dy in (-1, 1):
+            t = (x, y + dy)
+            q = pieces.get(t)
+            r, tr = (0, N) if dy < 0 else (N, 0)
+            if (q is None or q[0] != "F" or t in c.keep or t not in grids
+                    or min(min(row) for row in grids[t]) < top - 0.5 or min(s[r]) >= top - 0.5):
+                continue
+            g = grids[t] = [list(row) for row in grids[t]]
+            for i in range(N + 1):
+                g[tr][i] = min(g[tr][i], s[r][i])
+            v = s[r][fi]
+            o = N - fi
+            d, f = (x + fdx, y + dy), (x + fdx, y)
+            q = pieces.get(d)
+            if q is not None and q[0] == "F" and d not in c.keep and d in grids:
+                g = grids[d] = [list(row) for row in grids[d]]
+                g[tr][o] = min(g[tr][o], v)
+            if f in steps and f in grids:
+                g = grids[f] = [list(row) for row in grids[f]]
+                g[r][o] = v
+    # a ledge jumped one way, beside another ledge lying flat and lower all
+    # along the edge between them (a run's end where a run jumped the other
+    # way begins below it), and a ring's corner over a ledge lying flat at
+    # its foot the way it is jumped (Jagged Pass's, where a run east turns
+    # south over the next): that edge lies on the lower ledge - read off its
+    # own lip it stood half up, a wedge of void over the other
+    for cell in sorted(steps):
+        if len(c.jumps.get(cell, ())) not in (1, 2) or cell not in grids:
+            continue
+        if len(c.jumps[cell]) == 2:
+            ways = c.jumps[cell]
+        else:
+            jx, jy = c.jumps[cell][0]
+            ways = ((0, -1), (0, 1)) if jx else ((-1, 0), (1, 0))
+        for dx, dy in ways:
+            n = (cell[0] + dx, cell[1] + dy)
+            if n not in steps or n not in grids:
+                continue
+            h = grids[n]
+            own = [grids[cell][k][N if dx > 0 else 0] for k in range(N + 1)] if dx else grids[cell][N if dy > 0 else 0]
+            edge = [h[k][0 if dx > 0 else N] for k in range(N + 1)] if dx else h[0 if dy > 0 else N]
+            if max(edge) - min(edge) > 0.5 or any(a < edge[0] - 0.5 for a in own) or max(own) - edge[0] < 3.5:
+                continue
+            g = grids[cell] = [list(row) for row in grids[cell]]
+            for k in range(N + 1):
+                if dx:
+                    g[k][N if dx > 0 else 0] = edge[0]
+                else:
+                    g[N if dy > 0 else 0][k] = edge[0]
 
 
 def solve(layout_id, reference=None, marks=None, *, topology=None):
@@ -4424,7 +4581,11 @@ def solve_auto(layout_id, reference=None, *, topology=None, learn=None):
     drawn, learned = pieces, {}
     import voxel_terrace_learn as vtl
     if learn is None:
-        learn = vtl.model() if vtl.enabled(c) else False
+        # (not the group's own marks: they lie over the reading, and read
+        # into it they moved the cells the hand had left as it saw them -
+        # Island Cave's and Desert Ruins' north rooms a level down, once
+        # their south rooms were marked)
+        learn = vtl.model(exclude=tuple(lid for lid, _, _ in c.members)) if vtl.enabled(c) else False
     if learn:
         learned = vtl.learned_marks(learn, c, pieces, kept, seam_cells(c, links=topology[0]))
         if learned:
@@ -4490,7 +4651,9 @@ def finish(auto, marks=None, behind=None):
     c, kept = auto["cells"], auto["kept"]
     pieces, flat = dict(auto["pieces"]), dict(auto["flat"])
     if marks is None:
-        marks = load_marks(c, zero=zero_of(auto))
+        import voxel_relief_fixes as vrf
+        fixes = vrf.load_fixes()
+        marks = load_marks(c, fixes, zero=zero_of(auto, fixes))
     # a ledge marked with a piece of the mountain is that piece, no ledge
     # (Route 113's 67,9: the cliff's corner drawn, the cartridge letting it
     # be jumped off)
@@ -4533,7 +4696,7 @@ def finish(auto, marks=None, behind=None):
     marked |= set(ledge_marks) | set(soil_marks) | set(under) | set(below)
     grids = {cell: piece_grid(*p) for cell, p in pieces.items()}
     grids.update(kept)
-    faces_at_landings(c, pieces, grids, ledges["steps"])
+    faces_at_landings(c, pieces, grids, ledges["steps"], ledges["sides"])
     slope_decks(c, flat, grids)
     behind_trees(c, flat, grids, pieces, marked)
     # a cave's bridge over the floor walked under it: that floor is the layer
@@ -4605,13 +4768,23 @@ UNDER_MARKS = ("open", "rock", "wall")
 # then, its edge alone, whatever the rules made of it. relief.bin "UNDR".
 
 
-def zero_of(auto):
-    """The group's main ground, px: the level most of its flat ground lies at
-    in a solve_auto (the drawing alone, no marks)."""
+def zero_of(auto, fixes=None):
+    """The group's level 0, px: its main ground, the level most of its flat
+    ground lies at in a solve_auto (the drawing alone, no marks), moved by
+    the levels a map of the group gives in the fixes file ("zero": -11 counts
+    from eleven levels under it - Ever Grande's sea, where the town stands
+    eleven levels over the water and the page's levels would run out). Only
+    the numbering moves: the marks' heights are the same once their levels
+    are counted again from the new 0."""
+    import voxel_relief_fixes as vrf
     c = auto["cells"]
     tops = collections.Counter(LEVEL * round(p[1] / LEVEL) for cell, p in auto.get("drawn", auto["pieces"]).items()
                                if p[0] == "F" and c.kind.get(cell) == GROUND)
-    return tops.most_common(1)[0][0] if tops else 0
+    main = tops.most_common(1)[0][0] if tops else 0
+    fixes = vrf.load_fixes() if fixes is None else fixes
+    layouts = fixes.get("layouts", {})
+    moved = next((layouts[lid]["zero"] for lid, _, _ in c.members if layouts.get(lid, {}).get("zero")), 0)
+    return main + LEVEL * moved
 
 
 def load_marks(c, fixes=None, zero=0):
@@ -5651,7 +5824,12 @@ def records(sol):
                     mask = [(a | b) for a, b in zip(mask or [0] * 16, lm)]
                     foot = back if foot is None else min(foot, back)
         if mask and any(mask):
-            grounds = [sol["flat"][n] for n in ((x, y - 1), (x - 1, y), (x + 1, y), (x, y + 1))
+            # (a ledge's flat is no height: its ground no lower than its
+            # lattice - Jagged Pass's read 0, the cut beside it laid its
+            # ground two levels under the landing, open to the void)
+            grounds = [max(sol["flat"][n], min(min(r) for r in grids[n])) if n in grids and n in c.jumps
+                       else sol["flat"][n]
+                       for n in ((x, y - 1), (x - 1, y), (x + 1, y), (x, y + 1))
                        if n in sol["flat"] and c.kind.get(n) in (GROUND, UNKNOWN)]
             if (x, y) in drawn_rock:
                 # (the flat a solve leaves water at is no height: marked, it

@@ -11,7 +11,7 @@ diff --git a/include/follower_mon.h b/include/follower_mon.h
 new file mode 100644
 --- /dev/null
 +++ b/include/follower_mon.h
-@@ -0,0 +1,45 @@
+@@ -0,0 +1,49 @@
 +#ifndef GUARD_FOLLOWER_MON_H
 +#define GUARD_FOLLOWER_MON_H
 +
@@ -44,7 +44,11 @@ new file mode 100644
 +bool8 FollowerMon_DoorDone(void);
 +/* The visible wild Pokemon (wild_encounter.c) on the same sprites, a slot each:
 + * MAX_SPRITES when there is none for it (they keep their icons then). */
-+u8 FollowerMon_WildSprite(u32 slot, u16 species, u32 personality, bool8 shiny);
++u8 FollowerMon_WildSprite(u32 slot, u16 species, u32 personality, bool8 shiny, bool8 swims);
++/* A swimmer's pictures (made with swims): the file's frames, the copy the
++ * sprite shows instead, its frame size and the palette entries of the
++ * water's colours. FALSE when it has no such copy. */
++bool8 FollowerMon_WildWater(u32 slot, const u8 **pictures, u8 **shown, u32 *frameBytes, u8 *foam, u8 *water);
 +/* A species of the map's tables: its sprite files read ahead, off the frame. */
 +void FollowerMon_WildPrefetch(u16 species);
 +void FollowerMon_WildFace(struct Sprite *sprite, s8 dx, s8 dy, bool8 walking);
@@ -267,11 +271,12 @@ diff --git a/src/follower_mon.c b/src/follower_mon.c
 new file mode 100644
 --- /dev/null
 +++ b/src/follower_mon.c
-@@ -0,0 +1,1723 @@
+@@ -0,0 +1,1816 @@
 +#include <stdio.h>
 +#include <stdlib.h>
 +#include <string.h>
 +#include "global.h"
++#include "constants/rgb.h"
 +#ifdef PLATFORM_3DS
 +#include "3ds_data.h"
 +#include "3ds_daynight.h"
@@ -666,8 +671,62 @@ new file mode 100644
 +static struct
 +{
 +    u8 *file, *stale;
++    u8 *work, *workStale;        /* a swimmer's pictures as shown (FollowerMon_WildWater) */
++    u32 frameBytes;
++    u8 foam, water;              /* its palette's water colours */
 +    struct SpriteFrameImage frames[FMN_FRAMES];
 +} sWild[WILD_SLOTS];
++
++/* The colours of the water line drawn over a swimmer (wild_encounter.c). */
++#define WILD_FOAM_COLOR  RGB(27, 30, 31)
++#define WILD_WATER_COLOR RGB(12, 21, 28)
++
++static u32 ColorDistance(u16 a, u16 b)
++{
++    s32 dr = (s32)(a & 31) - (s32)(b & 31);
++    s32 dg = (s32)((a >> 5) & 31) - (s32)((b >> 5) & 31);
++    s32 db = (s32)((a >> 10) & 31) - (s32)((b >> 10) & 31);
++
++    return dr * dr + dg * dg + db * db;
++}
++
++/*
++ * A swimmer's palette gets the water's two colours in entries no frame of its
++ * pictures uses (most HGSS sprites leave some); where none is left, the
++ * nearest colours it has stand in. Under the weather and the time of day as
++ * the rest of it.
++ */
++static void WildWaterColors(u32 slot, const u8 *pictures, u32 frameBytes, u16 *colors)
++{
++    bool8 used[16] = {TRUE};
++    const u16 want[2] = {WILD_FOAM_COLOR, WILD_WATER_COLOR};
++    u8 pick[2];
++    u32 i, k;
++
++    for (i = 0; i < FMN_FRAMES * frameBytes; i++)
++    {
++        used[pictures[i] & 15] = TRUE;
++        used[pictures[i] >> 4] = TRUE;
++    }
++    for (k = 0; k < 2; k++)
++    {
++        for (i = 15; i > 0 && used[i]; i--)
++            ;
++        if (i > 0)
++        {
++            used[i] = TRUE;
++            colors[i] = want[k];
++            pick[k] = i;
++            continue;
++        }
++        pick[k] = 1;
++        for (i = 2; i < 16; i++)
++            if (ColorDistance(colors[i], want[k]) < ColorDistance(colors[pick[k]], want[k]))
++                pick[k] = i;
++    }
++    sWild[slot].foam = pick[0];
++    sWild[slot].water = pick[1];
++}
 +
 +/* Why one has no HGSS sprite (it takes its icon then), once per species and
 + * reason: port.log tells a console run's missing pictures from the rest. */
@@ -683,17 +742,20 @@ new file mode 100644
 +    CtrLog_Write(CTR_LOG_GAME, "visible wild: species %u without its HGSS sprite: %s", species, why);
 +}
 +
-+u8 FollowerMon_WildSprite(u32 slot, u16 species, u32 personality, bool8 shiny)
++u8 FollowerMon_WildSprite(u32 slot, u16 species, u32 personality, bool8 shiny, bool8 swims)
 +{
 +    struct SpriteTemplate template = {0};
 +    char key[8];
 +    u32 frameBytes, i;
-+    u8 *file, spriteId, pal;
++    u8 *file, *pictures, spriteId, pal;
++    u16 colors[16];
 +
 +    if (slot >= WILD_SLOTS)
 +        return MAX_SPRITES;
 +    free(sWild[slot].stale);
 +    sWild[slot].stale = NULL;
++    free(sWild[slot].workStale);
++    sWild[slot].workStale = NULL;
 +    MonKey(key, species, personality);
 +    if (key[0] == '\0')
 +    {
@@ -706,19 +768,31 @@ new file mode 100644
 +        WildFail("no file in the data pack (or unreadable)", species);
 +        return MAX_SPRITES;
 +    }
++    pictures = file + FMN_HEADER + FMN_PALETTES;
++    memcpy(colors, (const u16 *)(file + FMN_HEADER) + (shiny ? 16 : 0), sizeof(colors));
++    sWild[slot].work = NULL;
++    if (swims)
++    {
++        /* Shown from a copy the water line is drawn on, blank until it is. */
++        sWild[slot].work = calloc(FMN_FRAMES, frameBytes);
++        if (sWild[slot].work != NULL)
++            WildWaterColors(slot, pictures, frameBytes, colors);
++    }
++    sWild[slot].frameBytes = frameBytes;
 +    FreeSpritePaletteByTag(WILD_PAL_TAG + slot);    /* another one's colours, left by a reset field */
-+    pal = LoadSpritePaletteExt(&(const struct SpritePalette){
-+        (const u16 *)(file + FMN_HEADER) + (shiny ? 16 : 0), WILD_PAL_TAG + slot});
++    pal = LoadSpritePaletteExt(&(const struct SpritePalette){colors, WILD_PAL_TAG + slot});
 +    if (pal == 0xFF)
 +    {
 +        WildFail("no ext palette free", species);
++        free(sWild[slot].work);
++        sWild[slot].work = NULL;
 +        free(file);
 +        return MAX_SPRITES;
 +    }
 +    UpdateSpritePaletteExtWithWeather(pal);
 +    for (i = 0; i < FMN_FRAMES; i++)
 +    {
-+        sWild[slot].frames[i].data = file + FMN_HEADER + FMN_PALETTES + i * frameBytes;
++        sWild[slot].frames[i].data = (sWild[slot].work != NULL ? sWild[slot].work : pictures) + i * frameBytes;
 +        sWild[slot].frames[i].size = frameBytes;
 +        sWild[slot].frames[i].offset = 0;
 +    }
@@ -734,6 +808,8 @@ new file mode 100644
 +    {
 +        WildFail("no sprite free", species);
 +        FreeSpritePaletteByTag(WILD_PAL_TAG + slot);
++        free(sWild[slot].work);
++        sWild[slot].work = NULL;
 +        free(file);
 +        return MAX_SPRITES;
 +    }
@@ -741,6 +817,21 @@ new file mode 100644
 +    StartSpriteAnim(&gSprites[spriteId], ANIM_STD_FACE_SOUTH);
 +    sWild[slot].file = file;
 +    return spriteId;
++}
++
++/* A swimmer's pictures: the file's own and the copy shown, to draw the water
++ * line on, and the palette entries of the water's colours. FALSE: it has no
++ * copy (not made as a swimmer, or no memory for one). */
++bool8 FollowerMon_WildWater(u32 slot, const u8 **pictures, u8 **shown, u32 *frameBytes, u8 *foam, u8 *water)
++{
++    if (slot >= WILD_SLOTS || sWild[slot].file == NULL || sWild[slot].work == NULL)
++        return FALSE;
++    *pictures = sWild[slot].file + FMN_HEADER + FMN_PALETTES;
++    *shown = sWild[slot].work;
++    *frameBytes = sWild[slot].frameBytes;
++    *foam = sWild[slot].foam;
++    *water = sWild[slot].water;
++    return TRUE;
 +}
 +
 +/* The files a species may be shown on (male or female, Unown A), read ahead
@@ -783,6 +874,9 @@ new file mode 100644
 +    if (sprite != NULL)
 +        DestroySprite(sprite);
 +    FreeSpritePaletteByTag(WILD_PAL_TAG + slot);
++    free(sWild[slot].workStale);
++    sWild[slot].workStale = sWild[slot].work;
++    sWild[slot].work = NULL;
 +    free(sWild[slot].stale);
 +    sWild[slot].stale = sWild[slot].file;
 +    sWild[slot].file = NULL;
@@ -1544,6 +1638,9 @@ new file mode 100644
 +    sFollower.key[0] = '\0';
 +    for (i = 0; i < WILD_SLOTS; i++)
 +    {
++        free(sWild[i].work);
++        free(sWild[i].workStale);
++        sWild[i].work = sWild[i].workStale = NULL;
 +        free(sWild[i].file);
 +        free(sWild[i].stale);
 +        sWild[i].file = sWild[i].stale = NULL;
@@ -2136,7 +2233,7 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
  
  #define VW_MAX 6
  #define VW_MAGIC 0x5657          /* in data[7]: the sprite is one of these */
-@@ -618,12 +641,23 @@ static const u8 sVisibleMost[] = {0, 2, 4, 6};
+@@ -618,12 +641,33 @@ static const u8 sVisibleMost[] = {0, 2, 4, 6};
  #define VW_RANGE_Y 6
  #define VW_NEAREST 3             /* never closer than this when they appear */
  #define VW_FORGET 15             /* gone beyond this */
@@ -2144,6 +2241,9 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
 +#define VW_GROW 12               /* frames it takes to appear */
 +#define VW_GROW_BACK 8           /* to be back after a battle or a menu */
 +#define VW_VANISH 12             /* to vanish */
++#define VW_SURFACE 40            /* frames a swimmer takes to come up */
++#define VW_SURFACE_BACK 14       /* ...to be back after a battle or a menu */
++#define VW_DIVE 22               /* ...to go under */
 +#define VW_NONE MAX_SPRITES
  
  struct VisibleWild
@@ -2156,12 +2256,19 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
 +    u8 matrix;                   /* its OAM matrix while it grows or shrinks, else 0xFF */
 +    u8 scaleTime, scaleFrames;   /* how far into growing or shrinking */
 +    u8 level, progress;
++    /* A swimmer (VisibleSwimmer): half under the water. */
++    bool8 swims;
++    bool8 flies;                 /* a bird in flight (VisibleFlier): its wings never still */
++    u8 bodyTop, bodyFoot;        /* its pictures' first and last rows drawn */
++    u8 bodyMiddle;               /* the column in the middle of its body */
++    u8 drawnImage, drawnLine, drawnPhase;   /* what its pictures were drawn with */
++    u16 swimTime, ripple;
      s8 dx, dy;
 +    s8 faceX, faceY;             /* the way it last walked */
      u16 species, idle, sparkle;
      s16 x, y;                    /* map coordinates (MAP_OFFSET included) */
      u32 personality;
-@@ -631,10 +665,24 @@ struct VisibleWild
+@@ -631,10 +675,27 @@ struct VisibleWild
  
  static struct VisibleWild sVisible[VW_MAX];
  static u8 sVisibleMapGroup = 0xFF, sVisibleMapNum = 0xFF;
@@ -2173,6 +2280,9 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
  
  #define VW_ABS(n) ((n) < 0 ? -(n) : (n))
  
++/* Swimmers (VisibleSwimmer), further down: their coming up and going under. */
++static void VisibleSwimStep(struct VisibleWild *v);
++
 +/* Why none appeared, once a reason is new or every ten seconds: a run on the
 + * console tells from port.log what held them back. */
 +static void VisibleLogFail(const char *reason, u16 species)
@@ -2187,7 +2297,7 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
  static u32 VisibleOtId(void)
  {
      return gSaveBlock2Ptr->playerTrainerId[0]
-@@ -668,21 +716,59 @@ static bool8 VisibleLoadPalette(u16 species)
+@@ -668,21 +729,59 @@ static bool8 VisibleLoadPalette(u16 species)
      return IndexOfSpritePaletteTag(VisiblePaletteTag(species)) != 0xFF;
  }
  
@@ -2258,7 +2368,7 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
      v->active = FALSE;
  }
  
-@@ -694,6 +780,15 @@ static void VisibleRemoveAll(void)
+@@ -694,6 +793,15 @@ static void VisibleRemoveAll(void)
          VisibleRemove(&sVisible[i]);
  }
  
@@ -2274,7 +2384,7 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
  static struct VisibleWild *VisibleAt(s16 x, s16 y, const struct VisibleWild *except)
  {
      u32 i;
-@@ -710,18 +805,21 @@ static struct VisibleWild *VisibleAt(s16 x, s16 y, const struct VisibleWild *exc
+@@ -710,18 +818,21 @@ static struct VisibleWild *VisibleAt(s16 x, s16 y, const struct VisibleWild *exc
      return NULL;
  }
  
@@ -2302,7 +2412,7 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
  }
  
  u32 ShinyOdds_WildPersonality(void); // pokemon.c
-@@ -768,6 +866,106 @@ static void VisibleSparkle(const struct VisibleWild *v)
+@@ -768,6 +879,500 @@ static void VisibleSparkle(const struct VisibleWild *v)
      FieldEffectStart(FLDEFF_SPARKLE);
  }
  
@@ -2337,6 +2447,11 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
 +
 +    if (v->scaleFrames == 0)
 +        return;
++    if (v->swims)
++    {
++        VisibleSwimStep(v);
++        return;
++    }
 +    if (v->scaleTime < v->scaleFrames)
 +        v->scaleTime++;
 +    t = v->scaleTime * 256 / v->scaleFrames;
@@ -2355,7 +2470,7 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
 +        v->scaleFrames = 0;
 +        if (v->hgss)
 +        {
-+            FollowerMon_WildFace(sprite, v->faceX, v->faceY, FALSE);
++            FollowerMon_WildFace(sprite, v->faceX, v->faceY, v->flies);
 +            StartSpriteAnim(sprite, sprite->animNum);   /* its picture's flips, drawn again */
 +        }
 +        return;
@@ -2368,12 +2483,401 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
 +    SetOamMatrix(v->matrix, 0x10000 / scale, 0, 0, 0x10000 / scale);
 +}
 +
++#include "palette.h"
++#include "constants/map_types.h"
++
++/*
++ * Swimmers. A water Pokemon (not one that flies, nor a bug skating on top of
++ * it) met on the water, above it: under the sea none is. It surfaces from
++ * under the water and floats half sunk, bobbing, its picture cut at a line of
++ * foam drawn into its own pixels, so the 2D view and the voxel cards show
++ * the same.
++ */
++static bool8 VisibleSwimmer(u16 species, bool8 water)
++{
++    const u8 *types = gSpeciesInfo[species].types;
++
++    if (!water || gMapHeader.mapType == MAP_TYPE_UNDERWATER)
++        return FALSE;
++    if (types[0] != TYPE_WATER && types[1] != TYPE_WATER)
++        return FALSE;
++    return types[0] != TYPE_FLYING && types[1] != TYPE_FLYING && types[0] != TYPE_BUG && types[1] != TYPE_BUG;
++}
++
++/*
++ * Fliers: a Flying-type Pokemon keeps beating its wings, standing or not (its
++ * HGSS walking pictures are its wingbeat), but the birds that do not fly.
++ */
++static bool8 VisibleFlier(u16 species)
++{
++    const u8 *types = gSpeciesInfo[species].types;
++
++    if (types[0] != TYPE_FLYING && types[1] != TYPE_FLYING)
++        return FALSE;
++    return species != SPECIES_DODUO && species != SPECIES_DODRIO && species != SPECIES_NATU;
++}
++
++/* A 4bpp picture w pixels wide, in 8x8 tiles row by row (OBJ 1D mapping). */
++static inline u8 *VisiblePixelByte(const u8 *picture, u32 w, u32 x, u32 y)
++{
++    return (u8 *)picture + (((y >> 3) * (w >> 3) + (x >> 3)) << 5) + ((y & 7) << 2) + ((x & 7) >> 1);
++}
++
++static inline u32 VisiblePixel(const u8 *picture, u32 w, u32 x, u32 y)
++{
++    u32 byte = *VisiblePixelByte(picture, w, x, y);
++
++    return x & 1 ? byte >> 4 : byte & 15;
++}
++
++static inline void VisibleSetPixel(u8 *picture, u32 w, u32 x, u32 y, u32 color)
++{
++    u8 *byte = VisiblePixelByte(picture, w, x, y);
++
++    *byte = x & 1 ? (*byte & 0x0F) | (color << 4) : (*byte & 0xF0) | color;
++}
++
++/*
++ * The picture as seen half under the water: its rows over `line` as they
++ * are, the rest gone, and on `line` the water's edge: foam over the body,
++ * crests a pixel or two either side of it, and under it a few glints of the
++ * body seen through the water. `phase` (0-3) runs the pattern along, so the
++ * water laps at it. Where the body is not at the line yet (coming up), the
++ * water bubbles `bubble` pixels either side of its middle.
++ */
++static void VisibleWaterPicture(u8 *dst, const u8 *src, u32 w, u32 h, u32 line, u32 phase,
++                                u32 middle, u32 bubble, u8 foam, u8 water)
++{
++    s32 left = w, right = -1, x;
++    u32 y, tile;
++
++    for (y = 0; y < h; y++)
++        for (tile = 0; tile < w / 8; tile++)
++        {
++            u32 *out = (u32 *)VisiblePixelByte(dst, w, tile * 8, y);
++
++            *out = y < line ? *(const u32 *)VisiblePixelByte(src, w, tile * 8, y) : 0;
++        }
++    if (line >= h)
++        return;
++    /* The body where it meets the water: the line's own row and one either side. */
++    for (y = line ? line - 1 : 0; y <= line + 1 && y < h; y++)
++        for (x = 0; x < (s32)w; x++)
++            if (VisiblePixel(src, w, x, y))
++            {
++                if (x < left)
++                    left = x;
++                if (x > right)
++                    right = x;
++            }
++    if (right < left)
++    {
++        if (bubble == 0)
++            return;
++        left = (s32)middle - (s32)bubble;
++        right = (s32)middle + (s32)bubble - 1;
++    }
++    for (x = left - 2; x <= right + 2; x++)
++    {
++        u32 k = (x + phase) & 3, color;
++        s32 off = x < left ? left - x : x > right ? x - right : 0;
++
++        if (x < 0 || x >= (s32)w)
++            continue;
++        if (off == 0)
++            color = k == 0 ? water : foam;            /* the edge over the body */
++        else if (off == 1)
++            color = k & 1 ? foam : water;             /* a crest beside it */
++        else
++            color = k == 1 ? water : 0;               /* the ripple running out */
++        if (color)
++            VisibleSetPixel(dst, w, x, line, color);
++        /* Under the line: the body through the water, a glint here and there. */
++        if (off == 0 && line + 1 < h && ((x * 3 + phase) & 3) == 0)
++            VisibleSetPixel(dst, w, x, line + 1, water);
++    }
++    /* Spray off its sides, every other beat. */
++    if (line > 0 && (phase & 2))
++    {
++        if (left > 0 && !VisiblePixel(dst, w, left - 1, line - 1))
++            VisibleSetPixel(dst, w, left - 1, line - 1, foam);
++        if (right + 1 < (s32)w && !VisiblePixel(dst, w, right + 1, line - 1))
++            VisibleSetPixel(dst, w, right + 1, line - 1, foam);
++    }
++}
++
++/* Its pictures: the HGSS sprite's file and the copy it shows, or its icon's
++ * asset (both frames) drawn straight into its tiles. */
++struct VisibleSwimPictures
++{
++    const u8 *src;
++    u8 *shown;
++    u32 bytes, frames, w;
++    u8 foam, water;
++};
++
++static bool8 VisibleSwimPicturesOf(const struct VisibleWild *v, struct VisibleSwimPictures *p)
++{
++    const struct Sprite *sprite = &gSprites[v->spriteId];
++
++    if (v->hgss)
++    {
++        if (!FollowerMon_WildWater(v - sVisible, &p->src, &p->shown, &p->bytes, &p->foam, &p->water))
++            return FALSE;
++        p->frames = 8;
++        p->w = p->bytes == 64 * 64 / 2 ? 64 : 32;
++        return TRUE;
++    }
++    p->src = Port_ResolveAssetPointer(sprite->images);
++    if (p->src == NULL)
++        return FALSE;
++    p->shown = NULL;
++    p->bytes = VW_ICON_BYTES;
++    p->frames = 2;
++    p->w = 32;
++    {
++        /* The icon's palette is shared: its own brightest colour is the foam,
++         * the nearest to the sea's blue the water. */
++        const u16 *colors = &gPlttBufferUnfaded[OBJ_PLTT_OFFSET + sprite->oam.paletteNum * 16];
++        u32 i, best = 0, bestWater = 0x7FFFFFFF;
++
++        p->foam = p->water = 1;
++        for (i = 1; i < 16; i++)
++        {
++            u32 c = colors[i], r = c & 31, g = (c >> 5) & 31, b = (c >> 10) & 31;
++            s32 dr = (s32)r - 12, dg = (s32)g - 21, db = (s32)b - 28;
++            u32 d = dr * dr + dg * dg + db * db;
++
++            if (r + g + b > best)
++            {
++                best = r + g + b;
++                p->foam = i;
++            }
++            if (d < bestWater)
++            {
++                bestWater = d;
++                p->water = i;
++            }
++        }
++    }
++    return TRUE;
++}
++
++/* Where its body is in its pictures: the rows and the middle column drawn
++ * in any of them, taken once as its sprite is made. */
++static void VisibleSwimMeasure(struct VisibleWild *v, const struct VisibleSwimPictures *p)
++{
++    u32 h = p->bytes * 2 / p->w, top = h, foot = 0, left = p->w, right = 0, f, x, y;
++
++    for (f = 0; f < p->frames; f++)
++        for (y = 0; y < h; y++)
++            for (x = 0; x < p->w; x++)
++                if (VisiblePixel(p->src + f * p->bytes, p->w, x, y))
++                {
++                    if (y < top) top = y;
++                    if (y > foot) foot = y;
++                    if (x < left) left = x;
++                    if (x > right) right = x;
++                }
++    if (top > foot)
++    {
++        top = 0;
++        foot = h - 1;
++        left = 0;
++        right = p->w - 1;
++    }
++    v->bodyTop = top;
++    v->bodyFoot = foot;
++    v->bodyMiddle = (left + right + 1) / 2;
++}
++
++/* The picture shown now: the frame its animation is on (a HGSS sprite), the
++ * icon's frame (its two, in turn). */
++static u32 VisibleSwimImage(const struct VisibleWild *v, const struct VisibleSwimPictures *p)
++{
++    const struct Sprite *sprite = &gSprites[v->spriteId];
++
++    if (!v->hgss)
++        return (v->swimTime / VW_ICON_FRAME) & 1;
++    if (sprite->anims != NULL)
++    {
++        const union AnimCmd *cmd = &sprite->anims[sprite->animNum][sprite->animCmdIndex];
++
++        if (cmd->type >= 0 && cmd->frame.imageValue < p->frames)
++            return cmd->frame.imageValue;
++    }
++    return v->drawnImage < p->frames ? v->drawnImage : 0;
++}
++
++/* How high its hop (VisibleNotice) has it now, pixels: a swimmer comes
++ * further out of the water instead, its y2 keeping the water line
++ * (VisibleSwimDraw, after every VisiblePlace). */
++static s16 VisibleHopHeight(const struct VisibleWild *v)
++{
++    return v->hop ? (s16)((v->hop * (VW_HOP - v->hop)) / 9) : 0;
++}
++
++/*
++ * How many of its rows are over the water now. Afloat, a little over half its
++ * body, bobbing a pixel up and down. Coming up: a moment of bubbles, then it
++ * rises, a little too far, and settles back. Going under: a last bob up, then
++ * down out of sight.
++ */
++static u32 VisibleSwimRows(const struct VisibleWild *v)
++{
++    static const s8 sBob[8] = {0, 0, 1, 1, 0, 0, -1, -1};
++    s32 body = v->bodyFoot - v->bodyTop + 1;
++    s32 afloat = body * 11 / 20, rows;
++
++    if (afloat < 4)
++        afloat = body < 4 ? body : 4;
++    if (v->scaleFrames == 0)
++    {
++        rows = afloat + sBob[(v->swimTime / 12) & 7];
++    }
++    else
++    {
++        f32 t = (f32)v->scaleTime / v->scaleFrames;
++
++        if (v->vanishing)
++        {
++            /* Up a little, then down: eased in. */
++            f32 u = t < 0.2f ? t / 0.2f : 1.0f - (t - 0.2f) / 0.8f;
++
++            rows = t < 0.2f ? afloat + (s32)(2.0f * u + 0.5f) : (s32)(afloat * u * u + 0.5f);
++        }
++        else
++        {
++            /* Bubbles for the first quarter, then up, overshooting (ease out back). */
++            const f32 c1 = 1.70158f, c3 = c1 + 1.0f;
++            f32 u = t < 0.25f ? 0.0f : (t - 0.25f) / 0.75f, w = u - 1.0f;
++
++            rows = u <= 0.0f ? 0 : (s32)(afloat * (1.0f + c3 * w * w * w + c1 * w * w) + 0.5f);
++        }
++    }
++    /* Noticing the player, it leaps half out of the water. */
++    rows += VisibleHopHeight(v);
++    if (rows < 0)
++        rows = 0;
++    if (rows > body)
++        rows = body;
++    return rows;
++}
++
++/* A ring on the water round it, as round a walker in shallow water. */
++static void VisibleSwimRipple(const struct VisibleWild *v)
++{
++    const struct Sprite *sprite = &gSprites[v->spriteId];
++
++    gFieldEffectArguments[0] = sprite->x;
++    gFieldEffectArguments[1] = sprite->y - sprite->centerToCornerVecY - 2;   /* its tile's bottom, less 2 */
++    gFieldEffectArguments[2] = 151;
++    gFieldEffectArguments[3] = 3;
++    FieldEffectStart(FLDEFF_RIPPLE);
++}
++
++/*
++ * Its picture this frame: cut at the water, the water's edge drawn on it, and
++ * moved down (y2) so that edge stays two pixels over its tile's bottom edge,
++ * where its feet were, as it rises or sinks. The voxel view lowers its card
++ * by as much and reads the same pixels. Drawn again only when the line, the
++ * water's beat or the frame shown changed; every frame of a HGSS sprite at
++ * once, so the one its animation turns to next is ready.
++ */
++static void VisibleSwimDraw(struct VisibleWild *v)
++{
++    struct Sprite *sprite = &gSprites[v->spriteId];
++    struct VisibleSwimPictures p;
++    u32 h, line, phase, image, f, rows;
++
++    if (!VisibleSwimPicturesOf(v, &p))
++        return;
++    h = p.bytes * 2 / p.w;
++    rows = VisibleSwimRows(v);
++    line = v->bodyTop + rows;
++    phase = (v->swimTime / 8) & 3;
++    image = VisibleSwimImage(v, &p);
++    sprite->y2 = (s16)(h - 2) - (s16)line;
++    /* An icon's first frame is also copied in whole at VBlank as it is made:
++     * drawn over again the frame after. */
++    if (line == v->drawnLine && phase == v->drawnPhase && image == v->drawnImage && (v->hgss || v->swimTime > 1))
++        return;
++    {
++        /* Coming up: the water bubbles over it, wider as it nears. */
++        u32 bubble = rows == 0 && v->scaleFrames ? 1 + (v->swimTime >> 2) % 3 : 0;
++        u8 *vram = (u8 *)(OBJ_VRAM0 + sprite->oam.tileNum * TILE_SIZE_4BPP);
++
++        if (p.shown != NULL)
++        {
++            for (f = 0; f < p.frames; f++)
++                VisibleWaterPicture(p.shown + f * p.bytes, p.src + f * p.bytes, p.w, h, line, phase,
++                                    v->bodyMiddle, bubble, p.foam, p.water);
++            CpuCopy16(p.shown + image * p.bytes, vram, p.bytes);
++        }
++        else
++        {
++            VisibleWaterPicture(vram, p.src + image * p.bytes, p.w, h, line, phase,
++                                v->bodyMiddle, bubble, p.foam, p.water);
++        }
++    }
++    v->drawnLine = line;
++    v->drawnPhase = phase;
++    v->drawnImage = image;
++}
++
++/* A swimmer's sprite made: where its body is, and drawn under the water
++ * before it is ever shown. */
++static void VisibleSwimStart(struct VisibleWild *v)
++{
++    struct VisibleSwimPictures p;
++
++    if (!VisibleSwimPicturesOf(v, &p))
++    {
++        v->swims = FALSE;      /* no copy to draw on: it stands as the others */
++        return;
++    }
++    if (!v->hgss)
++        gSprites[v->spriteId].callback = SpriteCallbackDummy;   /* its frames are ours */
++    VisibleSwimMeasure(v, &p);
++    v->swimTime = 0;
++    v->ripple = 60 + Random() % 120;
++    v->drawnLine = v->drawnPhase = v->drawnImage = 0xFF;
++}
++
++/* A frame of its coming up or going under, with the water's own effects:
++ * rings as it bubbles, a splash as it breaks the surface or goes under. */
++static void VisibleSwimStep(struct VisibleWild *v)
++{
++    u32 breaks = v->scaleFrames / 4;
++
++    if (v->scaleTime < v->scaleFrames)
++        v->scaleTime++;
++    if (!v->vanishing && v->scaleTime == 1)
++        VisibleSwimRipple(v);
++    if (!v->vanishing && v->scaleTime == breaks)
++        VisibleRustle(v);
++    if (v->vanishing && v->scaleTime == v->scaleFrames / 3)
++    {
++        VisibleRustle(v);
++        VisibleSwimRipple(v);
++    }
++    if (v->scaleTime >= v->scaleFrames && !v->vanishing)
++        v->scaleFrames = 0;
++}
++
 +static void VisibleStartScale(struct VisibleWild *v, u8 frames)
 +{
 +    struct Sprite *sprite = &gSprites[v->spriteId];
 +
 +    v->scaleTime = 0;
 +    v->scaleFrames = frames;
++    if (v->swims)
++    {
++        /* Up out of the water, or down under it, instead (VisibleSwimStep). */
++        v->scaleFrames = v->vanishing ? VW_DIVE : frames == VW_GROW ? VW_SURFACE : VW_SURFACE_BACK;
++        VisibleSwimDraw(v);
++        return;
++    }
 +    if (v->matrix == 0xFF)
 +        v->matrix = AllocOamMatrix();
 +    if (v->matrix == 0xFF)
@@ -2383,9 +2887,9 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
 +        return;
 +    }
 +    /* Facing south as it grows: the picture's flips are not drawn on a
-+     * matrix, and the south pictures have none. */
++     * matrix, and the south pictures have none (nor its wingbeat's). */
 +    if (v->hgss)
-+        FollowerMon_WildFace(sprite, 0, 1, FALSE);
++        FollowerMon_WildFace(sprite, 0, 1, v->flies);
 +    sprite->oam.affineMode = ST_OAM_AFFINE_NORMAL;
 +    sprite->oam.matrixNum = v->matrix;
 +    VisibleScaleStep(v);
@@ -2409,7 +2913,7 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
  static void VisiblePlace(struct VisibleWild *v)
  {
      struct Sprite *sprite = &gSprites[v->spriteId];
-@@ -776,10 +974,57 @@ static void VisiblePlace(struct VisibleWild *v)
+@@ -776,10 +1381,59 @@ static void VisiblePlace(struct VisibleWild *v)
      SetSpritePosToMapCoords(v->x, v->y, &x, &y);
      sprite->x = x + 8 + v->dx * step;
      sprite->y = y + v->dy * step;
@@ -2418,7 +2922,7 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
 +        /* Feet on the tile, as an object event of its size stands. */
 +        sprite->y += 16 + sprite->centerToCornerVecY;
 +        if (v->scaleFrames == 0)
-+            FollowerMon_WildFace(sprite, v->faceX, v->faceY, v->progress != 0);
++            FollowerMon_WildFace(sprite, v->faceX, v->faceY, v->progress != 0 || v->flies);
 +    }
      /* Further down the screen, drawn over: as the map's objects are. */
      sprite->subpriority = 200 - ((sprite->y + 64) >> 1 & 0x7F);
@@ -2431,7 +2935,7 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
 +    struct Sprite *sprite;
 +
 +    v->matrix = 0xFF;
-+    v->spriteId = FollowerMon_WildSprite(v - sVisible, v->species, v->personality, v->shiny);
++    v->spriteId = FollowerMon_WildSprite(v - sVisible, v->species, v->personality, v->shiny, v->swims);
 +    v->hgss = v->spriteId < MAX_SPRITES;
 +    if (!v->hgss)
 +    {
@@ -2458,6 +2962,8 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
 +    sprite->data[5] = 0;
 +    sprite->data[6] = 0;
 +    v->scaleFrames = 0;
++    if (v->swims)
++        VisibleSwimStart(v);
 +    VisiblePlace(v);
 +    VisibleStartScale(v, grow);
 +    VisiblePlace(v);
@@ -2467,7 +2973,7 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
  static void VisibleTrySpawn(u16 headerId)
  {
      struct ObjectEvent *player = &gObjectEvents[gPlayerAvatar.objectEventId];
-@@ -795,7 +1040,7 @@ static void VisibleTrySpawn(u16 headerId)
+@@ -795,7 +1449,7 @@ static void VisibleTrySpawn(u16 headerId)
              v = &sVisible[i];
      if (v == NULL)
          return;
@@ -2476,7 +2982,7 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
      {
          x = player->currentCoords.x + (s16)(Random() % (2 * VW_RANGE_X + 1)) - VW_RANGE_X;
          y = player->currentCoords.y + (s16)(Random() % (2 * VW_RANGE_Y + 1)) - VW_RANGE_Y;
-@@ -812,36 +1057,78 @@ static void VisibleTrySpawn(u16 headerId)
+@@ -812,36 +1466,83 @@ static void VisibleTrySpawn(u16 headerId)
          wild = &info->wildPokemon[water ? ChooseWildMonIndex_WaterRock() : ChooseWildMonIndex_Land()];
          v->level = ChooseWildMonLevel(wild);
          if (!IsWildLevelAllowedByRepel(v->level))
@@ -2500,6 +3006,8 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
 +        v->faceX = 0;
 +        v->faceY = 1;
          v->water = water;
++        v->swims = VisibleSwimmer(v->species, water);
++        v->flies = VisibleFlier(v->species);
          v->x = x;
          v->y = y;
          v->dx = v->dy = 0;
@@ -2512,7 +3020,10 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
 +            return;
          v->active = TRUE;
 -        VisiblePlace(v);
-+        VisibleRustle(v);
++        if (!v->swims)
++            VisibleRustle(v);
++        else
++            VisibleSwimDraw(v);  /* its water line, which VisiblePlace's y2 undid */
          if (v->shiny)
          {
              VisibleSparkle(v);
@@ -2567,7 +3078,7 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
  }
  
  /* Touched: the battle with this Pokemon, as a random encounter starts one. */
-@@ -849,6 +1136,7 @@ static void VisibleStartBattle(struct VisibleWild *v)
+@@ -849,6 +1550,7 @@ static void VisibleStartBattle(struct VisibleWild *v)
  {
      ZeroEnemyPartyMons();
      CreateMon(&gEnemyParty[0], v->species, v->level, USE_RANDOM_IVS, TRUE, v->personality, OT_ID_PLAYER_ID, 0);
@@ -2575,7 +3086,7 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
      VisibleRemove(v);
      BattleSetup_StartWildBattle();
  }
-@@ -891,41 +1179,199 @@ static void VisibleMove(struct VisibleWild *v, s16 px, s16 py, bool8 surfing)
+@@ -891,41 +1593,199 @@ static void VisibleMove(struct VisibleWild *v, s16 px, s16 py, bool8 surfing)
          v->idle = 30;
          return;
      }
@@ -2777,18 +3288,18 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
      idle = !ArePlayerFieldControlsLocked() && !ScriptContext_IsEnabled()
          && gPlayerAvatar.tileTransitionState == T_NOT_MOVING;
 +    settled = FollowerMon_PalettesSettled();
-+
+ 
 +    /* Fewer wanted now (the setting lowered): the extra ones vanish. */
 +    for (i = VW_MAX; i-- > 0 && VisibleCount() > most;)
 +        if (sVisible[i].active && !sVisible[i].vanishing)
 +            VisibleVanish(&sVisible[i]);
- 
++
 +    if (sVisibleRetry)
 +        sVisibleRetry--;
      for (i = 0; i < VW_MAX; i++)
      {
          struct VisibleWild *v = &sVisible[i];
-@@ -937,7 +1383,31 @@ void VisibleWild_Update(void)
+@@ -937,7 +1797,31 @@ void VisibleWild_Update(void)
              VisibleRemove(v);
              continue;
          }
@@ -2821,7 +3332,23 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
          {
              bool8 touched = v->idle == 0xFFFF
                  || (v->x == player->currentCoords.x && v->y == player->currentCoords.y && !v->progress);
-@@ -963,7 +1433,23 @@ void VisibleWild_Update(void)
+@@ -960,10 +1844,39 @@ void VisibleWild_Update(void)
+             }
+         }
+         VisiblePlace(v);
++        if (v->swims)
++        {
++            /* A stroke just begun (VisibleMove): a ring where it set off. */
++            if (v->progress == 1)
++                VisibleSwimRipple(v);
++            v->swimTime++;
++            if (v->scaleFrames == 0 && v->ripple && --v->ripple == 0)
++            {
++                VisibleSwimRipple(v);
++                v->ripple = 90 + Random() % 150;
++            }
++            VisibleSwimDraw(v);
++        }
      }
  
      percent = EncounterRatePercent();
@@ -2846,7 +3373,7 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
          return;
      if (sVisibleSpawnTimer)
      {
-@@ -973,14 +1459,8 @@ void VisibleWild_Update(void)
+@@ -973,14 +1886,8 @@ void VisibleWild_Update(void)
      /* One more every two seconds at the NORMAL encounter rate (1/2: every
       * four, 2X: every second), up to the setting's number. */
      sVisibleSpawnTimer = 120 * 100 / percent;
@@ -2863,7 +3390,7 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
  }
  #endif
  
-@@ -1049,7 +1529,7 @@ bool8 StandardWildEncounter(u16 curMetatileBehavior, u16 prevMetatileBehavior)
+@@ -1049,7 +1956,7 @@ bool8 StandardWildEncounter(u16 curMetatileBehavior, u16 prevMetatileBehavior)
              else
              {
  #ifdef PLATFORM_3DS
@@ -2872,7 +3399,7 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
                      return FALSE;
  #endif
                  if (DoMassOutbreakEncounterTest() == TRUE && SetUpMassOutbreakEncounter(WILD_CHECK_REPEL | WILD_CHECK_KEEN_EYE) == TRUE)
-@@ -1092,7 +1572,7 @@ bool8 StandardWildEncounter(u16 curMetatileBehavior, u16 prevMetatileBehavior)
+@@ -1092,7 +1999,7 @@ bool8 StandardWildEncounter(u16 curMetatileBehavior, u16 prevMetatileBehavior)
              else // try a regular surfing encounter
              {
  #ifdef PLATFORM_3DS
