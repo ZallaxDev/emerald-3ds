@@ -33,7 +33,9 @@ FULLCFLAGS := $(GAME_ARCH) $(filter-out $(ARCH),$(GAMECFLAGS))
 
 ROOT_C_SRCS := $(wildcard $(ROOT)/src/*.c $(ROOT)/src/*/*.c $(ROOT)/src/*/*/*.c)
 # GBA-only link/multiboot programs; 3ds_compat.c provides their entry points.
-ROOT_C_SRCS := $(filter-out $(ROOT)/src/berry_fix_program.c $(ROOT)/src/ereader_screen.c $(ROOT)/src/mystery_gift_menu.c $(ROOT)/src/mystery_event_menu.c,$(ROOT_C_SRCS))
+# The Mystery Gift and Mystery Event menus are the game's own: they run over the
+# emulated link like the rest of the link code.
+ROOT_C_SRCS := $(filter-out $(ROOT)/src/berry_fix_program.c $(ROOT)/src/ereader_screen.c,$(ROOT_C_SRCS))
 
 ROOT_DATA_SRCS := $(wildcard $(ROOT)/data/*.s)
 ROOT_DATA_SRCS := $(filter-out $(ROOT)/data/multiboot_berry_glitch_fix.s $(ROOT)/data/multiboot_ereader.s \
@@ -215,7 +217,8 @@ $(CTR_GBA_STAGE_OBJS): compat/ctr_gba_stage.h $(ROOT)/include/gba/defines.h
 # (compat/ctr_gba_centred.h).
 CTR_GBA_CENTRED_SRCS := region_map field_region_map main_menu option_menu naming_screen wallclock \
 	pokemon_summary_screen starter_choose shop link berry_blender pokemon_jump dodrio_berry_picking \
-	slot_machine roulette hall_of_fame battle_dome battle_factory_screen 	battle_pyramid_bag battle_records berry_crush berry_tag_screen clear_save_data_screen contest_painting 	diploma easy_chat mail move_relearner pokeblock pokeblock_feed reset_rtc_screen 	save_failed_screen union_room_chat use_pokeblock wireless_communication_status_screen
+	slot_machine roulette hall_of_fame battle_dome battle_factory_screen 	battle_pyramid_bag battle_records berry_crush berry_tag_screen clear_save_data_screen contest_painting 	diploma easy_chat mail move_relearner pokeblock pokeblock_feed reset_rtc_screen 	save_failed_screen union_room_chat use_pokeblock wireless_communication_status_screen \
+	mystery_gift_menu mystery_event_menu
 CTR_GBA_CENTRED_OBJS := $(patsubst %,build/root/src/%.o,$(CTR_GBA_CENTRED_SRCS))
 $(CTR_GBA_CENTRED_OBJS): FULLCFLAGS += -DCTR_GBA_STAGE -include $(abspath compat/ctr_gba_centred.h)
 $(CTR_GBA_CENTRED_OBJS): compat/ctr_gba_centred.h $(ROOT)/include/gba/defines.h
@@ -251,6 +254,13 @@ $(CTR_GBA_CENTRED_OBJS): compat/ctr_gba_centred.h $(ROOT)/include/gba/defines.h
 # relearner, the PokéBlock case, feeding a PokéBlock and the condition screen
 # (use_pokeblock.c), the save error screen, the Union Room chat and the
 # wireless status screen.
+# mystery_gift_menu.c, mystery_event_menu.c: the title menu's MYSTERY GIFT
+# and MYSTERY EVENTS, the same.
+# The Wonder Card and Wonder News the Mystery Gift menu shows: laid out for
+# the GBA screen (its tilemap buffers are 30 tiles wide, copied whole by
+# DISPLAY_TILE_WIDTH), inside the menu's centred screen.
+build/root/src/mystery_gift_view.o: FULLCFLAGS += -DCTR_GBA_STAGE
+build/root/src/mystery_gift_view.o: $(ROOT)/include/gba/defines.h
 # Which centred screen each of those is, for how its margins are filled.
 build/root/src/main_menu.o: FULLCFLAGS += -DCTR_CENTRED_MAIN_MENU
 build/root/src/naming_screen.o: FULLCFLAGS += -DCTR_CENTRED_NAMING

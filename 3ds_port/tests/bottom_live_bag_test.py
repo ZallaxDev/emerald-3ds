@@ -14,16 +14,20 @@ ROOT = Path(__file__).resolve().parents[2]
 options = (ROOT / "3ds_port/src/3ds_bottom_options.inc").read_text(encoding="utf-8")
 extras = (ROOT / "3ds_port/src/3ds_extras.c").read_text(encoding="utf-8")
 actions = (ROOT / "3ds_port/src/3ds_bottom_actions.inc").read_text(encoding="utf-8")
-# All three opt-in field enhancements are registered default-off and exposed
-# exactly once, within the four-group/six-row options page limits.
-for key in ("live_party", "live_bag", "remote_pc"):
+# Both toggles are registered default-off and exposed once, with no silent
+# truncation of group rows or category tabs.
+for key in ("live_party", "live_bag"):
     assert options.count(f'EXTRA_ROW("{key}")') == 1
     assert re.search(rf'"{key}", 2, 0, gCtrExtrasOffOn', extras)
 rows = dict(re.findall(r'static const OptRowDef (sRows\w+)\[\] = \{(.*?)\n\};', options, re.S))
 groups = re.findall(r'static const OptGroupDef (sGroups\w+)\[\] = \{(.*?)\n\};', options, re.S)
 assert "sRowsMenus" in rows
-assert all(f'EXTRA_ROW("{key}")' in rows["sRowsMenus"] for key in ("live_party", "live_bag", "remote_pc"))
+assert all(f'EXTRA_ROW("{key}")' in rows["sRowsMenus"] for key in ("live_party", "live_bag"))
 assert any("sRowsMenus" in body and name == "sGroupsGeneral" for name, body in groups)
+# REMOTE PC: default off, once, under WORLD > HELPERS, with its help text.
+assert options.count('EXTRA_ROW("remote_pc")') == 1 and 'EXTRA_ROW("remote_pc")' in rows["sRowsHelpers"]
+assert re.search(r'"remote_pc", 2, 0, gCtrExtrasOffOn', extras)
+assert '{"remote_pc", 0, CTR_TEXT(' in (ROOT / "3ds_port/src/3ds_bottom_options_help.inc").read_text(encoding="utf-8")
 for name, body in rows.items():
     assert len(re.findall(r'GAME_ROW\(|EXTRA_ROW\(|CONFIRM_ROW\(|\{ROW_INFO', body)) <= 6, name
 for name, body in groups:

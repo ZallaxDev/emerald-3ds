@@ -2,6 +2,64 @@
 
 ## Unreleased
 
+- REMOTE PC (OPTIONS > WORLD > HELPERS, off by default): the PC's boxes
+  open anywhere the menu does, with X and then R, once you have your first
+  Pokémon; not in the Elite Four, the Battle Frontier's and Battle Tents'
+  challenges or the Trainer Hill. By @mkrieger95 (pull request #301).
+- Voxel generator: building proofs about 7% faster (by @mkrieger95, pull
+  request #303) and the terrace solver a little faster (by @mkrieger95, pull
+  request #311), with byte-identical output.
+- 2D field: a screen opened from the field no longer draws neighbour maps'
+  tiles over its own (the PC's boxes outdoors).
+- Title menu: MYSTERY GIFT (and MYSTERY EVENTS) no longer hangs the game. The
+  game's own menu opens, centred on the top screen with its options as
+  buttons below: WONDER CARDS and WONDER NEWS, received over wireless
+  communication. The e-Reader, which needs the GBA cable, goes back to the
+  title screen.
+- Intro: from the bike ride on, the intro fills the whole top screen. The
+  riders and the scenery come and go past its real edges, and the scenes of
+  Groudon, Kyogre and Rayquaza spread across its width with no faded edges.
+- Visible wild Pokémon: water Pokémon met on the water surface from under
+  it with bubbles and a splash, float half sunk and bob, and sink away the
+  same way; flying ones keep flapping. Swimmers show whole in the voxel view,
+  standing on their water with their shadow. New wild Pokémon appear while
+  the player walks too, just past the screen's edge, mostly ahead.
+- Bottom screen: Deoxys's party icon is drawn from its own form, not garbage.
+- 3D battle: fewer texture flushes, the battle's texture goes out to memory
+  once a frame instead of once a slot.
+- A frame whose GPU queue ran dry before its end is no longer left without
+  its swap.
+- The sound clock changes without a glitch: it is changed under the mixer's
+  lock.
+- Voxel: terrain and buildings reviewed, map by map:
+  - Granite Cave: 1F, B1F, B2F and Steven's room.
+  - Victory Road: 1F, B1F, B2F, the hidden passage and the hidden chamber;
+    its bridges slope between banks a level apart.
+  - Seafloor Cavern: the entrance and rooms 1 to 9, room 9's lava.
+  - Shoal Cave: the entrances, the inner rooms, the stairs room, the lower
+    room and the ice room, at low and high tide.
+  - Magma Hideout: every room (1F, 2F 1R to 3R, 3F 1R to 3R, 4F).
+  - Navel Rock: the outside, the entrance, B1F, the fork, both ladder rooms,
+    the top and the bottom.
+  - Sky Pillar: the entrance, the outside and the top.
+  - Mt. Pyre: the outside and the summit; Route 122's island round it.
+  - Cave of Origin: the entrance, 1F and B1F.
+  - Desert Underpass, Desert Ruins, Ancient Tomb, the Sealed Chamber, Island
+    Cave (its north room level with the south one), Marine Cave and Terra
+    Cave (entrance and end), Scorched Slab, Fiery Path, Artisan Cave,
+    Altering Cave and Petalburg Woods.
+  - Ever Grande City's terraces.
+  - The legends' battle in Sootopolis.
+  - Jagged Pass: faces and ledges meet at half levels, no holes between them
+    (Routes 112 and 114 too).
+  - Ledges on routes step half a level or more as the relief has it
+    (Lilycove, Route 118, the Safari Zone); a pool's corners beside a
+    waterfall keep their water (Victory Road, the Safari Zone, the Battle
+    Frontier).
+  - Retouches on the Battle Frontier's outside, Lilycove, Route 104 (the
+    bridge's faces), Route 113 and Route 127.
+  - Route 119's Weather Institute stands as a modelled building.
+  - Mossdeep: the sea behind the Space Center stays at its own level.
 - Voxel: no black wall round underground rooms any more (the Abandoned
   Ship's cabins and corridors, the Sky Pillar's floors), and console review
   fixes to many modelled rooms: link rooms, Battle Pike pillars, Battle Tower

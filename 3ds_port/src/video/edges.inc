@@ -148,8 +148,21 @@ static void DrawStageBg(unsigned bg)
 {
     int top, bottom;
     bool wraps = sScrolls[bg];
+    unsigned fill = StageFill(bg);
 
     PictureRows(bg, &top, &bottom);
+    /* The intro's wide scenes: filled as the scene says (StageFill). */
+    if (fill == STAGE_FILL_TILE)
+    {
+        DrawStageCell(bg, VIEW_LEFT, VIEW_RIGHT, -512, 512, -1, -1, top, bottom);
+        return;
+    }
+    if (fill == STAGE_FILL_BANKS)
+    {
+        DrawStageBanks(bg, top, bottom);
+        return;
+    }
+    if (fill == STAGE_FILL_WRAP) wraps = true;
     /*
      * The cable car's ride: its trees, ground and pylons scroll, and wrapped
      * across the margins they showed the parts of their maps the GBA never
@@ -157,7 +170,7 @@ static void DrawStageBg(unsigned bg)
      * intro, every layer is the picture with its edges faded into black.
      */
     if (sStageFaded) wraps = false;
-    if (!wraps)
+    if (!wraps && fill == STAGE_FILL_AUTO)
     {
         MeasureStill(bg);
         /* A still panorama wraps too when the scene around it scrolls. */

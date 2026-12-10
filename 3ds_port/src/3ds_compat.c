@@ -506,10 +506,30 @@ u16 Port_WriteFlash(u32 offset, const void *data, u32 size)
 /* ── Entry points the excluded GBA link/multiboot units would provide ───── */
 
 void CB2_InitBerryFixProgram(void) { CTR_STUB("BERRY_FIX", "GBA berry-fix program not applicable"); }
-void CreateEReaderTask(void) { CTR_STUB("EREADER", "e-Reader link not supported"); }
-void CB2_InitMysteryGift(void) { CTR_STUB("MYSTERY_GIFT", "link menu not supported"); }
-void CB2_InitEReader(void) { CTR_STUB("EREADER", "e-Reader menu not supported"); }
-void CB2_InitMysteryEventMenu(void) { CTR_STUB("MYSTERY_EVENT", "link menu not supported"); }
+
+/*
+ * The e-Reader screen talks to the card reader over the GBA cable, which the
+ * 3DS has not got. The Mystery Gift menu (mystery_gift_menu.c) still opens it
+ * as a task, so the task goes straight back to the title screen the way the
+ * game's own e-Reader screen leaves; with no task the menu would wait forever.
+ */
+/* The game's prototypes; this file does not see the game headers. */
+extern u8 CreateTask(void (*func)(u8), u8 priority);
+extern void DestroyTask(u8 taskId);
+extern void SetMainCallback2(void (*callback)(void));
+extern void MainCB_FreeAllBuffersAndReturnToInitTitleScreen(void);
+
+static void Task_CtrEReaderUnavailable(u8 taskId)
+{
+    DestroyTask(taskId);
+    SetMainCallback2(MainCB_FreeAllBuffersAndReturnToInitTitleScreen);
+}
+
+void CreateEReaderTask(void)
+{
+    CTR_STUB("EREADER", "e-Reader link not supported");
+    CreateTask(Task_CtrEReaderUnavailable, 0);
+}
 
 /*
  * Save-image verification. The GBA original relocated its comparison loop into

@@ -9117,10 +9117,71 @@ index c9038ecf64b65b68f91ce79cac4c559bd83a1e32..a39dc822689d7e7137cdf98cfd495931
      spriteID = CreateSprite(&sSpriteTemplate_HofConfetti, posX, posY, 0);
      sprite = &gSprites[spriteID];
 diff --git a/src/intro.c b/src/intro.c
-index 169ef002a665712e92f6fec36a86ee7888067a17..a154bacf5122bbebb940f2bc4240811e287ca7f8 100644
+index 169ef002a665712e92f6fec36a86ee7888067a17..db11a830501004ad74ad4b886fde63d8ba3e2a99 100644
 --- a/src/intro.c
 +++ b/src/intro.c
-@@ -1099,7 +1099,7 @@ static u8 SetUpCopyrightScreen(void)
+@@ -25,6 +25,9 @@
+ #include "title_screen.h"
+ #include "constants/rgb.h"
+ #include "constants/battle_anim.h"
++#ifdef PLATFORM_3DS
++#include "ctr_intro_scene.h"
++#endif
+ 
+ /*
+     The intro is grouped into the following scenes
+@@ -138,6 +141,50 @@ enum {
+ #define tState data[0]
+ #define sState data[0]
+ 
++#ifdef PLATFORM_3DS
++// The 3DS shows the picture 1:1 in the middle of a 400-pixel screen, so
++// WIDE_MARGIN more columns show on each side of it. The bike ride and the
++// legendaries are laid out for that width: what comes in or leaves does so
++// past the real edges, and the compositor is told the scene (SetWideScene) so
++// it fills the layers and reads the sprites' columns for it.
++#define WIDE_MARGIN CTR_INTRO_MARGIN
++// Rocks and bubbles rise from under the bars, which stand 24 lines lower.
++#define WIDE_BAR_DROP 24
++static u8 sWideScene;
++static s16 sWideSubject[4];
++
++static void MainCB2_Intro(void);
++
++int CtrIntro_Scene(void)
++{
++    return gMain.callback2 == MainCB2_Intro || gMain.callback2 == MainCB2_EndIntro ? sWideScene : CTR_INTRO_NONE;
++}
++
++const short *CtrIntro_Subject(void)
++{
++    return sWideSubject;
++}
++
++static void SetWideScene(u8 scene)
++{
++    sWideScene = scene;
++}
++
++// The pose of the affine map on screen, in the map's pixels
++static void SetWideSubject(s16 x0, s16 y0, s16 x1, s16 y1)
++{
++    sWideSubject[0] = x0;
++    sWideSubject[1] = y0;
++    sWideSubject[2] = x1;
++    sWideSubject[3] = y1;
++}
++#else
++#define WIDE_MARGIN 0
++#define WIDE_BAR_DROP 0
++#define SetWideScene(scene)
++#define SetWideSubject(pose...)
++#endif
++
+ /*
+     gIntroFrameCounter is used as a persistent timer throughout the
+     intro cinematic. At various points it's used to determine when
+@@ -1099,7 +1146,7 @@ static u8 SetUpCopyrightScreen(void)
                                     | BGCNT_TXT256x256);
          EnableInterrupts(INTR_FLAG_VBLANK);
          SetVBlankCallback(VBlankCB_Intro);
@@ -9129,7 +9190,7 @@ index 169ef002a665712e92f6fec36a86ee7888067a17..a154bacf5122bbebb940f2bc4240811e
          SetSerialCallback(SerialCB_CopyrightScreen);
          GameCubeMultiBoot_Init(&gMultibootProgramStruct);
      default:
-@@ -1124,12 +1124,14 @@ static u8 SetUpCopyrightScreen(void)
+@@ -1124,12 +1171,14 @@ static u8 SetUpCopyrightScreen(void)
          {
              if (gMultibootProgramStruct.gcmb_field_2 == 2)
              {
@@ -9144,7 +9205,163 @@ index 169ef002a665712e92f6fec36a86ee7888067a17..a154bacf5122bbebb940f2bc4240811e
                  GameCubeMultiBoot_ExecuteProgram(&gMultibootProgramStruct);
              }
          }
-@@ -1782,7 +1784,7 @@ static void Task_Scene3_LoadGroudon(u8 taskId)
+@@ -1169,6 +1218,7 @@ void CB2_InitCopyrightScreenAfterTitleScreen(void)
+ static void Task_Scene1_Load(u8 taskId)
+ {
+     SetVBlankCallback(NULL);
++    SetWideScene(CTR_INTRO_NONE);
+     sIntroCharacterGender = MOD(Random(), GENDER_COUNT);
+     IntroResetGpuRegs();
+     SetGpuReg(REG_OFFSET_BG3VOFS, 0);
+@@ -1358,6 +1408,7 @@ static void Task_Scene2_Load(u8 taskId)
+ {
+     IntroResetGpuRegs();
+     SetVBlankCallback(NULL);
++    SetWideScene(CTR_INTRO_RIDE);
+     ResetSpriteData();
+     FreeAllSpritePalettes();
+     gIntroCredits_MovingSceneryVBase = 0;
+@@ -1372,6 +1423,9 @@ static void Task_Scene2_Load(u8 taskId)
+ #define tFlygonSpriteId data[2]
+ #define tFlygonTimer    data[3]
+ 
++// The player's sprite: the columns it still has to make up (WIDE_MARGIN)
++#define sCatchUp data[1]
++
+ static void Task_Scene2_CreateSprites(u8 taskId)
+ {
+     u8 spriteId;
+@@ -1393,19 +1447,22 @@ static void Task_Scene2_CreateSprites(u8 taskId)
+     LoadSpritePalettes(sSpritePalettes_RunningPokemon);
+ 
+     // Create Pokémon and player sprites
+-    CreateSprite(&sSpriteTemplate_Manectric, DISPLAY_WIDTH + 32, 128, 0);
+-    CreateSprite(&sSpriteTemplate_Torchic, DISPLAY_WIDTH + 48, 110, 1);
++    // Everything starts WIDE_MARGIN further out, past the edge of the screen
++    // (0 on the GBA); each callback makes the distance up
++    CreateSprite(&sSpriteTemplate_Manectric, DISPLAY_WIDTH + 32 + WIDE_MARGIN, 128, 0);
++    CreateSprite(&sSpriteTemplate_Torchic, DISPLAY_WIDTH + 48 + WIDE_MARGIN, 110, 1);
+ 
+     if (sIntroCharacterGender == MALE)
+-        spriteId = CreateIntroBrendanSprite(DISPLAY_WIDTH + 32, 100);
++        spriteId = CreateIntroBrendanSprite(DISPLAY_WIDTH + 32 + WIDE_MARGIN, 100);
+     else
+-        spriteId = CreateIntroMaySprite(DISPLAY_WIDTH + 32, 100);
++        spriteId = CreateIntroMaySprite(DISPLAY_WIDTH + 32 + WIDE_MARGIN, 100);
+ 
+     gSprites[spriteId].callback = SpriteCB_PlayerOnBicycle;
+     gSprites[spriteId].anims = sAnims_PlayerBicycle;
++    gSprites[spriteId].sCatchUp = WIDE_MARGIN;
+     gTasks[taskId].tPlayerSpriteId = spriteId;
+-    CreateSprite(&sSpriteTemplate_Volbeat, DISPLAY_WIDTH + 32, 80, 4);
+-    spriteId = CreateIntroFlygonSprite(-64, 60);
++    CreateSprite(&sSpriteTemplate_Volbeat, DISPLAY_WIDTH + 32 + WIDE_MARGIN, 80, 4);
++    spriteId = CreateIntroFlygonSprite(-64 - WIDE_MARGIN, 60);
+     gSprites[spriteId].callback = SpriteCB_Flygon;
+     gTasks[taskId].tFlygonSpriteId = spriteId;
+ 
+@@ -1491,7 +1548,8 @@ static void SpriteCB_Volbeat(struct Sprite *sprite)
+     switch (sprite->sState)
+     {
+     case VOLBEAT_WAIT_ENTER:
+-        if (++sprite->sStateDelay < 180)
++        // It flies in at 4 a frame, so it sets off that much sooner
++        if (++sprite->sStateDelay < 180 - WIDE_MARGIN / 4)
+             break;
+         sprite->sState++;
+         // fallthrough
+@@ -1560,7 +1618,7 @@ static void SpriteCB_Volbeat(struct Sprite *sprite)
+         sprite->x -= 2;
+         sprite->y2 = Sin((u8)sprite->sSinYIdx, 0x14);
+         sprite->sSinYIdx += 4;
+-        if (sprite->x < -16)
++        if (sprite->x < -16 - WIDE_MARGIN)
+             DestroySprite(sprite);
+         break;
+     case VOLBEAT_WAIT_STATE:
+@@ -1582,12 +1640,25 @@ static void SpriteCB_Volbeat(struct Sprite *sprite)
+ #define sMoveTimer data[1]
+ #define sDelay     data[2]
+ 
++// Torchic gains on the player a quarter of a pixel a frame until the player
++// holds position. From WIDE_MARGIN further back it runs from the start of the
++// scene instead, at the speed that brings it to the same place by then
++#if WIDE_MARGIN
++#define TORCHIC_ENTER_FRAME (TIMER_START_SCENE_2 + 4)
++#define TORCHIC_ENTER_SPEED ((((TIMER_PLAYER_HOLD_POSITION - TIMER_TORCHIC_ENTER - 1) * 64 / 256 + WIDE_MARGIN) * 256 \
++                             + (TIMER_PLAYER_HOLD_POSITION - TORCHIC_ENTER_FRAME - 1) - 1) \
++                            / (TIMER_PLAYER_HOLD_POSITION - TORCHIC_ENTER_FRAME - 1))
++#else
++#define TORCHIC_ENTER_FRAME TIMER_TORCHIC_ENTER
++#define TORCHIC_ENTER_SPEED 64
++#endif
++
+ static void SpriteCB_Torchic(struct Sprite *sprite)
+ {
+     switch (sprite->sState)
+     {
+     case 0:
+-        if (gIntroFrameCounter == TIMER_TORCHIC_ENTER)
++        if (gIntroFrameCounter >= TORCHIC_ENTER_FRAME)
+         {
+             StartSpriteAnim(sprite, TORCHIC_ANIM_RUN);
+             sprite->sState++;
+@@ -1601,7 +1672,7 @@ static void SpriteCB_Torchic(struct Sprite *sprite)
+         }
+         else
+         {
+-            sprite->sMoveTimer += 64;
++            sprite->sMoveTimer += TORCHIC_ENTER_SPEED;
+             if (sprite->sMoveTimer & 0xFF00)
+             {
+                 sprite->x--;
+@@ -1670,7 +1741,8 @@ static void SpriteCB_Manectric(struct Sprite *sprite)
+     switch (sprite->sState)
+     {
+     case 0:
+-        if (gIntroFrameCounter == TIMER_MANECTRIC_ENTER)
++        // It runs in at 2 a frame, so it sets off that much sooner
++        if (gIntroFrameCounter == TIMER_MANECTRIC_ENTER - WIDE_MARGIN / 2)
+             sprite->sState++;
+         break;
+     case 1:
+@@ -1687,8 +1759,13 @@ static void SpriteCB_Manectric(struct Sprite *sprite)
+     case 2:
+         if (sprite->x + sprite->x2 <= -32)
+         {
++#if WIDE_MARGIN
++            // Where the GBA's screen ended: it runs on out of sight
++            sprite->sState++;
++#else
+             // Manectric is offscreen now, destroy it
+             DestroySprite(sprite);
++#endif
+         }
+         else
+         {
+@@ -1708,6 +1785,13 @@ static void SpriteCB_Manectric(struct Sprite *sprite)
+             sprite->sCosIdx++;
+         }
+         break;
++    case 3:
++        sprite->x -= 2;
++        sprite->y2 = Cos((u8)sprite->sCosIdx, 12);
++        sprite->sCosIdx++;
++        if (sprite->x + sprite->x2 <= -32 - WIDE_MARGIN)
++            DestroySprite(sprite);
++        break;
+     }
+ }
+ 
+@@ -1721,6 +1805,7 @@ static void SpriteCB_Manectric(struct Sprite *sprite)
+ static void Task_Scene3_Load(u8 taskId)
+ {
+     IntroResetGpuRegs();
++    SetWideScene(CTR_INTRO_NONE);
+     LZ77UnCompVram(sIntroPokeball_Gfx, (void *)VRAM);
+     LZ77UnCompVram(sIntroPokeball_Tilemap, (void *)(BG_CHAR_ADDR(1)));
+     LoadPalette(sIntroPokeball_Pal, BG_PLTT_ID(0), sizeof(sIntroPokeball_Pal));
+@@ -1782,7 +1867,7 @@ static void Task_Scene3_LoadGroudon(u8 taskId)
          LZDecompressVram(gIntroGroudonBg_Tilemap, (void *)(BG_SCREEN_ADDR(28)));
          LoadCompressedSpriteSheetUsingHeap(&gBattleAnimPicTable[GET_TRUE_SPRITE_INDEX(ANIM_TAG_ROCKS)]);
          LoadCompressedSpritePaletteUsingHeap(&gBattleAnimPaletteTable[GET_TRUE_SPRITE_INDEX(ANIM_TAG_ROCKS)]);
@@ -9153,7 +9370,38 @@ index 169ef002a665712e92f6fec36a86ee7888067a17..a154bacf5122bbebb940f2bc4240811e
          gTasks[taskId].func = Task_Scene3_InitGroudonBg;
      }
  }
-@@ -1867,8 +1869,6 @@ static void Task_Scene3_StartGroudon(u8 taskId)
+@@ -1792,6 +1877,17 @@ static void Task_Scene3_LoadGroudon(u8 taskId)
+ #define tScreenY data[2]
+ #define tZoom    data[3]
+ 
++// The three poses in Groudon's and Kyogre's maps (512x512, wrapping round),
++// as x0, y0, x1, y1: the scene shows one at a time (SetWideSubject). Kyogre's
++// second is in the right half of its map and is shown a turn round, where
++// the first one was: it is named there, 512 to the left
++#define GROUDON_POSE_1  32, 352, 216, 432
++#define GROUDON_POSE_2 112, 120, 296, 216
++#define GROUDON_POSE_3 288,   0, 472,  88
++#define KYOGRE_POSE_1  112,  80, 240, 176
++#define KYOGRE_POSE_2  (368 - 512), 344, (496 - 512), 424
++#define KYOGRE_POSE_3  112, 336, 240, 424
++
+ static void Task_Scene3_InitGroudonBg(u8 taskId)
+ {
+     SetGpuReg(REG_OFFSET_WIN0H, DISPLAY_WIDTH);
+@@ -1816,8 +1912,11 @@ static void Task_Scene3_InitGroudonBg(u8 taskId)
+                                 | DISPCNT_OBJ_ON
+                                 | DISPCNT_WIN0_ON);
+     BeginNormalPaletteFade(PALETTES_ALL, 0, 16, 0, RGB_WHITEALPHA);
++    SetWideScene(CTR_INTRO_LEGEND);
++    SetWideSubject(GROUDON_POSE_1);
+     gTasks[taskId].tWinPos = 0;
+-    gTasks[taskId].tScreenX = 0xFFA0;
++    // Groudon starts further out to be past the edge of the screen
++    gTasks[taskId].tScreenX = 0xFFA0 - WIDE_MARGIN;
+     gTasks[taskId].tScreenY = 0xFF51;
+     gTasks[taskId].tZoom = 0x100;
+     PanFadeAndZoomScreen(gTasks[taskId].tScreenX, gTasks[taskId].tScreenY, gTasks[taskId].tZoom, 0);
+@@ -1867,8 +1966,6 @@ static void Task_Scene3_StartGroudon(u8 taskId)
  #define tPalIdx  data[7]
  
  // Treats gIntro3Bg_Pal as u8* and iterates by 1
@@ -9162,7 +9410,17 @@ index 169ef002a665712e92f6fec36a86ee7888067a17..a154bacf5122bbebb940f2bc4240811e
  static void Task_Scene3_Groudon(u8 taskId)
  {
      s16 *data = gTasks[taskId].data;
-@@ -1893,7 +1893,7 @@ static void Task_Scene3_Groudon(u8 taskId)
+@@ -1880,7 +1977,8 @@ static void Task_Scene3_Groudon(u8 taskId)
+     switch (tState)
+     {
+     case 0:
+-        tScreenX += 16;
++        // In 16 frames, from wherever it started
++        tScreenX += 16 + WIDE_MARGIN / 16;
+         if (tScreenX == 160)
+         {
+             tState++;
+@@ -1893,7 +1991,7 @@ static void Task_Scene3_Groudon(u8 taskId)
          if (--tDelay == 0)
          {
              tDelay = 2;
@@ -9171,7 +9429,7 @@ index 169ef002a665712e92f6fec36a86ee7888067a17..a154bacf5122bbebb940f2bc4240811e
              tPalIdx += 2;
              if (tPalIdx == 0x1EC)
                  tState++;
-@@ -1910,7 +1910,7 @@ static void Task_Scene3_Groudon(u8 taskId)
+@@ -1910,7 +2008,7 @@ static void Task_Scene3_Groudon(u8 taskId)
          if (--tDelay == 0)
          {
              tDelay = 2;
@@ -9180,7 +9438,75 @@ index 169ef002a665712e92f6fec36a86ee7888067a17..a154bacf5122bbebb940f2bc4240811e
              tPalIdx -= 2;
              if (tPalIdx == 0x1E0)
              {
-@@ -2152,7 +2152,7 @@ static void Task_Scene3_Kyogre(u8 taskId)
+@@ -1924,6 +2022,7 @@ static void Task_Scene3_Groudon(u8 taskId)
+         {
+             tScreenX = -96;
+             tScreenY = 169;
++            SetWideSubject(GROUDON_POSE_3);
+             tDelay = 3;
+             tState++;
+         }
+@@ -1933,6 +2032,7 @@ static void Task_Scene3_Groudon(u8 taskId)
+         {
+             tScreenX = 80;
+             tScreenY = 41;
++            SetWideSubject(GROUDON_POSE_2);
+             tDelay = 16;
+             PlayCryInternal(SPECIES_GROUDON, 0, 100, CRY_PRIORITY_NORMAL, CRY_MODE_NORMAL);
+             tState++;
+@@ -1996,7 +2096,10 @@ static void CreateGroudonRockSprites(u8 taskId)
+ 
+     for (i = 0; i < (int)ARRAY_COUNT(sGroudonRockData); i++)
+     {
+-        spriteId = CreateSprite(&gAncientPowerRockSpriteTemplate, sGroudonRockData[i][0], DISPLAY_HEIGHT, i);
++        // Spread over the screen's width, about its middle
++        spriteId = CreateSprite(&gAncientPowerRockSpriteTemplate,
++                                DISPLAY_WIDTH / 2 + (sGroudonRockData[i][0] - DISPLAY_WIDTH / 2) * (DISPLAY_WIDTH + 2 * WIDE_MARGIN) / DISPLAY_WIDTH,
++                                DISPLAY_HEIGHT + WIDE_BAR_DROP, i);
+         gSprites[spriteId].callback = SpriteCB_GroudonRocks;
+         gSprites[spriteId].oam.priority = 0;
+         gSprites[spriteId].sRockId = i;
+@@ -2060,6 +2163,7 @@ static void Task_Scene3_LoadKyogre(u8 taskId)
+     LoadCompressedSpriteSheet(sSpriteSheet_Bubbles);
+     LoadSpritePalette(sSpritePalette_Bubbles);
+     BeginNormalPaletteFade(PALETTES_ALL & ~1, 0, 16, 0, RGB_WHITEALPHA);
++    SetWideSubject(KYOGRE_POSE_1);
+     gTasks[taskId].func = Task_Scene3_Kyogre;
+     gTasks[taskId].tState = 0;
+     gTasks[taskId].tScreenX = 336;
+@@ -2099,6 +2203,7 @@ static void Task_Scene3_Kyogre(u8 taskId)
+         {
+             gTasks[taskId].tScreenX += 256;
+             gTasks[taskId].tScreenY -= 258;
++            SetWideSubject(KYOGRE_POSE_2);
+             tDelay = 8;
+             tState++;
+             CreateKyogreBubbleSprites_Body(0);
+@@ -2110,6 +2215,7 @@ static void Task_Scene3_Kyogre(u8 taskId)
+         {
+             gTasks[taskId].tScreenX -= 256;
+             gTasks[taskId].tScreenY += 258;
++            SetWideSubject(KYOGRE_POSE_1);
+             tDelay = 8;
+             tState++;
+         }
+@@ -2118,6 +2224,7 @@ static void Task_Scene3_Kyogre(u8 taskId)
+         if (--tDelay == 0)
+         {
+             gTasks[taskId].tScreenY -= 252;
++            SetWideSubject(KYOGRE_POSE_3);
+             tDelay = 8;
+             tState++;
+         }
+@@ -2126,6 +2233,7 @@ static void Task_Scene3_Kyogre(u8 taskId)
+         if (--tDelay == 0)
+         {
+             gTasks[taskId].tScreenY += 252;
++            SetWideSubject(KYOGRE_POSE_1);
+             if (tPalIdx != 0)
+             {
+                 tDelay = 12;
+@@ -2152,7 +2260,7 @@ static void Task_Scene3_Kyogre(u8 taskId)
          if (--tDelay == 0)
          {
              tDelay = 4;
@@ -9189,7 +9515,7 @@ index 169ef002a665712e92f6fec36a86ee7888067a17..a154bacf5122bbebb940f2bc4240811e
              tPalIdx -= 2;
              if (tPalIdx == 0x1E0)
                  tState++;
-@@ -2170,7 +2170,7 @@ static void Task_Scene3_Kyogre(u8 taskId)
+@@ -2170,7 +2278,7 @@ static void Task_Scene3_Kyogre(u8 taskId)
          if (--tDelay == 0)
          {
              tDelay = 4;
@@ -9198,7 +9524,100 @@ index 169ef002a665712e92f6fec36a86ee7888067a17..a154bacf5122bbebb940f2bc4240811e
              tPalIdx += 2;
              if (tPalIdx == 0x1EE)
              {
-@@ -2501,7 +2501,7 @@ static void SpriteCB_Lightning(struct Sprite *sprite)
+@@ -2328,6 +2436,7 @@ static void SpriteCB_KyogreBubbles(struct Sprite *sprite)
+ 
+ static void Task_Scene3_LoadClouds1(u8 taskId)
+ {
++    SetWideScene(CTR_INTRO_CLOUDS);
+     SetGpuReg(REG_OFFSET_BLDCNT, BLDCNT_TGT1_BG0
+                                | BLDCNT_TGT1_BG1
+                                | BLDCNT_TGT1_BG2
+@@ -2377,6 +2486,17 @@ static void Task_Scene3_LoadClouds2(u8 taskId)
+ 
+ #define tCloudPos data[6]
+ 
++// On the wide screen the banks come the same 80 pixels in, from wholly past
++// its edges (the left one is 96 wide, the right one 118) to just inside them,
++// instead of from the GBA's edges to its middle
++#if WIDE_MARGIN
++#define CLOUDS_LEFT_OUT  96
++#define CLOUDS_RIGHT_OUT 118
++#else
++#define CLOUDS_LEFT_OUT  0
++#define CLOUDS_RIGHT_OUT 0
++#endif
++
+ static void Task_Scene3_InitClouds(u8 taskId)
+ {
+     SetGpuReg(REG_OFFSET_BLDCNT, 0);
+@@ -2393,8 +2513,8 @@ static void Task_Scene3_Clouds(u8 taskId)
+     s16 *data = gTasks[taskId].data;
+ 
+     // Left clouds are on BG0, right clouds are on BG1
+-    SetGpuReg(REG_OFFSET_BG0HOFS, (tCloudPos >> 8));
+-    SetGpuReg(REG_OFFSET_BG1HOFS, -(tCloudPos >> 8));
++    SetGpuReg(REG_OFFSET_BG0HOFS, (tCloudPos >> 8) + CLOUDS_LEFT_OUT);
++    SetGpuReg(REG_OFFSET_BG1HOFS, -((tCloudPos >> 8) + CLOUDS_RIGHT_OUT));
+ 
+     switch (tState)
+     {
+@@ -2427,12 +2547,27 @@ static void Task_Scene3_Clouds(u8 taskId)
+ #define tDelay data[6]
+ #define tTimer data[7]
+ 
++// Each bolt goes with the bank it strikes from
++#if WIDE_MARGIN
++#define LIGHTNING_LEFT_SHIFT  CTR_INTRO_BANK_LEFT_SHIFT
++#define LIGHTNING_RIGHT_SHIFT CTR_INTRO_BANK_RIGHT_SHIFT
++#else
++#define LIGHTNING_LEFT_SHIFT  0
++#define LIGHTNING_RIGHT_SHIFT 0
++#endif
++
+ static void Task_Scene3_LoadLightning(u8 taskId)
+ {
+     LZDecompressVram(gIntroRayquaza_Tilemap, (void *)(BG_SCREEN_ADDR(28)));
+     LZDecompressVram(gIntroRayquazaClouds_Tilemap, (void *)(BG_CHAR_ADDR(3)));
+     LZDecompressVram(gIntroRayquaza_Gfx, (void *)(BG_CHAR_ADDR(1)));
+     LZDecompressVram(gIntroRayquazaClouds_Gfx, (void *)VRAM);
++#if WIDE_MARGIN
++    // Both banks are one map now, which the compositor parts to the screen's
++    // edges; the lightning strikes where they are
++    SetWideScene(CTR_INTRO_RAYQUAZA);
++    SetGpuReg(REG_OFFSET_BG0HOFS, 0);
++#endif
+     SetGpuReg(REG_OFFSET_DISPCNT, DISPCNT_MODE_0
+                                 | DISPCNT_OBJ_1D_MAP
+                                 | DISPCNT_BG0_ON
+@@ -2458,10 +2593,10 @@ static void Task_Scene3_Lightning(u8 taskId)
+         if (--tDelay == 0)
+         {
+             // Do first lightning bolt
+-            CreateSprite(&sSpriteTemplate_Lightning, 200, 48, 0);
+-            spriteId = CreateSprite(&sSpriteTemplate_Lightning, 200, 80, 1);
++            CreateSprite(&sSpriteTemplate_Lightning, 200 + LIGHTNING_RIGHT_SHIFT, 48, 0);
++            spriteId = CreateSprite(&sSpriteTemplate_Lightning, 200 + LIGHTNING_RIGHT_SHIFT, 80, 1);
+             StartSpriteAnim(&gSprites[spriteId], 1);
+-            spriteId = CreateSprite(&sSpriteTemplate_Lightning, 200, 112, 2);
++            spriteId = CreateSprite(&sSpriteTemplate_Lightning, 200 + LIGHTNING_RIGHT_SHIFT, 112, 2);
+             StartSpriteAnim(&gSprites[spriteId], 2);
+             tState++;
+             tDelay = 72;
+@@ -2471,10 +2606,10 @@ static void Task_Scene3_Lightning(u8 taskId)
+         if (--tDelay == 0)
+         {
+             // Do second lightning bolt
+-            CreateSprite(&sSpriteTemplate_Lightning, 40, 48, 0);
+-            spriteId = CreateSprite(&sSpriteTemplate_Lightning, 40, 80, 1);
++            CreateSprite(&sSpriteTemplate_Lightning, 40 + LIGHTNING_LEFT_SHIFT, 48, 0);
++            spriteId = CreateSprite(&sSpriteTemplate_Lightning, 40 + LIGHTNING_LEFT_SHIFT, 80, 1);
+             StartSpriteAnim(&gSprites[spriteId], 1);
+-            spriteId = CreateSprite(&sSpriteTemplate_Lightning, 40, 112, 2);
++            spriteId = CreateSprite(&sSpriteTemplate_Lightning, 40 + LIGHTNING_LEFT_SHIFT, 112, 2);
+             StartSpriteAnim(&gSprites[spriteId], 2);
+             tState++;
+             tDelay = 48;
+@@ -2501,7 +2636,7 @@ static void SpriteCB_Lightning(struct Sprite *sprite)
          sprite->sPalIdx = 0x1C2;
          sprite->sState++;
      case 1:
@@ -9207,7 +9626,7 @@ index 169ef002a665712e92f6fec36a86ee7888067a17..a154bacf5122bbebb940f2bc4240811e
          sprite->sPalIdx += 2;
          if (sprite->sPalIdx != 0x1CE)
              break;
-@@ -2512,7 +2512,7 @@ static void SpriteCB_Lightning(struct Sprite *sprite)
+@@ -2512,7 +2647,7 @@ static void SpriteCB_Lightning(struct Sprite *sprite)
          if (--sprite->sDelay == 0)
          {
              sprite->sDelay = 4;
@@ -9216,7 +9635,7 @@ index 169ef002a665712e92f6fec36a86ee7888067a17..a154bacf5122bbebb940f2bc4240811e
              sprite->sPalIdx -= 2;
              if (sprite->sPalIdx == 0x1C0)
                  DestroySprite(sprite);
-@@ -2615,7 +2615,7 @@ static void Task_RayquazaAttack(u8 taskId)
+@@ -2615,7 +2750,7 @@ static void Task_RayquazaAttack(u8 taskId)
      case 0:
          if ((data[2] & 1) != 0)
          {
@@ -9225,7 +9644,7 @@ index 169ef002a665712e92f6fec36a86ee7888067a17..a154bacf5122bbebb940f2bc4240811e
              data[1]++;
          }
          if (data[1] == 6)
-@@ -2630,7 +2630,7 @@ static void Task_RayquazaAttack(u8 taskId)
+@@ -2630,7 +2765,7 @@ static void Task_RayquazaAttack(u8 taskId)
          {
              if ((data[2] & 1) != 0)
              {
@@ -9234,7 +9653,7 @@ index 169ef002a665712e92f6fec36a86ee7888067a17..a154bacf5122bbebb940f2bc4240811e
                  data[1]++;
              }
              if (data[1] == 6)
-@@ -2649,7 +2649,7 @@ static void Task_RayquazaAttack(u8 taskId)
+@@ -2649,7 +2784,7 @@ static void Task_RayquazaAttack(u8 taskId)
          {
              if ((data[2] & 1) != 0)
              {
@@ -9243,7 +9662,7 @@ index 169ef002a665712e92f6fec36a86ee7888067a17..a154bacf5122bbebb940f2bc4240811e
                  data[1]++;
              }
              if (data[1] == 6)
-@@ -2673,9 +2673,9 @@ static void Task_RayquazaAttack(u8 taskId)
+@@ -2673,9 +2808,9 @@ static void Task_RayquazaAttack(u8 taskId)
              if (--data[3] != 0)
              {
                  BlendPalette(BG_PLTT_ID(5), 16, data[3], RGB(9, 10, 10));
@@ -9256,7 +9675,95 @@ index 169ef002a665712e92f6fec36a86ee7888067a17..a154bacf5122bbebb940f2bc4240811e
              }
              else
              {
-@@ -3171,6 +3171,13 @@ static void SpriteCB_Flygon(struct Sprite *sprite)
+@@ -3081,6 +3216,12 @@ static void SpriteCB_PlayerOnBicycle(struct Sprite *sprite)
+         // Move forwards
+         StartSpriteAnimIfDifferent(sprite, 0);
+         sprite->x--;
++        if (sprite->sCatchUp != 0)
++        {
++            // Twice as fast until it is where the GBA's ride has it
++            sprite->x--;
++            sprite->sCatchUp--;
++        }
+         break;
+     case 1:
+         // Drift backwards slowly
+@@ -3099,7 +3240,7 @@ static void SpriteCB_PlayerOnBicycle(struct Sprite *sprite)
+         break;
+     case 4:
+         // Exit to the left
+-        if (sprite->x > -32)
++        if (sprite->x > -32 - WIDE_MARGIN)
+             sprite->x -= 2;
+         break;
+     }
+@@ -3133,6 +3274,15 @@ static void SpriteCB_PlayerOnBicycle(struct Sprite *sprite)
+ }
+ 
+ #define sSinIdx data[1]
++#define sEaseTimer data[2]
++#define sEase      data[3]
++
++// Flygon turns back WIDE_MARGIN further out, WIDE_MARGIN / 8 frames later, and
++// comes back a pixel a frame: it is WIDE_MARGIN + WIDE_MARGIN / 8 behind the
++// GBA's. That is made up over FLYGON_EASE_FRAMES, the extra speed falling
++// evenly to nothing (FLYGON_EASE_TOTAL in 1/256 of a pixel)
++#define FLYGON_EASE_FRAMES 144
++#define FLYGON_EASE_TOTAL  ((WIDE_MARGIN + WIDE_MARGIN / 8) * 256)
+ 
+ // Movement is started by setting state to 1 in Task_Scene2_BikeRide
+ static void SpriteCB_Flygon(struct Sprite *sprite)
+@@ -3142,16 +3292,39 @@ static void SpriteCB_Flygon(struct Sprite *sprite)
+     case 0:
+         break;
+     case 1:
+-        if (sprite->x2 + sprite->x < DISPLAY_WIDTH + 64)
++        if (sprite->x2 + sprite->x < DISPLAY_WIDTH + 64 + WIDE_MARGIN)
++        {
+             sprite->x2 += 8;
++        }
+         else
++        {
+             sprite->sState = 2;
++#if WIDE_MARGIN
++            sprite->sEaseTimer = FLYGON_EASE_FRAMES;
++#endif
++        }
+         break;
+     case 2:
+         if (sprite->x2 + sprite->x > 120)
++        {
+             sprite->x2 -= 1;
++            // It turned back further out and later than on the GBA: it
++            // comes in faster, easing down to the GBA's pace as it gets to
++            // where that ride has it
++#if WIDE_MARGIN
++            if (sprite->sEaseTimer != 0)
++            {
++                sprite->sEase += sprite->sEaseTimer * FLYGON_EASE_TOTAL * 2 / (FLYGON_EASE_FRAMES * (FLYGON_EASE_FRAMES + 1));
++                sprite->x2 -= sprite->sEase >> 8;
++                sprite->sEase &= 0xFF;
++                sprite->sEaseTimer--;
++            }
++#endif
++        }
+         else
++        {
+             sprite->sState = 3;
++        }
+         break;
+     case 3:
+         if (sprite->x2 > 0)
+@@ -3163,6 +3336,8 @@ static void SpriteCB_Flygon(struct Sprite *sprite)
+ }
+ 
+ #undef sSinIdx
++#undef sEaseTimer
++#undef sEase
+ 
+ #define sTimer      data[1]
+ #define sLetterId   data[2]
+@@ -3171,6 +3346,13 @@ static void SpriteCB_Flygon(struct Sprite *sprite)
  
  #define COLOR_CHANGES 9 // Number of stages for changing the letter color
  
@@ -9270,7 +9777,7 @@ index 169ef002a665712e92f6fec36a86ee7888067a17..a154bacf5122bbebb940f2bc4240811e
  // For the letters in "Game Freak"
  // Also intended for the letters in "Presents", which is never shown
  static void SpriteCB_LogoLetter(struct Sprite *sprite)
-@@ -3206,16 +3213,12 @@ static void SpriteCB_LogoLetter(struct Sprite *sprite)
+@@ -3206,16 +3388,12 @@ static void SpriteCB_LogoLetter(struct Sprite *sprite)
              sprite->sColorDelay = 2;
              if (sprite->sTimer != 0)
              {
@@ -9289,7 +9796,7 @@ index 169ef002a665712e92f6fec36a86ee7888067a17..a154bacf5122bbebb940f2bc4240811e
                  sprite->sState++;
              }
          }
-@@ -3235,9 +3238,7 @@ static void SpriteCB_LogoLetter(struct Sprite *sprite)
+@@ -3235,9 +3413,7 @@ static void SpriteCB_LogoLetter(struct Sprite *sprite)
              sprite->sColorDelay = 2;
              if (sprite->sTimer <= COLOR_CHANGES)
              {
@@ -9300,6 +9807,74 @@ index 169ef002a665712e92f6fec36a86ee7888067a17..a154bacf5122bbebb940f2bc4240811e
                  sprite->sTimer++;
              }
              else
+diff --git a/src/intro_credits_graphics.c b/src/intro_credits_graphics.c
+index c4b059fdd78b852be9e39667e6c8c704d2d36ea3..e289a0567a33fe9512b23e5bd9b92b21d711f89e 100644
+--- a/src/intro_credits_graphics.c
++++ b/src/intro_credits_graphics.c
+@@ -7,6 +7,9 @@
+ #include "main.h"
+ #include "graphics.h"
+ #include "constants/rgb.h"
++#ifdef PLATFORM_3DS
++#include "ctr_intro_scene.h"
++#endif
+ 
+ /*
+     The graphics here are used by both the second scene of the intro
+@@ -1061,6 +1064,27 @@ static void SpriteCB_MovingScenery(struct Sprite *sprite)
+     }
+ }
+ 
++#ifdef PLATFORM_3DS
++#define tTwinOf data[3]
++
++// The scenery's sprites go round a strip of 288 columns, from -32 to 255:
++// just past the GBA's screen on both sides. The intro's ride shows 80 more on
++// each (ctr_intro_scene.h), where they came and went in plain sight, so each
++// has a twin a whole turn away, on whichever side shows.
++static void SpriteCB_MovingSceneryTwin(struct Sprite *sprite)
++{
++    struct Sprite *scenery = &gSprites[sprite->tTwinOf];
++
++    if (!scenery->inUse || scenery->callback != SpriteCB_MovingScenery)
++    {
++        DestroySprite(sprite);
++        return;
++    }
++    sprite->x = scenery->x + (scenery->x < 112 ? 288 : -288);
++    sprite->y2 = scenery->y2;
++}
++#endif
++
+ static void CreateMovingScenerySprites(bool8 hasVerticalMove, const struct IntroCreditsSpriteMetadata *metadata, const union AnimCmd *const *anims, u8 numSprites)
+ {
+     u8 i;
+@@ -1078,6 +1102,25 @@ static void CreateMovingScenerySprites(bool8 hasVerticalMove, const struct Intro
+         gSprites[sprite].tHasVerticalMove = hasVerticalMove;
+         gSprites[sprite].tXOffset = metadata[i].xOff;
+         gSprites[sprite].tXPos = 0;
++#ifdef PLATFORM_3DS
++        if (CtrIntro_Scene() != CTR_INTRO_NONE)
++        {
++            u8 twin = CreateSprite(&sSpriteTemplate_MovingScenery, metadata[i].x + 288, metadata[i].y, metadata[i].subpriority);
++
++            if (twin != MAX_SPRITES)
++            {
++                CalcCenterToCornerVec(&gSprites[twin], metadata[i].shape, metadata[i].size, ST_OAM_AFFINE_OFF);
++                gSprites[twin].oam.priority = 3;
++                gSprites[twin].oam.shape = metadata[i].shape;
++                gSprites[twin].oam.size = metadata[i].size;
++                gSprites[twin].oam.paletteNum = 0;
++                gSprites[twin].anims = anims;
++                StartSpriteAnim(&gSprites[twin], metadata[i].animNum);
++                gSprites[twin].tTwinOf = sprite;
++                gSprites[twin].callback = SpriteCB_MovingSceneryTwin;
++            }
++        }
++#endif
+     }
+ }
+ 
 diff --git a/src/item_menu.c b/src/item_menu.c
 old mode 100755
 new mode 100644
@@ -23643,16 +24218,17 @@ index 171678cddbf9ef41a725fc8b4c7f4cdc3be1fa18..9d8c85d5cd8c3b47465ee3e6498be9cd
      ClearPokemonCrySongs();
  }
 diff --git a/src/sprite.c b/src/sprite.c
-index 708a3e7fdf5fe77dff62d0e2d908b9e9e089f39a..8176b1822917813e358e1bc81fd852172674b80b 100644
+index 708a3e7fdf5fe77dff62d0e2d908b9e9e089f39a..65e9f3f0aef953e118de631bfe82e1cacdeeb68d 100644
 --- a/src/sprite.c
 +++ b/src/sprite.c
-@@ -2,6 +2,19 @@
+@@ -2,6 +2,20 @@
  #include "sprite.h"
  #include "main.h"
  #include "palette.h"
 +#if defined(PLATFORM_3DS)
 +#include "3ds_video.h"
 +#include "3ds_obj_list.h"
++#include "ctr_intro_scene.h"
 +bool8 FieldEffect_IsMachineSprite(const struct Sprite *sprite);   /* field_effect.c */
 +bool8 FieldEffect_IsFlySprite(const struct Sprite *sprite);       /* field_effect.c */
 +#endif
@@ -23666,7 +24242,7 @@ index 708a3e7fdf5fe77dff62d0e2d908b9e9e089f39a..8176b1822917813e358e1bc81fd85217
  
  #define MAX_SPRITE_COPY_REQUESTS 64
  
-@@ -272,6 +285,13 @@ static u16 sSpriteTileRangeTags[MAX_SPRITES];
+@@ -272,6 +286,13 @@ static u16 sSpriteTileRangeTags[MAX_SPRITES];
  static u16 sSpriteTileRanges[MAX_SPRITES * 2];
  static struct AffineAnimState sAffineAnimStates[OAM_MATRIX_COUNT];
  static u16 sSpritePaletteTags[16];
@@ -23680,7 +24256,7 @@ index 708a3e7fdf5fe77dff62d0e2d908b9e9e089f39a..8176b1822917813e358e1bc81fd85217
  
  // iwram common
  COMMON_DATA u32 gOamMatrixAllocBitmap = 0;
-@@ -291,6 +311,34 @@ EWRAM_DATA s16 gSpriteCoordOffsetY = 0;
+@@ -291,6 +312,34 @@ EWRAM_DATA s16 gSpriteCoordOffsetY = 0;
  EWRAM_DATA struct OamMatrix gOamMatrices[OAM_MATRIX_COUNT] = {0};
  EWRAM_DATA bool8 gAffineAnimsDisabled = FALSE;
  
@@ -23715,7 +24291,7 @@ index 708a3e7fdf5fe77dff62d0e2d908b9e9e089f39a..8176b1822917813e358e1bc81fd85217
  void ResetSpriteData(void)
  {
      ResetOamRange(0, 128);
-@@ -479,16 +527,160 @@ void CopyMatricesToOamBuffer(void)
+@@ -479,16 +528,193 @@ void CopyMatricesToOamBuffer(void)
      }
  }
  
@@ -23735,6 +24311,29 @@ index 708a3e7fdf5fe77dff62d0e2d908b9e9e089f39a..8176b1822917813e358e1bc81fd85217
 +    // fog's tag, the object was drawn over the whole screen as fog (the old
 +    // lady of Route 111's rest house, mid-step).
 +    return Weather_IsFogSpriteTemplate(sprite->template);
++}
++#endif
++
++#if defined(PLATFORM_3DS)
++/*
++ * The intro's wide scenes (ctr_intro_scene.h) show CTR_INTRO_MARGIN columns
++ * on each side of the GBA's 240, and their sprites come and go past those.
++ * OAM's column is 9 bits: over that width a sprite far out on one side reads
++ * as one in view on the other. Here the position is still whole, so a sprite
++ * wholly out of the wide view is left out of OAM, and every one that is in
++ * reads one way only (3ds_video.c, DrawObjectEntry).
++ */
++static bool8 OutsideWideStage(const struct Sprite *sprite)
++{
++    s32 x, width;
++
++    if (sprite->subspriteTables != NULL && sprite->subspriteMode != SUBSPRITES_OFF)
++        return FALSE;
++    x = sprite->x + sprite->x2 + sprite->centerToCornerVecX;
++    if (sprite->coordOffsetEnabled)
++        x += gSpriteCoordOffsetX;
++    width = -2 * sprite->centerToCornerVecX;
++    return x >= 240 + CTR_INTRO_MARGIN || x + width <= -CTR_INTRO_MARGIN;
 +}
 +#endif
 +
@@ -23810,6 +24409,9 @@ index 708a3e7fdf5fe77dff62d0e2d908b9e9e089f39a..8176b1822917813e358e1bc81fd85217
  {
      u8 i = 0;
      u8 oamIndex = 0;
++#if defined(PLATFORM_3DS)
++    bool8 wideStage = CtrIntro_Scene() != CTR_INTRO_NONE;
++#endif
  
 +#if defined(PLATFORM_3DS)
 +    CtrVideo_ClearOamAnchors();
@@ -23825,6 +24427,13 @@ index 708a3e7fdf5fe77dff62d0e2d908b9e9e089f39a..8176b1822917813e358e1bc81fd85217
          struct Sprite *sprite = &gSprites[sSpriteOrder[i]];
 -        if (sprite->inUse && !sprite->invisible && AddSpriteToOamBuffer(sprite, &oamIndex))
 -            return;
++#if defined(PLATFORM_3DS)
++        if (sprite->inUse && !sprite->invisible && wideStage && OutsideWideStage(sprite))
++        {
++            i++;
++            continue;
++        }
++#endif
 +        if (sprite->inUse && !sprite->invisible)
 +        {
 +            u8 first = oamIndex;
@@ -23878,7 +24487,7 @@ index 708a3e7fdf5fe77dff62d0e2d908b9e9e089f39a..8176b1822917813e358e1bc81fd85217
          i++;
      }
  
-@@ -497,6 +689,9 @@ void AddSpritesToOamBuffer(void)
+@@ -497,6 +723,9 @@ void AddSpritesToOamBuffer(void)
          gMain.oamBuffer[oamIndex] = gDummyOamData;
          oamIndex++;
      }
@@ -23888,7 +24497,7 @@ index 708a3e7fdf5fe77dff62d0e2d908b9e9e089f39a..8176b1822917813e358e1bc81fd85217
  }
  
  u8 CreateSprite(const struct SpriteTemplate *template, s16 x, s16 y, u8 subpriority)
-@@ -544,6 +739,9 @@ u8 CreateSpriteAt(u8 index, const struct SpriteTemplate *template, s16 x, s16 y,
+@@ -544,6 +773,9 @@ u8 CreateSpriteAt(u8 index, const struct SpriteTemplate *template, s16 x, s16 y,
      ResetSprite(sprite);
  
      sprite->inUse = TRUE;
@@ -23898,7 +24507,7 @@ index 708a3e7fdf5fe77dff62d0e2d908b9e9e089f39a..8176b1822917813e358e1bc81fd85217
      sprite->animBeginning = TRUE;
      sprite->affineAnimBeginning = TRUE;
      sprite->usingSheet = TRUE;
-@@ -562,8 +760,19 @@ u8 CreateSpriteAt(u8 index, const struct SpriteTemplate *template, s16 x, s16 y,
+@@ -562,8 +794,19 @@ u8 CreateSpriteAt(u8 index, const struct SpriteTemplate *template, s16 x, s16 y,
      if (template->tileTag == TAG_NONE)
      {
          s16 tileNum;
@@ -23919,7 +24528,7 @@ index 708a3e7fdf5fe77dff62d0e2d908b9e9e089f39a..8176b1822917813e358e1bc81fd85217
          if (tileNum == -1)
          {
              ResetSprite(sprite);
-@@ -584,6 +793,12 @@ u8 CreateSpriteAt(u8 index, const struct SpriteTemplate *template, s16 x, s16 y,
+@@ -584,6 +827,12 @@ u8 CreateSpriteAt(u8 index, const struct SpriteTemplate *template, s16 x, s16 y,
  
      if (template->paletteTag != TAG_NONE)
          sprite->oam.paletteNum = IndexOfSpritePaletteTag(template->paletteTag);
@@ -23932,7 +24541,7 @@ index 708a3e7fdf5fe77dff62d0e2d908b9e9e089f39a..8176b1822917813e358e1bc81fd85217
  
      return index;
  }
-@@ -622,7 +837,13 @@ void DestroySprite(struct Sprite *sprite)
+@@ -622,7 +871,13 @@ void DestroySprite(struct Sprite *sprite)
          if (!sprite->usingSheet)
          {
              u16 i;
@@ -23947,7 +24556,7 @@ index 708a3e7fdf5fe77dff62d0e2d908b9e9e089f39a..8176b1822917813e358e1bc81fd85217
              for (i = sprite->oam.tileNum; i < tileEnd; i++)
                  FREE_SPRITE_TILE(i);
          }
-@@ -682,6 +903,9 @@ void SetOamMatrix(u8 matrixNum, u16 a, u16 b, u16 c, u16 d)
+@@ -682,6 +937,9 @@ void SetOamMatrix(u8 matrixNum, u16 a, u16 b, u16 c, u16 d)
  void ResetSprite(struct Sprite *sprite)
  {
      *sprite = sDummySprite;
@@ -23957,7 +24566,7 @@ index 708a3e7fdf5fe77dff62d0e2d908b9e9e089f39a..8176b1822917813e358e1bc81fd85217
  }
  
  void CalcCenterToCornerVec(struct Sprite *sprite, u8 shape, u8 size, u8 affineMode)
-@@ -791,6 +1015,10 @@ void ProcessSpriteCopyRequests(void)
+@@ -791,6 +1049,10 @@ void ProcessSpriteCopyRequests(void)
          while (sSpriteCopyRequestCount > 0)
          {
              CpuCopy16(sSpriteCopyRequests[i].src, sSpriteCopyRequests[i].dest, sSpriteCopyRequests[i].size);
@@ -23968,7 +24577,7 @@ index 708a3e7fdf5fe77dff62d0e2d908b9e9e089f39a..8176b1822917813e358e1bc81fd85217
              sSpriteCopyRequestCount--;
              i++;
          }
-@@ -803,9 +1031,17 @@ void RequestSpriteFrameImageCopy(u16 index, u16 tileNum, const struct SpriteFram
+@@ -803,9 +1065,17 @@ void RequestSpriteFrameImageCopy(u16 index, u16 tileNum, const struct SpriteFram
  {
      if (sSpriteCopyRequestCount < MAX_SPRITE_COPY_REQUESTS)
      {
@@ -23988,7 +24597,7 @@ index 708a3e7fdf5fe77dff62d0e2d908b9e9e089f39a..8176b1822917813e358e1bc81fd85217
          sSpriteCopyRequestCount++;
      }
  }
-@@ -814,6 +1050,9 @@ void RequestSpriteCopy(const u8 *src, u8 *dest, u16 size)
+@@ -814,6 +1084,9 @@ void RequestSpriteCopy(const u8 *src, u8 *dest, u16 size)
  {
      if (sSpriteCopyRequestCount < MAX_SPRITE_COPY_REQUESTS)
      {
@@ -23998,7 +24607,7 @@ index 708a3e7fdf5fe77dff62d0e2d908b9e9e089f39a..8176b1822917813e358e1bc81fd85217
          sSpriteCopyRequests[sSpriteCopyRequestCount].src = src;
          sSpriteCopyRequests[sSpriteCopyRequestCount].dest = dest;
          sSpriteCopyRequests[sSpriteCopyRequestCount].size = size;
-@@ -1485,7 +1724,11 @@ void SetOamMatrixRotationScaling(u8 matrixNum, s16 xScale, s16 yScale, u16 rotat
+@@ -1485,7 +1758,11 @@ void SetOamMatrixRotationScaling(u8 matrixNum, s16 xScale, s16 yScale, u16 rotat
  
  u16 LoadSpriteSheet(const struct SpriteSheet *sheet)
  {
@@ -24011,7 +24620,7 @@ index 708a3e7fdf5fe77dff62d0e2d908b9e9e089f39a..8176b1822917813e358e1bc81fd85217
  
      if (tileStart < 0)
      {
-@@ -1493,8 +1736,12 @@ u16 LoadSpriteSheet(const struct SpriteSheet *sheet)
+@@ -1493,8 +1770,12 @@ u16 LoadSpriteSheet(const struct SpriteSheet *sheet)
      }
      else
      {
@@ -24026,7 +24635,7 @@ index 708a3e7fdf5fe77dff62d0e2d908b9e9e089f39a..8176b1822917813e358e1bc81fd85217
          return (u16)tileStart;
      }
  }
-@@ -1584,6 +1831,9 @@ void FreeAllSpritePalettes(void)
+@@ -1584,6 +1865,9 @@ void FreeAllSpritePalettes(void)
      gReservedSpritePaletteCount = 0;
      for (i = 0; i < 16; i++)
          sSpritePaletteTags[i] = TAG_NONE;
@@ -24036,7 +24645,7 @@ index 708a3e7fdf5fe77dff62d0e2d908b9e9e089f39a..8176b1822917813e358e1bc81fd85217
  }
  
  u8 LoadSpritePalette(const struct SpritePalette *palette)
-@@ -1617,6 +1867,9 @@ void LoadSpritePalettes(const struct SpritePalette *palettes)
+@@ -1617,6 +1901,9 @@ void LoadSpritePalettes(const struct SpritePalette *palettes)
  
  void DoLoadSpritePalette(const u16 *src, u16 paletteOffset)
  {
@@ -24046,7 +24655,7 @@ index 708a3e7fdf5fe77dff62d0e2d908b9e9e089f39a..8176b1822917813e358e1bc81fd85217
      LoadPalette(src, OBJ_PLTT_OFFSET + paletteOffset, PLTT_SIZE_4BPP);
  }
  
-@@ -1654,8 +1907,74 @@ void FreeSpritePaletteByTag(u16 tag)
+@@ -1654,8 +1941,74 @@ void FreeSpritePaletteByTag(u16 tag)
      u8 index = IndexOfSpritePaletteTag(tag);
      if (index != 0xFF)
          sSpritePaletteTags[index] = TAG_NONE;
@@ -24058,8 +24667,8 @@ index 708a3e7fdf5fe77dff62d0e2d908b9e9e089f39a..8176b1822917813e358e1bc81fd85217
 +            gPlttExtInUse &= ~(1 << index);
 +    }
 +#endif
- }
- 
++}
++
 +#ifdef PLATFORM_3DS
 +u8 LoadSpritePaletteExt(const struct SpritePalette *palette)
 +{
@@ -24072,8 +24681,8 @@ index 708a3e7fdf5fe77dff62d0e2d908b9e9e089f39a..8176b1822917813e358e1bc81fd85217
 +    if (index != 0xFF)
 +        DoLoadSpritePalette(palette->data, PLTT_EXT_ID(index) - OBJ_PLTT_OFFSET);
 +    return index;
-+}
-+
+ }
+ 
 +u8 AllocSpritePaletteExt(u16 tag)
 +{
 +    u8 i;

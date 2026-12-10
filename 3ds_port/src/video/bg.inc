@@ -68,8 +68,11 @@ static bool DrawStageBgTex(unsigned bg)
         DrawFadedStageTex(bg);
         return true;
     }
+    /* The intro's wide scenes (StageFill): a wrapping layer is this one's
+     * wrap; the other fillings are walked (DrawStageBg). */
+    if (StageFill(bg) > STAGE_FILL_WRAP) return false;
     PictureRows(bg, &top, &bottom);
-    wraps = sScrolls[bg];
+    wraps = sScrolls[bg] || StageFill(bg) == STAGE_FILL_WRAP;
     if (!wraps)
     {
         MeasureStill(bg);
@@ -124,7 +127,7 @@ static bool DrawLineBg(unsigned bg)
     unsigned baseX = Reg(0x10 + bg * 4) & 511, baseY = Reg(0x12 + bg * 4) & 511;
     /* A still stage fades its margins (DrawEdgeRegion); so do these layers,
      * and every layer of a faded one (the cable car). */
-    bool fade = sStage && (!sScrolls[bg] || sStageFaded);
+    bool fade = sStage && (!sScrolls[bg] || sStageFaded) && StageFill(bg) == STAGE_FILL_AUTO;
     int top = 0, bottom = 160;
     int clipX0 = sClipX0, clipX1 = sClipX1, clipY0 = sClipY0, clipY1 = sClipY1;
     /* The battle terrain repeats its top tile row above the picture, as
@@ -620,6 +623,25 @@ static void DrawAffineBg(unsigned bg)
      * margins beside the table.
      */
     bool wrap = (control & 0x2000) || (sCentred && sCentredScreen != CTR_CENTRED_ROULETTE);
+    /*
+     * Groudon's and Kyogre's maps hold three poses each, and the scene turns
+     * the map round to show one. Over this screen's width the others - and,
+     * the map wrapping every 512, the same one again - came into the margins:
+     * a tail on the far edge, a claw before its entrance. Only the pose the
+     * game names is drawn (CtrIntro_Subject), in the one turn of the map it
+     * names it in.
+     */
+    if (StageScene() == CTR_INTRO_LEGEND && tiles == 64)
+    {
+        const short *subject = CtrIntro_Subject();
+        /* Whole tiles, and a turn before the map's first is negative. */
+        int x0 = subject[0] >> 3, x1 = (subject[2] >> 3) - 1, y0 = subject[1] >> 3, y1 = (subject[3] >> 3) - 1;
+
+        if (firstX < x0) firstX = x0;
+        if (lastX > x1) lastX = x1;
+        if (firstY < y0) firstY = y0;
+        if (lastY > y1) lastY = y1;
+    }
     /*
      * Under minification the screen maps to far more of the map than exists.
      * Without wrap-around nothing outside the map is drawn anyway, so clamping

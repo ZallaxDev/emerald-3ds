@@ -430,7 +430,6 @@ typedef struct
 typedef struct
 {
     u8 mode, screen, pressed, gender, inBattle;
-    u8 remotePcHint;
     u8 title;                         /* MODE_OFF on the title screen */
     u8 dim;                           /* MODE_OFF from the main menu to the field: the idle backdrop */
     u8 menuOptions;                   /* MODE_OFF with OPTION chosen on the main menu: that page alone */

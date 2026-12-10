@@ -307,6 +307,31 @@ def test_under_and_below():
         raise AssertionError("an unknown piece below was taken")
 
 
+def test_hand_masks():
+    # a mask drawn by hand is the cut of every cell drawing its tile, pixel
+    # for pixel (no straightening, no edge strip), and an empty one is none
+    lid = "LAYOUT_MT_CHIMNEY"
+    auto = vt.solve_auto(lid)
+    c = auto["cells"]
+    cell = next(k for k, v in c.src.items() if v == (lid, 20, 2))
+    key = vt.own_tile_key(lid, 20, 2)
+    rows = [0xFFFF] + [0x00FF] * 7 + [0] * 8
+    masks = vt.load_masks({"masks": {"test": {"rows": rows, "tiles": [key]}}})
+    assert masks == {key: rows}, masks
+    recs = vt.records(vt.finish(auto, {}, {}, masks))
+    assert recs[cell][0] == rows, recs[cell]
+    same = [k for k, v in c.src.items() if v[0] == lid and vt.own_tile_key(lid, *v[1:]) == key]
+    assert all(recs[k][0] == rows for k in same if k in recs), "one mask, every cell of its tile"
+    recs = vt.records(vt.finish(auto, {}, {}, {key: [0] * 16}))
+    assert recs.get(cell) is None or not isinstance(recs[cell][0], list), recs.get(cell)
+    try:
+        vt.load_masks({"masks": {"bad": {"rows": [1, 2], "tiles": [key]}}})
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("a mask of 2 rows was taken")
+
+
 def test_open_air():
     # the maps typed as caves that stand under the open sky: the fixes'
     # "open_air" list, the relief's "OPEN" table (after "UNDR", before the

@@ -23,6 +23,41 @@
  */
 #define STILL_FRAMES 32
 #define STILL_SPAN 4
+
+/*
+ * The intro's wide scenes (ctr_intro_scene.h) are the exception: the game
+ * lays them out for the whole screen and names the scene, and each layer is
+ * filled as the scene's art allows, at full light - nothing is judged from
+ * how it moves, so nothing changes filling as the scenery stops, and nothing
+ * fades.
+ */
+#include "ctr_intro_scene.h"
+
+enum
+{
+    STAGE_FILL_AUTO,  /* judged as below */
+    STAGE_FILL_WRAP,  /* wraps across; above and below, the picture's rows mirrored */
+    STAGE_FILL_TILE,  /* a pattern: its own map carried on every way */
+    STAGE_FILL_EDGES, /* a plain picture: its edge tiles carried on */
+    STAGE_FILL_BANKS, /* Rayquaza's cloud banks, each moved to its edge of the screen */
+};
+
+static int StageScene(void)
+{
+    return sStage ? CtrIntro_Scene() : CTR_INTRO_NONE;
+}
+
+static unsigned StageFill(unsigned bg)
+{
+    switch (StageScene())
+    {
+    case CTR_INTRO_RIDE: return STAGE_FILL_WRAP;
+    case CTR_INTRO_LEGEND: return STAGE_FILL_TILE;
+    case CTR_INTRO_CLOUDS: return bg == 2 ? STAGE_FILL_EDGES : STAGE_FILL_WRAP;
+    case CTR_INTRO_RAYQUAZA: return bg == 0 ? STAGE_FILL_BANKS : STAGE_FILL_EDGES;
+    }
+    return STAGE_FILL_AUTO;
+}
 static uint16_t sScrollHistory[4][STILL_FRAMES];
 static uint32_t sSceneKey[4];
 static bool sScrolls[4];
@@ -132,6 +167,43 @@ static void DrawStageCell(unsigned bg, int x0, int x1, int y0, int y1,
     DrawTextSpanAt(bg, sx0, sx1, sy0, sy1, mirrorX2, mirrorY2);
     C2D_Flush();
     RestoreScissor();
+}
+
+/*
+ * Rayquaza's cloud banks (STAGE_FILL_BANKS). The map holds both, placed for
+ * the GBA's screen: one from its left edge, one to its right, Rayquaza
+ * between. Each is drawn moved to the same edge of this screen, so they frame
+ * the scene as they do there instead of standing in the middle of it. Under
+ * the picture's last row the banks go on as its mirror, as a wrapping layer's
+ * do: clouds cut by a line make whole clouds of it. Not above its first: the
+ * banks do not reach it, and their tops would hang there upside down.
+ */
+static void DrawStageBanks(unsigned bg, int top, int bottom)
+{
+    const int banks[2][3] = {{0, CTR_INTRO_BANKS_SPLIT, CTR_INTRO_BANK_LEFT_SHIFT},
+                             {CTR_INTRO_BANKS_SPLIT, CTR_INTRO_BANKS_END, CTR_INTRO_BANK_RIGHT_SHIFT}};
+    const int rows[2][3] = {{top, bottom, -1}, {bottom, 512, 2 * bottom}};
+
+    for (unsigned bank = 0; bank < 2; ++bank)
+        for (unsigned r = 0; r < 2; ++r)
+        {
+            int shift = banks[bank][2], mirrorY2 = rows[r][2];
+            int x0 = banks[bank][0] + shift, x1 = banks[bank][1] + shift, y0 = rows[r][0], y1 = rows[r][1];
+            int sy0, sy1;
+
+            if (!ClipCell(&x0, &x1, &y0, &y1)) continue;
+            sy0 = mirrorY2 < 0 ? y0 : mirrorY2 - y1;
+            sy1 = mirrorY2 < 0 ? y1 : mirrorY2 - y0;
+            if (mirrorY2 >= 0) { if (sy0 < top) sy0 = top; if (sy1 > bottom) sy1 = bottom; }
+            if (sy0 >= sy1) continue;
+            C2D_Flush();
+            Scissor(x0, y0, x1, y1);
+            sSpanShiftX = shift;
+            DrawTextSpanAt(bg, x0 - shift, x1 - shift, sy0, sy1, -1, mirrorY2);
+            sSpanShiftX = 0;
+            C2D_Flush();
+            RestoreScissor();
+        }
 }
 
 /*
@@ -298,7 +370,7 @@ static int StageLayerDrop(unsigned bg)
 
 static bool StageUnfaded(void)
 {
-    return sStage && CtrTitleScreen_RayquazaBg() >= 0;
+    return sStage && (CtrTitleScreen_RayquazaBg() >= 0 || StageScene() != CTR_INTRO_NONE);
 }
 
 static void StageUnderlay(void)

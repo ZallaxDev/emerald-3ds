@@ -4645,10 +4645,11 @@ def slope_decks(c, flat, grids):
     return out
 
 
-def finish(auto, marks=None, behind=None):
+def finish(auto, marks=None, behind=None, masks=None):
     """A solve_auto with the hand marks laid over it, and its grids (`auto`
     is left as it was). `behind`: the grounds chosen by hand behind cells
-    (load_behind), the fixes file's if None."""
+    (load_behind), the fixes file's if None; `masks` the cuts drawn by hand
+    (load_masks), the same."""
     c, kept = auto["cells"], auto["kept"]
     pieces, flat = dict(auto["pieces"]), dict(auto["flat"])
     if marks is None:
@@ -4720,8 +4721,10 @@ def finish(auto, marks=None, behind=None):
             below[cell] = {"level": min(flat[n] for n in ends), "piece": "F"}
     if behind is None:
         behind = load_behind(c)
+    if masks is None:
+        masks = load_masks()
     return dict(auto, cells=c, pieces=pieces, flat=flat, grids=grids, marked=marked, kept=kept,
-                kept_cuts=cuts, ledges=ledges, under=under, below=below, behind=behind)
+                kept_cuts=cuts, ledges=ledges, under=under, below=below, behind=behind, masks=masks)
 
 
 # -- 7. hand marks ------------------------------------------------------------
@@ -4825,8 +4828,9 @@ def load_marks(c, fixes=None, zero=0):
 def load_behind(c, fixes=None):
     """{canvas cell: metatile} of a group's maps: the ground the hand chose
     to run on behind a cell (each map's "behind" in the fixes file: {"x,y":
-    metatile}, the map's own ids), in place of the one records() reads off
-    the drawing. It goes on down the rows the cell's fill covers."""
+    metatile}, the map's own ids; -1: transparent, no ground there), in
+    place of the one records() reads off the drawing. It goes on down the
+    rows the cell's fill covers."""
     import voxel_relief_fixes as vrf
     if os.environ.get("VOXEL_TERRACE_MARKS", "1") == "0":
         return {}
@@ -4838,6 +4842,45 @@ def load_behind(c, fixes=None):
         for key, m in own.items():
             x, y = (int(v) for v in key.split(","))
             out[(x + ox, y + oy)] = int(m)
+    return out
+
+
+# The cut drawn by hand, pixel by pixel: where a tile's rock ends and the
+# ground it is drawn over shows (the round top of a boulder against the
+# meadow behind it), in place of the one read off its colours. One mask can
+# stand for many tiles - the same drawing in another tileset's palette - so
+# the fixes file keeps them by name ("masks": {name: {"rows": 16 rows of
+# bits, bit i of row j set where pixel (i, j) is cleared; "tiles":
+# ["gTileset_Lavaridge:0x274", ...]}}), the tile its tileset's and its id
+# there (0x200 on: the secondary's). An empty mask (all rows 0) says "no
+# cut" over one the rules made.
+
+
+def tile_key(tileset, m):
+    """"gTileset_Lavaridge:0x274": a tile in a mask's list."""
+    return "%s:0x%03x" % (tileset, m)
+
+
+def own_tile_key(lid, x, y):
+    """The tile_key of what map `lid` draws at (x, y), in its own tilesets."""
+    art = gr.own_art(lid)
+    m = art.metatile(x, y)
+    return tile_key(art.primary if m < vb.NUM_PRIMARY or not art.has_secondary else art.secondary, m)
+
+
+def load_masks(fixes=None):
+    """{tile_key: 16 rows}: the hand's cuts (the fixes file's "masks")."""
+    import voxel_relief_fixes as vrf
+    if os.environ.get("VOXEL_TERRACE_MARKS", "1") == "0":
+        return {}
+    fixes = vrf.load_fixes() if fixes is None else fixes
+    out = {}
+    for name, spec in sorted((fixes.get("masks") or {}).items()):
+        rows = [int(r) & 0xFFFF for r in spec.get("rows", [])]
+        if len(rows) != 16:
+            raise ValueError("mask %r: 16 rows, not %d" % (name, len(rows)))
+        for key in spec.get("tiles", []):
+            out[key] = rows
     return out
 
 
@@ -5411,6 +5454,7 @@ def records(sol):
     None, wall, sides, flags]}: cut tiles, the ground behind run on, cliff
     walls. Heights in the world's levels."""
     c, grids = sol["cells"], sol["grids"]
+    hand_masks = sol.get("masks") or {}
     rock = {cell for cell, k in c.kind.items() if k in (ROCK, TOP)}
     local_rock = collections.defaultdict(set)
     # (and the rock alone, no tops: the plain top is the ground a head on
@@ -5724,6 +5768,20 @@ def records(sol):
         # it, the sand or grass past the mountain's corner: cut by its
         # colours - left, it stood as a triangle of ground over the band's
         # top, Route 112's east flank)
+        # (the hand's mask, drawn for this tile: it stands for whatever
+        # the rules below read off its colours)
+        hand_mask = hand_masks.get(own_tile_key(lid, lx, ly)) if hand_masks else None
+        # (a mask is the cut of rock, never a deck's - a bridge's planks, a
+        # cave's, what the hand lays a layer under: the deck is a fill, the
+        # ground or layer under it drawn whole (voxel_mesh_builder.c draws
+        # it for a fill alone). Read as a cut of rock, a mask drawn for the
+        # planks laid the deck's ground afresh, dropped the band going on
+        # under its ends and carried that ground south; made the fill's
+        # shape, the layer under was drawn only where the planks' corners
+        # were cleared - the void under Victory Road's bridges either way)
+        if hand_mask is not None and ((x, y) in c.bridges or (x, y) in c.cave_decks or (x, y) in c.rails
+                                      or (x, y) in lower or (x, y) in decks):
+            hand_mask = None
         rough_band = (x, y) in c.rough and (sol["pieces"].get((x, y)) or ("",))[0] in ("W", "E", "W2", "E2")
         mask = (gr._cut_mask(art, roles, lx, ly, local_rock[lid])
                 if (c.kind[(x, y)] in (ROCK, TOP) or (x, y) in drawn_rock)
@@ -5824,6 +5882,9 @@ def records(sol):
                     lip_only = not any(mask or [])
                     mask = [(a | b) for a, b in zip(mask or [0] * 16, lm)]
                     foot = back if foot is None else min(foot, back)
+        if hand_mask is not None:
+            # (its foot the ground about it, as any cut's)
+            mask, head, foot, lip_only = list(hand_mask), None, None, False
         if mask and any(mask):
             # (a ledge's flat is no height: its ground no lower than its
             # lattice - Jagged Pass's read 0, the cut beside it laid its
@@ -5856,9 +5917,22 @@ def records(sol):
                           if touches and n in grids]
                 if beside and min(beside) < foot:
                     foot = min(beside)
+            if hand_mask is not None:
+                # a mask drawn by hand opens onto the cells its cut touches
+                # the tile's edge at: its ground lies at theirs (the terrace
+                # behind a rim's back - at the lowest ground about it, the
+                # lava two levels down showed through Mt. Chimney's cap,
+                # and the ground run on under the back was lost), never over
+                # the cell's own lowest point
+                opens = [min(edge(grids[n], theirs))
+                         for n, theirs, touches in (((x, y - 1), "S", mask[0]), ((x, y + 1), "N", mask[15]),
+                                                    ((x - 1, y), "E", any(r & 1 for r in mask)),
+                                                    ((x + 1, y), "W", any(r >> 15 & 1 for r in mask)))
+                         if touches and n in grids]
+                foot = min(opens + [min(min(r) for r in g)])
             lifted = sum(1 for j in range(16) for i in range(16)
                          if (mask[j] >> i) & 1 and _sample(g, i + 0.5, j + 0.5) - foot > CUT_LIFT)
-            if lifted >= 4:
+            if lifted >= 4 or hand_mask is not None:
                 # its outline as drawn, pixel for pixel: straightened (a
                 # polygon round the rock, half cells), the background the
                 # polygon took in stood lifted with the rock, painted its
@@ -5866,7 +5940,7 @@ def records(sol):
                 # corner's (all rock where the ground it draws is a one-pixel
                 # strip: still a cut record, the ground it runs on under its
                 # neighbours kept)
-                drawn, mask = mask, edge_strip(mask)
+                drawn, mask = mask, (mask if hand_mask is not None else edge_strip(mask))
                 rec[0], rec[1] = mask, foot
                 # (what it is drawn over, read off the ground it draws - in
                 # the map's own colours: read in the General's, Route 114's
@@ -6030,12 +6104,17 @@ def records(sol):
             # what is built over the water with no wall drawn under it
             rec[0], rec[1], rec[2] = "fill", decks[(x, y)][0], decks[(x, y)][1]
             rec[3], rec[4], rec[5] = c.metatile((x, y)), 0xFF, THIN_DECK
-        if (x, y) in lower and level_of((x, y)) is not None:
+        # (a top that slopes - the rim of a mountain hung over the ground
+        # under it, Mt. Chimney's over the lava - is a deck too where the
+        # hand also says "open" under it: unasked it stays the block it was,
+        # walled down to that ground; Mt. Pyre's summit, Magma Hideout)
+        floating = (x, y) in lower and sol.get("under", {}).get((x, y)) == "open"
+        if (x, y) in lower and (level_of((x, y)) is not None or floating):
             # the hand's ground under it: a deck whatever it was, over the
             # lowest of that ground (the console draws the layer itself,
             # relief.bin "UNDR"; this is what reads it where there is none)
             bg = piece_grid(lower[(x, y)]["piece"], lower[(x, y)]["level"])
-            if max(max(r) for r in bg) <= level_of((x, y)) + 0.5:
+            if all(b <= t + 0.5 for rb, rt in zip(bg, g) for b, t in zip(rb, rt)):
                 rec[0], rec[1] = "fill", min(min(r) for r in bg)
                 if rec[2] is None:
                     rec[2] = decks[(x, y)][1] if (x, y) in decks else face_of[lid]
@@ -6277,7 +6356,10 @@ def merge(sol, relief):
                     wall = own(wall)
             hand = sol.get("behind", {}).get(cell, sol.get("behind_carried", {}).get(cell))
             if hand is not None and mask is not None:
-                ground = hand       # (the map's own id, as the hand chose it)
+                # (the map's own id, as the hand chose it; -1 "transparent":
+                # no ground drawn there - the console skips a fill with none,
+                # and a layer laid under a deck with none is not drawn)
+                ground = None if hand < 0 else hand
             if mask is None or mask == "fill":
                 k = vrf.NO_VARIANT
             else:

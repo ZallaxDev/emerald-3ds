@@ -238,6 +238,14 @@ static const OptHelp sOptHelp[] = {
         "Quando um Repelente acaba, pergunta se deseja usar outro igual.",
         "Wenn ein Schutz endet, fragt das Spiel, ob du noch einen gleichen benutzen willst.",
         "むしよけが きれた とき おなじ ものを また つかうか ききます.")},
+    {"remote_pc", 0, CTR_TEXT(
+        "Opens the PC boxes anywhere you could open the menu: press X, then R. Not during challenges such as the Elite Four or the Battle Frontier.",
+        "Abre las cajas del PC donde puedas abrir el menú: pulsa X y luego R. No funciona en desafíos como el Alto Mando o el Frente Batalla.",
+        "Ouvre les boîtes du PC partout où le menu s'ouvre: appuyez sur X, puis sur R. Pas pendant les défis comme le Conseil 4 ou la Zone de Combat.",
+        "Apre i box del PC ovunque si possa aprire il menu: premi X, poi R. Non durante le sfide come i Superquattro o il Parco Lotta.",
+        "Abre as caixas do PC onde o menu puder ser aberto: aperte X, depois R. Não funciona em desafios como a Elite Four ou a Battle Frontier.",
+        "Öffnet die PC-Boxen überall, wo das Menü aufgeht: Drücke X, dann R. Nicht bei Herausforderungen wie den Top Vier oder der Kampfzone.",
+        "メニューが ひらける ところなら どこでも パソコンの ボックスを ひらけます. X の あとに R です. してんのうや バトルフロンティアの ちょうせんちゅうは つかえません.")},
 
     /* WORLD > CLOCK */
     {"day_night", 0, CTR_TEXT(

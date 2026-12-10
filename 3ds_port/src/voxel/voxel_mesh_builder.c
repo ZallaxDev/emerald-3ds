@@ -3727,9 +3727,51 @@ static bool BorderAt(int x, int y)
  */
 #define VOXEL_BELT_CORNER_REACH 16 /* cells: past it the far map has no say */
 
-static float BeltEdgeLevel(const VoxelMapInstance *inst, int ex, int ey)
+/*
+ * How high a map's edge stands where the belt at (x, y) goes on from it: the
+ * edge cell's outer side, not its middle. North or south of the map, the
+ * side the belt touches, point by point where it slopes along the edge
+ * (BeltRamp), and past its corners the corner's point; west or
+ * east of it, the side's south corner - a row of face is a step at its foot,
+ * where the face stands (as the caves' fills, cave_pieces.edges). The middle
+ * of a face on the edge is half a level under its top: a belt laid there
+ * stood a step under the ground beside it, faces that end at one height and
+ * the belt past them stepping down along the edge (Victory Road 1F's north,
+ * where the rock's face meets the edge beside its top). A point stands as far
+ * south as it is high (VoxelRelief_Depth is the heights), so the level is the
+ * belt's depth as well.
+ */
+static float BeltEdgeLift(const VoxelMapInstance *inst, int x, int y, int ex, int ey)
 {
-    return VoxelRelief_Base(inst) + VoxelRelief_CellLift(inst, ex, ey);
+    const int16_t *g = VoxelRelief_Cell(inst, ex, ey);
+    const int side = VOXEL_RELIEF_SIDE;
+    int top;
+
+    if (g == NULL)
+        return VoxelRelief_CellLift(inst, ex, ey);
+    if (y != ey)
+    {
+        const int16_t *row = g + (y < ey ? 0 : (side - 1) * side);
+        int low = row[0], high = row[0];
+
+        for (int i = 1; i < side; ++i)
+        {
+            low = row[i] < low ? row[i] : low;
+            high = row[i] > high ? row[i] : high;
+        }
+        /* (a side that slopes along the edge - a ramp down to it - is
+         * followed point by point, BeltRamp: its level is its lowest, the
+         * slope standing over it; past the corner, the corner's point) */
+        top = x < ex ? row[0] : x > ex ? row[side - 1] : low < high ? low : high;
+    }
+    else
+        top = g[(side - 1) * side + (x < ex ? 0 : side - 1)];
+    return (float)top / 16.0f;
+}
+
+static float BeltEdgeLevel(const VoxelMapInstance *inst, int x, int y, int ex, int ey)
+{
+    return VoxelRelief_Base(inst) + BeltEdgeLift(inst, x, y, ex, ey);
 }
 
 /*
@@ -3748,11 +3790,11 @@ static float BeltCornerLevel(const VoxelMapInstance *inst, int x, int y, int ex,
 
     *kept = false;
     if (!VoxelRelief_EdgeFillAt(inst, x, y, &fill))
-        return BeltEdgeLevel(inst, ex, ey);
+        return BeltEdgeLevel(inst, x, y, ex, ey);
     if (!fill.hasTop || fill.water)
     {
         *kept = true;
-        return BeltEdgeLevel(inst, ex, ey);
+        return BeltEdgeLevel(inst, x, y, ex, ey);
     }
     return VoxelRelief_Base(inst) + (float)fill.top / 16.0f;
 }
@@ -4117,9 +4159,61 @@ static bool BorderLevelFind(int x, int y, float *level, float *shift)
     *shift = rebase;
     if (VoxelMesh_Classify(ex, ey) == VOXEL_SHAPE_WATER)
         return owner != ring;
-    *level += VoxelRelief_CellLift(owner, ex, ey);
-    *shift += VoxelRelief_CellShift(owner, ex, ey);
+    {
+        const float lift = BeltEdgeLift(owner, x, y, ex, ey);
+
+        *level += lift;
+        *shift += lift;
+    }
     return true;
+}
+
+/*
+ * The profile a belt cell north or south of its map follows: the edge cell's
+ * side it touches, its five points (levels over the belt's base), where they
+ * are not one height. A ramp running along the edge (Magma Hideout 3F's south,
+ * down a level a cell) stood as a block per cell at one height, a stair past
+ * the edge beside the slope; laid on the points it is the slope going on. Its
+ * depth is its height, as every point's (VoxelRelief_Depth). False where the
+ * side is flat, past the corners, where a fill stands or the edge is water.
+ */
+static bool BeltRamp(int x, int y, float out[VOXEL_RELIEF_SIDE])
+{
+    const VoxelMapInstance *ring = VoxelWorld_Instance(0), *owner;
+    const int16_t *g, *row;
+    VoxelEdgeFill fill;
+    int ex, ey;
+    bool varies = false;
+    float rebase;
+
+    if (ring == NULL || ring->indoor || VoxelRelief_Belt(ring) != 0 || !sBorderFollowsEdge
+     || VoxelWorld_GetInstanceAt(x, y) != NULL)
+        return false;
+    owner = VoxelMesh_BeltOwner(x, y, &ex, &ey);
+    if (owner == NULL || y == ey || x != ex || VoxelMesh_Classify(ex, ey) == VOXEL_SHAPE_WATER)
+        return false;
+    if (VoxelMesh_BeltFill(x, y, &fill) && fill.hasTop && !fill.water)
+        return false;
+    g = VoxelRelief_Cell(owner, ex, ey);
+    if (g == NULL)
+        return false;
+    row = g + (y < ey ? 0 : (VOXEL_RELIEF_SIDE - 1) * VOXEL_RELIEF_SIDE);
+    rebase = BeltRebase(owner);
+    for (int i = 0; i < VOXEL_RELIEF_SIDE; ++i)
+    {
+        varies |= row[i] != row[0];
+        out[i] = rebase + (float)row[i] / 16.0f;
+    }
+    return varies;
+}
+
+/* A belt cell's level at its west or east side (east: true): its ramp's end
+ * there, or its level. */
+static float BeltSideLevel(int x, int y, bool east, float level)
+{
+    float ramp[VOXEL_RELIEF_SIDE];
+
+    return BeltRamp(x, y, ramp) ? ramp[east ? VOXEL_RELIEF_SIDE - 1 : 0] : level;
 }
 
 /*
@@ -4294,6 +4388,13 @@ static void EmitBorderSteps(VoxelBuilder *builder, int x, int y, float level, fl
         if (!BorderWaterLevel(nx, ny, &other, &otherShift))
         {
             VoxelMesh_BorderLevel(nx, ny, &other, &otherShift);
+            /* (beside each other west and east, two ramps meet at their
+             * ends: BeltRamp) */
+            if (d != 0)
+            {
+                other = BeltSideLevel(nx, ny, d == 2, other);
+                top = BeltSideLevel(x, y, d == 1, top);
+            }
             other += BeltSolid(nx, ny);
             top += solid;
         }
@@ -4412,8 +4513,31 @@ void VoxelMesh_EmitBorder(VoxelBuilder *builder, int x0, int y0, int x1, int y1)
              * is tiled, the column reads the rows above it. */
             if (MetatileUV(builder, VoxelWorld_BorderMetatile(x, drawn || !courses ? y : y - (int)courses + 1),
                            &u0, &v0, &u1, &v1))
-                VoxelMesh_Top(builder, wx, wz, (float)courses + lift, 0.0f,
-                              u0, v0, u1, v1, SHADE_TOP);
+            {
+                float ramp[VOXEL_RELIEF_SIDE];
+
+                if (!drawn && BeltRamp(x, y, ramp))
+                {
+                    /* the slope of the map's side, point by point */
+                    const float z = (float)y, step = 1.0f / (VOXEL_RELIEF_SIDE - 1);
+
+                    for (int i = 0; i + 1 < VOXEL_RELIEF_SIDE; ++i)
+                    {
+                        float xa = wx + step * i, xb = xa + step;
+                        float ua = u0 + (u1 - u0) * step * i, ub = ua + (u1 - u0) * step;
+                        float ha = ramp[i], hb = ramp[i + 1];
+
+                        VoxelBuilder_Quad(builder,
+                            &(VoxelVertex){xa, (float)courses + ha, z + ha, ua, v0, SHADE_TOP},
+                            &(VoxelVertex){xb, (float)courses + hb, z + hb, ub, v0, SHADE_TOP},
+                            &(VoxelVertex){xb, (float)courses + hb, z + 1.0f + hb, ub, v1, SHADE_TOP},
+                            &(VoxelVertex){xa, (float)courses + ha, z + 1.0f + ha, ua, v1, SHADE_TOP});
+                    }
+                }
+                else
+                    VoxelMesh_Top(builder, wx, wz, (float)courses + lift, 0.0f,
+                                  u0, v0, u1, v1, SHADE_TOP);
+            }
             /* Laid as drawn it meets the map at its own height: the map's
              * faces close every step there, and a wall of the belt's would
              * stand in the same place as the cave's north wall. */

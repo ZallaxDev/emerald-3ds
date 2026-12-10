@@ -89,11 +89,38 @@ void CtrVideo_RegisterTilemapBanks(const void *buffer, const uint8_t *banks, uns
     sTilemapBankSources[i].entries = entries;
 }
 
+/*
+ * The field's tilemaps gone (CleanupOverworldWindowsAndTilemaps): their entries
+ * draw from a bank no more. Kept, the next screen took a bank's tiles wherever
+ * VRAM still held an entry the field had left - the PC's boxes opened outdoors
+ * drew the neighbour routes' tiles. The field back, its whole map is copied
+ * again and the banks with it.
+ */
+static void ForgetTilemapBanks(void)
+{
+    if (sTilemapBanked == 0) return;
+    for (unsigned at = 0; at < TILEMAP_BANK_ENTRIES; ++at)
+        if (sTilemapBank[at] != 0)
+        {
+            sTilemapBank[at] = 0;
+            sTilemapBankEntry[at] = 0;
+            sTilemapBankRow[at / 32] = sStats.frames + 1;
+        }
+    sTilemapBanked = 0;
+    sTilemapBankStamp = sStats.frames + 1;
+}
+
 void CtrVideo_UnregisterTilemapBanks(const void *buffer)
 {
+    bool any = false;
+
     for (unsigned i = 0; i < TILEMAP_BANK_SOURCES; ++i)
+    {
         if (sTilemapBankSources[i].buffer == buffer)
             sTilemapBankSources[i].buffer = NULL;
+        any |= sTilemapBankSources[i].buffer != NULL;
+    }
+    if (!any) ForgetTilemapBanks();
 }
 
 void CtrVideo_TilemapRequested(unsigned vramOffset, const void *src, unsigned bytes)

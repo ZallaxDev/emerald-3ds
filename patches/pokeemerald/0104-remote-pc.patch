@@ -66,4 +66,4 @@ diff --git a/src/pokemon_storage_system.c b/src/pokemon_storage_system.c
 +        gFieldCallback = FieldTask_ReturnToPcMenu;
      SetMainCallback2(CB2_ReturnToField);
  }
- 
+

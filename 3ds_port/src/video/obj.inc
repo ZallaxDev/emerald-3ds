@@ -372,6 +372,10 @@ static void DrawObjectEntry(int i, unsigned priority, bool effects, bool *fogDra
          * turn into a column of blank tiles at (-48, -16), in its margin.
          */
         if (x + (int)boxW > 512) x -= 512;
+        /* The intro's wide scenes: the game keeps what is out of this screen
+         * out of OAM (sprite.c, OutsideWideStage), so a column past its right
+         * edge is one left of the picture. */
+        else if (x >= 240 + CTR_STAGE_X && StageScene() != CTR_INTRO_NONE) x -= 512;
         if (y + (int)boxH > 256) y -= 256;
         /*
          * The Hall of Fame's confetti falls over the whole top screen, margins
@@ -549,7 +553,9 @@ static void DrawObjects(unsigned priority, bool effects)
     }
     else
     {
-        bool reject = sStage || sCentred || sBattle;
+        /* Not in the intro's wide scenes: the list's column is the GBA's
+         * reading, and theirs is another (DrawObjectEntry). */
+        bool reject = (sStage && StageScene() == CTR_INTRO_NONE) || sCentred || sBattle;
 
         if (sObjMaskOn)
         {
