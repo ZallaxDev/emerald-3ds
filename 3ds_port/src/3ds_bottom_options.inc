@@ -81,6 +81,10 @@ static const OptRowDef sRowsPicture[] = {
 static const OptRowDef sRowsEffects[] = {
     GAME_ROW(OPT_VOXEL_BATTLE, CTR_TEXT("3D BATTLE", "COMBATE 3D", "COMBAT 3D", "BATTAGLIA 3D", "BATALHA 3D", "3D-KAMPF", "3D バトル")),
     EXTRA_ROW("battle_speed_fx"),
+#ifdef CTR_BATTLE_TAUNT
+    EXTRA_ROW("battle_taunt"),
+    EXTRA_ROW("battle_slow_faint"),
+#endif
     EXTRA_ROW("fly_enhanced"),
 };
 #ifdef CTR_STEREO_BATTLE
@@ -88,8 +92,6 @@ static const OptRowDef sRowsEffects[] = {
  * the rows the panel leaves free say so, in red (DrawStereoNote). */
 static const OptRowDef sRowsStereo[] = {
     EXTRA_ROW("battle_mon_3d"),
-    EXTRA_ROW("battle_plane_spread"),
-    EXTRA_ROW("battle_plane_pivot"),
 };
 #endif
 static const OptRowDef sRowsField[] = {

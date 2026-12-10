@@ -154,6 +154,24 @@ static const OptHelp sOptHelp[] = {
         "As batalhas acontecem sobre o mundo 3D ao seu redor em vez dos fundos originais.",
         "Kämpfe spielen in der 3D-Welt um dich herum, nicht vor den Originalhintergründen.",
         "バトルを もとの はいけいの かわりに まわりの 3D の せかいで おこないます.")},
+#ifdef CTR_BATTLE_TAUNT
+    {"battle_taunt", 0, CTR_TEXT(
+        "Idle animations about every 3 seconds at the action menu, sometimes a taunt with a cry. With BOTH, the side that is ahead taunts first more often and the other answers.",
+        "Animaciones cada 3 segundos en el menú de combate, a veces una provocación con grito. Con AMBOS, quien va ganando provoca más y el otro responde.",
+        "Animations toutes les 3 secondes au menu de combat, parfois une provocation avec cri. Avec LES DEUX, celui qui mène provoque plus souvent et l'autre répond.",
+        "Animazioni ogni 3 secondi nel menu di lotta, a volte una provocazione con verso. Con ENTRAMBI, chi è in vantaggio provoca più spesso e l'altro risponde.",
+        "Animações a cada 3 segundos no menu de batalha, às vezes uma provocação com grito. Com AMBOS, quem está na frente provoca mais e o outro responde.",
+        "Etwa alle 3 Sekunden Animationen im Kampfmenü, manchmal eine Provokation mit Ruf. Bei BEIDE provoziert die führende Seite öfter und die andere antwortet.",
+        "バトルで 3びょうごとに うごきます。ときどき なきごえで ちょうはつ。りょうほう なら ゆうりな ほうが さきに ちょうはつします。")},
+    {"battle_slow_faint", 0, CTR_TEXT(
+        "A fainting Pokémon's picture slows down during its last cry before it falls, as in later games. No extra movement.",
+        "El dibujo del Pokémon debilitado se ralentiza durante su último grito antes de caer. Sin movimiento extra.",
+        "L'image du Pokémon K.O. ralentit pendant son dernier cri avant de tomber. Aucun mouvement en plus.",
+        "L'immagine del Pokémon esausto rallenta durante l'ultimo verso prima di cadere. Nessun movimento in più.",
+        "A imagem do Pokémon desmaiado desacelera durante o último grito antes de cair. Sem movimento extra.",
+        "Das Bild des besiegten Pokémon wird beim letzten Ruf langsamer, bevor es fällt. Keine zusätzliche Bewegung.",
+        "ひんしの ポケモンの えが さいごの なきごえで ゆっくり うごきます。")},
+#endif
     {"battle_speed_fx", 0, CTR_TEXT(
         "The zoom blur and speed lines when a 3D battle starts. The rest of the entrance stays either way.",
         "El desenfoque de zoom y las líneas de velocidad al empezar un combate 3D. El resto de la entrada se mantiene igual.",
@@ -517,22 +535,6 @@ static const OptHelp sOptHelpStereo[] = {
         "EXPERIMENTAL. Os Pokémon das batalhas são desenhados em planos de profundidade para o controle 3D, com os dados de profundidade desta versão. Os sem dados continuam planos.",
         "EXPERIMENTELL. Pokémon im Kampf werden in Tiefenebenen für den 3D-Regler gezeichnet, aus den Tiefendaten dieser Version. Pokémon ohne Daten bleiben flach.",
         "じっけんてき. バトルの ポケモンを 3D ボリュームで りったいに みせます. おくゆきの データが ない ポケモンは ひらたい ままです.")},
-    {"battle_plane_spread", 0, CTR_TEXT(
-        "How far apart the depth planes are: more pixels, deeper Pokémon.",
-        "Distancia entre los planos de profundidad: más píxeles, Pokémon más profundos.",
-        "L'écart entre les plans de profondeur: plus de pixels, Pokémon plus profonds.",
-        "La distanza tra i piani di profondità: più pixel, Pokémon più profondi.",
-        "A distância entre os planos de profundidade: mais pixels, Pokémon mais profundos.",
-        "Der Abstand der Tiefenebenen: mehr Pixel, tiefere Pokémon.",
-        "おくゆきの めんの あいだの はばです. おおきいほど ふかく みえます.")},
-    {"battle_plane_pivot", 0, CTR_TEXT(
-        "Where the planes sit against the screen: BEHIND it, AROUND it or IN FRONT of it.",
-        "Dónde quedan los planos respecto a la pantalla: DETRÁS, ALREDEDOR o DELANTE.",
-        "Où se placent les plans par rapport à l'écran: DERRIÈRE, AUTOUR ou DEVANT.",
-        "Dove stanno i piani rispetto allo schermo: DIETRO, INTORNO o DAVANTI.",
-        "Onde ficam os planos em relação à tela: ATRÁS, AO REDOR ou À FRENTE.",
-        "Wo die Ebenen zum Bildschirm liegen: DAHINTER, UMHER oder DAVOR.",
-        "めんを がめんの うしろ まわり まえの どこに おくかです.")},
 };
 static const char *const sStereoExperimental = CTR_TEXT("EXPERIMENTAL", "EXPERIMENTAL", "EXPÉRIMENTAL", "SPERIMENTALE",
                                                         "EXPERIMENTAL", "EXPERIMENTELL", "じっけんてき");

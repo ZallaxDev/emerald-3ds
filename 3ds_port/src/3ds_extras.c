@@ -57,6 +57,14 @@ static const char *const sShinyOdds[] = {"1/8192", "1/4096", "1/1024", "1/256", 
  * the slider's full travel goes, in percent of the renderer's depth. Read
  * only with the voxel overworld on: a build without it has no cells for
  * them, and with it off they are greyed (CtrExtras_NeedsVoxel). */
+#ifdef CTR_BATTLE_TAUNT
+static const char *const sTauntModes[] = {
+    CTR_TEXT("OFF", "NO", "NON", "NO", "NÃO", "AUS", "オフ"),
+    CTR_TEXT("FOE", "RIVAL", "ADVERSE", "RIVALE", "RIVAL", "GEGNER", "あいて"),
+    CTR_TEXT("YOURS", "TUYO", "ALLIÉ", "TUO", "SEU", "DEINS", "じぶん"),
+    CTR_TEXT("BOTH", "AMBOS", "LES DEUX", "ENTRAMBI", "AMBOS", "BEIDE", "りょうほう")
+};
+#endif
 static const char *const sVoxelStereo[] = {CTR_TEXT("AUTO", "AUTO", "AUTO", "AUTO", "AUTO", "AUTO", "オート"), CTR_TEXT("ON", "SÍ", "OUI", "SÌ", "SIM", "AN", "オン"), CTR_TEXT("OFF", "NO", "NON", "NO", "NENHUM", "AUS", "オフ")};
 static const char *const sVoxelDepths[] = {"25%", "50%", "75%", "100%", "125%", "150%", "200%"};
 /*
@@ -256,12 +264,6 @@ static void StereoEnabledChanged(void)
         CtrStereoBattle_Reserve();
 }
 
-static const char *const sPlaneSpreads[] = {"1PX", "2PX", "3PX", "4PX", "6PX", "8PX"};
-static const char *const sPlanePivots[] = {
-    CTR_TEXT("BEHIND", "DETRÁS", "DERRIÈRE", "DIETRO", "ATRÁS", "DAHINTER", "うしろ"),
-    CTR_TEXT("AROUND", "ALREDEDOR", "AUTOUR", "INTORNO", "AO REDOR", "UMHER", "まわり"),
-    CTR_TEXT("IN FRONT", "DELANTE", "DEVANT", "DAVANTI", "À FRENTE", "DAVOR", "まえ")
-};
 #endif
 
 /* Presence is tested when the bottom-screen OPTIONS list is assembled.
@@ -271,9 +273,7 @@ bool CtrExtras_Available(const CtrExtra *extra)
 {
 #ifdef CTR_STEREO_BATTLE
     if (extra && extra->key
-        && (strcmp(extra->key, "battle_mon_3d") == 0
-            || strcmp(extra->key, "battle_plane_spread") == 0
-            || strcmp(extra->key, "battle_plane_pivot") == 0))
+        && strcmp(extra->key, "battle_mon_3d") == 0)
         return StereoPacksReady();
 #else
     (void)extra;
@@ -290,13 +290,16 @@ const CtrExtra gCtrExtras[] =
     /* The voxel world's sprites sampled smoothly (ctr_voxel.c, voxel_entities.c,
      * SPRITE FILTER): even pixels with the camera tilted, a little soft up close. */
     {CTR_EXTRAS_SCREEN(CTR_EXTRAS_OPTIONS, 1), CTR_TEXT("SPRITE FILTER", "FILTRO DE SPRITES", "FILTRE SPRITES", "FILTRO SPRITE", "FILTRO SPRITES", "SPRITE-FILTER", "スプライト フィルター"), "voxel_sprite_filter", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},
+#ifdef CTR_BATTLE_TAUNT
+    {CTR_EXTRAS_OPTIONS, CTR_TEXT("IDLE TAUNTS", "PROVOCACIONES", "PROVOCATIONS", "PROVOCAZIONI", "PROVOCAÇÕES", "PROVOKATION", "ちょうはつ"), "battle_taunt", 4, 1, sTauntModes, NULL, NULL, NULL},
+    /* A fainting Pokémon's picture winds down during its cry (3ds_battle_taunt.c). */
+    {CTR_EXTRAS_OPTIONS, CTR_TEXT("SLOW FAINT", "DEBILIT. LENTO", "K.O. LENT", "K.O. LENTO", "DESMAIO LENTO", "LANGSAMES K.O.", "ゆっくり ひんし"), "battle_slow_faint", 2, 1, gCtrExtrasOffOn, NULL, NULL, NULL},
+#endif
     {CTR_EXTRAS_SCREEN(CTR_EXTRAS_OPTIONS, 1), CTR_TEXT("SPEED EFFECTS", "EFECTOS VELOC.", "EFFETS VITESSE", "EFFETTI VELOC.", "EFEITOS VELOC.", "TEMPO-EFFEKTE", "スピード こうか"), "battle_speed_fx", 2, 1, gCtrExtrasOffOn, NULL, NULL, NULL},
 #ifdef CTR_STEREO_BATTLE
     /* Optional #68 stereoscopic Pokémon depth planes. These rows are present
      * only in a developer build with valid depth packs; OFF by default. */
     {CTR_EXTRAS_OPTIONS, CTR_TEXT("3D POKÉMON", "POKÉMON 3D", "POKÉMON 3D", "POKÉMON 3D", "POKÉMON 3D", "3D-POKÉMON", "3D ポケモン"), "battle_mon_3d", 2, 0, gCtrExtrasOffOn, StereoEnabledChanged, NULL, NULL},
-    {CTR_EXTRAS_OPTIONS, CTR_TEXT("PLANE SPREAD", "SEPARACIÓN 3D", "ÉCART PLANS", "DISTANZA PIANI", "DISTÂNCIA 3D", "EBENENABSTAND", "おくゆき はば"), "battle_plane_spread", 6, 2, sPlaneSpreads, NULL, NULL, NULL},
-    {CTR_EXTRAS_OPTIONS, CTR_TEXT("PLANES SIT", "POSICIÓN PLANOS", "POSITION PLANS", "POSIZ. PIANI", "POSIÇÃO PLANOS", "EBENENLAGE", "めんの いち"), "battle_plane_pivot", 3, 1, sPlanePivots, NULL, NULL, NULL},
 #endif
     /* Keep console timing by default; OFF restores Emerald's zero boot seed. */
     {CTR_EXTRAS_SCREEN(CTR_EXTRAS_OPTIONS, 1), CTR_TEXT("RANDOM BOOT SEED", "SEMILLA ALEATORIA", "GRAINE ALÉATOIRE", "SEME CASUALE", "SEMENTE ALEAT.", "ZUFALLSSTARTWERT", "きどうじの たね"), CTR_BOOT_SEED_KEY, 2, 1, gCtrExtrasOffOn, NULL, NULL, NULL},

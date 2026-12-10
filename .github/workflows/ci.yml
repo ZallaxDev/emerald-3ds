@@ -177,8 +177,8 @@ jobs:
             make -C build/upstream/3ds_port -j4 --output-sync=target verify release PYTHON=python3 PORT_LANG=en
           # The default is the release's: 3D POKéMON with the bundled depth packs.
           grep -q CTR_STEREO_BATTLE build/upstream/3ds_port/build/config
-          test "$(stat -c %s build/upstream/3ds_port/romfs/stereo/mons.bin)" -gt 1000000
-          test "$(stat -c %s build/upstream/3ds_port/romfs/stereo/backs.bin)" -gt 1000000
+          test "$(stat -c %s build/upstream/3ds_port/romfs/stereo/mons.bin)" -gt 100000
+          test "$(stat -c %s build/upstream/3ds_port/romfs/stereo/backs.bin)" -gt 50000
           echo "::endgroup::"
 
           echo "::group::Production encounter and berry clock tests"

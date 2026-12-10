@@ -44,4 +44,63 @@ static inline bool CtrStereoMon_TileBaseValid(unsigned tileNum)
     return tileNum <= (32768u - 2048u) / 32u;
 }
 
+/*
+ * Where each plane of a stack goes for one eye, in whole steps of the grid
+ * the cards are drawn on (half a sprite pixel: the scene is composed at 2x).
+ *
+ * `step` is the wanted difference between the two eyes' pictures (their
+ * disparity) from one plane to the next, in grid steps, and `pivot` the
+ * plane (a fraction of one) that stays where the sprite is. Rounding each
+ * eye's shift on its own to a whole sprite pixel, as was done, moved a plane
+ * four grid steps of disparity at a time: at the default spread the four
+ * planes had three places at the slider's top and one or two below its
+ * middle, so the stack fell flat as the slider came down. Here the
+ * disparity itself is rounded, one grid step at a time, and shared between
+ * the eyes (the odd step to one of them); and going out from the pivot no
+ * plane is ever nearer its neighbour than CTR_STEREO_PLANE_MIN_STEP, so
+ * every plane keeps a place of its own down to the slider's bottom while
+ * the stack as a whole grows no deeper than was asked for above it.
+ *
+ * `left` is the left eye, which sees what is nearer shifted right (+).
+ */
+#define CTR_STEREO_PLANE_MIN_STEP 1
+#define CTR_STEREO_PLANE_SHIFTS 16
+static inline void CtrStereoMon_PlaneShifts(unsigned groups, float pivot, float step, bool left,
+                                           int out[CTR_STEREO_PLANE_SHIFTS])
+{
+    int disparity[CTR_STEREO_PLANE_SHIFTS];
+    int anchor;
+
+    if (groups > CTR_STEREO_PLANE_SHIFTS) groups = CTR_STEREO_PLANE_SHIFTS;
+    if (groups == 0) return;
+    if (!(step > 0.0f)) step = 0.0f;
+    if (pivot < 0.0f) pivot = 0.0f;
+    if (pivot > (float)(groups - 1)) pivot = (float)(groups - 1);
+    anchor = (int)(pivot + 0.5f);
+#define CTR_STEREO_ROUND(v) ((int)((v) < 0.0f ? (v) - 0.5f : (v) + 0.5f))
+    disparity[anchor] = CTR_STEREO_ROUND(((float)anchor - pivot) * step);
+    for (int p = anchor + 1; p < (int)groups; ++p)
+    {
+        int want = CTR_STEREO_ROUND(((float)p - pivot) * step);
+
+        disparity[p] = want < disparity[p - 1] + CTR_STEREO_PLANE_MIN_STEP
+                     ? disparity[p - 1] + CTR_STEREO_PLANE_MIN_STEP : want;
+    }
+    for (int p = anchor - 1; p >= 0; --p)
+    {
+        int want = CTR_STEREO_ROUND(((float)p - pivot) * step);
+
+        disparity[p] = want > disparity[p + 1] - CTR_STEREO_PLANE_MIN_STEP
+                     ? disparity[p + 1] - CTR_STEREO_PLANE_MIN_STEP : want;
+    }
+#undef CTR_STEREO_ROUND
+    for (unsigned p = 0; p < groups; ++p)
+    {
+        int n = disparity[p];
+        int l = n >= 0 ? (n + 1) / 2 : -((-n) / 2);
+
+        out[p] = left ? l : -(n - l);
+    }
+}
+
 #endif
