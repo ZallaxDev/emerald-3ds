@@ -10,7 +10,9 @@
  * Pokédex names none (a page turning), the window keeps what it shows rather
  * than blinking and decoding every Pokémon scrolled past.
  *
- * The picture moves as the Pokémon does when it comes into a battle: the
+ * The picture moves as the Pokémon does when it comes into a battle (in the
+ * Pokédex and on the page of a mon just caught; the bottom screen's picture
+ * stays still, as on the GBA): the
  * game's own animation of the species (pokemon_animation.c) is played on a
  * sprite of the game's that is never on the screen (the puppet), a moment
  * after the Pokémon is shown and every few seconds after; the puppet's
@@ -367,6 +369,7 @@ void CtrDexTopGame_Frame(void)
             sHold = 0;
             Show(national, TRUE);
         }
+        if (sShown != 0) Move(sShown);
         return;
     }
     national = CtrPokedex_InfoDexNum();
