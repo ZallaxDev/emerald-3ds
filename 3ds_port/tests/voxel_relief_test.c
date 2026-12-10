@@ -390,10 +390,13 @@ int main(int argc, char **argv)
     assert(!VoxelRelief_OpenAir(0));
     g = VoxelRelief_Cell(&inst, 3, 7);
     assert(g != NULL && VoxelRelief_IsSlope(g));
-    assert(g[2 * VOXEL_RELIEF_SIDE + 2] == 6);
+    /* Route 101's ledge (metatile 0x87), drawn by hand as the piece
+     * general_087 of relief_fixes.json: 0 1 5 4 0 down every column. */
+    assert(g[2 * VOXEL_RELIEF_SIDE + 2] == 5);
+    assert(g[1 * VOXEL_RELIEF_SIDE + 2] == 1);
     assert(g[4 * VOXEL_RELIEF_SIDE + 2] == 0);
     assert(g[0 * VOXEL_RELIEF_SIDE + 2] == 0);
-    assert(g[3 * VOXEL_RELIEF_SIDE + 2] > 0 && g[3 * VOXEL_RELIEF_SIDE + 2] < 6);
+    assert(g[3 * VOXEL_RELIEF_SIDE + 2] > 0 && g[3 * VOXEL_RELIEF_SIDE + 2] < 5);
     assert(VoxelRelief_Cell(&inst, 3, 6) == NULL);
     /* the same cell of a map with no relief is not lifted */
     inst.layoutId = 0;

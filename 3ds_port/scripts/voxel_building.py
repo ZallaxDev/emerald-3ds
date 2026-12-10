@@ -1169,7 +1169,13 @@ class Relief:
                                                                  int(math.ceil(zb)) // 16 + 1)
                                         if r * 16 < zb):
                             continue    # the run goes on into the next block
-                        if self.flank_tile is not None and zb - za >= self.flank_min:
+                        # (judged by the whole run, not by what the run
+                        # beside it leaves of it: where a row's railing turns
+                        # down a column its corner post's west side is
+                        # shorter than a cell under the row's bars, and
+                        # stood as a solid end, the post's colour stretched
+                        # over it - a dark panel seen from the west)
+                        if self.flank_tile is not None and b - a >= self.flank_min:
                             # a railing running down a column: one plane of
                             # bars down its middle, not one on each side - a
                             # box with bars on both faces read as a wall with
@@ -2535,8 +2541,19 @@ class PlanPrism:
     taking the facade's row at that height."""
 
     def __init__(self, name, plan, y0, y1, side, top=None, shrink=1.0, open_top=False,
-                 inward=False, art=None):
+                 inward=False, art=None, repeat_up=None, side_repeat=None):
         self.name, self.plan = name, [tuple(map(float, p)) for p in plan]
+        # `repeat_up`: a block standing past the map's top edge (a tower) -
+        # on the faces the view sees, the drawing's first `repeat_up` rows
+        # repeat above that edge, where there is no drawing to project (it
+        # read texels off the texture: holes, other rows); one period for
+        # every such face, or a list of them, one per edge of the plan
+        # (None: none)
+        self.repeat_up = repeat_up
+        # `side_repeat`: likewise on the dressed sides, above the strip's
+        # foot the strip's first rows repeat (a floor), not the whole strip
+        # (its ground floor's plinth half way up the tower)
+        self.side_repeat = side_repeat
         self.y0, self.y1, self.side = float(y0), float(y1), side
         # `shrink`: the top's plan is the foot's scaled about its middle (a
         # frustum: a tower's tapering crown)
@@ -2615,27 +2632,47 @@ class PlanPrism:
                 pts = [(xa, y0, za), (xb, y0, zb), (up[(i + 1) % n][0], y1, up[(i + 1) % n][1]),
                        (up[i][0], y1, up[i][1])]
                 q = [p + (p[0], p[2] - p[1]) for p in pts]
-                self._quad(mesh, q, (nx, 0.0, nz), SHADE_ART, self.name + "~proj")
+                period = self.repeat_up
+                if isinstance(period, (list, tuple)):
+                    period = period[i]
+                if not period or min(p[4] for p in q) >= -EPS:
+                    self._quad(mesh, q, (nx, 0.0, nz), SHADE_ART, self.name + "~proj")
+                    continue
+                self._fan(mesh, clip(q, 4, 0.0, True), (nx, 0.0, nz), self.name + "~proj")
+                k = 0
+                while min(p[4] for p in q) < -k * period - EPS:
+                    band = clip(clip(q, 4, -(k + 1) * period, True), 4, -k * period, False)
+                    shift = (k + 1) * period
+                    self._fan(mesh, [p[:4] + (p[4] + shift,) for p in band], (nx, 0.0, nz),
+                              self.name + "~proj")
+                    k += 1
                 continue
             # dressed with the strip, laid from the end it faces left of
-            a, b = ((xa, za), (xb, zb))
-            # rows counted so that the foot of the wall takes the strip's foot
-            ph = tile.rect[3] - tile.rect[1]
-            off = (-(y1 - y0)) % ph
-            face = [(0.0, off), (L, off), (L, off + y1 - y0), (0.0, off + y1 - y0)]
             shade = SHADE_EAST if nx > 0.3 else SHADE_WEST if nx < -0.3 else SHADE_BACK
             if plain is not None:
                 # one colour wherever the pieces would read: the face whole
-                pts = [at(i, s, y1 - (t - off)) + plain for s, t in face]
+                face = [(0.0, y0), (L, y0), (L, y1), (0.0, y1)]
+                pts = [at(i, s, t) + plain for s, t in face]
                 for k in range(1, len(pts) - 1):
                     self._tri(mesh, (pts[0], pts[k], pts[k + 1]), (nx, 0.0, nz), shade,
                               self.name + ".side~behind~clamp")
                 continue
-            for piece in tile_pieces(face, tile, None, None):
-                pts = [at(i, s, y1 - (t - off)) + (u, v) for s, t, u, v in piece]
-                for k in range(1, len(pts) - 1):
-                    self._tri(mesh, (pts[0], pts[k], pts[k + 1]), (nx, 0.0, nz), shade,
-                              self.name + ".side~behind")
+            if self.side_repeat and y1 - y0 > foot:
+                # the strip as drawn up to its top row, a floor of it above
+                spans = [(y0, y0 + foot, Tile(u0, 0.0, u1, foot)),
+                         (y0 + foot, y1, Tile(u0, 0.0, u1, float(self.side_repeat)))]
+            else:
+                spans = [(y0, y1, tile)]
+            for (ya, yb, t_) in spans:
+                # rows counted so that the span's foot takes the strip's foot
+                ph = t_.rect[3] - t_.rect[1]
+                off = (-(yb - ya)) % ph
+                face = [(0.0, off), (L, off), (L, off + yb - ya), (0.0, off + yb - ya)]
+                for piece in tile_pieces(face, t_, None, None):
+                    pts = [at(i, s, yb - (t - off)) + (u, v) for s, t, u, v in piece]
+                    for k in range(1, len(pts) - 1):
+                        self._tri(mesh, (pts[0], pts[k], pts[k + 1]), (nx, 0.0, nz), shade,
+                                  self.name + ".side~behind")
         if self.open_top:
             return
         # a convex top is a fan; a U's (a counter's arms and bar) is cut
@@ -2673,6 +2710,16 @@ class PlanPrism:
     def _quad(self, mesh, q, normal, shade, tag):
         self._tri(mesh, (q[0], q[1], q[2]), normal, shade, tag)
         self._tri(mesh, (q[0], q[2], q[3]), normal, shade, tag)
+
+    def _fan(self, mesh, poly, normal, tag):
+        """A clipped face (a convex polygon) as a fan, its slivers left out."""
+        for k in range(1, len(poly) - 1):
+            a, b, c = poly[0], poly[k], poly[k + 1]
+            e1 = [b[j] - a[j] for j in range(3)]
+            e2 = [c[j] - a[j] for j in range(3)]
+            if math.hypot(e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2],
+                          e1[0] * e2[1] - e1[1] * e2[0]) > 1e-9:
+                self._tri(mesh, (a, b, c), normal, SHADE_ART, tag)
 
 
 class PlanPyramid:
@@ -2845,6 +2892,25 @@ class Grown:
             if "~behind" in tag:
                 tri = tuple((x, y, z, u, v + self.offset) for (x, y, z, u, v) in tri)
             mesh.tri(tri[0], tri[1], tri[2], shade, tag)
+
+
+class Banded:
+    """A part whose faces read another band of its texture: those the view
+    sees `offset` rows down (a drawing of its own pixels alone, or a facade
+    with what stands before it taken off), its hidden faces ('~behind')
+    `behind` rows down (its own grown band)."""
+
+    def __init__(self, part, offset, behind=None):
+        self.part, self.offset = part, float(offset)
+        self.behind = float(offset if behind is None else behind)
+        self.name = getattr(part, "name", "banded")
+
+    def emit(self, mesh):
+        tmp = Mesh()
+        self.part.emit(tmp)
+        for (tri, shade, tag) in tmp.tris:
+            d = self.behind if "~behind" in tag else self.offset
+            mesh.tri(*[p[:4] + (p[4] + d,) for p in tri], shade, tag)
 
 
 class PlanHip:

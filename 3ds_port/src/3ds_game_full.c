@@ -79,6 +79,8 @@
 #include "region_map.h"
 #include "script.h"
 #include "constants/region_map_sections.h"
+#include "event_data.h"
+#include "constants/flags.h"
 #include "port_platform.h"
 #include "port_log.h"
 #include "port_prof.h"
@@ -198,6 +200,9 @@ void __attribute__((weak)) FollowerMon_ReleaseAll(void)
 
 static bool sFlyAsked; /* the Fly cinematic's (below) */
 static unsigned sFlyBusyFrames;
+/* The sky scene's music (FlyMusic): the old map's faded out, the new map's
+ * left to the scene to fade in. */
+static bool sFlyMusicOut, sFlyMusicLater;
 
 void CtrGame_SoftReset(void)
 {
@@ -215,6 +220,7 @@ void CtrGame_SoftReset(void)
     CtrFlySky_Reset();
     sFlyAsked = false;
     sFlyBusyFrames = 0;
+    sFlyMusicOut = sFlyMusicLater = false;
     /* The follower's buffers are malloc'd and only pointed to from the game's
      * data, which the copy below puts back to NULL: freed first, or leaked. */
     FollowerMon_ReleaseAll();
@@ -1489,6 +1495,70 @@ bool8 Port_FlyLanding(u8 *share)
     return TRUE;
 }
 
+/*
+ * The sky scene's music: the old map's fades out into the middle of the
+ * flight and the new map's fades in from there, whenever in the scene the
+ * warp happens (the cloud is the load screen; the GBA's Fly cut from the one
+ * to the other as the new map was entered). m4a fades in 16 steps of `speed`
+ * frames. Where both maps have the same music it plays on.
+ */
+#define FLY_MUSIC_SPEED 4u
+#define FLY_MUSIC_FADE_FRAMES (16u * FLY_MUSIC_SPEED)
+
+/* Asked as the map flown to is entered (FieldCallback_FlyIntoMap). */
+bool8 Port_FlyMusicLater(void)
+{
+    unsigned frame, frames;
+
+    if (!CtrVideo_FlySky(&frame, &frames))
+        return FALSE;
+    sFlyMusicLater = true;
+    return TRUE;
+}
+
+/* The new map's music: faded in after the old one's fade, or, where that
+ * played on (the same music, or no fade yet), as the GBA's Fly starts it. */
+static void FlyMusicIn(void)
+{
+    if (GetCurrentMapMusic() == 0)
+        Overworld_FadeInSpecialMapMusic(FLY_MUSIC_SPEED);
+    else
+        Overworld_PlaySpecialMapMusic();
+}
+
+static void FlyMusic(void)
+{
+    unsigned frame, frames;
+
+    if (!CtrVideo_FlySky(&frame, &frames))
+    {
+        /* The scene over, or dropped, with the new map's music still owed:
+         * now, faded in from wherever the old one has got to. */
+        if (sFlyMusicLater)
+            FlyMusicIn();
+        sFlyMusicOut = sFlyMusicLater = false;
+        return;
+    }
+    if (!sFlyMusicOut && frame + FLY_MUSIC_FADE_FRAMES >= frames / 2u)
+    {
+        u16 playing = GetCurrentMapMusic();
+
+        /* Once a flight: after the fade the music playing is none. */
+        sFlyMusicOut = true;
+        if (playing != 0 && playing != GetWarpDestinationMusic() && FlagGet(FLAG_DONT_TRANSITION_MUSIC) != TRUE)
+        {
+            FadeOutMapMusic(FLY_MUSIC_SPEED);
+            CtrLog_Write(CTR_LOG_GAME, "fly: music %u fades out at sky frame %u", playing, frame);
+        }
+    }
+    if (sFlyMusicLater && frame >= frames / 2u)
+    {
+        sFlyMusicLater = false;
+        FlyMusicIn();
+        CtrLog_Write(CTR_LOG_GAME, "fly: new map's music in at sky frame %u", frame);
+    }
+}
+
 /* The flight's start as the port plays it (field_effect.c: the Pokemon out
  * of its ball beside the player, the hop onto its back, the take-off) in
  * place of the GBA's banner and bird out of the ball: with the port's Fly
@@ -1573,6 +1643,7 @@ static void FlyFrame(void)
 
     sFlyInSeen = flyIn;
     CtrFlySky_ArriveTick();
+    FlyMusic();
 }
 
 

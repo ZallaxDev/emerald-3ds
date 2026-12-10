@@ -810,6 +810,20 @@ index 6059688285fea40c5a9253d5cf9bb195d35ec01a..7a3d3d524ba33c6b44c544cc3c0043ee
  void RtcCalcTimeDifference(struct SiiRtcInfo *rtc, struct Time *result, struct Time *t);
  void RtcCalcLocalTime(void);
  void RtcInitLocalTimeOffset(s32 hour, s32 minute);
+diff --git a/include/safari_zone.h b/include/safari_zone.h
+index 5336c81057b74f91f1b915ba497728bb0bbae83d..3c51eccbf8cd7f6758c026bf8b44de8d592669a5 100644
+--- a/include/safari_zone.h
++++ b/include/safari_zone.h
+@@ -18,4 +18,9 @@ void CB2_EndSafariBattle(void);
+ struct Pokeblock *SafariZoneGetActivePokeblock(void);
+ void SafariZoneActivatePokeblockFeeder(u8 pkblId);
+ 
++#ifdef PLATFORM_3DS
++void CtrSafari_Visit(u16 *steps, u8 *caught, u8 *pokeblocksThrown);
++u8 CtrSafari_Feeders(u8 *mapNums, u8 *steps, u8 *colors, u8 max);
++#endif
++
+ #endif // GUARD_SAFARI_ZONE_H
 diff --git a/include/save.h b/include/save.h
 index 923c672f5006cd8377f1ac5d652366132de83ad0..41913d1df415f8f7612dde4fa42113abaa117c83 100644
 --- a/include/save.h
@@ -9878,7 +9892,7 @@ index c4b059fdd78b852be9e39667e6c8c704d2d36ea3..e289a0567a33fe9512b23e5bd9b92b21
 diff --git a/src/item_menu.c b/src/item_menu.c
 old mode 100755
 new mode 100644
-index 09bc25c90b99e98c0097771871daa4384159047c..4fe02411adae5ab09a38839566941168a416f8ae
+index 09bc25c90b99e98c0097771871daa4384159047c..cd43b441a112a4cbdbef818bed57991d2847a724
 --- a/src/item_menu.c
 +++ b/src/item_menu.c
 @@ -24,6 +24,7 @@
@@ -9917,7 +9931,7 @@ index 09bc25c90b99e98c0097771871daa4384159047c..4fe02411adae5ab09a38839566941168
  static u8 AddItemMessageWindow(u8);
  static void RemoveItemMessageWindow(u8);
  static void ReturnToItemList(u8);
-@@ -209,6 +224,35 @@ static void ConfirmToss(u8);
+@@ -209,6 +224,36 @@ static void ConfirmToss(u8);
  static void CancelToss(u8);
  static void ConfirmSell(u8);
  static void CancelSell(u8);
@@ -9937,6 +9951,7 @@ index 09bc25c90b99e98c0097771871daa4384159047c..4fe02411adae5ab09a38839566941168
 +static bool8 CtrBag_ListTouch(u8 taskId, s32 *listPosition);
 +static bool8 CtrBag_SwapTouch(u8 taskId);
 +static bool8 CtrBag_ContextTouch(s8 *selection);
++static bool8 CtrBag_ContextStep(void);
 +s8 CtrMenu_Choose(s8 entry, bool8 sound);
 +static u8 CtrBag_QuantityTouch(s16 *count, u16 max, u8 windowType);
 +static void CtrBag_StopTouch(void);
@@ -9953,7 +9968,7 @@ index 09bc25c90b99e98c0097771871daa4384159047c..4fe02411adae5ab09a38839566941168
  
  static const struct BgTemplate sBgTemplates_ItemMenu[] =
  {
-@@ -577,7 +621,7 @@ void CB2_ChooseBerry(void)
+@@ -577,7 +622,7 @@ void CB2_ChooseBerry(void)
  }
  
  // Choosing berry for Berry Blender or Berry Crush
@@ -9962,7 +9977,7 @@ index 09bc25c90b99e98c0097771871daa4384159047c..4fe02411adae5ab09a38839566941168
  {
      GoToBagMenu(ITEMMENULOCATION_BERRY_BLENDER_CRUSH, BERRIES_POCKET, exitCallback);
  }
-@@ -611,7 +655,7 @@ void QuizLadyOpenBagMenu(void)
+@@ -611,7 +656,7 @@ void QuizLadyOpenBagMenu(void)
      gSpecialVar_Result = FALSE;
  }
  
@@ -9971,7 +9986,7 @@ index 09bc25c90b99e98c0097771871daa4384159047c..4fe02411adae5ab09a38839566941168
  {
      gBagMenu = AllocZeroed(sizeof(*gBagMenu));
      if (gBagMenu == NULL)
-@@ -636,12 +680,18 @@ void GoToBagMenu(u8 location, u8 pocket, MainCallback exitCallback)
+@@ -636,12 +681,18 @@ void GoToBagMenu(u8 location, u8 pocket, MainCallback exitCallback)
          gBagMenu->pocketSwitchArrowsTask = TASK_NONE;
          memset(gBagMenu->spriteIds, SPRITE_NONE, sizeof(gBagMenu->spriteIds));
          memset(gBagMenu->windowIds, WINDOW_NONE, sizeof(gBagMenu->windowIds));
@@ -9990,7 +10005,7 @@ index 09bc25c90b99e98c0097771871daa4384159047c..4fe02411adae5ab09a38839566941168
      RunTasks();
      AnimateSprites();
      BuildOamBuffer();
-@@ -1089,7 +1139,7 @@ static void Task_CloseBagMenu(u8 taskId)
+@@ -1089,7 +1140,7 @@ static void Task_CloseBagMenu(u8 taskId)
          if (gBagMenu->newScreenCallback != NULL)
              SetMainCallback2(gBagMenu->newScreenCallback);
          else
@@ -9999,7 +10014,7 @@ index 09bc25c90b99e98c0097771871daa4384159047c..4fe02411adae5ab09a38839566941168
  
          BagDestroyPocketScrollArrowPair();
          ResetSpriteData();
-@@ -1159,11 +1209,14 @@ u8 GetItemListPosition(u8 pocketId)
+@@ -1159,11 +1210,14 @@ u8 GetItemListPosition(u8 pocketId)
      return gBagPosition.scrollPosition[pocketId] + gBagPosition.cursorPosition[pocketId];
  }
  
@@ -10015,7 +10030,7 @@ index 09bc25c90b99e98c0097771871daa4384159047c..4fe02411adae5ab09a38839566941168
      FillWindowPixelBuffer(tMsgWindowId, PIXEL_FILL(1));
      DisplayMessageAndContinueTask(taskId, tMsgWindowId, 10, 13, fontId, GetPlayerTextSpeedDelay(), str, callback);
      ScheduleBgCopyTilemapToVram(1);
-@@ -1242,6 +1295,10 @@ static void Task_BagMenu_HandleInput(u8 taskId)
+@@ -1242,6 +1296,10 @@ static void Task_BagMenu_HandleInput(u8 taskId)
          }
  
          listPosition = ListMenu_ProcessInput(tListTaskId);
@@ -10026,7 +10041,7 @@ index 09bc25c90b99e98c0097771871daa4384159047c..4fe02411adae5ab09a38839566941168
          ListMenuGetScrollAndRow(tListTaskId, scrollPos, cursorPos);
          switch (listPosition)
          {
-@@ -1315,6 +1372,9 @@ static void SwitchBagPocket(u8 taskId, s16 deltaBagPocketId, bool16 skipEraseLis
+@@ -1315,6 +1373,9 @@ static void SwitchBagPocket(u8 taskId, s16 deltaBagPocketId, bool16 skipEraseLis
      s16 *data = gTasks[taskId].data;
      u8 newPocket;
  
@@ -10036,7 +10051,7 @@ index 09bc25c90b99e98c0097771871daa4384159047c..4fe02411adae5ab09a38839566941168
      tPocketSwitchState = 0;
      tPocketSwitchTimer = 0;
      tPocketSwitchDir = deltaBagPocketId;
-@@ -1456,6 +1516,11 @@ static void Task_HandleSwappingItemsInput(u8 taskId)
+@@ -1456,6 +1517,11 @@ static void Task_HandleSwappingItemsInput(u8 taskId)
              ListMenuGetScrollAndRow(tListTaskId, &gBagPosition.scrollPosition[gBagPosition.pocket], &gBagPosition.cursorPosition[gBagPosition.pocket]);
              DoItemSwap(taskId);
          }
@@ -10048,7 +10063,7 @@ index 09bc25c90b99e98c0097771871daa4384159047c..4fe02411adae5ab09a38839566941168
          else
          {
              s32 input = ListMenu_ProcessInput(tListTaskId);
-@@ -1528,6 +1593,9 @@ static void CancelItemSwap(u8 taskId)
+@@ -1528,6 +1594,9 @@ static void CancelItemSwap(u8 taskId)
  
  static void OpenContextMenu(u8 taskId)
  {
@@ -10058,10 +10073,18 @@ index 09bc25c90b99e98c0097771871daa4384159047c..4fe02411adae5ab09a38839566941168
      switch (gBagPosition.location)
      {
      case ITEMMENULOCATION_BATTLE:
-@@ -1693,6 +1761,10 @@ static void Task_ItemContext_SingleRow(u8 taskId)
+@@ -1692,7 +1761,17 @@ static void Task_ItemContext_SingleRow(u8 taskId)
+ {
      if (MenuHelpers_ShouldWaitForLinkRecv() != TRUE)
      {
-         s8 selection = Menu_ProcessInputNoWrap();
+-        s8 selection = Menu_ProcessInputNoWrap();
++        s8 selection;
++
++#ifdef PLATFORM_3DS
++        if (CtrBag_ContextStep())
++            return;
++#endif
++        selection = Menu_ProcessInputNoWrap();
 +#ifdef PLATFORM_3DS
 +        if (selection == MENU_NOTHING_CHOSEN)
 +            CtrBag_ContextTouch(&selection);
@@ -10069,7 +10092,7 @@ index 09bc25c90b99e98c0097771871daa4384159047c..4fe02411adae5ab09a38839566941168
          switch (selection)
          {
          case MENU_NOTHING_CHOSEN:
-@@ -1714,6 +1786,19 @@ static void Task_ItemContext_MultipleRows(u8 taskId)
+@@ -1714,6 +1793,22 @@ static void Task_ItemContext_MultipleRows(u8 taskId)
      if (MenuHelpers_ShouldWaitForLinkRecv() != TRUE)
      {
          s8 cursorPos = Menu_GetCursorPos();
@@ -10085,55 +10108,22 @@ index 09bc25c90b99e98c0097771871daa4384159047c..4fe02411adae5ab09a38839566941168
 +                sItemMenuActions[gBagMenu->contextMenuItemsPtr[tapped]].func.void_u8(taskId);
 +            return;
 +        }
-+#endif
++        if (CtrBag_ContextStep())
++            return;
++        if (JOY_NEW(A_BUTTON))
++#else
          if (JOY_NEW(DPAD_UP))
          {
              if (cursorPos > 0 && IsValidContextMenuPos(cursorPos - 2))
-@@ -1730,6 +1815,35 @@ static void Task_ItemContext_MultipleRows(u8 taskId)
-                 ChangeMenuGridCursorPosition(MENU_CURSOR_DELTA_NONE, MENU_CURSOR_DELTA_DOWN);
+@@ -1747,6 +1842,7 @@ static void Task_ItemContext_MultipleRows(u8 taskId)
              }
          }
-+#ifdef PLATFORM_3DS
-+        // The bottom screen lays the entries out in one row, in order: LEFT
-+        // and RIGHT walk that row, from the end of one grid row to the start
-+        // of the next.
-+        else if (JOY_NEW(DPAD_LEFT) || GetLRKeysPressed() == MENU_L_PRESSED)
-+        {
-+            s8 to = cursorPos - 1;
-+
-+            while (to >= 0 && !IsValidContextMenuPos(to))
-+                to--;
-+            if (to >= 0)
-+            {
-+                PlaySE(SE_SELECT);
-+                CtrMenu_Choose(to, FALSE);
-+            }
-+        }
-+        else if (JOY_NEW(DPAD_RIGHT) || GetLRKeysPressed() == MENU_R_PRESSED)
-+        {
-+            s8 to = cursorPos + 1;
-+
-+            while (to < gBagMenu->contextMenuNumItems && !IsValidContextMenuPos(to))
-+                to++;
-+            if (to < gBagMenu->contextMenuNumItems)
-+            {
-+                PlaySE(SE_SELECT);
-+                CtrMenu_Choose(to, FALSE);
-+            }
-+        }
-+#else
-         else if (JOY_NEW(DPAD_LEFT) || GetLRKeysPressed() == MENU_L_PRESSED)
-         {
-             if ((cursorPos & 1) && IsValidContextMenuPos(cursorPos - 1))
-@@ -1746,6 +1860,7 @@ static void Task_ItemContext_MultipleRows(u8 taskId)
-                 ChangeMenuGridCursorPosition(MENU_CURSOR_DELTA_RIGHT, MENU_CURSOR_DELTA_NONE);
-             }
-         }
-+#endif
          else if (JOY_NEW(A_BUTTON))
++#endif
          {
              PlaySE(SE_SELECT);
-@@ -1763,7 +1878,7 @@ static bool8 IsValidContextMenuPos(s8 cursorPos)
+             sItemMenuActions[gBagMenu->contextMenuItemsPtr[cursorPos]].func.void_u8(taskId);
+@@ -1763,7 +1859,7 @@ static bool8 IsValidContextMenuPos(s8 cursorPos)
  {
      if (cursorPos < 0)
          return FALSE;
@@ -10142,7 +10132,7 @@ index 09bc25c90b99e98c0097771871daa4384159047c..4fe02411adae5ab09a38839566941168
          return FALSE;
      if (gBagMenu->contextMenuItemsPtr[cursorPos] == ACTION_DUMMY)
          return FALSE;
-@@ -1848,18 +1963,21 @@ static void CancelToss(u8 taskId)
+@@ -1848,18 +1944,21 @@ static void CancelToss(u8 taskId)
  static void Task_ChooseHowManyToToss(u8 taskId)
  {
      s16 *data = gTasks[taskId].data;
@@ -10167,7 +10157,7 @@ index 09bc25c90b99e98c0097771871daa4384159047c..4fe02411adae5ab09a38839566941168
      {
          PlaySE(SE_SELECT);
          BagMenu_RemoveWindow(ITEMWIN_QUANTITY);
-@@ -1887,7 +2005,7 @@ static void Task_RemoveItemFromBag(u8 taskId)
+@@ -1887,7 +1986,7 @@ static void Task_RemoveItemFromBag(u8 taskId)
      u16 *scrollPos = &gBagPosition.scrollPosition[gBagPosition.pocket];
      u16 *cursorPos = &gBagPosition.cursorPosition[gBagPosition.pocket];
  
@@ -10176,7 +10166,7 @@ index 09bc25c90b99e98c0097771871daa4384159047c..4fe02411adae5ab09a38839566941168
      {
          PlaySE(SE_SELECT);
          RemoveBagItem(gSpecialVar_ItemId, tItemCount);
-@@ -1957,7 +2075,7 @@ static void PrintItemCantBeHeld(u8 taskId)
+@@ -1957,7 +2056,7 @@ static void PrintItemCantBeHeld(u8 taskId)
  
  static void HandleErrorMessage(u8 taskId)
  {
@@ -10185,7 +10175,7 @@ index 09bc25c90b99e98c0097771871daa4384159047c..4fe02411adae5ab09a38839566941168
      {
          PlaySE(SE_SELECT);
          CloseItemMessage(taskId);
-@@ -2127,18 +2245,21 @@ static void InitSellHowManyInput(u8 taskId)
+@@ -2127,18 +2226,21 @@ static void InitSellHowManyInput(u8 taskId)
  static void Task_ChooseHowManyToSell(u8 taskId)
  {
      s16 *data = gTasks[taskId].data;
@@ -10210,7 +10200,7 @@ index 09bc25c90b99e98c0097771871daa4384159047c..4fe02411adae5ab09a38839566941168
      {
          PlaySE(SE_SELECT);
          BagMenu_PrintCursor(tListTaskId, COLORID_NORMAL);
-@@ -2180,7 +2301,7 @@ static void SellItem(u8 taskId)
+@@ -2180,7 +2282,7 @@ static void SellItem(u8 taskId)
  
  static void WaitAfterItemSell(u8 taskId)
  {
@@ -10219,7 +10209,7 @@ index 09bc25c90b99e98c0097771871daa4384159047c..4fe02411adae5ab09a38839566941168
      {
          PlaySE(SE_SELECT);
          RemoveMoneyWindow();
-@@ -2211,18 +2332,21 @@ static void Task_ItemContext_Deposit(u8 taskId)
+@@ -2211,18 +2313,21 @@ static void Task_ItemContext_Deposit(u8 taskId)
  static void Task_ChooseHowManyToDeposit(u8 taskId)
  {
      s16 *data = gTasks[taskId].data;
@@ -10244,7 +10234,7 @@ index 09bc25c90b99e98c0097771871daa4384159047c..4fe02411adae5ab09a38839566941168
      {
          PlaySE(SE_SELECT);
          PrintItemDescription(tListPosition);
-@@ -2264,7 +2388,7 @@ static void WaitDepositErrorMessage(u8 taskId)
+@@ -2264,7 +2369,7 @@ static void WaitDepositErrorMessage(u8 taskId)
  {
      s16 *data = gTasks[taskId].data;
  
@@ -10253,7 +10243,7 @@ index 09bc25c90b99e98c0097771871daa4384159047c..4fe02411adae5ab09a38839566941168
      {
          PlaySE(SE_SELECT);
          PrintItemDescription(tListPosition);
-@@ -2462,6 +2586,10 @@ static void LoadBagMenuTextWindows(void)
+@@ -2462,6 +2567,10 @@ static void LoadBagMenuTextWindows(void)
  
  static void BagMenu_Print(u8 windowId, u8 fontId, const u8 *str, u8 left, u8 top, u8 letterSpacing, u8 lineSpacing, u8 speed, u8 colorIndex)
  {
@@ -10264,7 +10254,7 @@ index 09bc25c90b99e98c0097771871daa4384159047c..4fe02411adae5ab09a38839566941168
      AddTextPrinterParameterized4(windowId, fontId, left, top, letterSpacing, lineSpacing, sFontColorTable[colorIndex], speed, str);
  }
  
-@@ -2473,6 +2601,11 @@ static u8 UNUSED BagMenu_GetWindowId(u8 windowType)
+@@ -2473,6 +2582,11 @@ static u8 UNUSED BagMenu_GetWindowId(u8 windowType)
  static u8 BagMenu_AddWindow(u8 windowType)
  {
      u8 *windowId = &gBagMenu->windowIds[windowType];
@@ -10276,7 +10266,7 @@ index 09bc25c90b99e98c0097771871daa4384159047c..4fe02411adae5ab09a38839566941168
      if (*windowId == WINDOW_NONE)
      {
          *windowId = AddWindow(&sContextMenuWindowTemplates[windowType]);
-@@ -2594,3 +2727,657 @@ static void PrintTMHMMoveData(u16 itemId)
+@@ -2594,3 +2708,682 @@ static void PrintTMHMMoveData(u16 itemId)
          CopyWindowToVram(WIN_TMHM_INFO, COPYWIN_GFX);
      }
  }
@@ -10571,6 +10561,31 @@ index 09bc25c90b99e98c0097771871daa4384159047c..4fe02411adae5ab09a38839566941168
 +        *selection = MENU_B_PRESSED;
 +    else if (IsValidContextMenuPos(entry))
 +        *selection = CtrMenu_Choose(entry, FALSE);
++    return TRUE;
++}
++
++// The bottom screen lays the item's menu out in one row, in order: LEFT and
++// RIGHT (and L and R) walk that row, from the end of one grid row to the start
++// of the next, past the blanks; UP and DOWN have no row to go to. TRUE when a
++// key was taken.
++static bool8 CtrBag_ContextStep(void)
++{
++    s8 to, step;
++
++    if (JOY_NEW(DPAD_LEFT) || GetLRKeysPressed() == MENU_L_PRESSED)
++        step = -1;
++    else if (JOY_NEW(DPAD_RIGHT) || GetLRKeysPressed() == MENU_R_PRESSED)
++        step = 1;
++    else
++        return JOY_NEW(DPAD_UP | DPAD_DOWN) && !JOY_NEW(A_BUTTON | B_BUTTON);
++    to = Menu_GetCursorPos() + step;
++    while (to >= 0 && to < gBagMenu->contextMenuNumItems && !IsValidContextMenuPos(to))
++        to += step;
++    if (IsValidContextMenuPos(to))
++    {
++        PlaySE(SE_SELECT);
++        CtrMenu_Choose(to, FALSE);
++    }
 +    return TRUE;
 +}
 +
@@ -16476,7 +16491,7 @@ index 8ecf7f6e1dc7c037df41c0f7d277fbd4be55e5b7..f3d1fa446ec2efadd88ab25b78ae2ee1
      u16 scrollOffset;
  };
 diff --git a/src/pokedex.c b/src/pokedex.c
-index 96eedafad5662896c619ab5feac632fe93d257d0..70c7db640e25a3c7293862f9cfd0a8f4c7e062e9 100644
+index 96eedafad5662896c619ab5feac632fe93d257d0..8090e28a919a9d6dc6bb0bd0b71d6e90d56b75e3 100644
 --- a/src/pokedex.c
 +++ b/src/pokedex.c
 @@ -28,6 +28,12 @@
@@ -16506,7 +16521,7 @@ index 96eedafad5662896c619ab5feac632fe93d257d0..70c7db640e25a3c7293862f9cfd0a8f4
  static void Task_OpenSearchResults(u8);
  static void Task_HandleSearchResultsInput(u8);
  static void Task_WaitForSearchResultsScroll(u8);
-@@ -308,6 +321,59 @@ static void PrintSelectorArrow(u32);
+@@ -308,6 +321,62 @@ static void PrintSelectorArrow(u32);
  static void PrintSearchParameterTitle(u32, const u8 *);
  static void ClearSearchParameterBoxText(void);
  
@@ -16558,6 +16573,9 @@ index 96eedafad5662896c619ab5feac632fe93d257d0..70c7db640e25a3c7293862f9cfd0a8f4
 +// Where PrintInfoScreenText puts its text instead of printing it, once
 +// (CtrPokedex_GetView's height and weight, as the entry prints them).
 +static u8 *sCtrCapture;
++// A tap on the bottom screen while a caught mon's page waits: on, as A or B
++// (CtrPokedex_CaughtTap).
++static bool8 sCtrCaughtTap;
 +#define CTR_DEX_IS(act, what) ((act) == (what))
 +#else
 +#define CTR_DEX_IS(act, what) FALSE
@@ -16566,7 +16584,7 @@ index 96eedafad5662896c619ab5feac632fe93d257d0..70c7db640e25a3c7293862f9cfd0a8f4
  // const rom data
  #include "data/pokemon/pokedex_orders.h"
  
-@@ -1614,6 +1680,9 @@ void CB2_OpenPokedex(void)
+@@ -1614,6 +1683,9 @@ void CB2_OpenPokedex(void)
      case 2:
          sPokedexView = AllocZeroed(sizeof(struct PokedexView));
          ResetPokedexView(sPokedexView);
@@ -16576,7 +16594,7 @@ index 96eedafad5662896c619ab5feac632fe93d257d0..70c7db640e25a3c7293862f9cfd0a8f4
          CreateTask(Task_OpenPokedexMainPage, 0);
          sPokedexView->dexMode = gSaveBlock2Ptr->pokedex.mode;
          if (!IsNationalPokedexEnabled())
-@@ -1672,7 +1741,11 @@ static void Task_HandlePokedexInput(u8 taskId)
+@@ -1672,7 +1744,11 @@ static void Task_HandlePokedexInput(u8 taskId)
      }
      else
      {
@@ -16589,7 +16607,7 @@ index 96eedafad5662896c619ab5feac632fe93d257d0..70c7db640e25a3c7293862f9cfd0a8f4
          {
              UpdateSelectedMonSpriteId();
              BeginNormalPaletteFade(~(1 << (gSprites[sPokedexView->selectedMonSpriteId].oam.paletteNum + 16)), 0, 0, 0x10, RGB_BLACK);
-@@ -1681,7 +1754,7 @@ static void Task_HandlePokedexInput(u8 taskId)
+@@ -1681,7 +1757,7 @@ static void Task_HandlePokedexInput(u8 taskId)
              PlaySE(SE_PIN);
              FreeWindowAndBgBuffers();
          }
@@ -16598,7 +16616,7 @@ index 96eedafad5662896c619ab5feac632fe93d257d0..70c7db640e25a3c7293862f9cfd0a8f4
          {
              sPokedexView->menuY = 0;
              sPokedexView->menuIsOpen = TRUE;
-@@ -1689,7 +1762,7 @@ static void Task_HandlePokedexInput(u8 taskId)
+@@ -1689,7 +1765,7 @@ static void Task_HandlePokedexInput(u8 taskId)
              gTasks[taskId].func = Task_HandlePokedexStartMenuInput;
              PlaySE(SE_SELECT);
          }
@@ -16607,7 +16625,7 @@ index 96eedafad5662896c619ab5feac632fe93d257d0..70c7db640e25a3c7293862f9cfd0a8f4
          {
              PlaySE(SE_SELECT);
              BeginNormalPaletteFade(PALETTES_ALL, 0, 0, 0x10, RGB_BLACK);
-@@ -1703,7 +1776,7 @@ static void Task_HandlePokedexInput(u8 taskId)
+@@ -1703,7 +1779,7 @@ static void Task_HandlePokedexInput(u8 taskId)
              PlaySE(SE_PC_LOGIN);
              FreeWindowAndBgBuffers();
          }
@@ -16616,7 +16634,7 @@ index 96eedafad5662896c619ab5feac632fe93d257d0..70c7db640e25a3c7293862f9cfd0a8f4
          {
              BeginNormalPaletteFade(PALETTES_ALL, 0, 0, 0x10, RGB_BLACK);
              gTasks[taskId].func = Task_ClosePokedex;
-@@ -1736,7 +1809,10 @@ static void Task_HandlePokedexStartMenuInput(u8 taskId)
+@@ -1736,7 +1812,10 @@ static void Task_HandlePokedexStartMenuInput(u8 taskId)
      }
      else
      {
@@ -16628,7 +16646,7 @@ index 96eedafad5662896c619ab5feac632fe93d257d0..70c7db640e25a3c7293862f9cfd0a8f4
          {
              switch (sPokedexView->menuCursorPos)
              {
-@@ -1767,7 +1843,7 @@ static void Task_HandlePokedexStartMenuInput(u8 taskId)
+@@ -1767,7 +1846,7 @@ static void Task_HandlePokedexStartMenuInput(u8 taskId)
          }
  
          //Exit menu when Start or B is pressed
@@ -16637,7 +16655,7 @@ index 96eedafad5662896c619ab5feac632fe93d257d0..70c7db640e25a3c7293862f9cfd0a8f4
          {
              sPokedexView->menuIsOpen = FALSE;
              gTasks[taskId].func = Task_HandlePokedexInput;
-@@ -1811,6 +1887,11 @@ static void Task_WaitForExitInfoScreen(u8 taskId)
+@@ -1811,6 +1890,11 @@ static void Task_WaitForExitInfoScreen(u8 taskId)
          sLastSelectedPokemon = sPokedexView->selectedPokemon;
          sPokeBallRotation = sPokedexView->pokeBallRotation;
          gTasks[taskId].func = Task_OpenPokedexMainPage;
@@ -16649,7 +16667,7 @@ index 96eedafad5662896c619ab5feac632fe93d257d0..70c7db640e25a3c7293862f9cfd0a8f4
      }
  }
  
-@@ -1852,7 +1933,7 @@ static void Task_ClosePokedex(u8 taskId)
+@@ -1852,7 +1936,7 @@ static void Task_ClosePokedex(u8 taskId)
          ClearMonSprites();
          FreeWindowAndBgBuffers();
          DestroyTask(taskId);
@@ -16658,7 +16676,7 @@ index 96eedafad5662896c619ab5feac632fe93d257d0..70c7db640e25a3c7293862f9cfd0a8f4
          m4aMPlayVolumeControl(&gMPlayInfo_BGM, TRACKS_ALL, 0x100);
          Free(sPokedexView);
      }
-@@ -1875,7 +1956,11 @@ static void Task_HandleSearchResultsInput(u8 taskId)
+@@ -1875,7 +1959,11 @@ static void Task_HandleSearchResultsInput(u8 taskId)
      }
      else
      {
@@ -16671,7 +16689,7 @@ index 96eedafad5662896c619ab5feac632fe93d257d0..70c7db640e25a3c7293862f9cfd0a8f4
          {
              u32 a;
  
-@@ -1887,7 +1972,7 @@ static void Task_HandleSearchResultsInput(u8 taskId)
+@@ -1887,7 +1975,7 @@ static void Task_HandleSearchResultsInput(u8 taskId)
              PlaySE(SE_PIN);
              FreeWindowAndBgBuffers();
          }
@@ -16680,7 +16698,7 @@ index 96eedafad5662896c619ab5feac632fe93d257d0..70c7db640e25a3c7293862f9cfd0a8f4
          {
              sPokedexView->menuY = 0;
              sPokedexView->menuIsOpen = TRUE;
-@@ -1895,7 +1980,7 @@ static void Task_HandleSearchResultsInput(u8 taskId)
+@@ -1895,7 +1983,7 @@ static void Task_HandleSearchResultsInput(u8 taskId)
              gTasks[taskId].func = Task_HandleSearchResultsStartMenuInput;
              PlaySE(SE_SELECT);
          }
@@ -16689,7 +16707,7 @@ index 96eedafad5662896c619ab5feac632fe93d257d0..70c7db640e25a3c7293862f9cfd0a8f4
          {
              BeginNormalPaletteFade(PALETTES_ALL, 0, 0, 0x10, RGB_BLACK);
              gTasks[taskId].tLoadScreenTaskId = LoadSearchMenu();
-@@ -1904,7 +1989,7 @@ static void Task_HandleSearchResultsInput(u8 taskId)
+@@ -1904,7 +1992,7 @@ static void Task_HandleSearchResultsInput(u8 taskId)
              PlaySE(SE_PC_LOGIN);
              FreeWindowAndBgBuffers();
          }
@@ -16698,7 +16716,7 @@ index 96eedafad5662896c619ab5feac632fe93d257d0..70c7db640e25a3c7293862f9cfd0a8f4
          {
              BeginNormalPaletteFade(PALETTES_ALL, 0, 0, 0x10, RGB_BLACK);
              gTasks[taskId].func = Task_ReturnToPokedexFromSearchResults;
-@@ -1936,7 +2021,10 @@ static void Task_HandleSearchResultsStartMenuInput(u8 taskId)
+@@ -1936,7 +2024,10 @@ static void Task_HandleSearchResultsStartMenuInput(u8 taskId)
      }
      else
      {
@@ -16710,7 +16728,7 @@ index 96eedafad5662896c619ab5feac632fe93d257d0..70c7db640e25a3c7293862f9cfd0a8f4
          {
              switch (sPokedexView->menuCursorPos)
              {
-@@ -1972,7 +2060,7 @@ static void Task_HandleSearchResultsStartMenuInput(u8 taskId)
+@@ -1972,7 +2063,7 @@ static void Task_HandleSearchResultsStartMenuInput(u8 taskId)
          }
  
          //Exit menu when Start or B is pressed
@@ -16719,7 +16737,7 @@ index 96eedafad5662896c619ab5feac632fe93d257d0..70c7db640e25a3c7293862f9cfd0a8f4
          {
              sPokedexView->menuIsOpen = FALSE;
              gTasks[taskId].func = Task_HandleSearchResultsInput;
-@@ -2014,6 +2102,10 @@ static void Task_WaitForExitSearchResultsInfoScreen(u8 taskId)
+@@ -2014,6 +2105,10 @@ static void Task_WaitForExitSearchResultsInfoScreen(u8 taskId)
      {
          // Exiting, back to search results
          gTasks[taskId].func = Task_OpenSearchResults;
@@ -16730,7 +16748,7 @@ index 96eedafad5662896c619ab5feac632fe93d257d0..70c7db640e25a3c7293862f9cfd0a8f4
      }
  }
  
-@@ -2021,6 +2113,14 @@ static void Task_ReturnToPokedexFromSearchResults(u8 taskId)
+@@ -2021,6 +2116,14 @@ static void Task_ReturnToPokedexFromSearchResults(u8 taskId)
  {
      if (!gPaletteFade.active)
      {
@@ -16745,7 +16763,7 @@ index 96eedafad5662896c619ab5feac632fe93d257d0..70c7db640e25a3c7293862f9cfd0a8f4
          sPokedexView->pokeBallRotation = sPokedexView->pokeBallRotationBackup;
          sPokedexView->selectedPokemon = sPokedexView->selectedPokemonBackup;
          sPokedexView->dexMode = sPokedexView->dexModeBackup;
-@@ -2147,11 +2247,11 @@ static bool8 LoadPokedexListPage(u8 page)
+@@ -2147,11 +2250,11 @@ static bool8 LoadPokedexListPage(u8 page)
  static void LoadPokedexBgPalette(bool8 isSearchResults)
  {
      if (isSearchResults == TRUE)
@@ -16760,7 +16778,7 @@ index 96eedafad5662896c619ab5feac632fe93d257d0..70c7db640e25a3c7293862f9cfd0a8f4
      LoadPalette(GetOverworldTextboxPalettePtr(), BG_PLTT_ID(15), PLTT_SIZE_4BPP);
  }
  
-@@ -2596,7 +2696,11 @@ static u16 TryDoPokedexScroll(u16 selectedMon, u16 ignored)
+@@ -2596,7 +2699,11 @@ static u16 TryDoPokedexScroll(u16 selectedMon, u16 ignored)
      u16 startingPos;
      u8 scrollDir = 0;
  
@@ -16772,7 +16790,7 @@ index 96eedafad5662896c619ab5feac632fe93d257d0..70c7db640e25a3c7293862f9cfd0a8f4
      {
          scrollDir = 1;
          selectedMon = GetNextPosition(1, selectedMon, 0, sPokedexView->pokemonListCount - 1);
-@@ -2604,7 +2708,11 @@ static u16 TryDoPokedexScroll(u16 selectedMon, u16 ignored)
+@@ -2604,7 +2711,11 @@ static u16 TryDoPokedexScroll(u16 selectedMon, u16 ignored)
          CreateMonListEntry(1, selectedMon, ignored);
          PlaySE(SE_DEX_SCROLL);
      }
@@ -16784,7 +16802,7 @@ index 96eedafad5662896c619ab5feac632fe93d257d0..70c7db640e25a3c7293862f9cfd0a8f4
      {
          scrollDir = 2;
          selectedMon = GetNextPosition(0, selectedMon, 0, sPokedexView->pokemonListCount - 1);
-@@ -2662,7 +2770,11 @@ static void UpdateSelectedMonSpriteId(void)
+@@ -2662,7 +2773,11 @@ static void UpdateSelectedMonSpriteId(void)
      {
          u16 spriteId = sPokedexView->monSpriteIds[i];
  
@@ -16796,7 +16814,7 @@ index 96eedafad5662896c619ab5feac632fe93d257d0..70c7db640e25a3c7293862f9cfd0a8f4
              sPokedexView->selectedMonSpriteId = spriteId;
      }
  }
-@@ -2672,7 +2784,11 @@ static bool8 TryDoInfoScreenScroll(void)
+@@ -2672,7 +2787,11 @@ static bool8 TryDoInfoScreenScroll(void)
      u16 nextPokemon;
      u16 selectedPokemon = sPokedexView->selectedPokemon;
  
@@ -16808,7 +16826,7 @@ index 96eedafad5662896c619ab5feac632fe93d257d0..70c7db640e25a3c7293862f9cfd0a8f4
      {
          nextPokemon = selectedPokemon;
          while (nextPokemon != 0)
-@@ -2697,7 +2813,11 @@ static bool8 TryDoInfoScreenScroll(void)
+@@ -2697,7 +2816,11 @@ static bool8 TryDoInfoScreenScroll(void)
              return TRUE;
          }
      }
@@ -16820,7 +16838,7 @@ index 96eedafad5662896c619ab5feac632fe93d257d0..70c7db640e25a3c7293862f9cfd0a8f4
      {
          nextPokemon = selectedPokemon;
          while (nextPokemon < sPokedexView->pokemonListCount - 1)
-@@ -3076,7 +3196,7 @@ static void SpriteCB_Scrollbar(struct Sprite *sprite)
+@@ -3076,7 +3199,7 @@ static void SpriteCB_Scrollbar(struct Sprite *sprite)
      if (sPokedexView->currentPage != PAGE_MAIN && sPokedexView->currentPage != PAGE_SEARCH_RESULTS)
          DestroySprite(sprite);
      else
@@ -16829,7 +16847,7 @@ index 96eedafad5662896c619ab5feac632fe93d257d0..70c7db640e25a3c7293862f9cfd0a8f4
  }
  
  static void SpriteCB_ScrollArrow(struct Sprite *sprite)
-@@ -3176,6 +3296,18 @@ static void PrintInfoScreenText(const u8 *str, u8 left, u8 top)
+@@ -3176,6 +3299,18 @@ static void PrintInfoScreenText(const u8 *str, u8 left, u8 top)
      color[1] = TEXT_DYNAMIC_COLOR_6;
      color[2] = TEXT_COLOR_LIGHT_GRAY;
  
@@ -16848,7 +16866,7 @@ index 96eedafad5662896c619ab5feac632fe93d257d0..70c7db640e25a3c7293862f9cfd0a8f4
      AddTextPrinterParameterized4(0, FONT_NORMAL, left, top, 0, 0, color, TEXT_SKIP_DRAW, str);
  }
  
-@@ -3370,14 +3502,17 @@ static void Task_HandleInfoScreenInput(u8 taskId)
+@@ -3370,14 +3505,17 @@ static void Task_HandleInfoScreenInput(u8 taskId)
          PlaySE(SE_DEX_SCROLL);
          return;
      }
@@ -16868,7 +16886,7 @@ index 96eedafad5662896c619ab5feac632fe93d257d0..70c7db640e25a3c7293862f9cfd0a8f4
      {
          switch (sPokedexView->selectedScreen)
          {
-@@ -3474,6 +3609,45 @@ static void Task_ExitInfoScreen(u8 taskId)
+@@ -3474,6 +3612,45 @@ static void Task_ExitInfoScreen(u8 taskId)
      }
  }
  
@@ -16914,7 +16932,7 @@ index 96eedafad5662896c619ab5feac632fe93d257d0..70c7db640e25a3c7293862f9cfd0a8f4
  static void Task_LoadAreaScreen(u8 taskId)
  {
      switch (gMain.state)
-@@ -3518,6 +3692,13 @@ static void Task_SwitchScreensFromAreaScreen(u8 taskId)
+@@ -3518,6 +3695,13 @@ static void Task_SwitchScreensFromAreaScreen(u8 taskId)
  {
      if (!gPaletteFade.active)
      {
@@ -16928,7 +16946,7 @@ index 96eedafad5662896c619ab5feac632fe93d257d0..70c7db640e25a3c7293862f9cfd0a8f4
          switch (sPokedexView->screenSwitchState)
          {
          case 1:
-@@ -3527,6 +3708,11 @@ static void Task_SwitchScreensFromAreaScreen(u8 taskId)
+@@ -3527,6 +3711,11 @@ static void Task_SwitchScreensFromAreaScreen(u8 taskId)
          case 2:
              gTasks[taskId].func = Task_LoadCryScreen;
              break;
@@ -16940,7 +16958,7 @@ index 96eedafad5662896c619ab5feac632fe93d257d0..70c7db640e25a3c7293862f9cfd0a8f4
          }
      }
  }
-@@ -3644,7 +3830,10 @@ static void Task_HandleCryScreenInput(u8 taskId)
+@@ -3644,7 +3833,10 @@ static void Task_HandleCryScreenInput(u8 taskId)
      else
          LoadPlayArrowPalette(FALSE);
  
@@ -16952,7 +16970,7 @@ index 96eedafad5662896c619ab5feac632fe93d257d0..70c7db640e25a3c7293862f9cfd0a8f4
      {
          LoadPlayArrowPalette(TRUE);
          CryScreenPlayButton(NationalPokedexNumToSpecies(sPokedexListItem->dexNum));
-@@ -3652,7 +3841,7 @@ static void Task_HandleCryScreenInput(u8 taskId)
+@@ -3652,7 +3844,7 @@ static void Task_HandleCryScreenInput(u8 taskId)
      }
      else if (!gPaletteFade.active)
      {
@@ -16961,7 +16979,7 @@ index 96eedafad5662896c619ab5feac632fe93d257d0..70c7db640e25a3c7293862f9cfd0a8f4
          {
              BeginNormalPaletteFade(PALETTES_ALL & ~(0x14), 0, 0, 0x10, RGB_BLACK);
              m4aMPlayContinue(&gMPlayInfo_BGM);
-@@ -3661,7 +3850,7 @@ static void Task_HandleCryScreenInput(u8 taskId)
+@@ -3661,7 +3853,7 @@ static void Task_HandleCryScreenInput(u8 taskId)
              PlaySE(SE_PC_OFF);
              return;
          }
@@ -16970,7 +16988,7 @@ index 96eedafad5662896c619ab5feac632fe93d257d0..70c7db640e25a3c7293862f9cfd0a8f4
           || (JOY_NEW(L_BUTTON) && gSaveBlock2Ptr->optionsButtonMode == OPTIONS_BUTTON_MODE_LR))
          {
              BeginNormalPaletteFade(PALETTES_ALL & ~(0x14), 0, 0, 0x10, RGB_BLACK);
-@@ -3671,7 +3860,7 @@ static void Task_HandleCryScreenInput(u8 taskId)
+@@ -3671,7 +3863,7 @@ static void Task_HandleCryScreenInput(u8 taskId)
              PlaySE(SE_DEX_PAGE);
              return;
          }
@@ -16979,7 +16997,7 @@ index 96eedafad5662896c619ab5feac632fe93d257d0..70c7db640e25a3c7293862f9cfd0a8f4
           || (JOY_NEW(R_BUTTON) && gSaveBlock2Ptr->optionsButtonMode == OPTIONS_BUTTON_MODE_LR))
          {
              if (!sPokedexListItem->owned)
-@@ -3697,6 +3886,13 @@ static void Task_SwitchScreensFromCryScreen(u8 taskId)
+@@ -3697,6 +3889,13 @@ static void Task_SwitchScreensFromCryScreen(u8 taskId)
      {
          FreeCryScreen();
          FreeAndDestroyMonPicSprite(gTasks[taskId].tMonSpriteId);
@@ -16993,7 +17011,7 @@ index 96eedafad5662896c619ab5feac632fe93d257d0..70c7db640e25a3c7293862f9cfd0a8f4
          switch (sPokedexView->screenSwitchState)
          {
          default:
-@@ -3824,14 +4020,17 @@ static void Task_LoadSizeScreen(u8 taskId)
+@@ -3824,14 +4023,17 @@ static void Task_LoadSizeScreen(u8 taskId)
  
  static void Task_HandleSizeScreenInput(u8 taskId)
  {
@@ -17013,7 +17031,7 @@ index 96eedafad5662896c619ab5feac632fe93d257d0..70c7db640e25a3c7293862f9cfd0a8f4
       || (JOY_NEW(L_BUTTON) && gSaveBlock2Ptr->optionsButtonMode == OPTIONS_BUTTON_MODE_LR))
      {
          BeginNormalPaletteFade(PALETTES_ALL & ~(0x14), 0, 0, 0x10, RGB_BLACK);
-@@ -3839,6 +4038,15 @@ static void Task_HandleSizeScreenInput(u8 taskId)
+@@ -3839,6 +4041,15 @@ static void Task_HandleSizeScreenInput(u8 taskId)
          gTasks[taskId].func = Task_SwitchScreensFromSizeScreen;
          PlaySE(SE_DEX_PAGE);
      }
@@ -17029,7 +17047,7 @@ index 96eedafad5662896c619ab5feac632fe93d257d0..70c7db640e25a3c7293862f9cfd0a8f4
  }
  
  static void Task_SwitchScreensFromSizeScreen(u8 taskId)
-@@ -3847,6 +4055,13 @@ static void Task_SwitchScreensFromSizeScreen(u8 taskId)
+@@ -3847,6 +4058,13 @@ static void Task_SwitchScreensFromSizeScreen(u8 taskId)
      {
          FreeAndDestroyMonPicSprite(gTasks[taskId].tMonSpriteId);
          FreeAndDestroyTrainerPicSprite(gTasks[taskId].tTrainerSpriteId);
@@ -17043,7 +17061,7 @@ index 96eedafad5662896c619ab5feac632fe93d257d0..70c7db640e25a3c7293862f9cfd0a8f4
          switch (sPokedexView->screenSwitchState)
          {
          default:
-@@ -3856,6 +4071,11 @@ static void Task_SwitchScreensFromSizeScreen(u8 taskId)
+@@ -3856,6 +4074,11 @@ static void Task_SwitchScreensFromSizeScreen(u8 taskId)
          case 2:
              gTasks[taskId].func = Task_LoadCryScreen;
              break;
@@ -17055,7 +17073,32 @@ index 96eedafad5662896c619ab5feac632fe93d257d0..70c7db640e25a3c7293862f9cfd0a8f4
          }
      }
  }
-@@ -4038,11 +4258,11 @@ static void Task_HandleCaughtMonPageInput(u8 taskId)
+@@ -3951,6 +4174,9 @@ u8 DisplayCaughtMonDexPage(u16 dexNum, u32 otId, u32 personality)
+     gTasks[taskId].tOtIdHi = otId >> 16;
+     gTasks[taskId].tPersonalityLo = personality;
+     gTasks[taskId].tPersonalityHi = personality >> 16;
++#ifdef PLATFORM_3DS
++    sCtrCaughtTap = FALSE;
++#endif
+     return taskId;
+ }
+ 
+@@ -4029,7 +4255,14 @@ static void Task_DisplayCaughtMonDexPage(u8 taskId)
+ 
+ static void Task_HandleCaughtMonPageInput(u8 taskId)
+ {
++#ifdef PLATFORM_3DS
++    bool8 tapped = sCtrCaughtTap;
++
++    sCtrCaughtTap = FALSE;
++    if (JOY_NEW(A_BUTTON | B_BUTTON) || tapped)
++#else
+     if (JOY_NEW(A_BUTTON | B_BUTTON))
++#endif
+     {
+         BeginNormalPaletteFade(PALETTES_BG, 0, 0, 16, RGB_BLACK);
+         gSprites[gTasks[taskId].tMonSpriteId].callback = SpriteCB_SlideCaughtMonToCenter;
+@@ -4038,11 +4271,11 @@ static void Task_HandleCaughtMonPageInput(u8 taskId)
      // Flicker caught screen color
      else if (++gTasks[taskId].tPalTimer & 16)
      {
@@ -17069,7 +17112,7 @@ index 96eedafad5662896c619ab5feac632fe93d257d0..70c7db640e25a3c7293862f9cfd0a8f4
      }
  }
  
-@@ -4587,7 +4807,13 @@ static void UNUSED PrintDecimalNum(u8 windowId, u16 num, u8 left, u8 top)
+@@ -4587,7 +4820,13 @@ static void UNUSED PrintDecimalNum(u8 windowId, u16 num, u8 left, u8 top)
  static void DrawFootprint(u8 windowId, u16 dexNum)
  {
      u8 footprint4bpp[TILE_SIZE_4BPP * NUM_FOOTPRINT_TILES];
@@ -17083,7 +17126,7 @@ index 96eedafad5662896c619ab5feac632fe93d257d0..70c7db640e25a3c7293862f9cfd0a8f4
      u16 tileIdx = 0;
      u16 i, j;
  
-@@ -4856,7 +5082,7 @@ static void Task_LoadSearchMenu(u8 taskId)
+@@ -4856,7 +5095,7 @@ static void Task_LoadSearchMenu(u8 taskId)
                  CopyToBgTilemapBuffer(3, gPokedexSearchMenuHoenn_Tilemap, 0, 0);
              else
                  CopyToBgTilemapBuffer(3, gPokedexSearchMenuNational_Tilemap, 0, 0);
@@ -17092,7 +17135,7 @@ index 96eedafad5662896c619ab5feac632fe93d257d0..70c7db640e25a3c7293862f9cfd0a8f4
              gMain.state = 1;
          }
          break;
-@@ -4930,13 +5156,16 @@ static void Task_SwitchToSearchMenuTopBar(u8 taskId)
+@@ -4930,13 +5169,16 @@ static void Task_SwitchToSearchMenuTopBar(u8 taskId)
  
  static void Task_HandleSearchTopBarInput(u8 taskId)
  {
@@ -17111,7 +17154,7 @@ index 96eedafad5662896c619ab5feac632fe93d257d0..70c7db640e25a3c7293862f9cfd0a8f4
      {
          switch (gTasks[taskId].tTopBarItem)
          {
-@@ -5004,14 +5233,17 @@ static void Task_HandleSearchMenuInput(u8 taskId)
+@@ -5004,14 +5246,17 @@ static void Task_HandleSearchMenuInput(u8 taskId)
              movementMap = sSearchMovementMap_SearchNatDex;
      }
  
@@ -17131,7 +17174,7 @@ index 96eedafad5662896c619ab5feac632fe93d257d0..70c7db640e25a3c7293862f9cfd0a8f4
      {
          if (gTasks[taskId].tMenuItem == SEARCH_OK)
          {
-@@ -5114,7 +5346,10 @@ static void Task_WaitAndCompleteSearch(u8 taskId)
+@@ -5114,7 +5359,10 @@ static void Task_WaitAndCompleteSearch(u8 taskId)
  
  static void Task_SearchCompleteWaitForInput(u8 taskId)
  {
@@ -17143,7 +17186,7 @@ index 96eedafad5662896c619ab5feac632fe93d257d0..70c7db640e25a3c7293862f9cfd0a8f4
      {
          if (sPokedexView->pokemonListCount != 0)
          {
-@@ -5167,7 +5402,10 @@ static void Task_HandleSearchParameterInput(u8 taskId)
+@@ -5167,7 +5415,10 @@ static void Task_HandleSearchParameterInput(u8 taskId)
      cursorPos = &gTasks[taskId].data[sSearchOptions[menuItem].taskDataCursorPos];
      scrollOffset = &gTasks[taskId].data[sSearchOptions[menuItem].taskDataScrollOffset];
      maxOption = sSearchOptions[menuItem].numOptions - 1;
@@ -17155,7 +17198,7 @@ index 96eedafad5662896c619ab5feac632fe93d257d0..70c7db640e25a3c7293862f9cfd0a8f4
      {
          PlaySE(SE_PIN);
          ClearSearchParameterBoxText();
-@@ -5177,7 +5415,7 @@ static void Task_HandleSearchParameterInput(u8 taskId)
+@@ -5177,7 +5428,7 @@ static void Task_HandleSearchParameterInput(u8 taskId)
          CopyBgTilemapBufferToVram(3);
          return;
      }
@@ -17164,7 +17207,7 @@ index 96eedafad5662896c619ab5feac632fe93d257d0..70c7db640e25a3c7293862f9cfd0a8f4
      {
          PlaySE(SE_BALL);
          ClearSearchParameterBoxText();
-@@ -5659,3 +5897,1039 @@ static void ClearSearchParameterBoxText(void)
+@@ -5659,3 +5910,1081 @@ static void ClearSearchParameterBoxText(void)
  {
      ClearSearchMenuRect(144, 8, 96, 96);
  }
@@ -17840,14 +17883,19 @@ index 96eedafad5662896c619ab5feac632fe93d257d0..70c7db640e25a3c7293862f9cfd0a8f4
 +//  own, at the place of its picture they would be.
 +//------------------------------------------------------------------------------
 +
-+static void CtrDex_Number(u8 *dst, u16 dexNum)
++static void CtrDex_NumberIn(u8 *dst, u16 dexNum, bool8 hoenn)
 +{
-+    if (sPokedexView->dexMode == DEX_MODE_HOENN)
++    if (hoenn)
 +        dexNum = NationalToHoennOrder(dexNum);
 +    memcpy(dst, sText_No000, 6);
 +    dst[2] = CHAR_0 + dexNum / 100;
 +    dst[3] = CHAR_0 + (dexNum % 100) / 10;
 +    dst[4] = CHAR_0 + dexNum % 10;
++}
++
++static void CtrDex_Number(u8 *dst, u16 dexNum)
++{
++    CtrDex_NumberIn(dst, dexNum, sPokedexView->dexMode == DEX_MODE_HOENN);
 +}
 +
 +// The chosen mon's entry: its texts as the entry prints them, made once for
@@ -18015,6 +18063,23 @@ index 96eedafad5662896c619ab5feac632fe93d257d0..70c7db640e25a3c7293862f9cfd0a8f4
 +    s16 i, top;
 +
 +    memset(view, 0, sizeof(*view));
++    // The page of a mon just caught, over the battle: its entry, numbered
++    // as the page numbers it (the Hoenn dex's order until the national
++    // one is had), while it waits for A or B.
++    if (CtrPokedex_IsCaughtMonPage())
++    {
++        u8 taskId = FindTaskIdByFunc(Task_HandleCaughtMonPageInput);
++
++        if (taskId == TASK_NONE)
++            return FALSE;
++        view->state = CTR_DEX_VIEW_CAUGHT;
++        view->national = IsNationalPokedexEnabled();
++        view->dexNum = gTasks[taskId].data[1];
++        view->species = NationalPokedexNumToSpecies(view->dexNum);
++        CtrDex_NumberIn(view->number, view->dexNum, !view->national);
++        CtrDex_Entry(view, view->dexNum, TRUE);
++        return TRUE;
++    }
 +    if (!CtrPokedex_IsOpen() || gMain.callback2 != CB2_Pokedex)
 +        return FALSE;
 +    page = sPokedexView->currentPage;
@@ -18122,6 +18187,26 @@ index 96eedafad5662896c619ab5feac632fe93d257d0..70c7db640e25a3c7293862f9cfd0a8f4
 +    sCtrDex.tapX = x;
 +    sCtrDex.tapY = y;
 +    sCtrDex.tapTime = gMain.vblankCounter1;
++}
++
++// The national dex number of the mon on that page, 0 with none up.
++u16 CtrPokedex_CaughtDexNum(void)
++{
++    u8 taskId = FindTaskIdByFunc(Task_DisplayCaughtMonDexPage);
++
++    if (taskId == TASK_NONE)
++        taskId = FindTaskIdByFunc(Task_HandleCaughtMonPageInput);
++    if (taskId == TASK_NONE)
++        taskId = FindTaskIdByFunc(Task_ExitCaughtMonPage);
++    return taskId != TASK_NONE ? gTasks[taskId].data[1] : 0;
++}
++
++// A tap on the bottom screen while that page waits: it goes on, as A or B
++// would; a tap at any other moment is nothing.
++void CtrPokedex_CaughtTap(void)
++{
++    if (FuncIsActiveTask(Task_HandleCaughtMonPageInput))
++        sCtrCaughtTap = TRUE;
 +}
 +
 +void CtrPokedex_NativeTap(u8 kind, u8 index)
@@ -22460,6 +22545,44 @@ index 54c176dbafe6942b1e48712bdace6c564a421c95..08d5ec4c982d6a4faf74fb96709d329d
  {
      dest = ConvertIntToHexStringN(dest, year, STR_CONV_MODE_LEADING_ZEROS, 4);
      *dest++ = CHAR_HYPHEN;
+diff --git a/src/safari_zone.c b/src/safari_zone.c
+index ab4d4736ce15b8777bd1afa89d4b4d9a9cd9fc35..1b0ab8dbd9c028080c45b80c5474e53c6d690100 100644
+--- a/src/safari_zone.c
++++ b/src/safari_zone.c
+@@ -255,3 +255,33 @@ bool8 GetInFrontFeederPokeblockAndSteps(void)
+ 
+     return TRUE;
+ }
++
++#ifdef PLATFORM_3DS
++// The 3DS bottom screen's Safari Zone panel, read only: the steps left, the
++// Pokemon caught and the Pokeblocks thrown this visit.
++void CtrSafari_Visit(u16 *steps, u8 *caught, u8 *pokeblocksThrown)
++{
++    *steps = sSafariZoneStepCounter;
++    *caught = sSafariZoneCaughtMons;
++    *pokeblocksThrown = sSafariZonePkblkUses;
++}
++
++// The feeders with a Pokeblock in them, in the order they were filled: the
++// map each is on (its mapNum, in the Safari Zone's group), its steps left and
++// its Pokeblock's colour (PBLOCK_CLR_*). Returns how many, at most max.
++u8 CtrSafari_Feeders(u8 *mapNums, u8 *steps, u8 *colors, u8 max)
++{
++    u8 i, n = 0;
++
++    for (i = 0; i < NUM_POKEBLOCK_FEEDERS && n < max; i++)
++    {
++        if (sPokeblockFeeders[i].stepCounter == 0)
++            continue;
++        mapNums[n] = sPokeblockFeeders[i].mapNum;
++        steps[n] = sPokeblockFeeders[i].stepCounter;
++        colors[n] = sPokeblockFeeders[i].pokeblock.color;
++        n++;
++    }
++    return n;
++}
++#endif
 diff --git a/src/save.c b/src/save.c
 index 5c5d7b1b8b3eb2161b0a5cd19b9b93fd99fd65fe..4ab0997e693857213bb8237bfbcb67d38bbdd9b8 100644
 --- a/src/save.c
@@ -24731,7 +24854,7 @@ index 708a3e7fdf5fe77dff62d0e2d908b9e9e089f39a..65e9f3f0aef953e118de631bfe82e1ca
  {
      sprite->subspriteTables = subspriteTables;
 diff --git a/src/start_menu.c b/src/start_menu.c
-index 13a46c51c68a76bda09d20b1131ebbadc29601b0..5f8c4213aaa86db1ae0f15dadb80dcc594c5894c 100644
+index 13a46c51c68a76bda09d20b1131ebbadc29601b0..1359d826cea089979d3968de46dadd9e1ece9a64 100644
 --- a/src/start_menu.c
 +++ b/src/start_menu.c
 @@ -551,8 +551,23 @@ static bool8 FieldCB_ReturnToFieldStartMenu(void)
@@ -24769,7 +24892,7 @@ index 13a46c51c68a76bda09d20b1131ebbadc29601b0..5f8c4213aaa86db1ae0f15dadb80dcc5
      if (!IsOverworldLinkActive())
      {
          FreezeObjectEvents();
-@@ -1437,3 +1456,180 @@ void AppendToList(u8 *list, u8 *pos, u8 newEntry)
+@@ -1437,3 +1456,199 @@ void AppendToList(u8 *list, u8 *pos, u8 newEntry)
      list[*pos] = newEntry;
      (*pos)++;
  }
@@ -24785,8 +24908,20 @@ index 13a46c51c68a76bda09d20b1131ebbadc29601b0..5f8c4213aaa86db1ae0f15dadb80dcc5
 +
 +static bool8 CtrStartMenu_IsReplaced(void)
 +{
-+    return !IsOverworldLinkActive() && !InUnionRoom() && !GetSafariZoneFlag() && !InBattlePike()
++    return !IsOverworldLinkActive() && !InUnionRoom() && !InBattlePike()
 +        && CurrentBattlePyramidLocation() == PYRAMID_LOCATION_NONE && !InMultiPartnerRoom();
++}
++
++// What the bottom screen may ask for here. The Safari Zone's own menu
++// (BuildSafariZoneStartMenu) has RETIRE and neither POKeNAV nor SAVE; RETIRE
++// is only there.
++static bool8 CtrStartMenu_Allowed(u8 action)
++{
++    if (action == MENU_ACTION_POKEDEX)
++        return GetNationalPokedexCount(FLAG_GET_SEEN) != 0;
++    if (GetSafariZoneFlag())
++        return action != MENU_ACTION_POKENAV && action != MENU_ACTION_SAVE;
++    return action != MENU_ACTION_RETIRE_SAFARI;
 +}
 +
 +static bool8 CtrFieldCB_ReturnToField(void)
@@ -24844,9 +24979,17 @@ index 13a46c51c68a76bda09d20b1131ebbadc29601b0..5f8c4213aaa86db1ae0f15dadb80dcc5
 +    if (!CtrStartMenu_IsReplaced())
 +        return FALSE;
 +    sCtrRequest = MENU_ACTION_NONE_CTR;
++    if (action == MENU_ACTION_RETIRE_SAFARI)
++    {
++        // As the Safari Zone menu's RETIRE: the game's own yes/no question.
++        // Its script locks and frees the player itself.
++        if (CtrStartMenu_Allowed(action))
++            SafariZoneRetirePrompt();
++        return TRUE;
++    }
 +    if (action >= MENU_ACTION_EXIT)
 +        return TRUE; // START alone opens nothing: the menu is on the bottom screen
-+    if (action == MENU_ACTION_POKEDEX && GetNationalPokedexCount(FLAG_GET_SEEN) == 0)
++    if (!CtrStartMenu_Allowed(action))
 +        return TRUE;
 +
 +    FreezeObjectEvents();
@@ -24879,8 +25022,7 @@ index 13a46c51c68a76bda09d20b1131ebbadc29601b0..5f8c4213aaa86db1ae0f15dadb80dcc5
 +
 +    if (!CtrStartMenu_IsReplaced())
 +        return TRUE;
-+    if (action >= MENU_ACTION_EXIT
-+     || (action == MENU_ACTION_POKEDEX && GetNationalPokedexCount(FLAG_GET_SEEN) == 0))
++    if ((action >= MENU_ACTION_EXIT && action != MENU_ACTION_RETIRE_SAFARI) || !CtrStartMenu_Allowed(action))
 +    {
 +        sCtrRequest = MENU_ACTION_NONE_CTR;
 +        return FALSE;
@@ -24932,12 +25074,12 @@ index 13a46c51c68a76bda09d20b1131ebbadc29601b0..5f8c4213aaa86db1ae0f15dadb80dcc5
 +// frozen) until this one goes back to it. NULL for an entry that can't open.
 +MainCallback CtrStartMenu_DirectCallback(u8 action)
 +{
-+    if (!CtrStartMenu_IsReplaced())
++    if (!CtrStartMenu_IsReplaced() || !CtrStartMenu_Allowed(action))
 +        return NULL;
 +    switch (action)
 +    {
 +    case MENU_ACTION_POKEDEX:
-+        return GetNationalPokedexCount(FLAG_GET_SEEN) != 0 ? CB2_CtrOpenPokedex : NULL;
++        return CB2_CtrOpenPokedex;
 +    case MENU_ACTION_POKEMON:
 +        return CB2_PartyMenuFromStartMenu;
 +    case MENU_ACTION_BAG:

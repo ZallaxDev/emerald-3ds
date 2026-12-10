@@ -43,7 +43,7 @@ from PIL import Image
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import voxel_fortree  # noqa: E402
 
-from voxel_building import (Band, ProjCanopy, ProjDome, ProjHull, ProjLathe, ProjSection, BakedLathe, VoxelLathe, Card, Grown, PlanHip, PlanPrism, PlanPyramid, PlatePrism, SectionPrism, Cylinder, Frustum, HeightSolid, HipRoof, Mound, PlainWall, Prism, Proj,
+from voxel_building import (Band, Banded, ProjCanopy, ProjDome, ProjHull, ProjLathe, ProjSection, BakedLathe, VoxelLathe, Card, Grown, PlanHip, PlanPrism, PlanPyramid, PlatePrism, SectionPrism, Cylinder, Frustum, HeightSolid, HipRoof, Mound, PlainWall, Prism, Proj,
                             Strip, Tile, Vault, Volume, Walls, clip, own_bands, _unit, strip_face,
                             LayoutArt, anim_frame,
                             SHADE_ART, SHADE_BACK, SHADE_EAST, SHADE_WEST)
@@ -1595,78 +1595,188 @@ def sootopolis_parts(volume, depth, step=1, cell=2, side=(2, 8)):
     return parts
 
 
+# The round bush of Slateport and Ever Grande (the same drawing in both
+# tilesets): a smooth dome under it, its outline without the grass dots
+# drawn round it (they would stand up as part of it)
+ROUND_BUSH_KEEP = [(6, 1, 10, 2), (4, 2, 12, 3), (3, 3, 13, 4), (2, 4, 14, 6), (1, 6, 14, 10),
+                   (2, 10, 14, 12), (3, 12, 13, 14), (5, 14, 11, 15)]
+
+
+def round_bush(name="bush", x=0.0, z=0.0):
+    """The round bush's dome, its cell's corner at (x, z)."""
+    return [ProjDome(name, x + 7.5, z + 8.6, 7.6, 7.0, 8.0)]
+
+
 LEAGUE_FACADE = {(238, 156, 90), (246, 197, 123), (164, 90, 49), (205, 115, 41)}
+LEAGUE_COLUMN = {(65, 74, 106), (98, 98, 123), (131, 131, 139)}
+# the portico's four columns (x0, x1, the row under their foot)
+LEAGUE_COLUMNS = ((51, 59, 100), (64, 72, 106), (104, 112, 106), (117, 125, 100))
+# the cells of its rectangle that are the round bushes before it (and the
+# grass beside them): the `ever_grande_bush` specs', not the League's
+LEAGUE_BUSH_CELLS = {(i, j) for i in (0, 1, 2, 8, 9, 10) for j in (6, 7)}
+
+
+def league_canopy_foot(u):
+    """The row under the canopy at column u: lower towards its middle (its
+    plan an arc), clear of the columns' capitals under its ends."""
+    d = u if u < 88 else 175 - u
+    return 70 if d < 51 else 77 if d < 59 else 76 if d < 62 else 77 if d < 64 else \
+        78 if d < 76 else 79
+
+
+def league_outline(cols, top, foot, x0, x1, step=4):
+    """A plan curve (x, value) every `step` px from x0 to x1 that covers the
+    per-column values of `cols` (u -> v): with `top`, never below the
+    least of the columns either side of a knot; else never above the
+    greatest (so the straight line between two knots covers the columns
+    between them)."""
+    out = []
+    xs = list(range(x0, x1, step)) + [x1]
+    for x in xs:
+        near = [cols[u] for u in range(x - step, x + step) if u in cols]
+        out.append((float(x), float(min(near) if top else max(near))))
+    return out
 
 
 def pokemon_league(art):
     """Ever Grande's Pokemon League (art 176x128), its facade cut by the
-    map's top edge: a block on a plan with its front corners cut (the
-    drawing's slanting wings, x 0-16 and 160-176, their feet rising 16 to
-    z 80), its front z 96 and its roof above the map (open_top); four
-    columns against the doors; a half-round dais 3.5 high before them
-    reaching z 124; the curved canopy over them, 13 thick at y 35-48, lifted along
-    the ray on its own; and the four round bushes either side."""
-    tex = Mound.with_ring(art, ())
+    map's top edge, and the portico before its doors. Flat faces, the
+    drawing projected:
+
+    - the block: a plan with its front corners cut (the drawing's slanting
+      wings, x 0-16 and 160-176, their feet rising 16 to z 80), its front
+      z 96, 160 high; above the map's top edge its faces repeat the
+      drawing's first rows (a floor of the facade is 32 rows, a turn of
+      the wings' glazing 48), its roof laid with the brickwork between the
+      windows. Its front reads the facade with the portico taken off it
+      (the facade's rows a floor or two along; between the doors, the
+      glazing beside the columns), or it would show the canopy and the
+      columns again behind them from the side;
+    - the canopy: a band 15 high (y 31.5-46.5) on an arc, its back from the
+      facade at its ends to 8 px before it in the middle, its front at the
+      drawn foot of each column of it (the arc is why its top edge falls
+      8 rows and its foot 9 towards the middle);
+    - four round columns, r 4, from the dais to the canopy, their feet where
+      they are drawn (the inner pair 6 px before the outer);
+    - the dais: a half-round platform 3.5 high, its front where its drawn
+      foot is.
+
+    Each piece of the portico reads a band of its own pixels alone, so
+    that where it stands past them it is clear, not another's colours."""
     px = art.load()
-    H = art.size[1]
+    W, H = art.size
     # the grass flecks below the wings' slanting feet are the ground's
     for v in range(H):
-        for u in range(art.size[0]):
+        for u in range(W):
             if (u < 16 and v > 80 + u) or (u >= 160 and v > 80 + (175 - u)):
                 if v < 96:
                     px[u, v] = (0, 0, 0, 0)
-    tex = Mound.with_ring(art, ())
+
+    # the canopy's first row in each column (its cream top; the emblem
+    # under it has the facade's oranges): down to the row under it, or at
+    # its ends, where the facade shows below it, to the facade's first pixel
+    ctop, cfoot = {}, {}
+    for u in range(48, 128):
+        rows = [v for v in range(47, 80) if px[u, v][3] >= 128 and px[u, v][:3] not in LEAGUE_FACADE]
+        if rows:
+            ctop[u] = rows[0]
+            cfoot[u] = league_canopy_foot(u)
+            if cfoot[u] <= 70:
+                cfoot[u] = next(v for v in range(rows[0], 80) if px[u, v][:3] in LEAGUE_FACADE)
+
+    def column(u, v):
+        for (a, b, f) in LEAGUE_COLUMNS:
+            if a <= u < b and league_canopy_foot(u) <= v < f:
+                if v >= f - 2 and (u - a < 2 or b - u <= 2):
+                    return False    # the dais's rim round its foot
+                return v < 94 or px[u, v][:3] in LEAGUE_COLUMN
+        return False
 
     def own(u, v):
         if px[u, v][3] < 128:
             return None
-        if v >= 96 and (u < 48 or u >= 128):
-            return "bush"
-        if 48 <= u < 128 and 47 <= v < 77 and px[u, v][:3] not in LEAGUE_FACADE:
+        if u in ctop and ctop[u] <= v < cfoot[u]:
             return "canopy"
-        if v >= 94 and 40 <= u < 136:
+        if column(u, v):
+            return "column"
+        if v >= 94 and 47 <= u < 129:
             return "dais"
         return "block"
-    names = ("block", "canopy", "dais", "bush")
-    tex, band = own_bands(tex, H, {n: (lambda n: lambda u, v: own(u, v) == n)(n) for n in names})
+    tex = Mound.with_ring(art, ())
+    out = Image.new("RGBA", (W, H * 7), (0, 0, 0, 0))
+    out.paste(tex, (0, 0))
+    opx = out.load()
+    band = {"facade": 3, "canopy": 4, "column": 5, "dais": 6}
+    def along(u, v):
+        """The facade's nearest pixel to (u, v) on its row: between the
+        doors, the glazing either side, the near side first."""
+        side = 1 if u < 88 else -1
+        for k in range(16):
+            for s_ in (side, -side):
+                if own(u + s_ * k, v) == "block":
+                    return px[u + s_ * k, v]
+        return None
 
-    def other(n):
-        return lambda u, v: own(u, v) not in (None, n)
-    L = 35.0
-    COLS = ((51, 61), (63, 74), (102, 113), (115, 125))
-    columns = Volume()
-    for cx in (56, 68, 108, 120):
-        columns.lathe(cx, 96, [(0, 5.5), (L + 1, 5.5)], squash=0.55)
-    canopy = Volume().slab(88, 96 - L, 41, 16, 0, 13.5, p=2.0)
-    dais = Volume().slab(88, 96, 46, 28.5, 0, 3.5, p=2.0)
-    dais.hollow(dais.box, 0, 176, -1, 10, 0, 97.5)     # its top drawn from row 94
-    bush = Volume()
-    for cx in (24, 40, 136, 152):
-        for vb_ in (111, 127):
-            bush.dome(cx, vb_ - 6, 8, 6.5, 8.5)
-    # the block: flat faces, the drawing projected; its roof, above the
-    # map's top edge, laid with the brickwork between the windows
-    parts = [Grown(PlanPrism("league_block", [(16, 24), (160, 24), (176, 40), (176, 80), (160, 96),
-                                              (16, 96), (0, 80), (0, 40)], 0, 160, (24, 40, 96),
-                             top=Tile(100, 20, 116, 30)), 2 * H)]
+    for v in range(H):
+        for u in range(W):
+            o = own(u, v)
+            if o in ("canopy", "column", "dais"):
+                opx[u, v + band[o] * H] = px[u, v]
+            c = px[u, v] if o == "block" else None
+            if o not in (None, "block") and v < 96 and 16 <= u < 160:
+                if 59 <= u < 117 and 72 <= v < 80:
+                    # over the doors, behind the canopy's foot: the glazing
+                    # and its frames on up from row 80, straight
+                    c = along(u, 80)
+                elif o == "column" and 76 <= v < 92:
+                    c = along(u, v)
+                else:
+                    # a floor's run of windows repeats every 32 columns
+                    # between the white pilasters (23-150)
+                    for s_ in (-32, 32, -64, 64, -96, 96):
+                        if c is None and 23 <= u + s_ < 151 and own(u + s_, v) == "block":
+                            c = px[u + s_, v]
+            if c is not None:
+                opx[u, v + band["facade"] * H] = c
+            elif o is not None and not 16 <= u < 160:
+                opx[u, v + band["facade"] * H] = px[u, v]
 
-    def column(u, v):
-        return 76 <= v < 94 and any(a <= u < b for a, b in COLS) and own(u, v) == "block"
-    # the columns: their own pixels; the facade round them is behind them,
-    # the canopy and the dais hide their ends
-    parts.append(HeightSolid("league_columns", tex, H, columns, depth=(0.0, float(H)), step=1,
-                             mirror_z=96.0, cell=2, band=band["block"],
-                             mask=lambda u, v: own(u, v) in ("canopy", "dais"),
-                             behind=lambda u, v: own(u, v) in ("block", "bush") and not column(u, v)))
-    for name, vol, lift, mz, st, cell in (
-            ("canopy", canopy, L, 61.0, 1, 2),
-            ("dais", dais, 0.0, 96.0, 2, 4),
-            ("bush", bush, 0.0, 110.0, 1, 2)):
-        parts.append(HeightSolid("league_" + name, tex, H, vol, depth=(0.0, float(H)), step=st,
-                                 mirror_z=mz, cell=cell, band=band[name], lift=lift,
-                                 mask=other(name) if name != "canopy" else None,
-                                 behind=other(name) if name == "canopy" else None))
-    return parts, tex
+    def outline(name, top):
+        cols = {}
+        for u in range(W):
+            vs = [v for v in range(H) if own(u, v) == name]
+            if vs:
+                cols[u] = min(vs) if top else max(vs) + 1
+        return cols
+    # the block: flat faces, the facade without the portico; above the map,
+    # the drawing's first floor again (the wings their glazing's turn)
+    block = PlanPrism("league_block", [(16, 24), (160, 24), (176, 40), (176, 80), (160, 96),
+                                       (16, 96), (0, 80), (0, 40)], 0, 160, (24, 40, 96),
+                      top=Tile(100, 20, 116, 30),
+                      repeat_up=[None, None, None, 48, 32, 48, None, None], side_repeat=32)
+    parts = [Banded(block, band["facade"] * H, behind=2 * H)]
+    # the canopy: an arc 15 high, its back from the first canopy row of each
+    # column, its front from the row under it
+    y0, y1 = 31.5, 46.5
+    top, foot = outline("canopy", True), outline("canopy", False)
+    back = [(x, v + y1) for x, v in league_outline(top, True, 0, 48, 128)]
+    front = [(x, v + y0) for x, v in league_outline(foot, False, 0, 48, 128)]
+    canopy = PlanPrism("league_canopy", front + back[::-1], y0, y1, (72, 80, 78))
+    parts.append(Banded(canopy, band["canopy"] * H, behind=2 * H))
+    # the columns: round, from the dais to under the canopy, their foot's
+    # front on the drawn foot's last row
+    for (a, b, f) in LEAGUE_COLUMNS:
+        r, sq, yf = (b - a) / 2.0, 0.875, 2.5
+        cz = f + yf - r * sq / math.cos(math.pi / 12)
+        parts.append(ProjLathe("league_column", (a + b) / 2.0, cz, [(yf, r), (y0 + 0.5, r)],
+                               squash=sq, offset=band["column"] * H))
+    # the dais: a half-round slab 3.5 high from the facade
+    dfoot = outline("dais", False)
+    dfront = league_outline(dfoot, False, 0, 47, 129)
+    dais = PlanPrism("league_dais", [(47.0, 96.0)] + dfront + [(129.0, 96.0)], 0, 3.5,
+                     (80, 96, 116))
+    parts.append(Banded(dais, band["dais"] * H, behind=2 * H))
+    return parts, out
 
 
 DOME_BOXES = ((24, 184, 24, 170, 216), (40, 168, 48, 160, 200),
@@ -6508,11 +6618,10 @@ SPECS = [
         "ground_px": True,
         # the bush's own outline: the grass dots drawn round it (its top
         # row, beside its crown and foot) would stand up as part of it
-        "keep": [(6, 1, 10, 2), (4, 2, 12, 3), (3, 3, 13, 4), (2, 4, 14, 6), (1, 6, 14, 10),
-                 (2, 10, 14, 12), (3, 12, 13, 14), (5, 14, 11, 15)],
+        "keep": ROUND_BUSH_KEEP,
         # a smooth dome under its drawing: the height field cut column by
         # column left fins on its flanks and stood in steps
-        "parts": lambda: [ProjDome("bush", 7.5, 8.6, 7.6, 7.0, 8.0)],
+        "parts": round_bush,
         "exact": [(0, 0, 16, 16)],
     },
     {
@@ -6780,13 +6889,17 @@ SPECS = [
         "exact": [(3, 55, 62, 78), (10, 29, 54, 55), (32, 2, 57, 18, True)],
     },
     {
-        # a bather buried in Lavaridge's hot sand: a mound
+        # a bather buried in Lavaridge's hot sand: a mound, drawn rows 7-23
+        # and the whole 16 px wide. The dome's ray at 45 degrees grazes it
+        # where the drawing starts (z 17 - hypot(6.5, 8) = row 7) and its foot
+        # is the drawing's (17 + 6.5): set further south (z 20) and narrower,
+        # the drawing's sides stood as slivers in the air, two ears
         "name": "sand_bath",
         "layout": "LAYOUT_LAVARIDGE_TOWN",
         "rect": (3, 8, 1, 2),
         "ground": [0x2A8],
         "ground_px": True,
-        "parts_art": small_round("sand_bath", Volume().dome(8, 20, 7.5, 7, 7), depth=32.0),
+        "parts_art": small_round("sand_bath", Volume().dome(8, 17, 8.5, 6.5, 8), depth=32.0),
         "exact": [(0, 0, 16, 32)],
     },
     {
@@ -7141,45 +7254,64 @@ SPECS = [
     {
         # Ever Grande's Pokemon League: see pokemon_league()
         "name": "pokemon_league",
-        # a coarser grid for its round parts (2026-10-10: the console's
-        # budgets), the drawing still projected wherever the view sees it
-        "lod": (6, 6, 3),
         "layout": "LAYOUT_EVER_GRANDE_CITY",
         "rect": (13, 0, 11, 8),
+        # the bushes before it are the round bush's (ever_grande_bush)
+        "owned": {(i, j) for j in range(8) for i in range(11)} - LEAGUE_BUSH_CELLS,
         "ground": [0x001, 0x222, 0x221, 0x270, 0x271, 0x272],
         "ground_px": True,
         "parts_art": pokemon_league,
         "exact": [(0, 0, 176, 128)],
     },
     {
-        # Ever Grande's round bushes along the paths (the League's own four
-        # are in its model): a low dome of leaves, on grass and on shade
+        # Ever Grande's round bushes along the paths and before the League:
+        # Slateport's bush, on grass and on shade
         "name": "ever_grande_bush",
-        # a coarser grid for its round parts (2026-10-10: the console's
-        # budgets), the drawing still projected wherever the view sees it
-        "lod": (6, 6, 3),
+        # Slateport's bush (the same drawing): its projected dome cut to it
+        "clip_art": True,
         "layout": "LAYOUT_EVER_GRANDE_CITY",
         "rect": (14, 8, 1, 1),
         "ground": [0x001, 0x222, 0x221],
         "ground_px": True,
         "owned": {(0, 0)},
-        "repeat_at": [(14, 8), (15, 8), (14, 9), (15, 9), (14, 10), (15, 10), (21, 10), (22, 10),
-                      (23, 24), (29, 24), (23, 25), (24, 25), (28, 25), (29, 25)],
-        "parts_art": small_round("bush", Volume().dome(8, 9, 8, 6.5, 8.5)),
+        "repeat_at": [(14, 7), (14, 8), (15, 8), (14, 9), (15, 9), (14, 10), (15, 10), (21, 10),
+                      (22, 10), (23, 24), (29, 24), (23, 25), (24, 25), (28, 25), (29, 25)],
+        # its cell as the map paints it round the bush (the grass dots)
+        "patch_own": True,
+        "keep": ROUND_BUSH_KEEP,
+        "parts": round_bush,
         "exact": [(0, 0, 16, 16)],
     },
     {
         "name": "ever_grande_bush_shade",
-        # a coarser grid for its round parts (2026-10-10: the console's
-        # budgets), the drawing still projected wherever the view sees it
-        "lod": (6, 6, 3),
+        # Slateport's bush (the same drawing): its projected dome cut to it
+        "clip_art": True,
         "layout": "LAYOUT_EVER_GRANDE_CITY",
         "rect": (21, 8, 1, 1),
         "ground": [0x221, 0x222, 0x001],
         "ground_px": True,
         "owned": {(0, 0)},
-        "repeat_at": [(21, 8), (22, 8), (21, 9), (22, 9)],
-        "parts_art": small_round("bush", Volume().dome(8, 9, 8, 6.5, 8.5)),
+        "repeat_at": [(15, 6), (21, 6), (22, 6), (21, 7), (22, 7), (21, 8), (22, 8), (21, 9),
+                      (22, 9)],
+        # its cell as the map paints it round the bush (the grass dots)
+        "patch_own": True,
+        "keep": ROUND_BUSH_KEEP,
+        "parts": round_bush,
+        "exact": [(0, 0, 16, 16)],
+    },
+    {
+        # the same bush on the shade's slanting edge (before the League)
+        "name": "ever_grande_bush_edge",
+        "clip_art": True,
+        "layout": "LAYOUT_EVER_GRANDE_CITY",
+        "rect": (14, 6, 1, 1),
+        "ground": [0x221, 0x222, 0x001],
+        "ground_px": True,
+        "owned": {(0, 0)},
+        "repeat_at": [(14, 6), (15, 7)],
+        "patch_own": True,
+        "keep": ROUND_BUSH_KEEP,
+        "parts": round_bush,
         "exact": [(0, 0, 16, 16)],
     },
     {
@@ -7737,7 +7869,9 @@ SPECS = [
         "name": "railing_lilycove",
         "components": {
             "secondary": "gTileset_Lilycove",
-            "tiles": {0x249, 0x250, 0x251, 0x252, 0x258, 0x25A},
+            # (341: a row's post where a run goes down a column from it,
+            # Route 121's flower beds)
+            "tiles": {0x249, 0x250, 0x251, 0x252, 0x258, 0x25A, 0x341},
             "height": 12, "hull": 12, "bridge": 3, "block": 4,
             "upper": True,
             "flank": 0x251,
@@ -7752,7 +7886,11 @@ SPECS = [
         "components": {
             "primary": "gTileset_General",
             "tiles": {0x03D, 0x03E, 0x03F, 0x045, 0x047, 0x04D, 0x04E, 0x04F,
-                      0x055, 0x056, 0x057, 0x05D, 0x05E, 0x05F},
+                      0x055, 0x056, 0x057, 0x05D, 0x05E, 0x05F,
+                      # the south row's slabs on the paving, not on the
+                      # lawn (Route 121's landing): its corners lay flat,
+                      # sunk under the slabs beside them
+                      0x065, 0x066, 0x067},
             "height": 3, "block": 4,
             # the slab's middle (05E) has no stone drawn in it: it is the
             # plain paving inside a frame of curb (Southern Island, Route

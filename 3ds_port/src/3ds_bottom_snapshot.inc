@@ -390,7 +390,7 @@ static u8 NativeKind(const ViewState *s)
     }
     if (s->mode == MODE_SUMMARY)
         return NATIVE_SUMMARY;
-    if (s->mode == MODE_POKEDEX)
+    if (s->mode == MODE_POKEDEX || s->mode == MODE_DEX_CAUGHT)
         return NATIVE_DEX;
     if (s->mode == MODE_BAG_MENU && s->bagView == BAG_VIEW_SECTION)
         return NATIVE_BAG;
@@ -593,6 +593,56 @@ static void ReadOptionValues(u8 options[OPTION_ROWS])
 }
 
 /*
+ * The Safari Zone (3ds_bottom_field.inc's panel). Its areas as the panel lays
+ * them out, the north row west to east and then the south one: their maps'
+ * numbers in the zone's group. The two east ones are the expansion, closed by
+ * the workers in the south area until the Hall of Fame takes them away
+ * (FLAG_HIDE_SAFARI_ZONE_SOUTH_CONSTRUCTION_WORKERS, data/scripts/hall_of_fame.inc).
+ */
+static const u8 sSafariAreaMap[SAFARI_AREAS] = {
+    MAP_NUM(MAP_SAFARI_ZONE_NORTHWEST), MAP_NUM(MAP_SAFARI_ZONE_NORTH), MAP_NUM(MAP_SAFARI_ZONE_NORTHEAST),
+    MAP_NUM(MAP_SAFARI_ZONE_SOUTHWEST), MAP_NUM(MAP_SAFARI_ZONE_SOUTH), MAP_NUM(MAP_SAFARI_ZONE_SOUTHEAST),
+};
+
+static bool8 SafariAreaExpansion(u8 area)
+{
+    return area == 2 || area == 5;
+}
+
+static u8 SafariAreaOf(u8 mapGroup, u8 mapNum)
+{
+    if (mapGroup == MAP_GROUP(MAP_SAFARI_ZONE_NORTH))
+        for (u8 i = 0; i < SAFARI_AREAS; ++i)
+            if (sSafariAreaMap[i] == mapNum)
+                return i;
+    return SAFARI_AREAS;
+}
+
+/* Read only, as the game keeps them (safari_zone.c). Off in a battle: the
+ * Safari battle's own menu says what it has to. */
+static void SnapshotSafari(ViewState *s)
+{
+    SafariView *v = &s->sz;
+    u8 maps[SAFARI_FEEDERS];
+
+    if (!GetSafariZoneFlag() || s->inBattle)
+    {
+        sSafariListArea = SAFARI_AREAS;
+        return;
+    }
+    v->on = TRUE;
+    v->area = SafariAreaOf(gSaveBlock1Ptr->location.mapGroup, gSaveBlock1Ptr->location.mapNum);
+    v->open = FlagGet(FLAG_HIDE_SAFARI_ZONE_SOUTH_CONSTRUCTION_WORKERS) != 0;
+    v->balls = gNumSafariBalls;
+    CtrSafari_Visit(&v->steps, &v->caught, &v->thrown);
+    v->feeders = CtrSafari_Feeders(maps, v->feederSteps, v->feederColour, SAFARI_FEEDERS);
+    for (u8 i = 0; i < v->feeders; ++i)
+        v->feederArea[i] = SafariAreaOf(MAP_GROUP(MAP_SAFARI_ZONE_NORTH), maps[i]);
+    v->listArea = sSafariListArea < SAFARI_AREAS && (v->open || !SafariAreaExpansion(sSafariListArea))
+                ? sSafariListArea : SAFARI_AREAS;
+}
+
+/*
  * Map extras (3ds_field_qol_extras.inc). The wild list reads the area's
  * normal tables as the game's encounters do: the map's header in
  * gWildMonHeaders (Altering Cave's set by VAR_ALTERING_CAVE_WILD_SET), the
@@ -653,11 +703,9 @@ static u8 EncCollect(EncRow *rows, const struct WildPokemon *mons, u8 first, u8 
     return n;
 }
 
-/* The current map's wild header, as the game finds it, or NULL. */
-static const struct WildPokemonHeader *EncHeader(void)
+/* A map's wild header, as the game finds it, or NULL. */
+static const struct WildPokemonHeader *EncHeader(u8 group, u8 num)
 {
-    u8 group = gSaveBlock1Ptr->location.mapGroup, num = gSaveBlock1Ptr->location.mapNum;
-
     for (u16 i = 0; gWildMonHeaders[i].mapGroup != MAP_GROUP(MAP_UNDEFINED); ++i)
     {
         if (gWildMonHeaders[i].mapGroup != group || gWildMonHeaders[i].mapNum != num)
@@ -699,9 +747,9 @@ typedef struct {
 } EncPage;
 
 /* Each method with a table, ENC_SHOWN rows a page: the page on show. */
-static void BuildEncounterPage(EncPage *s, bool8 uncaught)
+static void BuildEncounterPage(EncPage *s, bool8 uncaught, u8 group, u8 num)
 {
-    const struct WildPokemonHeader *header = EncHeader();
+    const struct WildPokemonHeader *header = EncHeader(group, num);
     const struct WildPokemonInfo *info[ENC_METHODS] = {NULL};
     static const u8 *const rates[ENC_METHODS] = {sEncLandRates, sEncWaterRates, sEncWaterRates,
                                                  sEncFishRates, sEncFishRates, sEncFishRates};
@@ -711,8 +759,7 @@ static void BuildEncounterPage(EncPage *s, bool8 uncaught)
 
     if (header)
     {
-        info[ENC_LAND] = CtrEncounters_Land(header->landMonsInfo, gSaveBlock1Ptr->location.mapGroup,
-                                            gSaveBlock1Ptr->location.mapNum);
+        info[ENC_LAND] = CtrEncounters_Land(header->landMonsInfo, group, num);
         info[ENC_WATER] = header->waterMonsInfo;
         info[ENC_ROCK] = header->rockSmashMonsInfo;
         info[ENC_OLD_ROD] = info[ENC_GOOD_ROD] = info[ENC_SUPER_ROD] = header->fishingMonsInfo;
@@ -793,6 +840,12 @@ static void SnapshotEncounters(ViewState *s)
     unsigned randomSeed = randomized ? (unsigned)CtrSettings_GetInt("rand_seed", 0) : 0;
     EncDexFlags flags;
 
+    /* Another Safari Zone area's, asked for on its panel. */
+    if (s->sz.on && s->sz.listArea < SAFARI_AREAS)
+    {
+        group = MAP_GROUP(MAP_SAFARI_ZONE_NORTH);
+        num = sSafariAreaMap[s->sz.listArea];
+    }
     CaptureEncDexFlags(&flags);
     if (!cache.valid || cache.group != group || cache.num != num || cache.requestedPage != sEncPage
      || cache.caveSet != caveSet || cache.phase != phase || cache.randomized != randomized
@@ -800,7 +853,7 @@ static void SnapshotEncounters(ViewState *s)
      || memcmp(&cache.flags, &flags, sizeof(flags)) != 0)
     {
         memset(&cache.page, 0, sizeof(cache.page));
-        BuildEncounterPage(&cache.page, sEncUncaught);
+        BuildEncounterPage(&cache.page, sEncUncaught, group, num);
         cache.valid = TRUE;
         cache.group = group;
         cache.num = num;
@@ -827,7 +880,19 @@ static void SnapshotEncounters(ViewState *s)
 static void SnapshotMapExtras(ViewState *s)
 {
     s->encOn = CtrExtras_Get("map_encounters") == 1;
+    SnapshotSafari(s);
+    /* The Safari Zone's panel has its areas' lists whatever the setting:
+     * the title goes back to the panel. */
+    if (s->sz.on)
+        s->encOn = TRUE;
     s->encView = s->encOn && sEncView;
+    if (s->sz.on && !s->encView)
+    {
+        /* The panel has no marks either. */
+        s->cursorX = s->cursorY = 0;
+        s->pickMapsec = MAPSEC_NONE;
+        s->pickX = s->pickY = 0;
+    }
     if (s->encView)
     {
         /* The list has no marks: walking in the area redraws nothing. */
@@ -984,8 +1049,8 @@ static void Snapshot(ViewState *s, u8 mode, u8 pressed)
         s->screen = SCR_POKEDEX;
     else if (mode == MODE_SUMMARY)
         s->screen = SCR_POKEMON;
-    else if (mode == MODE_STORAGE)
-        s->screen = SCR_COUNT;   /* the boxes have the whole screen */
+    else if (mode == MODE_STORAGE || mode == MODE_DEX_CAUGHT)
+        s->screen = SCR_COUNT;   /* the boxes, a caught mon's page: the whole screen */
     if (s->screen < SCR_COUNT && !((s->enabled >> s->screen) & 1))
         s->screen = SCR_MAP;
     /* In a battle, its party menu, summary and bag in their section, nothing else
@@ -1172,6 +1237,10 @@ static bool8 Prefetch(const ViewState *s)
         ItemIcon(s->quickBall);
     if (sIconBudget && s->mode == MODE_BATTLE_ACTION && s->safari)
         ItemIcon(ITEM_SAFARI_BALL);
+    if (sIconBudget && s->sz.on && !s->encView && s->screen == SCR_MAP)
+        ItemIcon(ITEM_SAFARI_BALL);
+    if (sIconBudget && s->sz.on && !s->encView && s->screen == SCR_MAP)
+        ItemIcon(ITEM_ESCAPE_ROPE);
     if (s->native == NATIVE_SUMMARY && !s->sv.loading)
     {
         if (sIconBudget)

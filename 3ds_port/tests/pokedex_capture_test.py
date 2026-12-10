@@ -214,7 +214,8 @@ static void CheckRendering(unsigned scrollX, unsigned scrollY, bool useTexture, 
     sLineMask = scanline ? 0xf0u : 0;
     textured = useTexture;
     sCentredScreen = CTR_CENTRED_POKEDEX_CAUGHT;
-    assert(BottomWhole(sCentredScreen) && BottomScreen(sCentredScreen));
+    /* In the classic menus' window: the bottom screen's own frame around it. */
+    assert(!BottomWhole(sCentredScreen) && BottomScreen(sCentredScreen));
     const CentredFill *fill = CentredFillOf(sCentredScreen);
     assert(CentredLayers(fill) == (1u << 3) && fill->tile && !fill->wrap && !fill->backmost);
     WindowCompose();
@@ -223,8 +224,7 @@ static void CheckRendering(unsigned scrollX, unsigned scrollY, bool useTexture, 
         for (int column = 0; column < 320; ++column) {
             int pictureX = column - 40, pictureY = row - 40;
             bool inside = pictureX >= 0 && pictureX < 240 && pictureY >= 0 && pictureY < 160;
-            uint32_t expected = inside ? Sample(2, pictureX, pictureY)
-                                      : Sample(3, (pictureX + 256) % 8, 16 + (pictureY + 256) % 8);
+            uint32_t expected = inside ? Sample(2, pictureX, pictureY) : 0;
             if (pictureX == 48 && pictureY == 56) expected = 0x04000001;
             assert(pixels[row][column] == expected);
         }
@@ -269,7 +269,7 @@ int main(void) {
             CheckRendering(scrolls[index], scrolls[index], true, scanline != 0);
             CheckRendering(scrolls[index], scrolls[index], false, scanline != 0);
         }
-    puts("PASS Pokédex capture rendering: 320x240 pixels, BG2 text, BG3 stripe-only margins, OAM clipping, texture/tile parity, borrowed scroll, scanlines, BLDALPHA bands, field/battle restoration");
+    puts("PASS Pokédex capture rendering: 320x240 pixels, BG2 text, nothing past the window, OAM clipping, texture/tile parity, borrowed scroll, scanlines, BLDALPHA bands, field/battle restoration");
     return 0;
 }
 '''
@@ -398,6 +398,9 @@ static void Task_HandleCaughtMonPageInput(u8);
 static void Task_ExitCaughtMonPage(u8);
 IntrCallback CtrPokedex_VBlankCallback(void);
 bool8 CtrPokedex_IsCaughtMonPage(void);
+#define TRUE true
+#define FALSE false
+static bool8 sCtrCaughtTap;
 '''
         source += bridge[bridge.index("#define CTR_STAGE_CALLBACKS"):bridge.index("static void RememberCallback(")]
         for signature in (
@@ -447,6 +450,7 @@ static void Capture(u16 exitKey, IntrCallback callback) {
     CtrBattle_SetVBlankCallback(callback);
     CheckBattle(callback);
     CreateTask(UnrelatedTask, 0);
+    sCtrCaughtTap = TRUE; /* a tap left over from before the page: forgotten */
     u8 taskId = DisplayCaughtMonDexPage(25, 0x12345678, 0x07654321);
     assert(taskId != 0);
     gPaletteFade.active = true;
@@ -489,7 +493,9 @@ static void Capture(u16 exitKey, IntrCallback callback) {
         CheckCaught();
     }
     newKeys = exitKey;
+    sCtrCaughtTap = exitKey == 0; /* no key: the bottom screen's tap */
     gTasks[taskId].func(taskId);
+    assert(!sCtrCaughtTap);
     assert(gTasks[taskId].func == Task_ExitCaughtMonPage);
     gTasks[taskId].func(taskId);
     CheckCaught();
@@ -507,7 +513,8 @@ int main(void) {
     Capture(A_BUTTON, BattleVBlank);
     Capture(B_BUTTON, BattleVBlank);
     Capture(A_BUTTON, OtherBattleVBlank);
-    assert(newEntryPrints == 3 && cries == 3 && freedWindows == 3);
+    Capture(0, BattleVBlank);
+    assert(newEntryPrints == 4 && cries == 4 && freedWindows == 4);
     gMain.inBattle = false;
     CtrCentredPokedex_SetVBlankCallback(VBlankCB_Pokedex);
     UpdateStage();
@@ -520,7 +527,7 @@ int main(void) {
     assert(videoCentred == CTR_CENTRED_NONE && !videoBattle);
     memset(gTasks, 0, sizeof(gTasks));
     assert(!CtrPokedex_IsCaughtMonPage());
-    puts("PASS Pokédex capture: native lifecycle, NULL gaps, borrowed callbacks, A/B exit, repeated capture, battle return, field Pokédex");
+    puts("PASS Pokédex capture: native lifecycle, NULL gaps, borrowed callbacks, A/B/tap exit, stale tap forgotten, repeated capture, battle return, field Pokédex");
     return 0;
 }
 '''

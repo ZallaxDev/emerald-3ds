@@ -66,7 +66,14 @@ part by what the thing is:
   and eaved roofs). The faces the 45-degree view sees are projected (exact);
   the rest are dressed with a facade strip (`side`, below). Always wrap them
   in `Grown` - in a spec, `flat(lambda: [...])` - so hidden faces read the
-  grown band and no clear texel becomes a hole.
+  grown band and no clear texel becomes a hole. A block standing past the
+  map's top edge (Ever Grande's League) has no drawing up there:
+  `repeat_up` repeats the drawing's first rows (a floor) on the faces the
+  view sees, `side_repeat` a floor of the side strip above its foot.
+  `Banded(part, offset, behind)` makes a part read another band of its
+  texture: a facade with the porch before it taken off (or it shows the
+  porch again behind it from the side), a porch's pieces each on a band of
+  its own pixels.
 - **Hip-roofed houses**: `pitched_house` (Oldale's method: courses laid
   parallel to each eave, sides from the plaster column).
 - **Smooth round things**: the projected surfaces below (`ProjDome`,

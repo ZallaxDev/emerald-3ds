@@ -79,6 +79,39 @@ static bool8 ContestDirty(const ViewState *now, const ViewState *shown, Rect *r)
     return TRUE;
 }
 
+/* The Safari Zone's panel: the plates whose numbers changed - a step is the
+ * steps' plate and, with Pokeblocks out, the feeders' and the areas'. */
+static bool8 SafariPanelBoth(const ViewState *now, const ViewState *shown)
+{
+    return now->screen == SCR_MAP && now->sz.on && shown->sz.on && !now->encView && !shown->encView;
+}
+
+static void SafariPlateRect(Rect *r, int x, int y, int w, int h)
+{
+    int x0, y0, x1, y1;
+
+    PlateBounds(x, y, w, h, &x0, &y0, &x1, &y1);
+    RectAdd(r, x0, y0, x1, y1);
+}
+
+static void SafariDirty(const SafariView *a, const SafariView *b, Rect *r)
+{
+    if (a->balls != b->balls)
+        SafariPlateRect(r, SZ_L, SZ_TOP_Y, SZ_W, SZ_TOP_H);
+    if (a->steps != b->steps)
+        SafariPlateRect(r, SZ_R, SZ_TOP_Y, SZ_W, SZ_TOP_H);
+    if (a->area != b->area || a->open != b->open || a->feeders != b->feeders
+     || memcmp(a->feederArea, b->feederArea, sizeof(a->feederArea)) != 0
+     || memcmp(a->feederColour, b->feederColour, sizeof(a->feederColour)) != 0)
+        SafariPlateRect(r, SZ_L, SZ_MID_Y, SZ_W, SZ_MID_H);
+    if (a->feeders != b->feeders || memcmp(a->feederArea, b->feederArea, sizeof(a->feederArea)) != 0
+     || memcmp(a->feederColour, b->feederColour, sizeof(a->feederColour)) != 0
+     || memcmp(a->feederSteps, b->feederSteps, sizeof(a->feederSteps)) != 0)
+        SafariPlateRect(r, SZ_R, SZ_MID_Y, SZ_W, SZ_MID_H);
+    if (a->caught != b->caught || a->thrown != b->thrown)
+        SafariPlateRect(r, SZ_L, SZ_LOW_Y, SZ_W, SZ_LOW_H);
+}
+
 static bool8 DirtyRect(const ViewState *now, const ViewState *shown, Rect *r)
 {
     static ViewState probe;
@@ -147,6 +180,8 @@ static bool8 DirtyRect(const ViewState *now, const ViewState *shown, Rect *r)
         probe.optPage = shown->optPage;
         probe.optSub = shown->optSub;
     }
+    if (SafariPanelBoth(now, shown))
+        probe.sz = shown->sz;
     /* A native view of the game's screen: its area. */
     if (now->native && now->native == shown->native)
     {
@@ -209,6 +244,8 @@ static bool8 DirtyRect(const ViewState *now, const ViewState *shown, Rect *r)
         RepelRect(&x0, &y0, &x1, &y1);
         RectAdd(r, x0, y0, x1, y1);
     }
+    if (SafariPanelBoth(now, shown))
+        SafariDirty(&now->sz, &shown->sz, r);
     if (now->mapsec != shown->mapsec)
     {
         int x0, y0, x1, y1;

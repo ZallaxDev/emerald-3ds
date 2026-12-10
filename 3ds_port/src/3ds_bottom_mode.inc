@@ -62,7 +62,7 @@ static bool8 RemotePcChallengeMap(void)
 static bool8 RemotePcAvailable(void)
 {
     return CtrExtras_Get("remote_pc") && FlagGet(FLAG_SYS_POKEMON_GET)
-        && FieldIdle() && CtrStartMenu_Available() && !RemotePcChallengeMap();
+        && FieldIdle() && CtrStartMenu_Available() && !RemotePcChallengeMap() && !GetSafariZoneFlag();
 }
 
 /* A field message box is up (field_message_box.c), as when a person talks. */
@@ -136,9 +136,10 @@ static u16 EnabledScreens(void)
         mask |= 1 << SCR_POKEMON;
     if (FlagGet(FLAG_SYS_POKEDEX_GET))
         mask |= 1 << SCR_POKEDEX;
-    if (FlagGet(FLAG_SYS_POKENAV_GET) && CtrStartMenu_Available())
+    /* The Safari Zone's menu has neither (BuildSafariZoneStartMenu). */
+    if (FlagGet(FLAG_SYS_POKENAV_GET) && CtrStartMenu_Available() && !GetSafariZoneFlag())
         mask |= 1 << SCR_POKENAV;
-    if (CtrStartMenu_Available())
+    if (CtrStartMenu_Available() && !GetSafariZoneFlag())
         mask |= 1 << SCR_SAVE;
     if (CtrNuzlockeUi_Enabled())
         mask |= 1 << SCR_NUZLOCKE;
@@ -277,6 +278,9 @@ static u8 CurrentMode(void)
      * bottom one dark under them. */
     if (CtrVideo_StageZoomed())
         return MODE_OFF;
+    /* The Pokédex page of a mon just caught, over the battle. */
+    if (CtrPokedex_IsCaughtMonPage())
+        return MODE_DEX_CAUGHT;
     if (CtrPokenav_IsOpen())
         return MODE_POKENAV;
     if (CtrPokedex_IsOpen())
@@ -371,7 +375,7 @@ static bool8 UpdateSession(u8 mode, bool8 planRunning)
 {
     bool8 inMenu = mode == MODE_PARTY_MENU || mode == MODE_BAG_MENU || mode == MODE_POKENAV
                 || mode == MODE_STORAGE || mode == MODE_POKEDEX || mode == MODE_SUMMARY || mode == MODE_CARD
-                || mode == MODE_NAMING;
+                || mode == MODE_NAMING || mode == MODE_DEX_CAUGHT;
     bool8 home = gMain.callback2 == CB2_Overworld || gMain.callback2 == BattleMainCB2;
 
     if (inMenu && !sSession.active)

@@ -598,10 +598,11 @@ static void SetRow(const OptRow *r, bool8 on)
 /* ------------------------------------------------------------------------ */
 
 #define OPT_TAB_H 18
-#define OPT_GROUP_Y (AREA_Y + 20)
+/* The panel of rows under the category tabs, its group tabs under it. */
 #define OPT_GROUP_H 15
-#define OPT_PANEL_Y (AREA_Y + 38)
-#define OPT_PANEL_H (AREA_Y + AREA_H - OPT_PANEL_Y)
+#define OPT_GROUP_Y (AREA_Y + AREA_H - OPT_GROUP_H)
+#define OPT_PANEL_Y (AREA_Y + 20)
+#define OPT_PANEL_H (OPT_GROUP_Y - 3 - OPT_PANEL_Y)
 #define OPT_ROW_H ((OPT_PANEL_H - 4) / OPT_ROWS_MAX)
 #define OPT_ROW_Y(i) (OPT_PANEL_Y + 2 + (i) * OPT_ROW_H)
 #define OPT_RIGHT (AREA_X + AREA_W - 8)
@@ -704,7 +705,7 @@ static void DrawGroupTabs(const ViewState *s)
 
         TextIn(Ascii(cat->groups[groups[i]].name), gx, oy, gw, OPT_GROUP_H, &sSmall, 'c',
                live || pressed ? STYLE_WHITE : STYLE_INK, 3);
-        AddHit(gx, OPT_GROUP_Y, gw, OPT_GROUP_H + 2, HIT_GROUP + groups[i]);
+        AddHit(gx, OPT_GROUP_Y - 1, gw, OPT_GROUP_H + 2, HIT_GROUP + groups[i]);
     }
 }
 

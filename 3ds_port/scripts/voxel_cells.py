@@ -365,6 +365,11 @@ class Layout:
             return False
         if self.covers(m):
             return False
+        # the end of a fence's run: under a fence, drawn as its corner.
+        # Route 110's fence turning along the shore stood its corners as signs.
+        if (y > 0 and self.blocked(x, y - 1) and not self.off_map(x, y - 1)
+                and self.role_at(x, y - 1) == "fence"):
+            return False
         if self.foliage(m) >= FOLIAGE or (x, y) in self.houses():
             return False
         return not self.blocked(x, y - 1) or self.metatile(x, y - 1) != m

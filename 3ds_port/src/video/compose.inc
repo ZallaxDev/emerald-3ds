@@ -115,6 +115,12 @@ bool CtrVideo_FlySkyShown(void)
     return sFlySkyShown;
 }
 
+bool CtrVideo_FlySky(unsigned *frame, unsigned *frames)
+{
+    *frames = VOXEL_FLY_SKY_FRAMES;
+    return VoxelFly_Sky(&sFly, frame);
+}
+
 void CtrVideo_FlyCancel(void)
 {
     if (VoxelFly_Active(&sFly))

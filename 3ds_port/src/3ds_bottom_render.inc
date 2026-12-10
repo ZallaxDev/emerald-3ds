@@ -32,7 +32,7 @@ static int SectionCache(const ViewState *s)
     switch (s->screen)
     {
     case SCR_MAP:
-        return s->encView ? CACHE_MENU : CACHE_MAP;
+        return s->encView || s->sz.on ? CACHE_MENU : CACHE_MAP;
     case SCR_POKEDEX:
     case SCR_POKEMON:
     case SCR_BAG:
@@ -327,6 +327,18 @@ static void Render(const ViewState *s)
             DrawGameNaming(s);
         phase[2] = CtrPlatform_Ticks();
     }
+    else if (s->mode == MODE_DEX_CAUGHT)
+    {
+        /* The page of a mon just caught: drawn here, or the game's in the
+         * window with the classic menus; the backdrop alone while it loads. */
+        CopyCache(s->native || !sCache[CACHE_GAME] ? CACHE_MENU : CACHE_GAME);
+        phase[1] = CtrPlatform_Ticks();
+        if (s->native)
+            DrawGameView(s);
+        else
+            DrawDexCaughtClassic(s);
+        phase[2] = CtrPlatform_Ticks();
+    }
     else if (!s->dock)
     {
         /* The game's screen opened from a battle, a shop or the PC has the
@@ -336,7 +348,7 @@ static void Render(const ViewState *s)
     }
     else
     {
-        if (!s->native && s->screen == SCR_MAP && !s->encView && !s->fm.count && !s->fl.count)
+        if (!s->native && s->screen == SCR_MAP && !s->encView && !s->sz.on && !s->fm.count && !s->fl.count)
             EnsureMapCache(s);
         CopyCache(s->fm.count || s->fl.count ? CACHE_MENU : SectionCache(s));
         phase[1] = CtrPlatform_Ticks();

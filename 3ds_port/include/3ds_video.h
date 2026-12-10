@@ -320,6 +320,9 @@ bool CtrVideo_FlyPossible(void);
  * and dropped at once, the scene freed (a soft reset, a stuck landing). */
 bool CtrVideo_FlyActive(void);
 bool CtrVideo_FlySkyShown(void);
+/* The sky scene is playing: `frame` 0..`frames`-1 of it (game frames), held
+ * at the last while the new world is still being built. */
+bool CtrVideo_FlySky(unsigned *frame, unsigned *frames);
 void CtrVideo_FlyCancel(void);
 
 
@@ -511,6 +514,8 @@ enum
     CTR_CENTRED_TRADE,
     /* The Berry Blender: its bowl, an affine layer, kept to the picture. */
     CTR_CENTRED_BLENDER,
+    /* The page of a mon just caught, over a battle: in the bottom screen's
+     * window with the classic menus, drawn there natively without them. */
     CTR_CENTRED_POKEDEX_CAUGHT,
     /* The trainer card from the field (the classic menus): in the bottom
      * screen's window as the PokéNav. */

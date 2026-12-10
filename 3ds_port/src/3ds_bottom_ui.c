@@ -126,6 +126,7 @@
 #include "pokenav.h"
 #include "region_map.h"
 #include "safari_zone.h"
+#include "pokeblock.h"
 #include "save.h"
 #include "script.h"
 #include "field_message_box.h"
@@ -219,7 +220,7 @@ void SetPokemonCryStereo(u32 val);
 extern const struct PokedexEntry gPokedexEntries[];
 
 /* start_menu.c's MENU_ACTION_* (the enum is private to that file). */
-enum { START_POKEDEX, START_POKEMON, START_BAG, START_POKENAV, START_PLAYER, START_NONE = 0xFF };
+enum { START_POKEDEX, START_POKEMON, START_BAG, START_POKENAV, START_PLAYER, START_RETIRE_SAFARI = 8, START_NONE = 0xFF };
 bool8 CtrTrainerCard_FieldOpen(void);
 u8 CtrTrainerCard_Side(void);
 /* frontier_pass.c: the game's pass with the classic menus; the bottom
@@ -356,6 +357,9 @@ enum
     /* The game's trainer card (classic menus), drawn by the compositor in
      * the game screen's window. */
     MODE_CARD,
+    /* The Pokédex page of a mon just caught, over a battle: drawn here over
+     * the whole screen, or (classic menus) the game's in its window. */
+    MODE_DEX_CAUGHT,
     /* The naming screen's keyboard, drawn here over the whole screen. */
     MODE_NAMING,
     /* A screen of the game that is not the field: one of those drawn here over the backdrop (the Berry
@@ -405,6 +409,21 @@ typedef struct
 
 /* The wild list's rows a page. */
 #define ENC_SHOWN 6
+
+/* The Safari Zone's panel, in the MAP's place while the player is in it
+ * (3ds_bottom_field.inc): its six areas, the visit's balls and steps, the
+ * feeders with a Pokeblock (as many as the game keeps), what the visit has
+ * caught and thrown. The area the player is in and the one whose wild list
+ * is shown are SAFARI_AREAS when none. */
+#define SAFARI_AREAS 6
+#define SAFARI_FEEDERS 10
+typedef struct
+{
+    u8 on, area, open, listArea;
+    u8 balls, caught, thrown, feeders;
+    u16 steps;
+    u8 feederArea[SAFARI_FEEDERS], feederSteps[SAFARI_FEEDERS], feederColour[SAFARI_FEEDERS];
+} SafariView;
 /* The OPTIONS group's rows, at most. */
 #define OPT_ROWS_SHOWN 6
 /* What the NUZLOCKE section writes out: an area's name, short lines. */
@@ -472,6 +491,7 @@ typedef struct
     u8 repelShown, clockNotice;
     u16 repelSteps;
     EncRow enc[ENC_SHOWN];
+    SafariView sz;
     /* Bag: which of the game's is on show, BAG_VIEW_*. */
     u8 bagView;
     /* Trainer card, its back with cardBack. */
@@ -735,6 +755,9 @@ static s16 sMapViewX, sMapViewY;
  * (CtrClockStore_LoadSerial) whose clock banner was dismissed. */
 static bool8 sEncView, sEncUncaught;
 static u8 sEncPage;
+/* The Safari Zone area whose wild list was asked for on its panel, or
+ * SAFARI_AREAS for the one the player is in. */
+static u8 sSafariListArea = SAFARI_AREAS;
 static unsigned sClockNoticeSerial;
 static u8 sSaveStep;
 /* The button the keys have marked on the save screen: 0 YES, 1 NO. */
@@ -788,6 +811,8 @@ enum
     HIT_MAP_FLY_CANCEL,    /* the Fly map's CANCEL */
     HIT_MAP_FLY_NOW,       /* the map's own FLY, a town picked */
     HIT_MAP_FLYER,         /* + party slot: who flies */
+    HIT_SAFARI_AREA = 0xA0,   /* + Safari Zone area: its wild list */
+    HIT_SAFARI_RETIRE = 0xA6, /* the Safari Zone's RETIRE */
     HIT_OPTION = 0xC0,     /* + option row; +HIT_OPTION_BACK for its back half */
     HIT_PAGE = 0xE0,       /* + OPTIONS category tab; + 8 + group tab */
 };
@@ -934,6 +959,8 @@ static bool8 MapCursorOnlyMoved(const ViewState *now, const ViewState *shown)
      || now->mapsec == MAPSEC_NONE || shown->mapsec == MAPSEC_NONE
      /* The wild list has no marks to move; the clock banner lies over them. */
      || now->encView || shown->encView || now->clockNotice || shown->clockNotice
+     /* Nor the Safari Zone's panel. */
+     || now->sz.on || shown->sz.on
      /* Nothing walks on the Fly map; its icons are not in the cache. */
      || now->mapFly || shown->mapFly
      || (now->cursorX == shown->cursorX && now->cursorY == shown->cursorY
@@ -1178,6 +1205,7 @@ void CtrBottom_SoftReset(void)
     sPickMapsec = MAPSEC_NONE;
     sEncView = sEncUncaught = FALSE;
     sEncPage = 0;
+    sSafariListArea = SAFARI_AREAS;
     sSaveStep = SAVE_ASK;
     sSaveSel = 0;
     sAsk.kind = sAsked.kind = ASK_NONE;
@@ -1297,7 +1325,7 @@ void CtrBottom_Frame(void)
     CtrVideo_LookDown(look);
     CtrAudio_DuckMusic(hold || look);
     if (hold && mode != MODE_POKENAV && mode != MODE_STORAGE && mode != MODE_PARTY_MENU && mode != MODE_SUMMARY
-     && mode != MODE_CARD
+     && mode != MODE_CARD && mode != MODE_DEX_CAUGHT
      && !BagShown(mode)
      && !DexShown(mode))   /* on show */
         FastForward();

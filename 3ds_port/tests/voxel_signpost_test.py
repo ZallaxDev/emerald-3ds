@@ -21,7 +21,8 @@ class FakeLayout:
     primary, secondary = "primary", "secondary"
 
     def __init__(self, blocked, signs, outdoor=True, drawn=None, covering=(), posts=(),
-                 copies=()):
+                 copies=(), roles=None):
+        self._roles = roles or {}
         self.events = types.SimpleNamespace(posts={("primary", m) for m in posts})
         self._copies = set(copies)
         self.w = len(blocked[0])
@@ -56,6 +57,9 @@ class FakeLayout:
     def blocked(self, x, y):
         return False if self.off_map(x, y) else self._blocked[y][x]
 
+    def role_at(self, x, y):
+        return self._roles.get((x, y), "building")
+
 
 def run():
     # An enclosed transparent pocket survives the outside flood.
@@ -77,6 +81,8 @@ def run():
     drawn = [[0, 2, 0], [0, 1, 0], [0, 0, 0]]
     assert FakeLayout(blocked, set(), drawn=drawn).is_signpost(1, 1)
     assert not FakeLayout(blocked, set(), drawn=drawn, covering={1}).is_signpost(1, 1)
+    # Under a fence: the end of its run, its corner, never a post.
+    assert not FakeLayout(blocked, set(), drawn=drawn, roles={(1, 0): "fence"}).is_signpost(1, 1)
     drawn[0][1] = 1
     assert not FakeLayout(blocked, set(), drawn=drawn).is_signpost(1, 1)
     assert not FakeLayout(blocked, {(1, 1)}, outdoor=False).is_signpost(1, 1)

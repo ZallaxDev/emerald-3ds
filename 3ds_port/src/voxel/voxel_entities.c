@@ -429,7 +429,7 @@ static void GetObjectWorldPos(const struct ObjectEvent *obj, const struct Sprite
  * the deck, along its row or its column, says which of the two it is on.
  */
 #define UNDER_DECK_REACH 12
-static float UnderDeck(const struct ObjectEvent *obj, const VoxelMapInstance *inst, int x, int z,
+static float UnderDeck(unsigned elevation, const VoxelMapInstance *inst, int x, int z,
                        float worldX, float worldZ)
 {
     static const int8_t kStep[4][2] = { { 0, -1 }, { 0, 1 }, { -1, 0 }, { 1, 0 } };
@@ -459,7 +459,7 @@ static float UnderDeck(const struct ObjectEvent *obj, const VoxelMapInstance *in
 
             if (e == 15)
                 continue;
-            if (e == obj->currentElevation && (at = VoxelWorld_GetInstanceAt(nx, nz)) != NULL)
+            if ((unsigned)e == elevation && (at = VoxelWorld_GetInstanceAt(nx, nz)) != NULL)
             {
                 best = k;
                 under = VoxelRelief_Base(at) + VoxelRelief_CellLift(at, nx, nz)
@@ -480,14 +480,53 @@ static float UnderDeck(const struct ObjectEvent *obj, const VoxelMapInstance *in
  * the deck's elevation, and lets the ones on the path or the sea pass under.
  * Tiles; 0 off any deck.
  */
-static float ObjectDeck(const struct ObjectEvent *obj, float worldX, float worldZ)
+static float DeckAt(unsigned elevation, float worldX, float worldZ)
 {
     float cx = worldX + 0.5f, cz = worldZ + 0.5f, lift;
     const VoxelMapInstance *inst = VoxelWorld_GetInstanceAt((int)floorf(cx), (int)floorf(cz));
 
-    if (VoxelBuildings_DeckAt(inst, cx, cz, obj->currentElevation, &lift))
+    if (VoxelBuildings_DeckAt(inst, cx, cz, elevation, &lift))
         return lift;
-    return -UnderDeck(obj, inst, (int)floorf(cx), (int)floorf(cz), cx, cz);
+    return -UnderDeck(elevation, inst, (int)floorf(cx), (int)floorf(cz), cx, cz);
+}
+
+static float ObjectDeck(const struct ObjectEvent *obj, float worldX, float worldZ)
+{
+    return DeckAt(obj->currentElevation, worldX, worldZ);
+}
+
+/*
+ * The deck under a visible wild Pokemon at world (x, z), its tile's corner:
+ * at the elevation the game gives it (wild_encounter.c VisibleElevation) -
+ * its tile's, or the player's last on a tile of either level (0 or 15).
+ */
+static float CreatureDeck(float worldX, float worldZ)
+{
+    const VoxelMapInstance *home = VoxelWorld_InstanceCount() > 0 ? VoxelWorld_Instance(0) : NULL;
+    unsigned elevation;
+
+    if (home == NULL)
+        return 0.0f;
+    elevation = MapGridGetElevationAt((int)floorf(worldX + 0.5f) - home->originX + MAP_OFFSET,
+                                      (int)floorf(worldZ + 0.5f) - home->originY + MAP_OFFSET);
+    if ((elevation == 0 || elevation == 15) && gPlayerAvatar.objectEventId < OBJECT_EVENTS_COUNT)
+        elevation = gObjectEvents[gPlayerAvatar.objectEventId].previousElevation;
+    return DeckAt(elevation, worldX, worldZ);
+}
+
+/*
+ * How far south a deck moves what it carries where it is drawn, tiles. Up on
+ * a model's deck (positive: the Cycling Road) as far as it is high, the
+ * 45-degree rule: models stand upright. Under a deck of the relief (negative,
+ * UnderDeck) the ground left is the relief's, which leans
+ * (VoxelRelief_Lean): a point of it h lower is drawn only (1 - lean) h
+ * further north. With the whole depth the walker and the camera jumped
+ * lean x the deck's height north as they went under a cave's bridge.
+ * Heights and world places (the light) take the deck itself.
+ */
+static float DeckShift(float deck)
+{
+    return deck < 0.0f ? deck * (1.0f - VoxelRelief_Lean()) : deck;
 }
 
 float VoxelEntities_PlayerDeck(void)
@@ -549,7 +588,7 @@ void VoxelEntities_GetPlayerWorldPos(float *worldX, float *worldZ)
     }
     /* The camera follows the player where the relief puts it, and up on
      * a bridge's deck as far south as it is high (the 45-degree rule). */
-    z += VoxelRelief_ShiftAt(x + 0.5f, z + 0.5f) + ObjectDeck(obj, x, z);
+    z += VoxelRelief_ShiftAt(x + 0.5f, z + 0.5f) + DeckShift(ObjectDeck(obj, x, z));
     if (worldX != NULL) *worldX = x;
     if (worldZ != NULL) *worldZ = z;
 }
@@ -1824,7 +1863,7 @@ static void EmitBillboard(VoxelBuilder *builder, const VoxelSpriteSlot *slot, un
 
     PointAt(index, cx, cz, &ground, &groundShift);
     float lift = ground + rise + deck;
-    float shift = groundShift + deck;
+    float shift = groundShift + DeckShift(deck);
     /* Up on a deck nothing of the ground or of a model's front is before
      * it: the deck is under its feet. */
     float push = deck > 0.0f ? 0.0f : PushAt(index, cx, cz, halfW, height);
@@ -2321,10 +2360,10 @@ static void ShadowGroundCompute(float ax, float az, float bx, float bz, float sx
     ground[1] = VoxelRelief_LiftAt(bx, bz) + VOXEL_CAST_SHADOW_LIFT + deck;
     ground[2] = VoxelRelief_LiftAt(bx + sx, bz + sz) + VOXEL_CAST_SHADOW_LIFT + deck;
     ground[3] = VoxelRelief_LiftAt(ax + sx, az + sz) + VOXEL_CAST_SHADOW_LIFT + deck;
-    ground[4] = VoxelRelief_ShiftAt(ax, az) + deck;
-    ground[5] = VoxelRelief_ShiftAt(bx, bz) + deck;
-    ground[6] = VoxelRelief_ShiftAt(bx + sx, bz + sz) + deck;
-    ground[7] = VoxelRelief_ShiftAt(ax + sx, az + sz) + deck;
+    ground[4] = VoxelRelief_ShiftAt(ax, az) + DeckShift(deck);
+    ground[5] = VoxelRelief_ShiftAt(bx, bz) + DeckShift(deck);
+    ground[6] = VoxelRelief_ShiftAt(bx + sx, bz + sz) + DeckShift(deck);
+    ground[7] = VoxelRelief_ShiftAt(ax + sx, az + sz) + DeckShift(deck);
 }
 
 static void ShadowGroundAt(unsigned slot, float ax, float az, float bx, float bz, float sx, float sz,
@@ -3531,6 +3570,10 @@ void VoxelEntities_Emit(VoxelBuilder *builder, uint16_t *atlas, const VoxelCamer
                 continue;
             float shade = reference->shade;
             float scale = SpriteScale(sprite);
+            /* A creature on its own tile stands on that tile's deck, not
+             * the player's: with the player's, one under a cave's bridge
+             * took every creature in sight under the ground with it. */
+            float deck = effect->casts ? CreatureDeck(cx - 0.5f, cz - 0.5f) : reference->deck;
 
 #if CTR_VOXEL_LIGHTING
             /* A creature stands in the light of its own ground, not the
@@ -3542,15 +3585,15 @@ void VoxelEntities_Emit(VoxelBuilder *builder, uint16_t *atlas, const VoxelCamer
             {
                 bool outdoor;
 
-                SpotAt(effect->slot, cx, cz, reference->deck, &outdoor, &shade);
+                SpotAt(effect->slot, cx, cz, deck, &outdoor, &shade);
                 if (shadows != NULL && outdoor)
                     EmitCastShadow(shadows, &sSlots[effect->slot], effect->slot, cx - 0.5f, cz - 0.5f,
-                                   rightX, rightZ, stretch, shade, 0.0f, reference->deck, scale);
+                                   rightX, rightZ, stretch, shade, 0.0f, deck, scale);
             }
 #endif
             EmitBillboard(builder, &sSlots[effect->slot], effect->slot, cx, cz, 0.0f, 0.0f,
                           effect->swims ? swimRise : sprite->y2 > 0 && !effect->casts ? 0.0f : -sprite->y2 * pixel,
-                          reference->deck, rightX, rightZ, stretch,
+                          deck, rightX, rightZ, stretch,
                           shade, scale, NULL);
         }
     }

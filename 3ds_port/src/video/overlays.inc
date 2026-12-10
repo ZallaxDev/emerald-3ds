@@ -162,6 +162,7 @@ static void DrawSwoopLight(C3D_RenderTarget *target, const VoxelSwoopFrame *fx)
 #define SKY_FLYER_SCALE 2.0f
 #define SKY_FADE_IN 14u
 #define SKY_FADE_OUT 16u
+#define SKY_STARS 72u
 /* Emerald's own species numbers of the legendaries that may pass. */
 #define SKY_SPECIES_RAYQUAZA 406
 #define SKY_SPECIES_LATIAS 407
@@ -184,6 +185,7 @@ typedef struct
     float haze[3];     /* the air's colour over the far planes ... */
     float hazeAmount;  /* ... and how much of it */
     float rain, storm, ash, sand;
+    float stars;       /* the night sky's stars and moon, 0..1 */
 } SkyWeather;
 
 typedef struct
@@ -221,6 +223,7 @@ static struct
     uint16_t nativeSpecies[SKY_NATIVES], legendSpecies;
     bool cried[SKY_FLOCKS];
     unsigned lastCry, soundFrame;
+    bool timed;        /* the sky turned to the hour (DAY / NIGHT on) */
 } sSky;
 
 static void SkySetColour(float *c, unsigned r, unsigned g, unsigned b)
@@ -228,6 +231,113 @@ static void SkySetColour(float *c, unsigned r, unsigned g, unsigned b)
     c[0] = r / 255.0f;
     c[1] = g / 255.0f;
     c[2] = b / 255.0f;
+}
+
+/*
+ * The hour's sky, with DAY / NIGHT on: the clear sky's colours keyed through
+ * the day (the same hours 3ds_daynight.c keys the world's light at), and how
+ * much of the night's stars show. Every weather's colours are the clear
+ * noon's turned by the hour's: multiplied by the hour's colour over noon's,
+ * so the clear sky is exactly the key and rain at night is a dark rain.
+ */
+typedef struct
+{
+    uint16_t minute;
+    uint8_t zenith[3], mid[3], horizon[3], deck[3];
+    float stars;
+} SkyHourKey;
+
+static const SkyHourKey sSkyHours[] = {
+    {0,    {8, 12, 34},   {18, 26, 60},    {40, 52, 94},    {72, 82, 112},   1.0f},
+    {255,  {14, 18, 50},  {40, 42, 94},    {96, 80, 132},   {112, 106, 142}, 0.65f},
+    {315,  {70, 96, 170}, {196, 150, 172}, {252, 190, 160}, {250, 212, 204}, 0.1f},
+    {390,  {64, 116, 206},{170, 192, 228}, {240, 216, 194}, {250, 238, 228}, 0.0f},
+    {480,  {58, 118, 212},{132, 182, 236}, {196, 222, 246}, {240, 246, 254}, 0.0f},
+    {900,  {58, 118, 212},{132, 182, 236}, {196, 222, 246}, {240, 246, 254}, 0.0f},
+    {990,  {60, 110, 198},{150, 180, 222}, {236, 218, 192}, {250, 238, 222}, 0.0f},
+    {1050, {60, 92, 172}, {200, 172, 162}, {252, 198, 132}, {252, 216, 172}, 0.0f},
+    {1110, {48, 60, 132}, {190, 112, 132}, {252, 142, 92},  {240, 162, 142}, 0.0f},
+    {1155, {30, 36, 92},  {92, 66, 122},   {200, 102, 102}, {152, 112, 142}, 0.3f},
+    {1200, {16, 22, 62},  {36, 44, 98},    {72, 76, 132},   {92, 98, 132},   0.7f},
+    {1290, {8, 12, 34},   {18, 26, 60},    {40, 52, 94},    {72, 82, 112},   1.0f},
+};
+#define SKY_HOURS (sizeof(sSkyHours) / sizeof(sSkyHours[0]))
+#define SKY_NOON_KEY 4u /* the clear noon: what the presets are drawn for */
+
+/* The hour's sky as multiples of the clear noon's (zenith, mid, horizon,
+ * deck) and its stars: false with DAY / NIGHT off (the sky as it was). */
+typedef struct
+{
+    float zenith[3], mid[3], horizon[3], deck[3];
+    float stars;
+} SkyHour;
+
+static bool SkyHourNow(SkyHour *out)
+{
+    unsigned seconds, rate;
+    const SkyHourKey *a, *b, *noon = &sSkyHours[SKY_NOON_KEY];
+    float minute, t;
+    unsigned i;
+
+    if (CtrSettings_GetInt("day_night", 0) != 1 || !CtrDayNight_Time(&seconds, &rate))
+        return false;
+    minute = (float)(seconds % 86400u) / 60.0f;
+    for (i = 0; i + 1 < SKY_HOURS && minute >= sSkyHours[i + 1].minute; ++i)
+        ;
+    a = &sSkyHours[i];
+    b = i + 1 < SKY_HOURS ? &sSkyHours[i + 1] : &sSkyHours[0];
+    {
+        float span = (float)(i + 1 < SKY_HOURS ? b->minute : 1440u) - (float)a->minute;
+
+        t = span > 0.0f ? (minute - (float)a->minute) / span : 0.0f;
+    }
+    for (unsigned c = 0; c < 3; ++c)
+    {
+        out->zenith[c] = ((float)a->zenith[c] + ((float)b->zenith[c] - (float)a->zenith[c]) * t) / (float)noon->zenith[c];
+        out->mid[c] = ((float)a->mid[c] + ((float)b->mid[c] - (float)a->mid[c]) * t) / (float)noon->mid[c];
+        out->horizon[c] = ((float)a->horizon[c] + ((float)b->horizon[c] - (float)a->horizon[c]) * t) / (float)noon->horizon[c];
+        out->deck[c] = ((float)a->deck[c] + ((float)b->deck[c] - (float)a->deck[c]) * t) / (float)noon->deck[c];
+    }
+    out->stars = a->stars + (b->stars - a->stars) * t;
+    return true;
+}
+
+static void SkyTurn(float *c, const float *by)
+{
+    for (unsigned i = 0; i < 3; ++i)
+        c[i] = fminf(c[i] * by[i], 1.0f);
+}
+
+/* A weather's sky turned to the hour; `clarity` how much of the stars it
+ * lets through. */
+static void SkyWeatherHour(SkyWeather *w, const SkyHour *hour, float clarity)
+{
+    SkyTurn(w->zenith, hour->zenith);
+    SkyTurn(w->mid, hour->mid);
+    SkyTurn(w->horizon, hour->horizon);
+    SkyTurn(w->deckTint, hour->deck);
+    SkyTurn(w->haze, hour->mid);
+    w->stars = hour->stars * clarity;
+}
+
+/* The cloud cover's colours (DrawCloudCover, the sky scene's fade in and
+ * out of it), `count` of them, 0xRRGGBB-less-alpha as C2D_Color32 makes
+ * them: each turned to the hour's clouds with DAY / NIGHT. */
+static void SkyCoverColours(uint32_t *colours, unsigned count)
+{
+    SkyHour hour;
+    bool timed = SkyHourNow(&hour);
+
+    for (unsigned i = 0; i < count; ++i)
+    {
+        float c[3] = {(colours[i] & 0xFF) / 255.0f, ((colours[i] >> 8) & 0xFF) / 255.0f,
+                      ((colours[i] >> 16) & 0xFF) / 255.0f};
+
+        if (timed)
+            SkyTurn(c, hour.deck);
+        colours[i] = C2D_Color32((uint8_t)(c[0] * 255.0f + 0.5f), (uint8_t)(c[1] * 255.0f + 0.5f),
+                                 (uint8_t)(c[2] * 255.0f + 0.5f), 0);
+    }
 }
 
 static void SkyWeatherPreset(SkyWeather *w, unsigned class, float thickness)
@@ -436,6 +546,19 @@ static bool SkySceneLoad(float dirX, float dirZ)
         sSky.thickness = 0.35f + 0.65f * SkyUnit();
         SkyWeatherPreset(&sSky.from, from, sSky.thickness);
         SkyWeatherPreset(&sSky.to, to, sSky.thickness);
+        /* DAY / NIGHT: the hour's colours, and its stars where the weather
+         * lets them through. */
+        {
+            static const float clarity[CTR_SKY_WEATHERS] = {1.0f, 0.55f, 0.12f, 0.0f, 0.1f, 0.2f, 1.0f};
+            SkyHour hour;
+
+            sSky.timed = SkyHourNow(&hour);
+            if (sSky.timed)
+            {
+                SkyWeatherHour(&sSky.from, &hour, clarity[from < CTR_SKY_WEATHERS ? from : 0]);
+                SkyWeatherHour(&sSky.to, &hour, clarity[to < CTR_SKY_WEATHERS ? to : 0]);
+            }
+        }
     }
     sSky.slope = fmaxf(-1.0f, fminf(1.0f, dirZ));
     facing = sSky.sx > 0 ? CTR_SKY_FRAME_RIGHT : CTR_SKY_FRAME_LEFT;
@@ -569,6 +692,9 @@ static bool SkySceneLoad(float dirX, float dirZ)
                  sSky.sx > 0 ? "left to right" : "right to left", sSky.natives, sSky.flocks,
                  sSky.legend.ok ? " and a legendary" : "", sSky.rider.ok ? "on" : "missing",
                  (double)sSky.thickness);
+    if (sSky.timed)
+        CtrLog_Write(CTR_LOG_VIDEO, "FLY sky: turned to the hour, stars %.2f -> %.2f",
+                     (double)sSky.from.stars, (double)sSky.to.stars);
 
     return true;
 }
@@ -851,6 +977,35 @@ static void SkySounds(unsigned n)
     }
 }
 
+/* The night: stars on the sky, faint low down, some twinkling, drifting
+ * back slowly as we fly; the moon ahead, up on the side we fly towards, in
+ * its halo. Far behind everything, behind the screen in 3D. */
+static void SkyDrawNight(unsigned n, float par, float amount)
+{
+    float shift = -5.0f * par;
+
+    for (unsigned i = 0; i < SKY_STARS; ++i)
+    {
+        uint32_t h = SkyHash(i * 2654435761u + 0x5747A125u);
+        float y = (float)((h >> 16) & 0xFFFF) / 65535.0f * SKY_H * 0.62f;
+        float span = SKY_W + 8.0f;
+        float x = (float)fmod((float)(h & 0xFFFF) / 65535.0f * span - 0.12f * (float)n + 100.0f * span, span) - 4.0f;
+        float twinkle = (h & 3) == 0 ? 0.6f + 0.4f * sinf((float)n * 0.11f + (float)(h & 255)) : 1.0f;
+        float low = 1.0f - y / (SKY_H * 0.62f);
+        float a = amount * twinkle * (0.25f + 0.75f * low) * (0.45f + 0.55f * (float)((h >> 8) & 255) / 255.0f);
+        float size = (h & 0x70) == 0 ? 2.0f : 1.0f;
+
+        C2D_DrawRectSolid(SkyScreenX(x) + shift, y, 0, size, size, C2D_Color32(236, 240, 255, (uint8_t)(a * 255.0f)));
+    }
+    {
+        float mx = SkyScreenX(SKY_W * 0.80f - 0.05f * (float)n) + shift, my = SKY_H * 0.15f;
+
+        C2D_DrawCircleSolid(mx, my, 0, 26.0f, C2D_Color32(200, 212, 255, (uint8_t)(amount * 18.0f)));
+        C2D_DrawCircleSolid(mx, my, 0, 16.0f, C2D_Color32(214, 224, 255, (uint8_t)(amount * 34.0f)));
+        C2D_DrawCircleSolid(mx, my, 0, 9.0f, C2D_Color32(244, 242, 226, (uint8_t)(amount * 240.0f)));
+    }
+}
+
 static void DrawSkyScene(C3D_RenderTarget *target, int eye, unsigned n)
 {
     C3D_Tex *cloud = CtrVoxel_CloudTexture();
@@ -881,6 +1036,8 @@ static void DrawSkyScene(C3D_RenderTarget *target, int eye, unsigned n)
         C2D_DrawRectangle(0, 0, 0, SKY_W, SKY_H * 0.36f, zenith, zenith, mid, mid);
         C2D_DrawRectangle(0, SKY_H * 0.36f, 0, SKY_W, SKY_H * 0.64f, mid, mid, horizon, horizon);
     }
+    if (w.stars > 0.02f)
+        SkyDrawNight(n, par, w.stars);
     SkyFlyerPath(n, &fx, &fy, &tilt, &speed);
     /* The planes, far to near, with the flyers between them: high thin
      * cloud far behind, the far deck, the far flocks, the air's haze over
@@ -1075,7 +1232,12 @@ static void DrawSkyScene(C3D_RenderTarget *target, int eye, unsigned n)
         else if (n + SKY_FADE_OUT >= VOXEL_FLY_SKY_FRAMES)
             white = (float)(n + SKY_FADE_OUT - VOXEL_FLY_SKY_FRAMES + 1) / (float)SKY_FADE_OUT;
         if (white > 0.0f)
-            C2D_DrawRectSolid(0, 0, 0, SKY_W, SKY_H, C2D_Color32(238, 242, 248, (uint8_t)(fminf(white, 1.0f) * 255.0f + 0.5f)));
+        {
+            uint32_t cover = C2D_Color32(238, 242, 248, 0);
+
+            SkyCoverColours(&cover, 1);
+            C2D_DrawRectSolid(0, 0, 0, SKY_W, SKY_H, cover | (uint32_t)(fminf(white, 1.0f) * 255.0f + 0.5f) << 24);
+        }
     }
     C2D_Flush();
 }
@@ -1114,8 +1276,11 @@ static void DrawWind(C3D_RenderTarget *target, float strength, int eye)
     float parallax = eye < 0 ? 0.0f : (eye == 0 ? 1.0f : -1.0f) * WIND_PARALLAX * CtrScenario_Slider(osGet3DSliderState());
     uint32_t state = 0x9E3779B9u; /* one set: the motion is the texture's */
     unsigned i;
+    /* The haze and the wisps: white, the hour's clouds with DAY / NIGHT. */
+    uint32_t colours[2] = {C2D_Color32(240, 244, 250, 0), C2D_Color32(255, 255, 255, 0)};
 
     if (k <= 0.005f) return;
+    SkyCoverColours(colours, 2);
     C2D_Prepare();
     C3D_DepthTest(false, GPU_ALWAYS, GPU_WRITE_COLOR);
     BlendForget();
@@ -1124,8 +1289,8 @@ static void DrawWind(C3D_RenderTarget *target, float strength, int eye)
     Blend(5, false, false);
     /* The haze: the picture's edges whitened, clear towards the middle. */
     {
-        uint32_t edge = C2D_Color32(240, 244, 250, (uint8_t)(k * WIND_HAZE * 255.0f + 0.5f));
-        uint32_t none = C2D_Color32(240, 244, 250, 0);
+        uint32_t edge = colours[0] | (uint32_t)(k * WIND_HAZE * 255.0f + 0.5f) << 24;
+        uint32_t none = colours[0];
         float band = h * 0.45f;
 
         C2D_DrawRectangle(0, 0, 0, w, band, edge, edge, none, none);
@@ -1152,8 +1317,8 @@ static void DrawWind(C3D_RenderTarget *target, float strength, int eye)
         Tex3DS_SubTexture sub = {(uint16_t)length, (uint16_t)thick, u0, v0, u0 + ru, v0 + rv};
         C2D_Image image = {tex, &sub};
         C2D_ImageTint tint;
-        uint32_t base = C2D_Color32(255, 255, 255, (uint8_t)(alpha * 255.0f + 0.5f));
-        uint32_t tip = C2D_Color32(255, 255, 255, 0);
+        uint32_t base = colours[1] | (uint32_t)(alpha * 255.0f + 0.5f) << 24;
+        uint32_t tip = colours[1];
         float mx = cx + parallax + dx * (inner + length * 0.5f), my = cy + dy * (inner + length * 0.5f);
 
         C2D_SetImageTint(&tint, C2D_TopLeft, tip, 1.0f);
@@ -1175,6 +1340,13 @@ static void DrawCloudCover(C3D_RenderTarget *target, float amount, int eye)
     float k = fminf(amount, 1.0f);
     float parallax = eye < 0 ? 0.0f : (eye == 0 ? 1.0f : -1.0f) * CLOUD_COVER_PARALLAX * CtrScenario_Slider(osGet3DSliderState());
     C2D_ImageTint tint;
+    /* The wash a cool white, its sheets white; the hour's with DAY / NIGHT. */
+    uint32_t colours[2] = {C2D_Color32(238, 242, 248, 0), C2D_Color32(255, 255, 255, 0)};
+    uint32_t cover, sheet;
+
+    SkyCoverColours(colours, 2);
+    cover = colours[0];
+    sheet = colours[1];
 
     C2D_Prepare();
     C3D_DepthTest(false, GPU_ALWAYS, GPU_WRITE_COLOR);
@@ -1182,8 +1354,8 @@ static void DrawCloudCover(C3D_RenderTarget *target, float amount, int eye)
     SceneOn(target);
     C2D_ViewReset();
     Blend(5, false, false);
-    /* The wash: a cool white. */
-    C2D_DrawRectSolid(0, 0, 0, w, h, C2D_Color32(238, 242, 248, (uint8_t)(k * k * 255.0f + 0.5f)));
+    /* The wash: a cool white, the hour's clouds' colour with DAY / NIGHT. */
+    C2D_DrawRectSolid(0, 0, 0, w, h, cover | (uint32_t)(k * k * 255.0f + 0.5f) << 24);
     if (tex != NULL)
     {
         /* Two sheets: a broad slow one and a finer quicker one over it. */
@@ -1202,7 +1374,7 @@ static void DrawCloudCover(C3D_RenderTarget *target, float amount, int eye)
             Tex3DS_SubTexture sub = {(uint16_t)w, (uint16_t)h, u, v, u + ru, v + rv};
             C2D_Image image = {tex, &sub};
 
-            C2D_PlainImageTint(&tint, C2D_Color32(255, 255, 255, (uint8_t)(k * (float)sheets[s].alpha + 0.5f)), 1.0f);
+            C2D_PlainImageTint(&tint, sheet | (uint32_t)(k * (float)sheets[s].alpha + 0.5f) << 24, 1.0f);
             C2D_DrawImageAt(image, 0.0f, 0.0f, 0.0f, &tint, 1.0f, 1.0f);
         }
     }

@@ -200,6 +200,7 @@ enum
     CTR_DEX_VIEW_AREA,      /* the entry's area page */
     CTR_DEX_VIEW_CRY,       /* its cry page */
     CTR_DEX_VIEW_SIZE,      /* its size page */
+    CTR_DEX_VIEW_CAUGHT,    /* the entry of a mon just caught, over the battle */
 };
 
 /* The search's parameters, in the game's order (pokedex.c's SEARCH_*). */
@@ -304,6 +305,12 @@ void CtrPokedex_TapBar(s32 at256);
 /* A touch on the entry, dy pixels down from where it began: a swipe up or
  * down is the next or previous mon, as in the game's own touch. */
 void CtrPokedex_EntryTouch(u8 phase, s16 dy);
+/* The page of a mon just caught (the battle's DisplayCaughtMonDexPage): up
+ * from its loading to its fade out; the mon's national dex number, 0 with
+ * none; a tap that goes on from it, as A or B. */
+bool8 CtrPokedex_IsCaughtMonPage(void);
+u16 CtrPokedex_CaughtDexNum(void);
+void CtrPokedex_CaughtTap(void);
 /* The game's caught mark: 8x16, 4bpp. */
 const u8 *CtrPokedex_CaughtBallGfx(void);
 

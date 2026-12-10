@@ -190,7 +190,28 @@ static void MapExtrasTap(u8 id)
         sEncView = !sShown.encView;
         sEncPage = 0;
         sPickMapsec = MAPSEC_NONE;
+        /* In the Safari Zone: the area the player is in, or back to the panel. */
+        sSafariListArea = SAFARI_AREAS;
         PlaySE(SE_SELECT);
+    }
+    else if (id >= HIT_SAFARI_AREA && id < HIT_SAFARI_AREA + SAFARI_AREAS && sShown.sz.on && !sShown.encView)
+    {
+        u8 area = id - HIT_SAFARI_AREA;
+
+        if (sShown.sz.open || !SafariAreaExpansion(area))
+        {
+            sSafariListArea = area;
+            sEncView = TRUE;
+            sEncPage = 0;
+            PlaySE(SE_SELECT);
+        }
+    }
+    /* RETIRE: START with the request, as the Safari Zone's menu would
+     * choose it; the game then asks whether to leave. */
+    else if (id == HIT_SAFARI_RETIRE && sShown.sz.on && !sShown.encView)
+    {
+        if (FieldIdle() && CtrStartMenu_Available())
+            StartPlan(PLAN_START, START_RETIRE_SAFARI);
     }
     else if (id == HIT_MAP_FILTER && sShown.encView && sShown.encTotal)
     {

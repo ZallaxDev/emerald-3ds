@@ -629,6 +629,17 @@ static bool OnFloor(const int16_t *g, int i, int j, int floor)
 /* Where a cut tile's ground runs on under the rock beside it. */
 static const int8_t kCutFill[][2] = { { 0, 1 }, { -1, 1 }, { 1, 1 }, { -1, 0 }, { 1, 0 } };
 
+/* A wall's foot where a thin deck cuts it short (VOXEL_RELIEF_DECK_EDGE):
+ * on the wall's own plane, from its top at `zt` towards the whole wall's foot
+ * at `zb0` (height `b0`), as far as the cut foot `b` goes. Left at the whole
+ * wall's depth, the deck's 4-pixel edge over a ground three levels down lay
+ * three rows north under the planks, a strip of them sticking out of the
+ * bridge's side (Victory Road B2F) */
+static float DeckEdgeZ(float zt, float zb0, float t, float b0, float b)
+{
+    return t - b0 > 1e-4f && b > b0 ? zt + (zb0 - zt) * (t - b) / (t - b0) : zb0;
+}
+
 /* A cut tile's drawing, flat at its foot (the builder's lift), in the
  * relief's own grid: its quads meet the relief's at every lattice point and
  * leave no crack between them. */
@@ -1796,7 +1807,7 @@ static void EmitCliffWalls(VoxelBuilder *b, const VoxelMapInstance *inst, int x,
         {
             /* ours at a and b, theirs at c and d, along the edge */
             int ia, ib, ic, id;
-            float ta, tb, ba, bb, za, zb, zc, zd, xa, xb;
+            float ta, tb, ba, bb, ba0, bb0, za, zb, zc, zd, xa, xb;
 
             if (d == 0)
             {
@@ -1821,6 +1832,7 @@ static void EmitCliffWalls(VoxelBuilder *b, const VoxelMapInstance *inst, int x,
             ta = g[ia] / 16.0f; tb = g[ib] / 16.0f;
             ba = (g[ia] > o[ic] ? o[ic] : g[ia]) / 16.0f;
             bb = (g[ib] > o[id] ? o[id] : g[ib]) / 16.0f;
+            ba0 = ba; bb0 = bb;
             if (sides & VOXEL_RELIEF_THIN_DECK)
             {
                 ba = fmaxf(ba, ta - VOXEL_RELIEF_DECK_EDGE);
@@ -1834,6 +1846,7 @@ static void EmitCliffWalls(VoxelBuilder *b, const VoxelMapInstance *inst, int x,
                 xa = x + k / (float)n; xb = x + (k + st) / (float)n;
                 za = y + 1 + s[ia] / 16.0f; zb = y + 1 + s[ib] / 16.0f;
                 zc = y + 1 + os[ic] / 16.0f; zd = y + 1 + os[id] / 16.0f;
+                zc = DeckEdgeZ(za, zc, ta, ba0, ba); zd = DeckEdgeZ(zb, zd, tb, bb0, bb);
                 if (ta - ba > 1.0f || tb - bb > 1.0f || from != 0)
                 {
                     const VoxelVertex p[4] = {{xa, ta, za, ua, g0, SHADE_SOUTH}, {xb, tb, zb, ub, g0, SHADE_SOUTH},
@@ -1864,6 +1877,7 @@ static void EmitCliffWalls(VoxelBuilder *b, const VoxelMapInstance *inst, int x,
                 zb = y + (k + st) / (float)n + s[ib] / 16.0f;
                 zc = y + k / (float)n + os[ic] / 16.0f;
                 zd = y + (k + st) / (float)n + os[id] / 16.0f;
+                zc = DeckEdgeZ(za, zc, ta, ba0, ba); zd = DeckEdgeZ(zb, zd, tb, bb0, bb);
                 if (walled)
                     WallClip(y + (d == 0 ? fmaxf(s[0], s[1]) : fmaxf(s[n - 1], s[n])) / 16.0f, &za, &zb, &zc, &zd);
                 zm = floorf((za + zb + zc + zd) * 0.25f);
@@ -1905,6 +1919,7 @@ static void EmitCliffWalls(VoxelBuilder *b, const VoxelMapInstance *inst, int x,
                 zb = y + (k + st) / (float)n + s[ib] / 16.0f;
                 zc = y + k / (float)n + os[ic] / 16.0f;
                 zd = y + (k + st) / (float)n + os[id] / 16.0f;
+                zc = DeckEdgeZ(za, zc, ta, ba0, ba); zd = DeckEdgeZ(zb, zd, tb, bb0, bb);
                 if (walled)
                     WallClip(y + (d == 0 ? fmaxf(s[0], s[1]) : fmaxf(s[n - 1], s[n])) / 16.0f, &za, &zb, &zc, &zd);
                 /* lit as the drawing it goes on from: its own light is in
@@ -3420,11 +3435,21 @@ void VoxelMesh_EmitGroundRow(VoxelBuilder *builder, const VoxelMapInstance *inst
 
                             if (n == NULL || top <= (int)lroundf(foot * 16.0f))
                                 continue;
+                            nsides = 0;
+                            int ncut = VoxelRelief_Cut(inst, nx, ny, &nfoot, &nground, &nwall, &nsides);
+
+                            /* never under a deck: it is hollow, its own
+                             * ground (laid by hand or run on at its foot)
+                             * is what shows under it. Run on at this foot it
+                             * floated there as a slab over the slope under
+                             * a bridge's end (Victory Road B2F) */
+                            if (ncut != -1 && (nsides & VOXEL_RELIEF_THIN_DECK))
+                                continue;
                             /* what runs on under the neighbour is the ground
                              * the neighbour itself stands on, if it has one of
                              * its own: this tile's sea under the next tile's
                              * sand was a bar of water across the beach */
-                            if (VoxelRelief_Cut(inst, nx, ny, &nfoot, &nground, &nwall, &nsides) != -1 && nground >= 0
+                            if (ncut != -1 && nground >= 0
                              && !MetatileUV(builder, nground, &nu0, &nv0, &nu1, &nv1))
                             {
                                 nu0 = u0; nv0 = v0; nu1 = u1; nv1 = v1;
@@ -3999,6 +4024,59 @@ static bool BorderWaterLevel(int x, int y, float *level, float *shift)
     return is;
 }
 
+/*
+ * A map's sea: its lowest water cell, where that lies under the map's base
+ * (a map lifted to meet its neighbours keeps its sea down at its own level).
+ * A belt of water past a stretch of land edge with no sea near it along the
+ * edge (BorderWaterLevel) lies there instead of at the base. Never over the
+ * base: a pond up on a map is no sea. Kept per map until the maps are placed
+ * again (VoxelWorld_InstanceBuilds), as the belt's memo.
+ */
+typedef struct
+{
+    const VoxelMapInstance *map;
+    uint32_t stamp;
+    bool has;
+    int x, y;
+} MapSeaMemo;
+static MapSeaMemo sMapSeaOf[VOXEL_THREADS][4];
+#define sMapSea (sMapSeaOf[VOXEL_WHO])
+
+static bool MapSea(const VoxelMapInstance *map, int *sx, int *sy)
+{
+    const uint32_t stamp = (uint32_t)VoxelWorld_InstanceBuilds() << 1 | 1u;
+    MapSeaMemo *memo = &sMapSea[((uintptr_t)map >> 4) % 4u];
+    float low = 0.0f;
+
+    if (memo->stamp != stamp || memo->map != map)
+    {
+        memo->map = map;
+        memo->stamp = stamp;
+        memo->has = false;
+        for (int y = map->originY; y < map->originY + map->height; ++y)
+            for (int x = map->originX; x < map->originX + map->width; ++x)
+            {
+                float lift;
+
+                if (VoxelWorld_GetInstanceAt(x, y) != map || VoxelMesh_Classify(x, y) != VOXEL_SHAPE_WATER)
+                    continue;
+                lift = VoxelRelief_CellLift(map, x, y);
+                if (lift < low)
+                {
+                    low = lift;
+                    memo->has = true;
+                    memo->x = x;
+                    memo->y = y;
+                }
+            }
+    }
+    if (!memo->has)
+        return false;
+    *sx = memo->x;
+    *sy = memo->y;
+    return true;
+}
+
 static bool BorderWaterLevelFind(int x, int y, float *level, float *shift)
 {
     const VoxelMapInstance *ring = VoxelWorld_Instance(0), *owner;
@@ -4049,6 +4127,12 @@ static bool BorderWaterLevelFind(int x, int y, float *level, float *shift)
             }
         }
     }
+    /* none along the edge: the map's own sea, where it lies under its base
+     * (MapSea) - Ever Grande, lifted 11 levels to meet its neighbours, had
+     * its sea west, east and north of the mountain at the base, a sheet of
+     * water over the cliffs and a wall down to the sea round the south */
+    if (VoxelMesh_Classify(ex, ey) != VOXEL_SHAPE_WATER)
+        MapSea(owner, &ex, &ey);
     if (VoxelMesh_Classify(ex, ey) == VOXEL_SHAPE_WATER)
     {
         *level = VoxelRelief_CellLift(owner, ex, ey) + rebase;

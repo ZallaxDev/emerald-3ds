@@ -5,7 +5,8 @@
  *
  * The Pokémon is the one on the info page (and its area, cry and size
  * pages), else the one under the list's cursor once it has been seen
- * (pokedex.c, patch 0058). While the list scrolls, or for a moment after the
+ * (pokedex.c, patch 0058); or the one just caught, while its page is up
+ * over the battle, on that battle's own terrain. While the list scrolls, or for a moment after the
  * Pokédex names none (a page turning), the window keeps what it shows rather
  * than blinking and decoding every Pokémon scrolled past.
  */
@@ -33,6 +34,10 @@
 bool8 CtrPokedex_IsOpen(void);
 u16 CtrPokedex_InfoDexNum(void);
 bool8 CtrPokedex_ListScrolling(void);
+bool8 CtrPokedex_IsCaughtMonPage(void);
+u16 CtrPokedex_CaughtDexNum(void);
+/* battle.h: the battle's terrain. */
+extern u8 gBattleEnvironment;
 
 /* Frames the window keeps its Pokémon after the Pokédex names none while it
  * is still open: a page turning, the cursor on one not yet seen. */
@@ -152,7 +157,7 @@ static u8 TerrainOf(u16 species)
     }
 }
 
-static void Backdrop(u16 species)
+static void Backdrop(u16 species, bool8 battle)
 {
     static u8 tiles[8192];
     /* The battle background is 512 pixels wide: two screen blocks side by
@@ -160,7 +165,10 @@ static void Backdrop(u16 species)
     static u16 map[2 * 32 * 32];
     static u16 pal[3 * 16];
     static u16 row[CTR_DEX_TOP_BACKDROP_W];
-    u8 terrain = TerrainOf(species);
+    /* The battle the mon was just caught in: its own terrain, where the
+     * dex has one of them. */
+    u8 terrain = battle && gBattleEnvironment < ARRAY_COUNT(sTerrains) && sTerrains[gBattleEnvironment].tiles
+               ? gBattleEnvironment : TerrainOf(species);
     const struct Terrain *t = &sTerrains[terrain];
 
     if (terrain == sBackdropTerrain && CtrDexTop_BackdropComplete())
@@ -187,7 +195,7 @@ static void Backdrop(u16 species)
     sBackdropTerrain = terrain;
 }
 
-static void Show(u16 national)
+static void Show(u16 national, bool8 battle)
 {
     static u16 picture[CTR_DEX_TOP_FRAMES][CTR_DEX_TOP_DIM * CTR_DEX_TOP_DIM];
     char name[CTR_DEX_TOP_NAME];
@@ -201,19 +209,33 @@ static void Show(u16 national)
     }
     AsciiName(species, name, sizeof(name));
     CtrDexTop_Show(national, picture[0], frames, name);
-    Backdrop(species);
+    Backdrop(species, battle);
 }
 
 void CtrDexTopGame_Frame(void)
 {
     u16 national;
+    bool8 caught = CtrPokedex_IsCaughtMonPage();
 
-    if (!CtrPokedex_IsOpen())
+    if (!CtrPokedex_IsOpen() && !caught)
     {
         if (sOpen) CtrDexTop_Hide();
         sOpen = FALSE;
         sShown = sHold = 0;
         sBackdropTerrain = -1;
+        return;
+    }
+    /* The page of a mon just caught: that mon, nothing to hold. */
+    if (caught)
+    {
+        national = CtrPokedex_CaughtDexNum();
+        if (!sOpen || national != sShown)
+        {
+            sOpen = TRUE;
+            sShown = national;
+            sHold = 0;
+            Show(national, TRUE);
+        }
         return;
     }
     national = CtrPokedex_InfoDexNum();
@@ -235,6 +257,6 @@ void CtrDexTopGame_Frame(void)
     {
         sOpen = TRUE;
         sShown = national;
-        Show(national);
+        Show(national, FALSE);
     }
 }

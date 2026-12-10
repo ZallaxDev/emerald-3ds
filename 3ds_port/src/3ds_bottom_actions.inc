@@ -226,6 +226,13 @@ static void LeaveFocus(void);
  * screens do, in this order: TRUE when the tap was its, or nobody's. */
 static bool8 ActivateGameUi(u8 id, u8 mode)
 {
+    /* The page of a mon just caught: a tap anywhere goes on from it. */
+    if (mode == MODE_DEX_CAUGHT)
+    {
+        if (id == HIT_OK)
+            CtrPokedex_CaughtTap();
+        return TRUE;
+    }
     /* The field's map and dock still up while another screen of the game is on its way: nothing of
      * theirs is to be had from there. */
     if (mode == MODE_FIELD && gMain.callback2 != CB2_Overworld)

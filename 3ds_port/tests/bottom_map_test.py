@@ -145,6 +145,8 @@ struct CtrDexView { u8 state, national, data[300]; };
     source += between(bottom, '#define ENC_ROWS', '} EncRow;')
     for name in ('ENC_SHOWN', 'OPT_ROWS_SHOWN', 'NUZ_TEXT'):
         source += define(bottom, name)
+    source += between(bottom, "/* The Safari Zone's panel, in the MAP's place", '} SafariView;')
+    source += between(bottom, 'enum { START_POKEDEX,', '};')
     source += between(bottom, "/* What the contest's board animates", '} ContestAnim;')
     source += between(bottom, '/* Everything a redraw reads.', '} ViewState;')
     source += between(bottom, 'enum { NATIVE_NONE,', '};')
@@ -161,7 +163,7 @@ struct CtrDexView { u8 state, national, data[300]; };
         source += define((ROOT / 'src/3ds_bottom_field.inc').read_text(encoding='utf-8'), name)
     for name in ('SUM_TAB_H', 'SUM_Y', 'SUM_LEFT_W', 'SUM_PIC_BOTTOM'):
         source += define((ROOT / 'src/3ds_bottom_game.inc').read_text(encoding='utf-8'), name)
-    for name in ('OPT_PANEL_Y', 'OPT_PANEL_H'):
+    for name in ('OPT_GROUP_H', 'OPT_GROUP_Y', 'OPT_PANEL_Y', 'OPT_PANEL_H'):
         source += define(options, name)
     source += r'''
 typedef struct { s16 x, y, w, h; u8 id; } Hit;
@@ -201,6 +203,7 @@ static const struct WildPokemonHeader gWildMonHeaders[] = {
     {0,1,&routeLandInfo,NULL,NULL,&routeFishInfo}, {0,2,NULL,&seaWaterInfo,NULL,NULL},
     {24,5,&caveAInfo,NULL,NULL,NULL}, {24,5,&caveBInfo,NULL,NULL,NULL}, {24,5,&caveCInfo,NULL,NULL,NULL},
     {0,3,&wideInfo,&seaWaterInfo,NULL,NULL},
+    {26,1,&routeLandInfo,NULL,NULL,NULL}, {26,2,&wideInfo,NULL,NULL,NULL}, {26,13,&caveAInfo,NULL,NULL,NULL},
     {0xFF,0xFF,NULL,NULL,NULL,NULL}};
 static struct { struct { int8_t mapGroup, mapNum; } location; u8 seen1[256],seen2[256]; } sSave1, *gSaveBlock1Ptr=&sSave1;
 static u16 sVars[0x100];
@@ -244,6 +247,31 @@ static u8 sPickMapsec;
 #define SE_SELECT 1
 static unsigned selectSounds;
 static void PlaySE(int sound) {assert(sound==SE_SELECT);++selectSounds;}
+/* The Safari Zone (safari_zone.c), as its panel reads it. */
+#define MAP_SAFARI_ZONE_NORTHWEST ((26 << 8) | 0)
+#define MAP_SAFARI_ZONE_NORTH ((26 << 8) | 1)
+#define MAP_SAFARI_ZONE_SOUTHWEST ((26 << 8) | 2)
+#define MAP_SAFARI_ZONE_SOUTH ((26 << 8) | 3)
+#define MAP_SAFARI_ZONE_NORTHEAST ((26 << 8) | 12)
+#define MAP_SAFARI_ZONE_SOUTHEAST ((26 << 8) | 13)
+#define FLAG_HIDE_SAFARI_ZONE_SOUTH_CONSTRUCTION_WORKERS 0x3A0
+static bool sSafari, sSafariOpen;
+static bool GetSafariZoneFlag(void) {return sSafari;}
+static int FlagGet(int flag) {assert(flag==FLAG_HIDE_SAFARI_ZONE_SOUTH_CONSTRUCTION_WORKERS);return sSafariOpen;}
+static u8 gNumSafariBalls;
+static u16 sSafariSteps;
+static void CtrSafari_Visit(u16 *steps,u8 *caught,u8 *thrown) {*steps=sSafariSteps;*caught=2;*thrown=1;}
+/* Two feeders: the north area's, then the south one's. */
+static u8 CtrSafari_Feeders(u8 *maps,u8 *steps,u8 *colours,u8 max) {
+    assert(max>=2);maps[0]=1;steps[0]=40;colours[0]=2;maps[1]=3;steps[1]=90;colours[1]=14;return 2;
+}
+static u8 sSafariListArea=SAFARI_AREAS;
+static bool sIdle=true;
+static bool8 FieldIdle(void) {return sIdle;}
+static bool8 CtrStartMenu_Available(void) {return TRUE;}
+enum { PLAN_START = 1 };
+static unsigned sPlans; static int sPlanTarget;
+static void StartPlan(u8 kind,s16 target) {assert(kind==PLAN_START);++sPlans;sPlanTarget=target;}
 /* The battle's parts are not under test here. */
 static bool8 RectAddPlate(void *r,u8 id) {(void)r;(void)id;return FALSE;}
 static u8 BattleCursorHit(const ViewState *s,u8 cursor) {(void)s;return cursor;}
@@ -253,7 +281,9 @@ static u8 BattleCursorHit(const ViewState *s,u8 cursor) {(void)s;return cursor;}
     for name in ('sEncLandRates', 'sEncWaterRates', 'sEncFishRates', 'sEncFirst', 'sEncSlots'):
         source += statement(bottom, 'static const u8 ' + name)
     source += between(bottom, '/* Compare only the save bytes', '} EncPage;')
-    for name in ('static void AddHit(', 'static u8 EncCollect(', 'static const struct WildPokemonHeader *EncHeader(',
+    source += statement(bottom, 'static const u8 sSafariAreaMap')
+    for name in ('static void AddHit(', 'static bool8 SafariAreaExpansion(', 'static u8 SafariAreaOf(',
+                 'static void SnapshotSafari(', 'static u8 EncCollect(', 'static const struct WildPokemonHeader *EncHeader(',
                  'static void BuildEncounterPage(', 'static void SnapshotEncounters(', 'static void SnapshotMapExtras(', 'static void MapExtrasTap(',
                  'static bool8 MapCursorOnlyMoved(', 'static void BlitAroundWindow('):
         source += function(bottom, name)
@@ -288,6 +318,12 @@ static u8 BattleCursorHit(const ViewState *s,u8 cursor) {(void)s;return cursor;}
                  'CB_TRACK_Y', 'CB_BADGE_Y', 'CONTEST_CURTAIN_H'):
         source += define(bottom, name)
     for name in ('static int ContestBoxY(', 'static void ContestBoxBounds(', 'static bool8 ContestDirty('):
+        source += function(bottom, name)
+    field = (ROOT / 'src/3ds_bottom_field.inc').read_text(encoding='utf-8')
+    for name in ('SZ_L', 'SZ_R', 'SZ_W', 'SZ_TOP_Y', 'SZ_TOP_H', 'SZ_MID_Y', 'SZ_MID_H', 'SZ_LOW_Y', 'SZ_LOW_H',
+                 'SZ_CELL_W', 'SZ_CELL_H', 'SZ_CELL_X', 'SZ_CELL_Y'):
+        source += define(field, name)
+    for name in ('static bool8 SafariPanelBoth(', 'static void SafariPlateRect(', 'static void SafariDirty('):
         source += function(bottom, name)
     source += function(bottom, 'static bool8 DirtyRect(').replace('RectAddPlate(r,', 'RectAddPlate((void *)r,')
     source += r'''
@@ -506,6 +542,58 @@ static ViewState Field(u8 screen) {
     return s;
 }
 static bool Inside(Rect r,int x0,int y0,int x1,int y1) {return r.x0<=x0&&r.y0<=y0&&r.x1>=x1&&r.y1>=y1;}
+/* The Safari Zone's panel in the map's place: its numbers, its areas' lists,
+ * RETIRE, and a step redrawing the steps' plate alone. */
+static void TestSafari(void) {
+    ViewState s={.mapsec=2,.cursorX=9,.cursorY=8,.pickMapsec=6};
+    Rect r;
+    static ViewState a,b;
+    sExtra[0]=0;sEncView=0;sSafari=true;sSafariOpen=false;gNumSafariBalls=23;sSafariSteps=342;
+    sSave1.location.mapGroup=26;sSave1.location.mapNum=1;
+    Extras(&s);
+    /* The panel: no marks; the title toggles its lists whatever the setting. */
+    assert(s.sz.on&&s.encOn&&!s.encView&&s.cursorX==0&&s.cursorY==0&&s.pickMapsec==MAPSEC_NONE);
+    assert(s.sz.area==1&&!s.sz.open&&s.sz.balls==23&&s.sz.steps==342&&s.sz.caught==2&&s.sz.thrown==1);
+    assert(s.sz.feeders==2&&s.sz.feederArea[0]==1&&s.sz.feederArea[1]==4&&s.sz.feederSteps[1]==90&&s.sz.feederColour[1]==14);
+    /* The rest house is in none of the areas. */
+    sSave1.location.mapNum=11;Extras(&s);assert(s.sz.on&&s.sz.area==SAFARI_AREAS);
+    sSave1.location.mapNum=1;
+    /* An area tapped: its list, even with the setting off; the expansion only once open. */
+    sShown=s;sShown.screen=SCR_MAP;sSafariListArea=SAFARI_AREAS;
+    MapExtrasTap(HIT_SAFARI_AREA+2);assert(!sEncView&&sSafariListArea==SAFARI_AREAS);
+    MapExtrasTap(HIT_SAFARI_AREA+3);assert(sEncView&&sSafariListArea==3&&sEncPage==0);
+    landGroup=landNum=99;Extras(&s);
+    assert(s.encView&&s.sz.listArea==3&&landGroup==26&&landNum==2);
+    /* The title: back to the panel, and from it the list of the area the player is in. */
+    sShown=s;MapExtrasTap(HIT_MAP_INFO);assert(!sEncView&&sSafariListArea==SAFARI_AREAS);
+    sShown.encView=0;MapExtrasTap(HIT_MAP_INFO);assert(sEncView&&sSafariListArea==SAFARI_AREAS);
+    landGroup=landNum=99;Extras(&s);assert(s.encView&&s.sz.listArea==SAFARI_AREAS&&landGroup==26&&landNum==1);
+    sSafariOpen=true;sEncView=0;Extras(&s);sShown=s;
+    MapExtrasTap(HIT_SAFARI_AREA+5);assert(sEncView&&sSafariListArea==5);
+    landGroup=landNum=99;Extras(&s);assert(landGroup==26&&landNum==13);
+    /* RETIRE: START with the Safari Zone menu's entry, with the field free alone. */
+    sEncView=0;Extras(&s);sShown=s;sPlans=0;
+    sIdle=false;MapExtrasTap(HIT_SAFARI_RETIRE);assert(sPlans==0);
+    sIdle=true;MapExtrasTap(HIT_SAFARI_RETIRE);assert(sPlans==1&&sPlanTarget==START_RETIRE_SAFARI);
+    /* Out of the zone: none of it, and the area asked for forgotten. */
+    sSafariListArea=3;sSafari=false;Extras(&s);assert(!s.sz.on&&!s.encOn&&sSafariListArea==SAFARI_AREAS);
+    /* A step: the steps' plate alone; a feeder's steps: the feeders' too; a ball: its plate. */
+    sSafari=true;
+    a=Field(SCR_MAP);a.mapsec=2;Extras(&a);a.screen=SCR_MAP;a.dock=1;a.enabled=0xFF;a.focus=FOCUS_NONE;a.pressed=HIT_NONE;
+    a.mode=MODE_FIELD;
+    b=a;b.sz.steps--;assert(DirtyRect(&b,&a,&r)&&Inside(r,SZ_R,SZ_TOP_Y,SZ_R+SZ_W,SZ_TOP_Y+SZ_TOP_H));
+    assert(r.x0>=SZ_R-PLATE_ML&&r.y1<=SZ_TOP_Y+SZ_TOP_H+PLATE_MB);
+    b.sz.feederSteps[0]--;assert(DirtyRect(&b,&a,&r)&&Inside(r,SZ_R,SZ_MID_Y,SZ_R+SZ_W,SZ_MID_Y+SZ_MID_H)&&r.x0>=SZ_R-PLATE_ML);
+    b=a;b.sz.balls--;assert(DirtyRect(&b,&a,&r)&&Inside(r,SZ_L,SZ_TOP_Y,SZ_L+SZ_W,SZ_TOP_Y+SZ_TOP_H)&&r.x1<=SZ_L+SZ_W+PLATE_MR);
+    b=a;b.sz.feeders=1;assert(DirtyRect(&b,&a,&r)&&Inside(r,SZ_L,SZ_MID_Y,SZ_R+SZ_W,SZ_MID_Y+SZ_MID_H));
+    /* The list on either side: everything. */
+    b=a;b.encView=1;assert(!DirtyRect(&b,&a,&r));
+    /* An area cell held: its plate. */
+    sHitCount=0;AddHit(SZ_CELL_X(4),SZ_CELL_Y(4),SZ_CELL_W,SZ_CELL_H,HIT_SAFARI_AREA+4);
+    b=a;b.pressed=HIT_SAFARI_AREA+4;
+    assert(DirtyRect(&b,&a,&r)&&Inside(r,SZ_CELL_X(4),SZ_CELL_Y(4),SZ_CELL_X(4)+SZ_CELL_W,SZ_CELL_Y(4)+SZ_CELL_H)&&r.y0>=SZ_MID_Y);
+    sSafari=false;sEncView=0;sExtra[0]=0;sSave1.location.mapGroup=0;sSave1.location.mapNum=1;
+}
 /* The keyboards: only the key, the cursor or the text that changed is redrawn. */
 static void TestKeyboardDirty(void) {
     static ViewState a,b;
@@ -689,6 +777,7 @@ int main(void) {
     TestTables();
     TestExtras();
     TestInput();
+    TestSafari();
     TestDock();
     TestBlit();
     TestDirty();

@@ -1444,7 +1444,7 @@ static void DrawFootprint(const u8 *bits, int x, int y)
 /* The entry, written for the game's narrower window in four lines, over
  * the box's whole width in three: its line breaks become spaces, and it
  * wraps in the normal font, or in the narrow one when that takes four. */
-static void DrawDexDescription(const u8 *text, int x, int y, int w)
+static int DrawDexDescription(const u8 *text, int x, int y, int w, bool8 draw)
 {
     u8 joined[256];
     int i;
@@ -1453,9 +1453,8 @@ static void DrawDexDescription(const u8 *text, int x, int y, int w)
         joined[i] = text[i] == CHAR_NEWLINE ? CHAR_SPACE : text[i];
     joined[i] = EOS;
     if (TextLinesBy(joined, x, y, w, 13, 4, &sNormal, &sNormal, STYLE_INK, FALSE) <= 3)
-        TextLinesBy(joined, x, y, w, 13, 3, &sNormal, &sNormal, STYLE_INK, TRUE);
-    else
-        TextLines(joined, x, y, w, 13, 3, &sNarrow, STYLE_INK, TRUE);
+        return TextLinesBy(joined, x, y, w, 13, 3, &sNormal, &sNormal, STYLE_INK, draw);
+    return TextLines(joined, x, y, w, 13, 3, &sNarrow, STYLE_INK, draw);
 }
 
 static void DrawDexInfo(const ViewState *s)
@@ -1484,7 +1483,76 @@ static void DrawDexInfo(const ViewState *s)
     }
     oy = Plate(AREA_X, y + 100, AREA_W, AREA_Y + AREA_H - y - 100, sLight, PLATE_STATE_NORMAL);
     if (v->description)
-        DrawDexDescription(v->description, AREA_X + 10, oy + 2, AREA_W - 20);
+        DrawDexDescription(v->description, AREA_X + 10, oy + 2, AREA_W - 20, TRUE);
+}
+
+/*
+ * The page of a mon just caught, over the whole screen (no header, no dock:
+ * it is a battle's): the game's "registration completed" on the Pokédex's
+ * red where the header would be, the entry as INFO shows it, a little taller,
+ * and its description in the dock's room too. A tap anywhere goes on, as A
+ * or B (CtrPokedex_CaughtTap); the top screen has the device with the mon.
+ */
+#define DEX_CAUGHT_Y (AREA_Y + 2)
+#define DEX_CAUGHT_H 112
+#define DEX_CAUGHT_DESC_Y (DEX_CAUGHT_Y + DEX_CAUGHT_H + 4)
+#define DEX_CAUGHT_DESC_H (H - 6 - DEX_CAUGHT_DESC_Y)
+
+static void DrawDexCaught(const ViewState *s)
+{
+    const struct CtrDexView *v = &s->dx;
+    int y = DEX_CAUGHT_Y, x = AREA_X + 120, w = AREA_W - 120, oy, lines;
+
+    oy = Plate(AREA_X, HEAD_Y, AREA_W, HEAD_H, sDexRed, PLATE_STATE_NORMAL);
+    TextIn(gText_PokedexRegistration, AREA_X, oy, AREA_W, HEAD_H, &sNormal, 'c', STYLE_WHITE, 8);
+    DrawLens(AREA_X + 58, y + DEX_CAUGHT_H / 2, 54);
+    DrawDexPic(v->species, AREA_X + 58, y + DEX_CAUGHT_H / 2);
+    oy = Plate(x, y, w, DEX_CAUGHT_H, sCreamPlate, PLATE_STATE_NORMAL);
+    StyledStr(&sSmall, v->number, x + 8, oy + 7, STYLE_GRAY);
+    if (v->species)
+        StyledStr(FitFont(&sNormal, gSpeciesNames[v->species], w - 54), gSpeciesNames[v->species], x + 44, oy + 4,
+                  STYLE_INK);
+    StyledStr(FitFont(&sSmall, v->category, w - 16), v->category, x + 8, oy + 26, STYLE_GREEN);
+    StyledStr(&sSmall, gText_HTHeight, x + 8, oy + 49, STYLE_GRAY);
+    StyledStr(&sNormal, v->height, x + 60, oy + 46, STYLE_INK);
+    StyledStr(&sSmall, gText_WTWeight, x + 8, oy + 69, STYLE_GRAY);
+    StyledStr(&sNormal, v->weight, x + 60, oy + 66, STYLE_INK);
+    DrawFootprint(v->footprint, x + w - 34, oy + 54);
+    if (v->species)
+    {
+        DrawTypeIcon(gSpeciesInfo[v->species].types[0], x + 8, oy + 90);
+        if (gSpeciesInfo[v->species].types[1] != gSpeciesInfo[v->species].types[0])
+            DrawTypeIcon(gSpeciesInfo[v->species].types[1], x + 44, oy + 90);
+    }
+    /* The description in the middle of its plate, however many lines. */
+    oy = Plate(AREA_X, DEX_CAUGHT_DESC_Y, AREA_W, DEX_CAUGHT_DESC_H, sLight, PLATE_STATE_NORMAL);
+    if (v->description)
+    {
+        lines = DrawDexDescription(v->description, AREA_X + 10, 0, AREA_W - 20, FALSE);
+        DrawDexDescription(v->description, AREA_X + 10, oy + (DEX_CAUGHT_DESC_H - 4 - lines * 13) / 2,
+                           AREA_W - 20, TRUE);
+    }
+    AddHit(0, 0, W, H, HIT_OK);
+}
+
+/* The same page with the classic menus: the game's own in the window (the
+ * compositor's), the Pokédex's title over it and a CONTINUE under it in the
+ * dock's room. A tap anywhere goes on all the same. */
+static void DrawDexCaughtClassic(const ViewState *s)
+{
+    static const char *const title[7] = {"POKéDEX", "POKéDEX", "POKéDEX", "POKéDEX", "POKéDEX", "POKéDEX", "ずかん"};
+    static const char *const go[7] = {"CONTINUE", "CONTINUAR", "CONTINUER", "CONTINUA", "CONTINUAR", "WEITER", "つぎへ"};
+    bool8 pressed = s->pressed == HIT_OK;
+    int oy;
+
+    oy = Plate(GAME_WIN_X, HEAD_Y, GAME_WIN_W, HEAD_H, sDexRed, PLATE_STATE_NORMAL);
+    TextIn(Ascii(CTR_TEXT(title[0], title[1], title[2], title[3], title[4], title[5], title[6])), GAME_WIN_X, oy,
+           GAME_WIN_W, HEAD_H, &sNormal, 'c', STYLE_WHITE, 8);
+    oy = Plate(GAME_WIN_X, DOCK_TOP, GAME_WIN_W, DOCK_H, pressed ? sEmerald : sSlate,
+               pressed ? PLATE_STATE_PRESSED : PLATE_STATE_FOCUS);
+    TextIn(Ascii(CTR_TEXT(go[0], go[1], go[2], go[3], go[4], go[5], go[6])), GAME_WIN_X, oy, GAME_WIN_W, DOCK_H,
+           &sNormal, 'c', STYLE_WHITE, 8);
+    AddHit(0, 0, W, H, HIT_OK);
 }
 
 /* The list's START menu over the list, as the game's slides up over it: its
@@ -1809,6 +1877,7 @@ static void DrawGameDex(const ViewState *s)
     case CTR_DEX_VIEW_AREA: DrawDexArea(s); break;
     case CTR_DEX_VIEW_CRY: DrawDexCry(s); break;
     case CTR_DEX_VIEW_SIZE: DrawDexSize(s); break;
+    case CTR_DEX_VIEW_CAUGHT: DrawDexCaught(s); break;
     default: DrawDexList(s); break;
     }
 }
