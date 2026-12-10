@@ -1,5 +1,5 @@
 Emerald 3DS changes to pret/pokeemerald 76463dac15cad36aca5e2b3f6366abf9e53f814f: the fainting cry announced to the port, for the picture to wind down before the slide
-Applies after 0104-remote-pc.patch; apply with tools/bootstrap.py.
+Applies after 0105-fly-sky-music.patch; apply with tools/bootstrap.py.
 
 diff --git a/include/battle_controllers.h b/include/battle_controllers.h
 --- a/include/battle_controllers.h
