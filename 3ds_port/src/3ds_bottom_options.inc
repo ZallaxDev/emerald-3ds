@@ -58,6 +58,7 @@ static const OptRowDef sRowsMenus[] = {
     EXTRA_ROW("classic_menus"),
     EXTRA_ROW("live_party"),
     EXTRA_ROW("live_bag"),
+    EXTRA_ROW("remote_pc"),
 };
 static const OptRowDef sRowsSystem[] = {
     EXTRA_ROW("speed"),
