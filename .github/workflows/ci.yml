@@ -85,6 +85,8 @@ jobs:
           timeout 10s ./assets_warmup_test
       - name: Incremental voxel build dependencies
         run: python 3ds_port/tests/voxel_make_deps_test.py
+      - name: Relief terrace GC scope and restoration
+        run: python 3ds_port/tests/voxel_terrace_gc_test.py
       - name: Stereo plane pack format and composition (synthetic host tests)
         run: |
           gcc -std=c99 -O2 -Wall -Wextra -Werror -I3ds_port/include \
