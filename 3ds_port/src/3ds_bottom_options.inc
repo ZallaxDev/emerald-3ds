@@ -83,6 +83,7 @@ static const OptRowDef sRowsEffects[] = {
     EXTRA_ROW("battle_speed_fx"),
 #ifdef CTR_BATTLE_TAUNT
     EXTRA_ROW("battle_taunt"),
+    EXTRA_ROW("battle_slow_faint"),
 #endif
     EXTRA_ROW("fly_enhanced"),
 };

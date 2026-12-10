@@ -98,10 +98,11 @@ endif
 LIBS := -lcitro2d -lcitro3d $(LIBS)
 OBJECTS := $(patsubst src/%.c,build/%.o,$(SOURCES))
 GAMEFLAGS := -DPORTABLE -DPLATFORM_3DS -D__3DS__ -DMODERN=1 -DUBFIX -D__INTELLISENSE__
-# Internal, experimental: an opposing Pokémon does its entrance (animation
-# and cry) again now and then while the player waits at the battle's action
-# menu (src/3ds_battle_taunt.c). BATTLE_TAUNT=0 leaves it out; in a build
-# with it, "battle_taunt=0" in settings.txt turns it off.
+# Optional: the Pokémon's idle animations and taunts while the player waits
+# at the battle's action menu, and a fainting Pokémon's slow last frames
+# (src/3ds_battle_taunt.c). BATTLE_TAUNT=0 leaves them out; in a build with
+# them, "battle_taunt=0" and "battle_slow_faint=0" in settings.txt turn them
+# off.
 BATTLE_TAUNT ?= 1
 ifneq ($(filter-out 0 1,$(BATTLE_TAUNT)),)
 $(error BATTLE_TAUNT must be 0 or 1)

@@ -292,6 +292,8 @@ const CtrExtra gCtrExtras[] =
     {CTR_EXTRAS_SCREEN(CTR_EXTRAS_OPTIONS, 1), CTR_TEXT("SPRITE FILTER", "FILTRO DE SPRITES", "FILTRE SPRITES", "FILTRO SPRITE", "FILTRO SPRITES", "SPRITE-FILTER", "スプライト フィルター"), "voxel_sprite_filter", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},
 #ifdef CTR_BATTLE_TAUNT
     {CTR_EXTRAS_OPTIONS, CTR_TEXT("IDLE TAUNTS", "PROVOCACIONES", "PROVOCATIONS", "PROVOCAZIONI", "PROVOCAÇÕES", "PROVOKATION", "ちょうはつ"), "battle_taunt", 4, 1, sTauntModes, NULL, NULL, NULL},
+    /* A fainting Pokémon's picture winds down during its cry (3ds_battle_taunt.c). */
+    {CTR_EXTRAS_OPTIONS, CTR_TEXT("SLOW FAINT", "DEBILIT. LENTO", "K.O. LENT", "K.O. LENTO", "DESMAIO LENTO", "LANGSAMES K.O.", "ゆっくり ひんし"), "battle_slow_faint", 2, 1, gCtrExtrasOffOn, NULL, NULL, NULL},
 #endif
     {CTR_EXTRAS_SCREEN(CTR_EXTRAS_OPTIONS, 1), CTR_TEXT("SPEED EFFECTS", "EFECTOS VELOC.", "EFFETS VITESSE", "EFFETTI VELOC.", "EFEITOS VELOC.", "TEMPO-EFFEKTE", "スピード こうか"), "battle_speed_fx", 2, 1, gCtrExtrasOffOn, NULL, NULL, NULL},
 #ifdef CTR_STEREO_BATTLE

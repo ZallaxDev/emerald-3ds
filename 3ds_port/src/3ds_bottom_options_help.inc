@@ -156,13 +156,21 @@ static const OptHelp sOptHelp[] = {
         "バトルを もとの はいけいの かわりに まわりの 3D の せかいで おこないます.")},
 #ifdef CTR_BATTLE_TAUNT
     {"battle_taunt", 0, CTR_TEXT(
-        "Idle animations every 5 to 10 seconds at the action menu. With BOTH, either side starts and the other answers.",
-        "Cada 5 a 10 segundos en el menú de combate. Con AMBOS, uno empieza y el otro responde.",
-        "Toutes les 5 à 10 secondes au menu de combat. Avec LES DEUX, chacun peut commencer et l'autre répond.",
-        "Ogni 5 a 10 secondi nel menu di lotta. Con ENTRAMBI, uno inizia e l'altro risponde.",
-        "A cada 5 a 10 segundos no menu de batalha. Com AMBOS, um começa e o outro responde.",
-        "Alle 5 bis 10 Sekunden im Kampfmenü. Bei BEIDE beginnt eine Seite und die andere antwortet.",
-        "バトルで 5から 10びょうごに うごきます。りょうほう なら あいても こたえます。")},
+        "Idle animations about every 3 seconds at the action menu, sometimes a taunt with a cry. With BOTH, the side that is ahead taunts first more often and the other answers.",
+        "Animaciones cada 3 segundos en el menú de combate, a veces una provocación con grito. Con AMBOS, quien va ganando provoca más y el otro responde.",
+        "Animations toutes les 3 secondes au menu de combat, parfois une provocation avec cri. Avec LES DEUX, celui qui mène provoque plus souvent et l'autre répond.",
+        "Animazioni ogni 3 secondi nel menu di lotta, a volte una provocazione con verso. Con ENTRAMBI, chi è in vantaggio provoca più spesso e l'altro risponde.",
+        "Animações a cada 3 segundos no menu de batalha, às vezes uma provocação com grito. Com AMBOS, quem está na frente provoca mais e o outro responde.",
+        "Etwa alle 3 Sekunden Animationen im Kampfmenü, manchmal eine Provokation mit Ruf. Bei BEIDE provoziert die führende Seite öfter und die andere antwortet.",
+        "バトルで 3びょうごとに うごきます。ときどき なきごえで ちょうはつ。りょうほう なら ゆうりな ほうが さきに ちょうはつします。")},
+    {"battle_slow_faint", 0, CTR_TEXT(
+        "A fainting Pokémon's picture slows down during its last cry before it falls, as in later games. No extra movement.",
+        "El dibujo del Pokémon debilitado se ralentiza durante su último grito antes de caer. Sin movimiento extra.",
+        "L'image du Pokémon K.O. ralentit pendant son dernier cri avant de tomber. Aucun mouvement en plus.",
+        "L'immagine del Pokémon esausto rallenta durante l'ultimo verso prima di cadere. Nessun movimento in più.",
+        "A imagem do Pokémon desmaiado desacelera durante o último grito antes de cair. Sem movimento extra.",
+        "Das Bild des besiegten Pokémon wird beim letzten Ruf langsamer, bevor es fällt. Keine zusätzliche Bewegung.",
+        "ひんしの ポケモンの えが さいごの なきごえで ゆっくり うごきます。")},
 #endif
     {"battle_speed_fx", 0, CTR_TEXT(
         "The zoom blur and speed lines when a 3D battle starts. The rest of the entrance stays either way.",

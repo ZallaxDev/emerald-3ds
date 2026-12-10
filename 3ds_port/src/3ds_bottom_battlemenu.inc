@@ -85,8 +85,8 @@ void CtrBattleMenu_ActionInput(u8 *cursor, bool8 safari)
     u8 tap = TakeBattleTap(ASK_ACTION), next = *cursor;
     u16 dpad = gMain.newKeys & DPAD_ANY;
 
-    /* The opponent's taunt while nothing is chosen (3ds_battle_taunt.c);
-     * a tap counts as a choice being made. */
+    /* The Pokémon's idle animations while nothing is chosen
+     * (3ds_battle_taunt.c); a tap counts as a choice being made. */
     if (tap == HIT_NONE && !safari) CtrBattleTaunt_Waiting();
     /* FIGHT on top; BAG, POKéMON and RUN in a row under it. The ball
      * button, right of FIGHT and over RUN, is reached from both. */
