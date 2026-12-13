@@ -148,9 +148,37 @@ static void DrawSlotsWall(void)
     CornerQuad(1, x1 - 8, y0 + 8, x1 - 2, y1 - 8, 0, 6);
 }
 
+/*
+ * The Berry Blender's backdrop is its machine's body colour (FrameBackdrop);
+ * the hole its bowl turns in stays black, as on the GBA, where it is the
+ * backdrop too - empty while the berries drop in, before the bowl lands.
+ * A disc a row at a time, a little wider than the hole: the machine's rim,
+ * drawn over it, gives the hole its own outline.
+ */
+static void BlenderHole(void)
+{
+    const int cx = CTR_VIEW_X + 120, cy = CTR_VIEW_Y + 80, r = 50;
+    const uint32_t black = C2D_Color32(0, 0, 0, 255);
+
+    ViewBase();
+    for (int dy = -r; dy < r; ++dy)
+    {
+        float y = dy + 0.5f;
+        int half = (int)sqrtf((float)(r * r) - y * y + 0.5f);
+
+        C2D_DrawRectSolid(cx - half, cy + dy, 0, 2 * half, 1, black);
+    }
+    sStats.tiles += 2 * r;
+}
+
 /* Behind a Game Corner screen, instead of its backdrop or black margins. */
 static void CornerUnderlay(void)
 {
+    if (sCentred && sCentredScreen == CTR_CENTRED_BLENDER && !(Reg(0) & 128))
+    {
+        BlenderHole();
+        return;
+    }
     if (!sCentred || (sCentredScreen != CTR_CENTRED_ROULETTE && sCentredScreen != CTR_CENTRED_SLOTS)
         || (Reg(0) & 128) || !CornerArtReady(sCentredScreen))
         return;

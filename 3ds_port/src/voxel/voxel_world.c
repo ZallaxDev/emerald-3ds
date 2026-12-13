@@ -953,9 +953,15 @@ bool VoxelWorld_UnderGroundMask(int worldX, int worldY, uint16_t rows[16])
 #endif
 }
 
+/*
+ * The General tileset's trees and long grass are outdoor art: a map that
+ * draws them has them stood up, whatever its type. Faraway Island and Birth
+ * Island are outdoors the game calls indoor (MAP_TYPE_INDOOR); no room with
+ * the General tileset draws a tree.
+ */
 bool VoxelWorld_UsesTreeSprites(const VoxelMapInstance *inst)
 {
-    return inst != NULL && !inst->indoor && inst->primaryTileset == &gTileset_General;
+    return inst != NULL && inst->primaryTileset == &gTileset_General;
 }
 
 /* ── Classification ─────────────────────────────────────────────────────── */

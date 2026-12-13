@@ -406,6 +406,14 @@ VIDEO_PIECE uint32_t FrameBackdrop(void)
     if (sStage || sBattle) RecordScroll();
     /* The shown backdrop, faded: sPalette may hold the unfaded one. */
     uint16_t backdrop = (Reg(0) & 128) ? 0x7fff : sMemory.palette[0] & 0x7fff;
+    /*
+     * The Berry Blender: instead of the black round its machine (its corners
+     * and the margins), the inner line of the machine's frame, its body's
+     * colour a shade darker - BG palette 8, colour 4 (outer.gbapal), faded
+     * with the rest. Its bowl's hole keeps its black (CornerUnderlay).
+     */
+    if (sCentred && sCentredScreen == CTR_CENTRED_BLENDER && !(Reg(0) & 128))
+        backdrop = sMemory.palette[8 * 16 + 4] & 0x7fff;
     uint32_t rgb = CtrVideo_RGBA8(backdrop, true);
     uint32_t clear = C2D_Color32(rgb >> 24, rgb >> 16, rgb >> 8, 255);
     sBackdropShown = clear;

@@ -60,6 +60,7 @@ LAYOUT = "LAYOUT_FORTREE_CITY"
 DECK = 28           # px: the decks and bridges over the forest floor
 SLAB = 3            # px: a deck's front edge, drawn rows 80-82
 PLANK = 2           # px: a bridge plank's front, drawn under its top
+CLIMB = 2           # px: how far in front of a ladder's face its climber hangs
 WALL = 25           # px: the hut's walls over the deck
 EAVE = 21           # px: the roof's foot over the deck, behind the walls' top
 
@@ -71,6 +72,9 @@ PLANK_RGB = {(65, 74, 106), (238, 246, 189), (205, 213, 164), (172, 180, 123), (
 DECK_TILES = {0x233, 0x237, 0x23B, 0x23C, 0x23D, 0x23E, 0x23F}
 DOOR = 0x235
 BRIDGE_TILES = {0x256, 0x24E}
+# ... and the same planks trodden down (field_tasks.c: the player's step
+# swaps a plank for its lowered drawing, one row lower, and back)
+BRIDGE_LOWERED = {0x256: 0x257, 0x24E: 0x24F}
 LADDER_TOP, LADDER_FOOT = 0x245, 0x24D
 
 
@@ -254,10 +258,38 @@ def treehouse_exact(front, ladder=None):
     return out
 
 
+def plank_top(art):
+    """The row a bridge cell's planks start on: their outline's first row
+    over a plank's middle (1 raised, 2 trodden down)."""
+    px = art.load()
+    u0, u1 = plank_runs(art, 7)[0]
+    u = (u0 + u1) // 2
+    return next(v for v in range(art.size[1]) if px[u, v][3] >= 128 and px[u, v][:3] == (65, 74, 106))
+
+
 def bridge_cell(art):
     """One cell of a bridge (Fortree's 0x256 over the wood, 0x24E over the
-    path): its planks, lifted."""
-    return [vb.Lifted(p, DECK) for p in bridge_planks(art, 1)]
+    path, or the same trodden down, 0x257 and 0x24F): its planks, lifted.
+    A trodden plank is drawn a row lower: the same plank, a pixel lower
+    (its footprint where the raised one's is, at 45 degrees)."""
+    top = plank_top(art)
+    return [vb.Lifted(p, DECK + 1 - top) for p in bridge_planks(art, top)]
+
+
+def bridge_cells(raised):
+    """[(x, y)]: Fortree's cells drawn with the bridge metatile `raised`."""
+    la = _layout()
+    return [(x, y) for y in range(la.h) for x in range(la.w) if la.metatile(x, y) == raised]
+
+
+def lowered_art(raised):
+    """Fortree as drawn with every `raised` bridge cell trodden down."""
+    la = vb.LayoutArt(LAYOUT)
+    la.blocks = list(la.blocks)
+    for (x, y) in bridge_cells(raised):
+        k = y * la.w + x
+        la.blocks[k] = (la.blocks[k] & ~0x3FF) | BRIDGE_LOWERED[raised]
+    return la
 
 
 # ── The deck table ─────────────────────────────────────────────────────────
@@ -267,7 +299,10 @@ def deck_table():
     deck or a bridge (lifted DECK; where the path passes under, only at
     elevation 4) and the ladders (lifted as the player climbs: the foot of
     the ladder stays where it is drawn, DECK rows south of the deck's
-    front - a 45-degree ramp, top to bottom of each cell)."""
+    front - a 45-degree ramp, top to bottom of each cell). The climber rides
+    the ramp CLIMB px over it: lifted and moved south alike, so drawn where
+    the ramp puts it, but in front of the ladder's face (half a pixel south
+    of the deck's front), never behind its top rungs."""
     la = vb.LayoutArt(LAYOUT)
     out = []
     for y in range(la.h):
@@ -276,10 +311,13 @@ def deck_table():
             elev = (la.blocks[y * la.w + x] >> 12) & 0xF
             if m in DECK_TILES or m in BRIDGE_TILES or m == DOOR:
                 out.append((LAYOUT, x, y, DECK, DECK, 4 if elev == 15 else 0))
+            # (the climber CLIMB px higher and as far south: drawn where it
+            # was, in front of the ladder's face instead of half a pixel
+            # behind it, the rungs' top over its legs)
             elif m == LADDER_TOP:
-                out.append((LAYOUT, x, y, DECK, DECK - 16, 0))
+                out.append((LAYOUT, x, y, DECK + CLIMB, DECK - 16 + CLIMB, 0))
             elif m == LADDER_FOOT:
-                out.append((LAYOUT, x, y, DECK - 16, 0, 0))
+                out.append((LAYOUT, x, y, DECK - 16 + CLIMB, CLIMB, 0))
     return out
 
 

@@ -2787,9 +2787,17 @@ TREE_CARDS = SMALL_TRUNKS | {0x1D4, 0x1D5, 0x1D6, 0x1D7, 0x1DC, 0x1DD, 0x1DE, 0x
                              0x01E, 0x01F, 0x026, 0x027, 0x036, 0x037}
 # the small trunks a secondary tileset draws, the General's tree over its own
 # ground (its ids are its own): voxel_tree.c draws them the same way
-OWN_TRUNKS = {"gTileset_Dewford": {0x23A, 0x243}, "gTileset_Fortree": {0x253, 0x22A},
-              "gTileset_Mauville": {0x226}, "gTileset_Lavaridge": {0x218, 0x21A, 0x3B8, 0x203, 0x201},
-              "gTileset_Rustboro": {0x307}}
+# (and the secret base's shrub on Routes 119 and 120, each cell a small tree)
+OWN_TRUNKS = {"gTileset_Dewford": {0x23A, 0x243},
+              "gTileset_Fortree": {0x253, 0x22A, 0x270, 0x271, 0x272, 0x278},
+              "gTileset_Mauville": {0x226},
+              "gTileset_Lavaridge": {0x218, 0x21A, 0x3B8, 0x203, 0x201, 0x2CC, 0x2CD},
+              "gTileset_Rustboro": {0x307}, "gTileset_EverGrande": {0x26A}}
+# a secondary tileset's large trees drawn as the General's cards, both rows
+# (voxel_tree.c LavaridgeLargePart: Jagged Pass's, green and ashen)
+OWN_CARDS = {"gTileset_Lavaridge": {0x2C0, 0x2C2, 0x2CE, 0x2C1, 0x2C3, 0x2CF, 0x2C8, 0x2CA, 0x2B6,
+                                    0x2BF, 0x2C9, 0x2CB, 0x2B7, 0x2BE, 0x2D8, 0x2DA, 0x2E4, 0x2D9,
+                                    0x2DB, 0x2E5, 0x2E0, 0x2E2, 0x2D6, 0x2E1, 0x2E3, 0x2D7}}
 
 
 def small_trunk(c, cell):
@@ -2801,7 +2809,9 @@ def small_trunk(c, cell):
 
 def tree_card(c, cell):
     """Is the cell a tree's, drawn as voxel_tree.c's cards?"""
-    return c.metatile(cell) in TREE_CARDS or small_trunk(c, cell)
+    m = c.metatile(cell)
+    return (m in TREE_CARDS or small_trunk(c, cell)
+            or m in OWN_CARDS.get(c.arts[c.src[cell][0]].secondary, ()))
 
 
 def behind_trees(c, flat, grids, pieces=None, marked=()):
@@ -6345,9 +6355,17 @@ def merge(sol, relief):
                 cuts[(lay,) + xy] = [rec[0], int(round(rec[1] - base))] + list(rec[2:])
         for cell in mine:
             xy = c.src[cell][1:]
-            if cell not in recs or xy in keep:
+            if xy in keep:
                 continue
-            mask, foot, ground, wall, sides, flags = recs[cell]
+            hand_face = face_behind_model(c, sol, cell)
+            if cell not in recs and hand_face is None:
+                continue
+            mask, foot, ground, wall, sides, flags = recs.get(cell) or (
+                None, min(min(r) for r in sol["grids"][cell]), None, None, 0, 0)
+            if hand_face is not None:
+                # a face behind a model drawn with the ground the hand
+                # chose behind it (face_behind_model)
+                wall, flags = hand_face, flags | FACE_TOP
             if aliased:
                 ground = own(ground)
                 # (a canopy's plate is the ground under its crown, always
@@ -6387,6 +6405,24 @@ def merge(sol, relief):
         relief["under"] = {k: v for k, v in (relief.get("under") or {}).items() if k[0] != lay}
         relief["under"].update(under)
     return relief
+
+
+def face_behind_model(c, sol, cell):
+    """The ground the hand chose behind a model's cell that the relief lifts
+    as a face (Verdanturf's Mart and Pokemon Center against the mountain):
+    the console draws such a cell with the drawing under the model's (the
+    grass under the Mart's roof, a green slope up the rock) unless its
+    record names a wall to draw it with (FACE_TOP). None where the hand
+    chose nothing, chose "transparent", or the cell is no sloped one of a
+    model's."""
+    hand = sol.get("behind", {}).get(cell)
+    g = sol["grids"].get(cell)
+    if hand is None or hand < 0 or g is None or not c.house(cell):
+        return None
+    if max(max(r) for r in g) - min(min(r) for r in g) < 0.5:
+        return None
+    # (the map's own id, as the hand chose it - written as it is)
+    return hand
 
 
 def cracks(sol):
@@ -6433,7 +6469,10 @@ GROUPS = ("LAYOUT_ROUTE104", "LAYOUT_ROUTE105", "LAYOUT_ROUTE106", "LAYOUT_ROUTE
           "LAYOUT_ROUTE111", "LAYOUT_ROUTE111_NO_MIRAGE_TOWER",
           # Lavaridge, its red rock read in the General's (gr.ALIAS_LAYOUTS):
           # deformed 16 -> 3 cells, side 9 -> 0, flat 19 -> 1, holes 10 -> 0
-          "LAYOUT_LAVARIDGE_TOWN")
+          "LAYOUT_LAVARIDGE_TOWN",
+          # Birth Island: the island three levels over the sea, its cliffs
+          # bands down to it (MAP_TYPE_INDOOR, so only listed here)
+          "LAYOUT_BIRTH_ISLAND_EXTERIOR")
 
 
 def region_ties(name, prep):

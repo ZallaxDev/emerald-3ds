@@ -111,6 +111,7 @@
 #include "fonts.h"
 #include "graphics.h"
 #include "item.h"
+#include "berry.h"
 #include "item_icon.h"
 #include "item_menu.h"
 #include "landmark.h"
@@ -446,6 +447,16 @@ typedef struct
     u8 badgeAge[CTR_CONTEST_BOXES];         /* NEXT TURN sliding in */
 } ContestAnim;
 
+/* What the Berry Blender's panel animates of its own (3ds_bottom_blender.inc),
+ * by player: the symbol of the last score popping on its zone, the arrow's
+ * flash. Ages in frames, held at their end. */
+typedef struct
+{
+    u8 popKind[CTR_BLENDER_PLAYERS];        /* 0 best, 1 good, 2 miss */
+    u8 popAge[CTR_BLENDER_PLAYERS];
+    u8 flash[CTR_BLENDER_PLAYERS];          /* 0 none, else frames into it */
+} BlendAnim;
+
 /* Everything a redraw reads. Zeroed before every snapshot: memcmp-safe. */
 typedef struct
 {
@@ -560,6 +571,7 @@ typedef struct
     u8 fmCancel;            /* that menu's CANCEL plate walked onto with the buttons */
     /* The Berry Blender, over the controller (3ds_bottom_blender.inc). */
     struct CtrBlenderView bl;
+    BlendAnim ba;
     /* The contest's move choice, over the controller (3ds_bottom_contest.inc). */
     struct CtrContestView co;
     /* ... its boxes and curtain the rest of the time, how they animate, and
@@ -585,16 +597,15 @@ static bool8 BagShown(u8 mode)
     return mode == MODE_BAG_MENU;
 }
 
-/* The bag to deposit from at the PC, to sell from at a shop or to plant a
- * berry from at a soft patch: in the window, but it goes back to the PC's or
- * the shop's menu, or to the patch, as it closes, never to another screen
- * (CtrBottom_LeaveTo), so the dock is locked to its own BAG, which closes it
- * as B does. */
+/* The bag in the window opened by something else - the PC to deposit, a
+ * shop to sell, a soft patch to plant, a berry machine, the boxes to give an
+ * item, the Favor Lady, the Quiz Lady, the apprentice: it goes back to that
+ * as it closes, never to another screen (CtrBottom_LeaveTo), so the dock is
+ * locked to its own BAG, which closes it as B does. */
 static bool8 BagReturnsToMenu(u8 mode)
 {
-    return mode == MODE_BAG_MENU
-        && (gBagPosition.location == ITEMMENULOCATION_ITEMPC || gBagPosition.location == ITEMMENULOCATION_SHOP
-            || gBagPosition.location == ITEMMENULOCATION_BERRY_TREE);
+    return mode == MODE_BAG_MENU && CtrBag_InWindow() && gBagPosition.location != ITEMMENULOCATION_FIELD
+        && gBagPosition.location != ITEMMENULOCATION_BATTLE && gBagPosition.location != ITEMMENULOCATION_PARTY;
 }
 
 /* A party menu a script or a facility opened to choose a Pokemon, and the summary opened from it, go
@@ -1058,6 +1069,8 @@ static bool8 PartialRedraw(const ViewState *now)
     if (DirtyRect(now, &sShown, &r))
     {
         TimedRenderPart(now, r);
+        for (int i = 0; i < sDirtyMoreCount; ++i)
+            RenderPart(now, sDirtyMore[i].x0, sDirtyMore[i].y0, sDirtyMore[i].x1, sDirtyMore[i].y1);
         return TRUE;
     }
     return FALSE;
@@ -1391,6 +1404,8 @@ void CtrBottom_Frame(void)
                 RectInit(&r);
             AreaRect(&r);
             TimedRenderPart(&sState, r);
+            for (int i = 0; !same && i < sDirtyMoreCount; ++i)
+                RenderPart(&sState, sDirtyMore[i].x0, sDirtyMore[i].y0, sDirtyMore[i].x1, sDirtyMore[i].y1);
             sShown = sState;
             BottomProfile(frames, mode, ticks, 3);
             return;

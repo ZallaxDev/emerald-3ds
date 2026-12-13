@@ -19,29 +19,44 @@ bool8 CtrBlender_Active(void)
         || cb == CB2_EndBlenderGame || cb == CB2_CheckPlayAgainLocal || cb == CB2_CheckPlayAgainLink;
 }
 
+/* The countdown the game drops onto the bowl (SpriteCB_CountdownNumber, its
+ * number in data[3]: 0 is "3"), then START (SpriteCB_Start). */
+static u8 CtrBlender_Countdown(void)
+{
+    for (int i = 0; i < MAX_SPRITES; i++)
+    {
+        const struct Sprite *sprite = &gSprites[i];
+
+        if (!sprite->inUse)
+            continue;
+        if (sprite->callback == SpriteCB_CountdownNumber && sprite->data[3] >= 0 && sprite->data[3] < 3)
+            return CTR_BLENDER_LABEL_3 + sprite->data[3];
+        if (sprite->callback == SpriteCB_Start)
+            return CTR_BLENDER_LABEL_START;
+    }
+    return CTR_BLENDER_LABEL_NONE;
+}
+
 /*
- * The bowl turns and the game reads A (CB2_PlayBlender), CTR_BLENDER_PLAY; the
- * berries going in and the results show the figures only, CTR_BLENDER_WATCH;
- * the rest (the intro text, the berry choice that is the bag's own) nothing.
+ * The bowl turns and the game reads A (CB2_PlayBlender), CTR_BLENDER_PLAY;
+ * the berries going in, the bowl landing, the countdown, the bowl slowing
+ * down at the end and the results, CTR_BLENDER_WATCH (the panel stays, its
+ * button unlit: it never blinks away between them); the rest (the intro
+ * text, the berry choice that is the bag's own) nothing.
  */
 bool8 CtrBlender_GetView(struct CtrBlenderView *view)
 {
     u8 i, j, n;
-    bool8 play = gMain.callback2 == CB2_PlayBlender;
+    MainCallback cb = gMain.callback2;
+    bool8 starting = cb == CB2_StartBlenderLink || cb == CB2_StartBlenderLocal;
 
     memset(view, 0, sizeof(*view));
     if (sBerryBlender == NULL)
         return FALSE;
-    if (play)
-    {
-        if (sBerryBlender->gameEndState != 0)
-            return FALSE;
+    if (cb == CB2_PlayBlender && sBerryBlender->gameEndState == 0)
         view->state = CTR_BLENDER_PLAY;
-    }
-    else if (gMain.callback2 == CB2_EndBlenderGame || gMain.callback2 == CB2_CheckPlayAgainLocal
-          || gMain.callback2 == CB2_CheckPlayAgainLink
-          || ((gMain.callback2 == CB2_StartBlenderLink || gMain.callback2 == CB2_StartBlenderLocal)
-              && sBerryBlender->mainState >= 11))
+    else if (cb == CB2_PlayBlender || cb == CB2_EndBlenderGame || cb == CB2_CheckPlayAgainLocal
+          || cb == CB2_CheckPlayAgainLink || (starting && sBerryBlender->mainState >= 11))
         view->state = CTR_BLENDER_WATCH;
     else
         return FALSE;
@@ -53,21 +68,36 @@ bool8 CtrBlender_GetView(struct CtrBlenderView *view)
     }
     view->numPlayers = n;
     view->own = gReceivedRemoteLinkPlayers ? GetMultiplayerId() : 0;
-    /*
-     * Whole revolutions, and the bar a step at a time: the bottom screen
-     * redraws whole on any change, and these move every frame otherwise. The
-     * live revolutions are not shown once the bowl slows down for the end.
-     */
-    if (play)
-        view->rpm = ArrowSpeedToRPM(sBerryBlender->speed) / 100;
-    view->maxRpm = sBerryBlender->maxRPM / 100;
+    if (view->state == CTR_BLENDER_WATCH)
+        view->label = starting ? CtrBlender_Countdown() : CTR_BLENDER_LABEL_DONE;
+    /* The bowl is in once it has landed (CB2_StartBlender*, state 15). */
+    view->bowl = !starting || sBerryBlender->mainState >= 15;
+    if (view->bowl)
+    {
+        view->needle = sBerryBlender->arrowPos >> 8;
+        view->rpm = ArrowSpeedToRPM(sBerryBlender->speed);
+    }
+    view->maxRpm = sBerryBlender->maxRPM;
+    /* The bar a step at a time: it moves every frame otherwise. */
     view->progress = sBerryBlender->maxProgressBarValue / CTR_BLENDER_STEP;
     view->progressMax = MAX_PROGRESS_BAR / CTR_BLENDER_STEP;
+    /* Arrow i stands for player sPlayerIdMap[n - 2][i], as the berries thrown
+     * in from each say (CB2_StartBlenderLocal, state 11). */
+    for (i = 0; i < CTR_BLENDER_PLAYERS; i++)
+        if (sPlayerIdMap[n - 2][i] < CTR_BLENDER_PLAYERS)
+            view->arrow[sPlayerIdMap[n - 2][i]] = i;
     for (i = 0; i < n; i++)
     {
         view->items[i] = sBerryBlender->chosenItemId[i];
         for (j = 0; j < NUM_SCORE_TYPES && j < 3; j++)
             view->scores[i][j] = sBerryBlender->scores[i][j];
+        StringCopyN(view->names[i], gLinkPlayers[i].name, CTR_BLENDER_NAME - 1);
+        view->names[i][CTR_BLENDER_NAME - 1] = EOS;
     }
     return TRUE;
+}
+
+void CtrBlender_GetArt(struct CtrBlenderArt *art)
+{
+    art->outerPal = sBlenderOuter_Pal;
 }

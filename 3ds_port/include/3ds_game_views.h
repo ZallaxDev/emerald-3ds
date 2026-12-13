@@ -489,19 +489,36 @@ bool8 CtrMenu_ShownBelow(void);
 
 #define CTR_BLENDER_PLAYERS 4
 #define CTR_BLENDER_STEP 20 /* the Pokéblock's bar is given in steps of this many of the game's units */
+#define CTR_BLENDER_NAME 8  /* PLAYER_NAME_LENGTH + 1 */
 
 enum { CTR_BLENDER_NONE, CTR_BLENDER_PLAY, CTR_BLENDER_WATCH };
+/* What the bowl's button shows while it cannot be pressed: nothing (the
+ * berries going in), the game's countdown, or that the blend is done. */
+enum { CTR_BLENDER_LABEL_NONE, CTR_BLENDER_LABEL_3, CTR_BLENDER_LABEL_2, CTR_BLENDER_LABEL_1, CTR_BLENDER_LABEL_START,
+       CTR_BLENDER_LABEL_DONE };
 
 struct CtrBlenderView
 {
-    u8 state;               /* CTR_BLENDER_NONE; _PLAY: the bowl turning, taking A; _WATCH: berries going in, the results */
+    u8 state;               /* CTR_BLENDER_NONE; _PLAY: the bowl turning, taking A; _WATCH: berries going in, the countdown, the end */
     u8 numPlayers, own;     /* who is playing, and which of them is this console's */
-    u16 rpm, maxRpm;        /* whole revolutions per minute, now (0 unless _PLAY) and the best so far */
+    u8 label;               /* CTR_BLENDER_LABEL_*, with _WATCH */
+    u8 bowl;                /* the bowl is in: its needle shows */
+    u8 needle;              /* where the bowl's needle points: arrowPos >> 8, 0 up, growing anticlockwise */
+    u8 arrow[CTR_BLENDER_PLAYERS];      /* each player's arrow: 0 top left, 1 top right, 2 bottom left, 3 bottom right */
+    u16 rpm, maxRpm;        /* hundredths of a revolution per minute, now (0 without the bowl) and the best so far */
     u16 progress, progressMax; /* the bar as the game shows it, in CTR_BLENDER_STEPs */
     u16 scores[CTR_BLENDER_PLAYERS][3]; /* best, good, miss */
     u16 items[CTR_BLENDER_PLAYERS];     /* the berry each put in */
+    u8 names[CTR_BLENDER_PLAYERS][CTR_BLENDER_NAME];
 };
 
+/* The Berry Blender's own pictures, for the bottom screen to draw them (any
+ * may be an asset stub: Port_ResolveAssetPointer). */
+struct CtrBlenderArt
+{
+    const u16 *outerPal;    /* the machine's palette (outer.gbapal) */
+};
+void CtrBlender_GetArt(struct CtrBlenderArt *art);
 bool8 CtrBlender_GetView(struct CtrBlenderView *view);
 /* The Berry Blender's screen is the one running, from its first frame to its last. */
 bool8 CtrBlender_Active(void);

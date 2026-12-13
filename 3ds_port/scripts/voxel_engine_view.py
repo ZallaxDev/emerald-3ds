@@ -75,6 +75,7 @@ PAGE_ARENA = 1088 * 1024          # ctr_voxel.c VOXEL_PAGE_VRAM_BUDGET
 SHAPE_FLAT, SHAPE_WATER = 0, 7    # voxel_world.h VoxelVisualShape
 SUN_DX, SUN_DZ, AMBIENT = 0.85, 0.55, 0.70
 TREE_DIM = 128
+TREE_HEIGHT = 256
 # the secondary tilesets voxel_tree.c tells apart, as voxel_scene_dump.c reads them
 TREE_TILESETS = {"gTileset_Dewford": 1, "gTileset_Fortree": 2, "gTileset_Mauville": 3,
                  "gTileset_Lavaridge": 4, "gTileset_Rustboro": 5, "gTileset_Lilycove": 6,
@@ -245,9 +246,9 @@ def model_shade(vs):
 
 def tree_atlas():
     blob = open(os.path.join(PORT, "romfs", "voxel", "trees.rgba5551"), "rb").read()
-    img = Image.new("RGBA", (TREE_DIM, TREE_DIM))
+    img = Image.new("RGBA", (TREE_DIM, TREE_HEIGHT))
     px = img.load()
-    for y in range(TREE_DIM):
+    for y in range(TREE_HEIGHT):
         for x in range(TREE_DIM):
             t = struct.unpack_from("<H", blob, 2 * texel_offset(x, y, TREE_DIM))[0]
             px[x, y] = ((t >> 11) << 3, ((t >> 6) & 31) << 3, ((t >> 1) & 31) << 3,
@@ -381,7 +382,7 @@ def textures(layout_id, groups, bld, pages):
         atlas.need(vl.atlas_id(t))
     S = vl.GRID * 16
     out = [(groups["atlas"], atlas.img, lambda u, v: (u * S, v * S)),
-           (groups["trees"], tree_atlas(), lambda u, v: (u * TREE_DIM, (1.0 - v) * TREE_DIM))]
+           (groups["trees"], tree_atlas(), lambda u, v: (u * TREE_DIM, (1.0 - v) * TREE_HEIGHT))]
     for page, tris in pages.items():
         if page >= 0:
             img = bld.page(page)

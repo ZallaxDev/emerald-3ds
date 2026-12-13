@@ -120,6 +120,7 @@ struct CtrDexView { u8 state, national, data[300]; };
     source += define(views, 'CTR_FL_ROWS')
     source += between(views, 'struct CtrFieldListView\n{', '};')
     source += define(views, 'CTR_BLENDER_PLAYERS')
+    source += define(views, 'CTR_BLENDER_NAME')
     source += between(views, 'struct CtrBlenderView\n{', '};')
     for name in ('CTR_EC_WORDS', 'CTR_EC_TEXT', 'CTR_EC_GROUPS'):
         source += define(views, name)
@@ -148,6 +149,7 @@ struct CtrDexView { u8 state, national, data[300]; };
     source += between(bottom, "/* The Safari Zone's panel, in the MAP's place", '} SafariView;')
     source += between(bottom, 'enum { START_POKEDEX,', '};')
     source += between(bottom, "/* What the contest's board animates", '} ContestAnim;')
+    source += between(bottom, "/* What the Berry Blender's panel animates", '} BlendAnim;')
     source += between(bottom, '/* Everything a redraw reads.', '} ViewState;')
     source += between(bottom, 'enum { NATIVE_NONE,', '};')
     source += between(bottom, 'enum\n{\n    HIT_NONE = 0xFF,', '};')
@@ -325,6 +327,12 @@ static u8 BattleCursorHit(const ViewState *s,u8 cursor) {(void)s;return cursor;}
         source += define(field, name)
     for name in ('static bool8 SafariPanelBoth(', 'static void SafariPlateRect(', 'static void SafariDirty('):
         source += function(bottom, name)
+    # The Berry Blender's parts (BlenderDirty) are not this test's: no part of its own.
+    source += define(bottom, 'DIRTY_MORE')
+    source += statement(bottom, 'static Rect sDirtyMore[')
+    source += statement(bottom, 'static u8 sDirtyMoreCount')
+    source += ('static bool8 BlenderDirty(const ViewState *now, const ViewState *shown, Rect *r) '
+               '{(void)now;(void)shown;(void)r;(void)sDirtyMore;return FALSE;}\n')
     source += function(bottom, 'static bool8 DirtyRect(').replace('RectAddPlate(r,', 'RectAddPlate((void *)r,')
     source += r'''
 static void Extras(ViewState *s) {

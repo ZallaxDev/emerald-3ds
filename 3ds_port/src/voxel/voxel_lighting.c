@@ -828,6 +828,15 @@ static bool CellOccludes(const LightCell *cell, float x, float y, float z)
         float dy = (y - 0.80f) * (1.0f / 0.62f);
         return dx * dx + dz * dz + dy * dy < 1.0f;
     }
+    if (cell->crownPart == VOXEL_TREE_HUGE)
+    {
+        /* A 3x3 crown (Mossdeep's large tree), cast cell by cell from its
+         * trunk row: each third of it, leant back over the rows behind. */
+        float dx = (x - ((float)cell->x + 0.5f)) * (1.0f / 0.8f);
+        float dz = (z - ((float)cell->z - 0.6f)) * (1.0f / 1.0f);
+        float dy = (y - 1.4f) * (1.0f / 1.0f);
+        return dx * dx + dz * dz + dy * dy < 1.0f;
+    }
     if (cell->crownPart >= 0)
     {
         float crownX = (float)(cell->x - (cell->crownPart & 1)) + 1.0f;

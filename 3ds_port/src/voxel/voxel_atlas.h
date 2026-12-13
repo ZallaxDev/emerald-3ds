@@ -76,7 +76,7 @@ void VoxelAtlas_SolidUV(VoxelSolidColor color, float *u0, float *v0, float *u1, 
  * ground it grows on clear, for its tufts to stand in low cards over that
  * ground laid flat. Id VOXEL_TUFT_FIRST + i is tuft i.
  */
-#define VOXEL_TUFTS 2u
+#define VOXEL_TUFTS 4u
 #define VOXEL_TUFT_FIRST (VOXEL_CUT_FIRST + VOXEL_CUTS)
 #define VOXEL_METATILE_IDS (VOXEL_TUFT_FIRST + VOXEL_TUFTS)
 #define VOXEL_SLOT_ABSENT  0xFFFFu

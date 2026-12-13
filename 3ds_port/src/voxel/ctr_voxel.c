@@ -1198,6 +1198,17 @@ static void UpdateFrustum(void)
         tallest = 6.0f;
     heights[0] = sCamera.ground - 2.0f;
     heights[1] = sCamera.ground + tallest;
+    /* Standing high over the map's own base (a summit, the League's
+     * plateau), the sea round it lies further down than that, and the top
+     * rays meet it further north: the rectangle reaches down to it there.
+     * Anywhere else the base is within the two levels and nothing changes. */
+    if (VoxelWorld_InstanceCount() > 0)
+    {
+        float base = VoxelRelief_Base(VoxelWorld_Instance(0)) - 0.5f;
+
+        if (base < heights[0])
+            heights[0] = base;
+    }
     /* The view's rows: right, up, and back towards the eye. */
     for (int sy = -1; sy <= 1; sy += 2)
         for (int sx = -1; sx <= 1; sx += 2)
@@ -3049,7 +3060,9 @@ static void BrightenCrowns(uint16_t *texels)
     static const struct
     {
         unsigned x, y, w, h;
-    } crowns[] = {{0, 0, 32, 36}, {32, 32, 16, 32}, {64, 0, 16, 32}, {0, 64, 128, 32}};
+    } crowns[] = {{0, 0, 32, 36}, {32, 32, 16, 32}, {64, 0, 16, 32}, {0, 64, 128, 32},
+                   {0, 128, 32, 36}, {96, 128, 16, 32}, {0, 176, 48, 48}, {0, 224, 64, 32},
+                   {80, 192, 48, 48}};
 
     for (unsigned c = 0; c < sizeof(crowns) / sizeof(crowns[0]); ++c)
         for (unsigned y = crowns[c].y; y < crowns[c].y + crowns[c].h; ++y)
@@ -3257,18 +3270,18 @@ bool CtrVoxel_Init(void)
     VoxelEntities_Reset();
 
     step = "tree texture " VOXEL_TREE_TEXTURE_PATH;
-    if (!C3D_TexInit(&sTreeAtlas, VOXEL_TREE_TEXTURE_DIM, VOXEL_TREE_TEXTURE_DIM, GPU_RGBA5551))
+    if (!C3D_TexInit(&sTreeAtlas, VOXEL_TREE_TEXTURE_DIM, VOXEL_TREE_TEXTURE_HEIGHT, GPU_RGBA5551))
         goto fail;
     file = fopen(VOXEL_TREE_TEXTURE_PATH, "rb");
     if (file == NULL)
         goto fail;
     {
-        size_t bytes = VOXEL_TREE_TEXTURE_DIM * VOXEL_TREE_TEXTURE_DIM * sizeof(uint16_t);
+        size_t bytes = VOXEL_TREE_TEXTURE_DIM * VOXEL_TREE_TEXTURE_HEIGHT * sizeof(uint16_t);
         bool loaded = fread(sTreeAtlas.data, 1, bytes, file) == bytes;
         fclose(file);
         if (!loaded)
             goto fail;
-        VoxelGrade_Texels(sTreeAtlas.data, VOXEL_TREE_TEXTURE_DIM * VOXEL_TREE_TEXTURE_DIM);
+        VoxelGrade_Texels(sTreeAtlas.data, VOXEL_TREE_TEXTURE_DIM * VOXEL_TREE_TEXTURE_HEIGHT);
         BrightenCrowns(sTreeAtlas.data);
     }
     C3D_TexSetFilter(&sTreeAtlas, GPU_NEAREST, GPU_NEAREST);
@@ -14440,6 +14453,7 @@ C3D_Tex *CtrVideo_LogicalTexture(void);
  * the picture, no more geometry.
  */
 #define VOXEL_SHADOW_BLUR 1.25f
+static float WorldFadeAmount(void);
 static void ShadowBlurPass(void)
 {
     C3D_Tex *surface = CtrVideo_LogicalTexture();
@@ -14450,6 +14464,17 @@ static void ShadowBlurPass(void)
     /* the darkening read, (1 - alpha), over the sunlit green: x 4 below */
     float k = sShadowLitGreen > 0.0625f ? 0.25f / sShadowLitGreen : 1.0f;
     C3D_TexEnv *env;
+
+    /* The world's screen fade (FadeTexEnv, stage 4) is already in the colour
+     * this multiplies: the shadow goes as the fade comes, so a fade to white
+     * (a door, a cave, a flash) does not leave the shadows printed grey on
+     * the white, nor a fade to a colour its darker copy where they fall. */
+    {
+        float fade = WorldFadeAmount();
+
+        if (fade > 0.0f)
+            k *= fade < 1.0f ? 1.0f - fade : 0.0f;
+    }
 
     /* corners in clip space (x 512: the shader's position scale), the
      * texture's coordinates the same corners in 0..1; a buffer of its own,
@@ -14969,6 +14994,12 @@ typedef struct
     float amount, rgb[3];
 } VoxelFade;
 static VoxelFade sWorldFade, sSpriteFade;
+
+/* How far the world's screen fade has gone (ShadowBlurPass). */
+static float WorldFadeAmount(void)
+{
+    return sWorldFade.amount;
+}
 static float sBrightBg, sBrightObj;
 static bool sBrightWhite;
 

@@ -3478,8 +3478,11 @@ void VoxelMesh_EmitGroundRow(VoxelBuilder *builder, const VoxelMapInstance *inst
                     builder->lift = 0.0f;
                     builder->shift = 0.0f;
                 }
-                /* a tree's cell on the rock: the rock's face, not the leaves */
-                if (art < 0 && (sides & VOXEL_RELIEF_FACE_TOP) && wall >= 0
+                /* a tree's cell on the rock: the rock's face, not the leaves;
+                 * a model's cell on it (a bare one: the drawing under the
+                 * model's, the grass under Verdanturf's Mart roof) drawn
+                 * with the ground the hand chose behind it */
+                if ((art < 0 || (bare >= 0 && art == bare)) && (sides & VOXEL_RELIEF_FACE_TOP) && wall >= 0
                  && MetatileUV(builder, wall, &u0, &v0, &u1, &v1))
                     art = wall;
                 if (canopy >= 0)
@@ -3590,6 +3593,28 @@ void VoxelMesh_EmitGroundRow(VoxelBuilder *builder, const VoxelMapInstance *inst
                                   u0, v0, u1, v1, SHADE_TOP);
                     builder->lift = 0.0f;
                     builder->shift = 0.0f;
+                }
+                /* A model over a deck with its ground laid under it by
+                 * hand (Lilycove's harbour, its back over the water and
+                 * the cliff that runs on under it): that layer as under any
+                 * deck - without it the gap under the model's floor showed
+                 * the void down to the water beside it. */
+                {
+                    float cutFoot;
+                    int cutGround, cutWall, underTile, underWall;
+                    unsigned cutSides = 0;
+                    const int16_t *laidUnder;
+
+                    if (VoxelRelief_Cut(inst, x, y, &cutFoot, &cutGround, &cutWall, &cutSides) != -1
+                     && (cutSides & VOXEL_RELIEF_THIN_DECK)
+                     && (laidUnder = VoxelRelief_Under(inst, x, y, &underTile, &underWall)) != NULL
+                     && underTile >= 0)
+                    {
+                        EmitRelief(builder, x, y, laidUnder, laidUnder, y, underTile, false, 0, NULL);
+                        EmitCliffWalls(builder, inst, x, y, laidUnder, laidUnder,
+                                       underWall >= 0 ? underWall : (int)VOXEL_RELIEF_NO_FACE, underTile, y,
+                                       VOXEL_RELIEF_BLOCK_WALLS | 0xFFu, false);
+                    }
                 }
                 /* a signpost in the model's cells stands in front of it
                  * (Lavaridge's gym sign on the gym's corner: the model is

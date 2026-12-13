@@ -85,7 +85,7 @@ static uint8_t *sShapes;
 
 bool VoxelWorld_UsesTreeSprites(const VoxelMapInstance *m)
 {
-    return m != NULL && !m->indoor && m->primaryTileset == sGeneral;
+    return m != NULL && m->primaryTileset == sGeneral; /* as voxel_world.c */
 }
 const VoxelMapInstance *VoxelWorld_Instance(unsigned i) { return i == 0 ? &sMap : NULL; }
 const VoxelMapInstance *VoxelWorld_GetInstanceAt(int x, int y)

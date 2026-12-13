@@ -232,6 +232,55 @@ int main(void)
     assert(VoxelTree_Part(&gTileset_Mauville, 0x226) == VOXEL_TREE_SMALL);
     assert(VoxelTree_Part(&gTileset_Lavaridge, 0x218) == VOXEL_TREE_SMALL);
     assert(VoxelTree_Part(&gTileset_Lavaridge, 0x253) == -1 && VoxelTree_Part(NULL, 0x226) == -1);
+    /* Jagged Pass's large trees, green and ashen, and Mt Chimney's ashen
+     * small tree: Lavaridge's ids only, their crowns' tips back to the soil */
+    assert(VoxelTree_Part(&gTileset_Lavaridge, 0x2C0) == 0 && VoxelTree_Part(&gTileset_Lavaridge, 0x2C9) == 3);
+    assert(VoxelTree_Part(&gTileset_Lavaridge, 0x2B6) == 2 && VoxelTree_Part(&gTileset_Lavaridge, 0x2BE) == 3);
+    assert(VoxelTree_Part(&gTileset_Lavaridge, 0x2D8) == 0 && VoxelTree_Part(&gTileset_Lavaridge, 0x2E3) == 3);
+    assert(VoxelTree_Part(&gTileset_Lavaridge, 0x2CC) == VOXEL_TREE_SMALL);
+    assert(VoxelTree_Part(&gTileset_Lavaridge, 0x2CD) == VOXEL_TREE_SMALL);
+    assert(VoxelTree_Part(&gTileset_Fallarbor, 0x2C0) == -1 && VoxelTree_Part(NULL, 0x2CC) == -1);
+    /* Ever Grande's small trunk on its own grass */
+    assert(VoxelTree_Part(&gTileset_EverGrande, 0x26A) == VOXEL_TREE_SMALL);
+    assert(VoxelTree_Part(&gTileset_Lavaridge, 0x26A) == -1);
+    assert(VoxelTree_GroundMetatile(&gTileset_Lavaridge, 0x2DE) == 0x271);
+    assert(VoxelTree_GroundMetatile(&gTileset_Lavaridge, 0x2D2) == 0x274);
+    assert(VoxelTree_GroundMetatile(&gTileset_Lavaridge, 0x2C4) == 0x271);
+    assert(VoxelTree_GroundMetatile(&gTileset_Fallarbor, 0x2DE) == 0x2DE);
+    /* Mossdeep's large round tree stands on its trunk row, its upper rows
+     * their ground; its 2x2 on the sand; the secret base's shrub (Fortree's)
+     * stands cell by cell as small trees, its top back to grass. */
+    assert(VoxelTree_Part(&gTileset_Mossdeep, 0x312) == VOXEL_TREE_HUGE);
+    assert(VoxelTree_Part(&gTileset_Mossdeep, 0x314) == VOXEL_TREE_HUGE);
+    assert(VoxelTree_Part(&gTileset_Mossdeep, 0x30B) == -1 && VoxelTree_Part(&gTileset_Fortree, 0x312) == -1);
+    assert(VoxelTree_GroundMetatile(&gTileset_Mossdeep, 0x30B) == 0x001);
+    assert(VoxelTree_GroundMetatile(&gTileset_Mossdeep, 0x2F3) == 0x170);
+    assert(VoxelTree_Part(&gTileset_Mossdeep, 0x310) == 2 && VoxelTree_Part(&gTileset_Mossdeep, 0x311) == 3);
+    assert(VoxelTree_GroundMetatile(&gTileset_Mossdeep, 0x308) == 0x121);
+    /* Tall grass, and the ash-covered grass of Route 113 and Jagged Pass,
+     * stand as tufts on their own ground; only where their tileset draws them. */
+    {
+        int floor = -1;
+
+        assert(VoxelTree_Tuft(NULL, 0x00D, &floor) == 0 && floor == 0x001);
+        assert(VoxelTree_Tuft(&gTileset_Fallarbor, 0x20A, &floor) >= 0 && floor == 0x218);
+        assert(VoxelTree_Tuft(&gTileset_Lavaridge, 0x207, &floor) >= 0 && floor == 0x271);
+        assert(VoxelTree_Tuft(&gTileset_Lavaridge, 0x20A, NULL) == -1);
+        assert(VoxelTree_Tuft(&gTileset_Fallarbor, 0x207, NULL) == -1);
+    }
+    /* Birth Island's large round trees (Dewford's), aligned and half a cell
+     * over: their trunk rows stand, their upper rows are their ground. */
+    assert(VoxelTree_Part(&gTileset_Dewford, 0x339) == VOXEL_TREE_HUGE);
+    assert(VoxelTree_Part(&gTileset_Dewford, 0x33B) == VOXEL_TREE_HUGE);
+    assert(VoxelTree_Part(&gTileset_Dewford, 0x350) == VOXEL_TREE_HUGE);
+    assert(VoxelTree_Part(&gTileset_Dewford, 0x331) == -1 && VoxelTree_Part(&gTileset_Mossdeep, 0x339) == -1);
+    assert(VoxelTree_GroundMetatile(&gTileset_Dewford, 0x329) == 0x170);
+    assert(VoxelTree_GroundMetatile(&gTileset_Dewford, 0x337) == 0x1E2);
+    assert(VoxelTree_Part(&gTileset_Fortree, 0x270) == VOXEL_TREE_SMALL);
+    assert(VoxelTree_Part(&gTileset_Fortree, 0x278) == VOXEL_TREE_SMALL);
+    assert(VoxelTree_Part(&gTileset_Mossdeep, 0x271) == -1);
+    assert(VoxelTree_GroundMetatile(&gTileset_Fortree, 0x27A) == 0x001);
+    assert(VoxelTree_GroundMetatile(&gTileset_Fortree, 0x2DF) == 0x001);
     assert(VoxelTree_GroundMetatile(&gTileset_Rustboro, 0x2C0) == 0x079);
     assert(VoxelTree_GroundMetatile(&gTileset_Lilycove, 0x2C0) == 0x2C0);
     /* The secret base's tree, closed or opened, is a 2x2 tree. */
@@ -275,11 +324,11 @@ int main(void)
         const VoxelVertex *v = &parts.vertices[i];
         assert(v->u >= 32.0f / VOXEL_TREE_TEXTURE_DIM
             && v->u <= 64.0f / VOXEL_TREE_TEXTURE_DIM
-            && v->v >= 1.0f - 64.0f / VOXEL_TREE_TEXTURE_DIM
-            && v->v <= 1.0f - 32.0f / VOXEL_TREE_TEXTURE_DIM);
+            && v->v >= 1.0f - 64.0f / VOXEL_TREE_TEXTURE_HEIGHT
+            && v->v <= 1.0f - 32.0f / VOXEL_TREE_TEXTURE_HEIGHT);
         if (v->y == 0)
             assert(v->u >= 48.0f / VOXEL_TREE_TEXTURE_DIM
-                && v->v >= 1.0f - 48.0f / VOXEL_TREE_TEXTURE_DIM && v->z >= 1 && v->z <= 2);
+                && v->v >= 1.0f - 48.0f / VOXEL_TREE_TEXTURE_HEIGHT && v->z >= 1 && v->z <= 2);
         else
             assert(v->u <= 48.0f / VOXEL_TREE_TEXTURE_DIM);
     }

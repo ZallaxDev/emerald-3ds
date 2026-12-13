@@ -79,6 +79,129 @@ static bool8 ContestDirty(const ViewState *now, const ViewState *shown, Rect *r)
     return TRUE;
 }
 
+/* More parts to draw again, apart from the first (DirtyRect sets them):
+ * small parts far from each other cost less than the one large rectangle
+ * round them all. */
+#define DIRTY_MORE 5
+static Rect sDirtyMore[DIRTY_MORE];
+static u8 sDirtyMoreCount;
+
+static int RectArea(const Rect *r)
+{
+    return r->x1 > r->x0 && r->y1 > r->y0 ? (r->x1 - r->x0) * (r->y1 - r->y0) : 0;
+}
+
+/* Part o, added to r or to one of the more parts when one rectangle round
+ * both is no more to draw than the two, else as a part of its own. */
+static void RectAddApart(Rect *r, const Rect *o)
+{
+    Rect *parts[1 + DIRTY_MORE];
+    int n = 0;
+
+    if (!RectArea(o))
+        return;
+    if (!RectArea(r))
+    {
+        *r = *o;
+        return;
+    }
+    parts[n++] = r;
+    for (int i = 0; i < sDirtyMoreCount; ++i)
+        parts[n++] = &sDirtyMore[i];
+    for (int i = 0; i < n; ++i)
+    {
+        Rect u = *parts[i];
+
+        RectAdd(&u, o->x0, o->y0, o->x1, o->y1);
+        if (RectArea(&u) <= RectArea(parts[i]) + RectArea(o) || (i == n - 1 && sDirtyMoreCount == DIRTY_MORE))
+        {
+            *parts[i] = u;
+            return;
+        }
+    }
+    sDirtyMore[sDirtyMoreCount++] = *o;
+}
+
+/* The needle's wedge at `needle` (arrowPos >> 8), with a margin. */
+static void BlendNeedleRect(Rect *r, u8 needle)
+{
+    int x0, y0, x1, y1;
+    u16 pos = needle << 8 | 0x80;
+
+    BlendPoint(pos, BLEND_R_IN, &x0, &y0);
+    BlendPoint(pos, BLEND_R_OUT, &x1, &y1);
+    RectAdd(r, (x0 < x1 ? x0 : x1) - 8, (y0 < y1 ? y0 : y1) - 8, (x0 > x1 ? x0 : x1) + 9, (y0 > y1 ? y0 : y1) + 9);
+}
+
+/*
+ * What changed between two frames of the panel: the needle's wedge where it
+ * was and where it is, the disc (lit, pressed, its word or countdown), a
+ * card's counts, a symbol and an arrow, the counter, the tube. FALSE when
+ * anything else of the view changed.
+ */
+/* A part for BlenderDirty, apart from the others where that is less to draw. */
+static void BlendApart(Rect *r, int x0, int y0, int x1, int y1)
+{
+    Rect o = {x0, y0, x1, y1};
+
+    RectAddApart(r, &o);
+}
+
+static bool8 BlenderDirty(const ViewState *now, const ViewState *shown, Rect *r)
+{
+    static ViewState probe;
+    const struct CtrBlenderView *a = &now->bl, *b = &shown->bl;
+
+    if (!a->state || !b->state || now->fm.count || now->fl.count || shown->fm.count || shown->fl.count || !sBa.ok)
+        return FALSE;
+    probe = *now;
+    probe.bl = shown->bl;
+    probe.ba = shown->ba;
+    probe.pressed = shown->pressed;
+    if (memcmp(&probe, shown, sizeof(probe)) != 0)
+        return FALSE;
+    if (a->numPlayers != b->numPlayers || a->own != b->own || memcmp(a->arrow, b->arrow, sizeof(a->arrow)) != 0
+     || memcmp(a->items, b->items, sizeof(a->items)) != 0 || memcmp(a->names, b->names, sizeof(a->names)) != 0)
+        return FALSE;
+    RectInit(r);
+    if (a->state != b->state || a->label != b->label || now->pressed != shown->pressed)
+        RectAdd(r, BLEND_CX - BLEND_R_DISC - 1, BLEND_CY - BLEND_R_DISC - 1, BLEND_CX + BLEND_R_DISC + 1,
+                BLEND_CY + BLEND_R_DISC + 1);
+    if (a->bowl != b->bowl || a->needle != b->needle)
+    {
+        if (a->bowl)
+            BlendNeedleRect(r, a->needle);
+        if (b->bowl)
+            BlendNeedleRect(r, b->needle);
+    }
+    for (int i = 0; i < a->numPlayers; ++i)
+    {
+        int arrow = a->arrow[i], x, y;
+
+        if (memcmp(a->scores[i], b->scores[i], sizeof(a->scores[i])) != 0)
+            BlendApart(r, sBlendCard[arrow][0], sBlendCard[arrow][1] + BLEND_SCORE_Y,
+                    sBlendCard[arrow][0] + BLEND_CARD_W, sBlendCard[arrow][1] + BLEND_SCORE_Y + BLEND_SCORE_H);
+        if (now->ba.popAge[i] != shown->ba.popAge[i] || now->ba.popKind[i] != shown->ba.popKind[i])
+        {
+            BlendPopPlace(arrow, now->ba.popAge[i], &x, &y);
+            BlendApart(r, x, y, x + 16, y + 16);
+            BlendPopPlace(arrow, shown->ba.popAge[i], &x, &y);
+            BlendApart(r, x, y, x + 16, y + 16);
+        }
+        if (BlendArrowFrame(now->ba.flash[i]) != BlendArrowFrame(shown->ba.flash[i]))
+        {
+            BlendArrowPlace(arrow, &x, &y);
+            BlendApart(r, x, y, x + 32, y + 32);
+        }
+    }
+    if (a->rpm != b->rpm || a->maxRpm != b->maxRpm)
+        BlendApart(r, BLEND_RPM_X, BLEND_RPM_Y, BLEND_RPM_X + BLEND_RPM_W, BLEND_RPM_Y + BLEND_RPM_H);
+    if (a->progress != b->progress || a->progressMax != b->progressMax)
+        BlendApart(r, BLEND_TUBE_X, BLEND_TUBE_Y, BLEND_TUBE_X + BLEND_TUBE_W, BLEND_TUBE_Y + 12);
+    /* Nothing that shows changed (an age running on after its end): an empty rect. */
+    return TRUE;
+}
+
 /* The Safari Zone's panel: the plates whose numbers changed - a step is the
  * steps' plate and, with Pokeblocks out, the feeders' and the areas'. */
 static bool8 SafariPanelBoth(const ViewState *now, const ViewState *shown)
@@ -118,13 +241,15 @@ static bool8 DirtyRect(const ViewState *now, const ViewState *shown, Rect *r)
     bool8 battle = now->mode >= MODE_BATTLE_INFO;
     bool8 iconsOnly = FALSE;
 
+    sDirtyMoreCount = 0;
+
     if (now->mode != shown->mode || now->screen != shown->screen || now->dock != shown->dock)
         return FALSE;
     /* The keyboards: the key, the cursor or the text that changed (3ds_bottom_naming.inc, _chat.inc). */
     if (now->mode == MODE_NAMING)
         return now->chat == shown->chat && (now->chat ? ChatDirty(now, shown, r) : NamingDirty(now, shown, r));
     if (now->mode == MODE_PAD)
-        return ContestDirty(now, shown, r);
+        return now->bl.state ? BlenderDirty(now, shown, r) : ContestDirty(now, shown, r);
     if (!battle && !now->dock)
         return FALSE;
     probe = *now;

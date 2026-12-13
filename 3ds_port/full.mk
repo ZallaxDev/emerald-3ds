@@ -573,7 +573,16 @@ romfs/voxel/trees.rgba5551: scripts/gen_voxel_trees.py \
 		assets/voxel/trees/tree_base_water_mossdeep.png assets/voxel/trees/tree_north_crown.png \
 		assets/voxel/trees/tree_north_base_rock.png assets/voxel/trees/tree_north_base_ash.png \
 		assets/voxel/trees/tall_grass.png assets/voxel/trees/tall_grass_floor.png \
-		assets/voxel/trees/tree_small_trunk_access.png
+		assets/voxel/trees/tree_small_trunk_access.png \
+		assets/voxel/trees/tree_crown_ash.png assets/voxel/trees/tree_trunk_ash.png \
+		assets/voxel/trees/tree_trunk_soil.png assets/voxel/trees/tree_small_crown_ash.png \
+		assets/voxel/trees/tree_small_trunk_ash.png \
+		assets/voxel/trees/tree_small_trunk_evergrande.png \
+		assets/voxel/trees/tree_crown_mossdeep_large.png assets/voxel/trees/tree_base_mossdeep_large.png \
+		assets/voxel/trees/tree_base_sand_mossdeep.png assets/voxel/trees/shrub_crown.png \
+		assets/voxel/trees/shrub_crown_open.png assets/voxel/trees/shrub_floor.png \
+		assets/voxel/trees/tree_crown_birth_large.png \
+		assets/voxel/trees/tree_base_birth_large.png
 	@mkdir -p $(@D)
 	"$(PYTHON)" scripts/gen_voxel_trees.py --output $@
 
