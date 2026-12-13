@@ -313,13 +313,25 @@ construction: faults and flat elements remain and keep being fixed.
   #256).
 - Tests: the sign, city-lamp and night-renderer host tests link again. By
   @mkrieger95 (pull request #257).
-- Voxel: Fly as a flight. With OPTIONS > ENHANCEMENTS > ENHANCED FLYING on,
-  Fly in the voxel overworld climbs out of the map into the clouds and comes
-  down over the destination, on the Pokémon that knows Fly; FULL also shows
-  the trip above the clouds with the region's flying Pokémon and its weather.
-  The bottom screen's map gets a FLY button. OFF (the default) is the GBA's
-  Fly, as is any Fly from the 2D field. By @darkmattericecoffee (pull request
-  #213).
+- Voxel: Fly as a flight, in three modes (OPTIONS > 3D > EFFECTS > ENHANCED
+  FLYING). OFF, the default, is the GBA's Fly, as is any Fly from the 2D
+  field. CLOUDS climbs out of the map into the clouds on the Pokémon that
+  knows Fly and comes down over the destination. FULL also shows the trip
+  above the clouds, with the region's flying Pokémon and its weather. By
+  @darkmattericecoffee (pull request #213).
+- Fly from the bottom screen's map: picking a town or city one can fly to
+  shows FLY in the header beside its name, with the icon of the Pokémon
+  that would fly, and a tap flies there at once, the Fly cinematic
+  included. It needs the Feather Badge and a party Pokémon that knows Fly,
+  and is greyed where Fly cannot be used; with more than one that knows
+  Fly, their icons line the bottom of the map and a tap picks who flies.
+- Fly: the generic bird is now the Pokémon doing the Fly, on its overworld
+  sprite, and the follower waits in its ball until the landing. Where a
+  Pokémon has no sprite, the bird flies as before.
+- Bottom screen: the dock's BAG has its own icon, the player's green bag
+  from the game in its own colours. The bag also opens in the bottom
+  screen's window from a berry machine, the PC's boxes (to give an item)
+  and the Favor Lady, the Quiz Lady and the apprentice.
 - Voxel: a camera that sees further than the world can build in a frame (the
   swoop to and from the 2D field, Fly's high camera) shows rough or flat
   ground in its own colour instead of black squares. By @darkmattericecoffee
