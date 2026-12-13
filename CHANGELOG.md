@@ -166,8 +166,13 @@ construction: faults and flat elements remain and keep being fixed.
   one glows round its own plate, and the D-pad leaves it alone while the field
   is busy.
 - Follower: it jumps the ledge behind the player.
-- 3D battle: the ground and the camera shot are placed better, by what the
-  room leaves free.
+- 3D battle: a new search chooses where the battle stands and how the
+  camera frames it. Every spot within reach of the player is scored for the
+  open shot by the floor the two Pokémon and the frame around them need; a
+  Pokémon standing inside a wall, a tree or the black outside a room costs
+  more than every other fault together, so none is put in a gym's wall any
+  more. Only where no spot can hold the open shot does it try a closer,
+  steeper one that needs about half the room.
 - Bottom screen: the game's own menus as buttons. The menus the game waits on
   (the Yes/No boxes and every other menu with a selection frame) and its
   scrolling lists are offered as buttons on the bottom screen, and a tap
@@ -213,8 +218,12 @@ construction: faults and flat elements remain and keep being fixed.
   shadows and its shafts of light cross the night air, from the same place as
   its glitter on the water. Fireflies drift low over the ground and glow in
   turn (settings.txt `voxel_fireflies`, on by default).
-- Voxel: tall grass stands up, its tufts on a card over the ground it grows on,
-  and the wild Pokémon cast shadows as the other sprites do. The sprites at
+- Voxel: tall grass stands up. The game's own tile is laid flat as the
+  ground it grows on and its tufts stand over it on a card, 6 px high at the
+  back, so the grass has height and the player, the follower and the wild
+  Pokémon walk in it; the rustle under a walker lies on that card. Only on
+  level ground (Jagged Pass's ash grass too). The wild Pokémon cast shadows
+  as the other sprites do. The sprites at
   the sides of the screen keep their width. Past a map's edge the ground
   follows the nearest outdoor map's edge, which mends the north corner of
   Routes 120 and 121.
