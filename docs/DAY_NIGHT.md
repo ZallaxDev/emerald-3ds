@@ -8,7 +8,7 @@ The experimental follow-up also accelerates berry growth using the shared
 clock. It does not modify the RTC, daily-event calendar, GBA save layout or
 data-pack schema.
 
-In OPTION → ENHANCEMENTS:
+In OPTIONS → WORLD → CLOCK:
 
 | Setting | Values | Default |
 | --- | --- | --- |

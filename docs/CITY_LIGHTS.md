@@ -7,7 +7,7 @@ or itemized checklist results were supplied; this records general acceptance.
 
 ## Activation and scope
 
-Enable voxel mode and **OPTION → ENHANCEMENTS → DAY / NIGHT → AUTO**.
+Enable voxel mode and **OPTIONS → WORLD → CLOCK → DAY / NIGHT → AUTO**.
 In Spanish, use **MEJORAS → DIA / NOCHE → AUTO**. Emission follows the
 existing eased sunset/dawn transitions and **CLOCK SPEED / VELOC. RELOJ**,
 including the accumulated clock offset. No additional setting is introduced.

@@ -1,6 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.6.0 — 2026-12-13
+
+The event legendaries come to Hoenn, the touch screen takes over the game's
+own menus, keyboards and minigames, and the 3D world gets its nights, its
+shadows and many more reviewed maps. The voxel world is still under
+construction: faults and flat elements remain and keep being fixed.
 
 - Battles: at an untouched action menu the Pokémon move every few seconds
   (their own animation, sometimes a taunt with its cry and, with BOTH, the
@@ -257,8 +262,9 @@
 - Runtime and builder hardening: checked pack reads (CRC), safer asset warm-up
   and save writes, interrupted installs repaired, bounded string formatting
   and number parsing. By @mkrieger95 (pull requests #300, #279).
-- Builder: an opt-in standalone macOS builder. By @mkrieger95 (pull request
-  #295).
+- Builder: an opt-in standalone macOS builder. Original work by
+  @andresflopaez1255 (pull request #39); brought forward to the current code
+  by @mkrieger95 (pull request #295).
 - Releases are built with Python 3.15.2 and Pillow 13.0.0, and the voxel
   generators are much faster, which shortens development builds. By
   @mkrieger95 (pull requests #288, #289, #293, #294).
@@ -398,6 +404,25 @@
   itself a piece at a time.
 - Area wild list: a species already caught carries the Pokédex list's ball
   mark, so the list tells caught from only seen. By @Johannes-Sch.
+- Voxel: the field's scripted quakes (Sootopolis, the Sealed Chamber, the
+  Sky Pillar, Mirage Tower, a fall through a cracked floor, the truck) shake
+  the 3D view as they shake the 2D field. By @luksgrin (pull request #326).
+- Voxel: the orbs' light grows as a circle from the orb, in the voxel view
+  and the 2D field alike, instead of a tinted rectangle. By @luksgrin (pull
+  request #328).
+- Voxel: a script that changes the map to a tile the 3D world had not drawn
+  yet (digging open the Sealed Chamber) no longer shows a black frame. By
+  @luksgrin (pull request #327).
+- Voxel: Tate and Liza stand on their sofa in the Mossdeep Gym (pull request
+  #325), the Aqua Hideout's partitions are as deep as their cells with its
+  own railings (pull request #329), and the Sealed Chamber's outer room has
+  its back wall three levels tall (pull request #331). By @luksgrin.
+- Japanese: nine texts that stayed in English (KING'S ROCK, OAK'S PARCEL,
+  "Oh! A bite!", the foe and ally prefixes of battle messages, the Pokédex
+  category) take the Japanese game's own words. By @luksgrin (pull request
+  #317).
+- Save: the button that closes the save panel says ACEPTAR in Spanish and
+  けってい in Japanese instead of OK. By @luksgrin (pull request #318).
 
 ## 0.5.0 — 2026-10-29
 

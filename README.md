@@ -87,35 +87,40 @@ interface on the bottom screen replaces the START menu. Enable the optional
 | | What to expect |
 | :--- | :--- |
 | **Native 3DS homebrew** | Runs directly on the console's ARM11 using libctru, Citro2D and Citro3D, without an emulator. |
-| **Two screens, one adventure** | The game on top, with a dedicated touch interface below in place of the START menu. |
+| **Two screens, one adventure** | The game on top, with a dedicated touch interface below in place of the START menu: party, bag, Pokédex and map, the game's own menus as buttons, a touch keyboard, and touch screens for the Berry Blender, contests, Easy Chat, the Battle Factory and the Safari Zone. |
 | **Seven languages** | English, Spanish, French, Italian, German (experimental) and Japanese (experimental), each built from your own cartridge of that language: texts, graphics and credits come from your ROM. Brazilian Portuguese is a fan translation built from the English cartridge. |
-| **Optional voxel overworld** | Modelled buildings, trees, signposts and terrain relief, with adjustable camera angle and zoom, and real stereoscopic 3D on a New 3DS. |
+| **Optional voxel overworld** | Most of Hoenn modelled in 3D, inside and out: buildings, interiors, trees and terrain relief, with weather, real-time shadows, moonlit nights and real stereoscopic 3D on a New 3DS. |
 | **HD battle interface** | Info boxes and text box drawn at the top screen's full resolution; optional 3D battles over the voxel world. |
 | **Follower Pokémon** | Optional: your lead Pokémon walks behind you with its HeartGold/SoulSilver overworld sprite and answers when you talk to it. |
 | **Optional day/night lighting** | Morning, daylight, sunset and night outdoors in 2D and voxel mode, lit windows and street lamps, and a clock that can run up to 120X. |
+| **Event legendaries** | Jirachi, Deoxys, Celebi, Mew, Latias and Latios, Lugia and Ho-Oh can be met in the game itself, through new quests and the event tickets. |
+| **Game modes** | Optional Nuzlocke tracker and a randomizer for wild Pokémon, starters and trainers, by one reproducible seed. |
 | **Local wireless play** *(experimental)* | Union Room, trades, battles, Berry Blender, minigames and link contests between 3DS systems nearby. |
-| **Enhancements** | All optional: physical/special split, IVs and EVs on the summary, infinite TMs, running indoors, Repel prompt, visible wild Pokémon, faster speeds and more. |
+| **Enhancements** | All optional: physical/special split, IVs and EVs on the summary, infinite TMs, running indoors, Repel prompt, visible (and aggressive) wild Pokémon, a remote PC, battle speed, enhanced flying, faster speeds and more. |
 | **Built from your own cartridge** | The builder generates the game data locally from your own dump. No ROM content is distributed. |
 
 ### A new perspective on Hoenn
 
-The voxel overworld is **off by default**. Open **OPTION** on the bottom
-screen and enable **VOXEL 3D**, then adjust **3D ANGLE** and **3D ZOOM** to
-set your camera. On a New 3DS, raise the 3D slider for a stereoscopic world;
-**3D WORLD** and **3D DEPTH** (OPTION → SETTINGS, second page) control it.
+The voxel overworld is **off by default**. Open **OPTIONS → 3D → CAMERA** on
+the bottom screen and enable **VOXEL 3D**, then adjust **3D ANGLE** and
+**3D ZOOM** to set your camera. On a New 3DS, raise the 3D slider for a
+stereoscopic world; **3D STEREO** and **3D DEPTH** (OPTIONS → 3D → PICTURE)
+control it, and **SHADOW QUALITY** chooses between real-time and baked
+shadows.
 
-> **3D mode is a work in progress.** Many towns and routes now have modelled
-> buildings and relief, but large parts of the map and most interiors are
-> still shown flat, and the Battle Frontier is only an early start. More
-> areas will be modelled as the project moves forward.
+> **3D mode is a work in progress.** Most towns, routes, caves and interiors
+> are now modelled, but there are still faults, flat elements and other
+> problems, which are being fixed version by version. See the
+> [voxel status](docs/VOXEL_STATUS.md) for each map's state.
 
 ### Day and night
 
-In **OPTION → ENHANCEMENTS**, set **DAY / NIGHT** to **AUTO** to enable
+In **OPTIONS → WORLD → CLOCK**, set **DAY / NIGHT** to **AUTO** to enable
 outdoor lighting inspired by HeartGold/SoulSilver. It is **OFF by default**;
 indoors, caves, underwater areas, menus and classic battles keep their
-original colours. Nights have a soft moonlit blue, and supported voxel
-windows and street lamps glow warm.
+original colours. Nights have a soft moonlit blue, and in the voxel world
+the moon casts its own shadows, fireflies drift over the grass and windows
+and street lamps glow warm.
 
 **CLOCK SPEED** selects **1X, 6X, 12X, 24X, 60X or 120X**. At 1X, lighting
 follows Emerald's own clock; higher speeds advance a separate clock (60X is
@@ -128,12 +133,12 @@ at 1X. Back up `emerald3ds.clock` and `emerald3ds.clock.bak` together with
 night on routes 101–104, 110, 114, 116–117, 119–121 and 123, Mt. Pyre, Victory
 Road and the Sky Pillar, where it also brings back Ruby and Sapphire's
 Surskit, Zangoose, Meditite, Medicham and Dusclops (**ORIGINAL**, the default,
-keeps the original tables; [who appears where and when](docs/TIMED_ENCOUNTERS.md)). **SHOW CLOCK → ON** adds the time to the
-bottom screen's map. More in the [day/night guide](docs/DAY_NIGHT.md).
+keeps the original tables; [who appears where and when](docs/TIMED_ENCOUNTERS.md)). **SHOW CLOCK SPEED → ON** shows the
+clock's rate beside the time on the bottom screen. More in the [day/night guide](docs/DAY_NIGHT.md).
 
 ### Follower Pokémon and local wireless
 
-**OPTION → ENHANCEMENTS → FOLLOWER** makes your lead Pokémon walk behind you.
+**OPTIONS → WORLD → FIELD → FOLLOWER** makes your lead Pokémon walk behind you.
 Its sprites and messages come from HeartGold/SoulSilver: the builder
 downloads them while it builds (the only step that needs an Internet
 connection; without one, the game is built without them).
@@ -169,6 +174,7 @@ unmodified dumps are accepted:
 | Italian | Pokémon Versione Smeraldo (Italy) | BPEI |
 | German (experimental) | Pokémon Smaragd-Edition (Germany) | BPED |
 | Japanese (experimental) | Pocket Monsters Emerald (Japan) | BPEJ |
+| Brazilian Portuguese | Pokémon Emerald Version (USA, Europe), choosing Portuguese in the builder | BPEE |
 
 Other languages and ROM hacks are not supported.
 
@@ -259,6 +265,8 @@ the development loop, loose data, data packs and host tests.
 | [Portuguese build](docs/PORTUGUESE.md) | The whole game in Brazilian Portuguese, from your own English ROM ([leia em português](README.pt-BR.md)). |
 | [German build](docs/GERMAN.md) | Playing in German with your own Pokémon Smaragd-Edition (Germany) ROM (experimental). |
 | [Japanese build](docs/JAPANESE.md) | Playing in Japanese with your own Pocket Monsters Emerald (Japan) ROM (experimental). |
+| [Voxel status](docs/VOXEL_STATUS.md) | The state of every map and room in the 3D world. |
+| [Event legendaries](docs/LEGENDARY_EVENTS_TESTING.md) | How to reach each event legendary, and the test list (spoilers). |
 | [Architecture](docs/ARCHITECTURE.md) | How the engine and the 3DS backend fit together. |
 | [Asset pipeline](docs/ASSET_PIPELINE.md) | How game data is prepared for the port. |
 | [Releasing](docs/RELEASING.md) | Building and packaging a release. |
