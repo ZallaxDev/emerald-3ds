@@ -22,6 +22,9 @@
 - Voxel generator: building proofs about 7% faster (by @mkrieger95, pull
   request #303) and the terrace solver a little faster (by @mkrieger95, pull
   request #311), with byte-identical output.
+- Voxel Fortree City: the top of a tree house's ladder no longer covers the
+  player climbing it, and stepping on a bridge plank no longer changes the
+  tree behind it: the plank itself dips under the player's step.
 - 2D field: a screen opened from the field no longer draws neighbour maps'
   tiles over its own (the PC's boxes outdoors).
 - Title menu: MYSTERY GIFT (and MYSTERY EVENTS) no longer hangs the game. The
