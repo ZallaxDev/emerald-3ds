@@ -100,14 +100,20 @@ def main():
     timed = {species for *_, morning, day, night in rules for species in (morning, day, night)}
     for species in RUBY_SAPPHIRE:
         assert species in timed, species
-    # The public list of who appears where and when follows the rules.
-    text = DOC.read_text(encoding='utf-8')
-    begin, end = text.index(DOC_BEGIN), text.index(DOC_END) + len(DOC_END)
-    tables = doc_tables(routes, rules)
-    if args.write_doc:
-        DOC.write_text(text[:begin] + tables + text[end:], encoding='utf-8')
+    # The public list of who appears where and when follows the rules. The
+    # bootstrap tree (build/upstream) holds 3ds_port/ but not docs/: there
+    # `make verify` checks the engine only, and CI checks the list by running
+    # this test again from the repository.
+    if DOC.exists() or args.write_doc:
+        text = DOC.read_text(encoding='utf-8')
+        begin, end = text.index(DOC_BEGIN), text.index(DOC_END) + len(DOC_END)
+        tables = doc_tables(routes, rules)
+        if args.write_doc:
+            DOC.write_text(text[:begin] + tables + text[end:], encoding='utf-8')
+        else:
+            assert text[begin:end] == tables, 'docs/TIMED_ENCOUNTERS.md is stale: run with --write-doc'
     else:
-        assert text[begin:end] == tables, 'docs/TIMED_ENCOUNTERS.md is stale: run with --write-doc' 
+        print('note: no docs/TIMED_ENCOUNTERS.md beside %s, its tables are not checked here' % ROOT)
     source = r'''
 #include <assert.h>
 #include <string.h>
