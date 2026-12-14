@@ -23,7 +23,7 @@ static const OptHelp sOptHelp[] = {
         "El equipo, la mochila, la ficha de entrenador y la Pokédex tal como los dibuja el juego original, en una ventana de esta pantalla. Desactivado, se usan los menús táctiles de esta pantalla.",
         "L'équipe, le sac, la carte dresseur et le Pokédex tels que les dessine le jeu original, dans une fenêtre de cet écran. Désactivé, les menus tactiles de cet écran sont utilisés.",
         "Squadra, borsa, scheda allenatore e Pokédex come li disegna il gioco originale, in una finestra di questo schermo. Disattivato, si usano i menu tattili di questo schermo.",
-        "Equipe, bolsa, ficha de treinador e Pokédex como o jogo original os desenha, numa janela desta tela. Desligado, são usados os menus de toque desta tela.",
+        "Equipe, bolsa, cartão de treinador e Pokédex como o jogo original os desenha, numa janela desta tela. Desligado, são usados os menus de toque desta tela.",
         "Team, Beutel, Trainerpass und Pokédex so, wie das Originalspiel sie zeichnet, in einem Fenster dieses Bildschirms. Aus: die eigenen Touch-Menüs dieses Bildschirms.",
         "てもち バッグ トレーナーカード ずかんを もとの ゲームの がめんで この がめんに だします. オフなら タッチ せんようの メニューです.")},
     {"live_party", 0, CTR_TEXT(
@@ -219,7 +219,7 @@ static const OptHelp sOptHelp[] = {
         "Permite correr con las Deportivas dentro de edificios y en otros lugares donde el juego normalmente no deja.",
         "Permet de courir avec les Chaussures de Sport dans les bâtiments et les autres lieux où le jeu l'interdit.",
         "Permette di correre con le Scarpe da Corsa negli edifici e negli altri luoghi in cui il gioco non lo consente.",
-        "Permite correr com os Tênis de Corrida dentro de prédios e em outros lugares onde o jogo não deixa.",
+        "Permite correr com os Tênis de Correr dentro de prédios e em outros lugares onde o jogo não deixa.",
         "Erlaubt Rennen mit den Turbotretern in Gebäuden und an anderen Orten, wo das Spiel es sonst verbietet.",
         "ランニングシューズで たてものの なかなど ふだん はしれない ところでも はしれます.")},
     {"field_hms", 0, CTR_TEXT(
@@ -261,7 +261,7 @@ static const OptHelp sOptHelp[] = {
         "Abre las cajas del PC donde puedas abrir el menú: pulsa X y luego R. No funciona en desafíos como el Alto Mando o el Frente Batalla.",
         "Ouvre les boîtes du PC partout où le menu s'ouvre: appuyez sur X, puis sur R. Pas pendant les défis comme le Conseil 4 ou la Zone de Combat.",
         "Apre i box del PC ovunque si possa aprire il menu: premi X, poi R. Non durante le sfide come i Superquattro o il Parco Lotta.",
-        "Abre as caixas do PC onde o menu puder ser aberto: aperte X, depois R. Não funciona em desafios como a Elite Four ou a Battle Frontier.",
+        "Abre as caixas do PC onde o menu puder ser aberto: aperte X, depois R. Não funciona em desafios como a Elite dos Quatro ou a Fronteira de Batalha.",
         "Öffnet die PC-Boxen überall, wo das Menü aufgeht: Drücke X, dann R. Nicht bei Herausforderungen wie den Top Vier oder der Kampfzone.",
         "メニューが ひらける ところなら どこでも パソコンの ボックスを ひらけます. X の あとに R です. してんのうや バトルフロンティアの ちょうせんちゅうは つかえません.")},
 
@@ -447,7 +447,7 @@ static const OptHelp sOptHelp[] = {
         "Al empezar cada turno se debilita un rival, con EXP y dinero normales. No funciona en combates por cable, grabados ni en la Zona Safari.",
         "Au début de chaque tour un adversaire est K.O., avec EXP. et argent normaux. Pas en combat en link, enregistré ni au Parc Safari.",
         "All'inizio di ogni turno un avversario va K.O., con ESP. e soldi normali. Non nelle lotte in link, registrate o nella Zona Safari.",
-        "No início de cada turno um adversário desmaia, com EXP e dinheiro normais. Não vale em batalhas por cabo, gravadas ou na Zona Safári.",
+        "No início de cada turno um adversário desmaia, com EXP e dinheiro normais. Não vale em batalhas por cabo, gravadas ou na Zona de Safári.",
         "Zu Beginn jeder Runde wird ein Gegner besiegt, mit EP und Geld wie üblich. Nicht in Link-, aufgezeichneten oder Safari-Kämpfen.",
         "ターンの はじめに あいてが ひんしに なります. けいけんちと おかねは ふつうに もらえます.")},
     {"fast_eggs", 0, CTR_TEXT(
