@@ -57,7 +57,11 @@ ENGINE_PATTERNS = [
     "voxel/trees.rgba5551",
     "bottom/battle.bin",
     "bottom/menu.bin",
+    "bottom/menu_top.bin",
     "battle/hud.bin",
+    # STEREO_BATTLE=1 (the default): the #68 author's depth-only packs
+    # (assets/stereo), not game art.
+    "stereo/*",
 ]
 OPTIONAL_PATTERNS = [
     "followers/*",

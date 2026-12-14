@@ -1,6 +1,7 @@
 #include <stdlib.h>
 #include "global.h"
 #include "3ds_platform.h"
+#include "port_platform.h"
 #include "3ds_audio.h"
 #include "3ds_emu_regs.h"
 #include "3ds_bottom.h"
@@ -197,4 +198,19 @@ void Platform_QueueAudio(s32 *samples, s32 count)
      * because SDL's queue is. Four bytes per sample, two samples per frame.
      */
     CtrAudio_Queue(samples, count / (s32)(2 * sizeof(s32)));
+}
+
+u32 Port_UnlzAsset(const void *src, void *dst, u32 capacity)
+{
+    const u8 *res = src ? Port_ResolveAssetPointer(src) : NULL;
+    u32 header, size;
+
+    if (!res)
+        return 0;
+    header = res[0] | (res[1] << 8) | (res[2] << 16) | ((u32)res[3] << 24);
+    size = header >> 8;
+    if ((header & 0xFF) != 0x10 || size == 0 || size > capacity)
+        return 0;
+    LZ77UnCompWram((const u32 *)res, dst);
+    return size;
 }

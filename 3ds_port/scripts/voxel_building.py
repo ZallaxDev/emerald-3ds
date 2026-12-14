@@ -178,6 +178,12 @@ class LayoutArt:
         """
         img = Image.new("RGBA", (w * 16, h * 16), (0, 0, 0, 0))
         px = img.load()
+        # The surrounding ground drawings repeat at the same 16x16 positions
+        # for every cell. Build their colour membership once, rather than
+        # scanning every ground tile for every painted building pixel.
+        ground_at = ([{g[ly][lx] for g in ground_px}
+                      for ly in range(16) for lx in range(16)]
+                     if ground_px else None)
         for cy in range(h):
             for cx in range(w):
                 if cells is not None and (cx, cy) not in cells:
@@ -198,7 +204,7 @@ class LayoutArt:
                         elif upper:
                             continue
                         elif not is_ground:
-                            if ground_px and any(g[ly][lx] == rgb0 for g in ground_px):
+                            if ground_at is not None and rgb0 in ground_at[ly * 16 + lx]:
                                 continue
                             px[X, Y] = rgb0 + (255,)
         return img
@@ -212,15 +218,20 @@ class LayoutArt:
         return _CELL_IMAGES[key].copy()
 
     def _cell_image(self, m, layers):
-        img = Image.new("RGBA", (16, 16), (0, 0, 0, 255))
-        px = img.load()
+        # Compose each distinct (tileset pair, metatile, layers) only once
+        # in cell_image(). Submit the first 16x16 image to Pillow as one batch
+        # instead of crossing the Python/Pillow pixel boundary 256 times.
         low, high = self.subtiles(m, 0), self.subtiles(m, 1)
+        pixels = [None] * 256
+        upper = 1 in layers
         for q in range(4):
+            row, col = (q >> 1) * 8, (q & 1) * 8
             for k in range(64):
-                X = (q & 1) * 8 + k % 8
-                Y = (q >> 1) * 8 + k // 8
                 rgb1, i1 = high[q][k]
-                px[X, Y] = (rgb1 if i1 and 1 in layers else low[q][k][0]) + (255,)
+                pixels[(row + k // 8) * 16 + col + k % 8] = (
+                    (rgb1 if i1 and upper else low[q][k][0]) + (255,))
+        img = Image.new("RGBA", (16, 16))
+        img.putdata(pixels)
         return img
 
     # ── animated tiles ─────────────────────────────────────────────────────
@@ -942,7 +953,8 @@ class Relief:
 
     def __init__(self, name, art, height, side, hull=0, bridge=0, foot=None, solid=False,
                  back=None, top_tile=None, against=False, seam=None, flank_tile=None,
-                 seam_x=((), ()), proj_back=False, skirt=1.0, see_through=False):
+                 seam_x=((), ()), proj_back=False, skirt=1.0, see_through=False,
+                 flank_min=16):
         self.name, self.art, self.height, self.side = name, art, height, side
         # A frame or a wire the room is seen through (a bed's open head, a
         # tap): its back is its front again, holes and all, so it is seen
@@ -970,6 +982,10 @@ class Relief:
         # railing where it runs along a row, dresses its sides, their gaps
         # kept.
         self.flank_tile = flank_tile
+        # the shortest run down a column that is such a railing: a town's
+        # railings along a row end in stubs shorter than a cell; a room's
+        # side railing, declared one, is one whatever its length
+        self.flank_min = flank_min
         # the rows (in cells) where the block goes on west and east of its
         # art: a seam, where no flank stands
         self.seam_x = seam_x
@@ -1011,7 +1027,7 @@ class Relief:
     def runs(self):
         W, H = self.art.size
         if self.flank_tile is not None:
-            H = self.flank_tile.rect[1]     # the bars' band below is no drawing
+            H = min(H, self.flank_tile.rect[1])     # the bars' band below is no drawing
         px = self.art.load()
         cols = []
         for u in range(W):
@@ -1153,7 +1169,13 @@ class Relief:
                                                                  int(math.ceil(zb)) // 16 + 1)
                                         if r * 16 < zb):
                             continue    # the run goes on into the next block
-                        if self.flank_tile is not None and zb - za >= 16:
+                        # (judged by the whole run, not by what the run
+                        # beside it leaves of it: where a row's railing turns
+                        # down a column its corner post's west side is
+                        # shorter than a cell under the row's bars, and
+                        # stood as a solid end, the post's colour stretched
+                        # over it - a dark panel seen from the west)
+                        if self.flank_tile is not None and b - a >= self.flank_min:
                             # a railing running down a column: one plane of
                             # bars down its middle, not one on each side - a
                             # box with bars on both faces read as a wall with
@@ -2519,8 +2541,19 @@ class PlanPrism:
     taking the facade's row at that height."""
 
     def __init__(self, name, plan, y0, y1, side, top=None, shrink=1.0, open_top=False,
-                 inward=False, art=None):
+                 inward=False, art=None, repeat_up=None, side_repeat=None):
         self.name, self.plan = name, [tuple(map(float, p)) for p in plan]
+        # `repeat_up`: a block standing past the map's top edge (a tower) -
+        # on the faces the view sees, the drawing's first `repeat_up` rows
+        # repeat above that edge, where there is no drawing to project (it
+        # read texels off the texture: holes, other rows); one period for
+        # every such face, or a list of them, one per edge of the plan
+        # (None: none)
+        self.repeat_up = repeat_up
+        # `side_repeat`: likewise on the dressed sides, above the strip's
+        # foot the strip's first rows repeat (a floor), not the whole strip
+        # (its ground floor's plinth half way up the tower)
+        self.side_repeat = side_repeat
         self.y0, self.y1, self.side = float(y0), float(y1), side
         # `shrink`: the top's plan is the foot's scaled about its middle (a
         # frustum: a tower's tapering crown)
@@ -2599,27 +2632,47 @@ class PlanPrism:
                 pts = [(xa, y0, za), (xb, y0, zb), (up[(i + 1) % n][0], y1, up[(i + 1) % n][1]),
                        (up[i][0], y1, up[i][1])]
                 q = [p + (p[0], p[2] - p[1]) for p in pts]
-                self._quad(mesh, q, (nx, 0.0, nz), SHADE_ART, self.name + "~proj")
+                period = self.repeat_up
+                if isinstance(period, (list, tuple)):
+                    period = period[i]
+                if not period or min(p[4] for p in q) >= -EPS:
+                    self._quad(mesh, q, (nx, 0.0, nz), SHADE_ART, self.name + "~proj")
+                    continue
+                self._fan(mesh, clip(q, 4, 0.0, True), (nx, 0.0, nz), self.name + "~proj")
+                k = 0
+                while min(p[4] for p in q) < -k * period - EPS:
+                    band = clip(clip(q, 4, -(k + 1) * period, True), 4, -k * period, False)
+                    shift = (k + 1) * period
+                    self._fan(mesh, [p[:4] + (p[4] + shift,) for p in band], (nx, 0.0, nz),
+                              self.name + "~proj")
+                    k += 1
                 continue
             # dressed with the strip, laid from the end it faces left of
-            a, b = ((xa, za), (xb, zb))
-            # rows counted so that the foot of the wall takes the strip's foot
-            ph = tile.rect[3] - tile.rect[1]
-            off = (-(y1 - y0)) % ph
-            face = [(0.0, off), (L, off), (L, off + y1 - y0), (0.0, off + y1 - y0)]
             shade = SHADE_EAST if nx > 0.3 else SHADE_WEST if nx < -0.3 else SHADE_BACK
             if plain is not None:
                 # one colour wherever the pieces would read: the face whole
-                pts = [at(i, s, y1 - (t - off)) + plain for s, t in face]
+                face = [(0.0, y0), (L, y0), (L, y1), (0.0, y1)]
+                pts = [at(i, s, t) + plain for s, t in face]
                 for k in range(1, len(pts) - 1):
                     self._tri(mesh, (pts[0], pts[k], pts[k + 1]), (nx, 0.0, nz), shade,
                               self.name + ".side~behind~clamp")
                 continue
-            for piece in tile_pieces(face, tile, None, None):
-                pts = [at(i, s, y1 - (t - off)) + (u, v) for s, t, u, v in piece]
-                for k in range(1, len(pts) - 1):
-                    self._tri(mesh, (pts[0], pts[k], pts[k + 1]), (nx, 0.0, nz), shade,
-                              self.name + ".side~behind")
+            if self.side_repeat and y1 - y0 > foot:
+                # the strip as drawn up to its top row, a floor of it above
+                spans = [(y0, y0 + foot, Tile(u0, 0.0, u1, foot)),
+                         (y0 + foot, y1, Tile(u0, 0.0, u1, float(self.side_repeat)))]
+            else:
+                spans = [(y0, y1, tile)]
+            for (ya, yb, t_) in spans:
+                # rows counted so that the span's foot takes the strip's foot
+                ph = t_.rect[3] - t_.rect[1]
+                off = (-(yb - ya)) % ph
+                face = [(0.0, off), (L, off), (L, off + yb - ya), (0.0, off + yb - ya)]
+                for piece in tile_pieces(face, t_, None, None):
+                    pts = [at(i, s, yb - (t - off)) + (u, v) for s, t, u, v in piece]
+                    for k in range(1, len(pts) - 1):
+                        self._tri(mesh, (pts[0], pts[k], pts[k + 1]), (nx, 0.0, nz), shade,
+                                  self.name + ".side~behind")
         if self.open_top:
             return
         # a convex top is a fan; a U's (a counter's arms and bar) is cut
@@ -2657,6 +2710,16 @@ class PlanPrism:
     def _quad(self, mesh, q, normal, shade, tag):
         self._tri(mesh, (q[0], q[1], q[2]), normal, shade, tag)
         self._tri(mesh, (q[0], q[2], q[3]), normal, shade, tag)
+
+    def _fan(self, mesh, poly, normal, tag):
+        """A clipped face (a convex polygon) as a fan, its slivers left out."""
+        for k in range(1, len(poly) - 1):
+            a, b, c = poly[0], poly[k], poly[k + 1]
+            e1 = [b[j] - a[j] for j in range(3)]
+            e2 = [c[j] - a[j] for j in range(3)]
+            if math.hypot(e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2],
+                          e1[0] * e2[1] - e1[1] * e2[0]) > 1e-9:
+                self._tri(mesh, (a, b, c), normal, SHADE_ART, tag)
 
 
 class PlanPyramid:
@@ -2829,6 +2892,25 @@ class Grown:
             if "~behind" in tag:
                 tri = tuple((x, y, z, u, v + self.offset) for (x, y, z, u, v) in tri)
             mesh.tri(tri[0], tri[1], tri[2], shade, tag)
+
+
+class Banded:
+    """A part whose faces read another band of its texture: those the view
+    sees `offset` rows down (a drawing of its own pixels alone, or a facade
+    with what stands before it taken off), its hidden faces ('~behind')
+    `behind` rows down (its own grown band)."""
+
+    def __init__(self, part, offset, behind=None):
+        self.part, self.offset = part, float(offset)
+        self.behind = float(offset if behind is None else behind)
+        self.name = getattr(part, "name", "banded")
+
+    def emit(self, mesh):
+        tmp = Mesh()
+        self.part.emit(tmp)
+        for (tri, shade, tag) in tmp.tris:
+            d = self.behind if "~behind" in tag else self.offset
+            mesh.tri(*[p[:4] + (p[4] + d,) for p in tri], shade, tag)
 
 
 class PlanHip:
@@ -3068,6 +3150,22 @@ class Raster:
         self.depth = [-1e30] * (w * h)
         self.owner = [None] * (w * h)
 
+    def draw_ground_tile(self, x, y, tex):
+        """Lay a flat 16x16 tile on an empty, in-bounds part of the raster.
+
+        In the proof projection each texel covers one pixel. Its depth is
+        the centre of its row and the ground has no owner.
+        """
+        pixels = tex.load()
+        for v in range(16):
+            row = (y + v) * self.w + x
+            depth = y + v + 0.5
+            for u in range(16):
+                r, g, b, alpha = pixels[u, v]
+                if alpha >= 128:
+                    self.color[row + u] = (r, g, b)
+                    self.depth[row + u] = depth
+
     def draw(self, verts, tex, shade, owner=None):
         """verts: three (sx, sy, depth, invw, u, v); larger depth is nearer.
 
@@ -3085,18 +3183,27 @@ class Raster:
         tw, th = tex.size
         tpx = tex.load()
         inv = 1.0 / area
+        width, depth, owners, colours = self.w, self.depth, self.owner, self.color
         for py in range(miny, maxy + 1):
             cy = py + 0.5
+            row = py * width
             for px_ in range(minx, maxx + 1):
                 cx = px_ + 0.5
+                # Preserve barycentric evaluation order and its floating-point
+                # pixel boundaries. Skip the remaining work as soon as a pixel
+                # is known to be outside the triangle.
                 a = ((x1 - cx) * (y2 - cy) - (x2 - cx) * (y1 - cy)) * inv
+                if a < -1e-7:
+                    continue
                 b = ((x2 - cx) * (y0 - cy) - (x0 - cx) * (y2 - cy)) * inv
+                if b < -1e-7:
+                    continue
                 c = 1.0 - a - b
-                if a < -1e-7 or b < -1e-7 or c < -1e-7:
+                if c < -1e-7:
                     continue
                 d = a * d0 + b * d1 + c * d2
-                idx = py * self.w + px_
-                if d <= self.depth[idx]:
+                idx = row + px_
+                if d <= depth[idx]:
                     continue
                 iw = a * w0 + b * w1 + c * w2
                 u = (a * u0 + b * u1 + c * u2) / iw
@@ -3108,9 +3215,9 @@ class Raster:
                 r, g, bb, al = tpx[tu, tv]
                 if al < 128:
                     continue
-                self.depth[idx] = d
-                self.owner[idx] = owner
-                self.color[idx] = (int(r * shade), int(g * shade), int(bb * shade))
+                depth[idx] = d
+                owners[idx] = owner
+                colours[idx] = (int(r * shade), int(g * shade), int(bb * shade))
 
     def image(self):
         img = Image.new("RGB", (self.w, self.h))
@@ -3118,7 +3225,36 @@ class Raster:
         return img
 
 
-def ortho_check(model, out_png=None, exact=None, margin=32, reference=None):
+def _ortho_differences(ras, apx, regions, M, dpx=None):
+    wrong = missing = extra = 0
+    width, owners, colours = ras.w, ras.owner, ras.color
+    for region in regions:
+        rx0, ry0, rx1, ry1 = region[:4]
+        behind = len(region) > 4 and region[4]
+        for y in range(ry0, ry1):
+            row = (y + M) * width + M
+            for x in range(rx0, rx1):
+                r, g, b, a = apx[x, y]
+                idx = row + x
+                if a >= 128:
+                    if owners[idx] is None:
+                        missing += 1
+                        if dpx is not None:
+                            dpx[x + M, y + M] = (255, 0, 255)
+                    elif colours[idx] != (r, g, b):
+                        wrong += 1
+                        if dpx is not None:
+                            dpx[x + M, y + M] = (255, 0, 0)
+                    elif dpx is not None:
+                        dpx[x + M, y + M] = (r, g, b)
+                elif not behind and owners[idx] is not None:
+                    extra += 1
+                    if dpx is not None:
+                        dpx[x + M, y + M] = (0, 255, 255)
+    return wrong, missing, extra
+
+
+def ortho_check(model, out_png=None, exact=None, margin=32, reference=None, *, diagnostic_limit=None):
     """Render the model in the GBA projection and compare it with the art.
 
     `exact` lists art rectangles (x0, y0, x1, y1[, behind]) the model must
@@ -3133,6 +3269,9 @@ def ortho_check(model, out_png=None, exact=None, margin=32, reference=None):
     With `reference`, the render (textured with the model's own art) is
     judged against that drawing instead: a model whose texture is laid out
     otherwise than the drawing (a rock's foam on a band of its own).
+
+    With a diagnostic limit, save the image only if the mismatch count
+    exceeds that limit.
     """
     art = model.art
     W, H = art.size
@@ -3145,38 +3284,13 @@ def ortho_check(model, out_png=None, exact=None, margin=32, reference=None):
         for (x, y, z, u, v) in tri:
             vs.append((x + M, z - y + M, y + z, 1.0, u, v))
         ras.draw(vs, art, shade, tag)
-    regions = exact if exact is not None else [(0, 0, W, H)]
+    regions = tuple(exact) if exact is not None else ((0, 0, W, H),)
     apx = (reference if reference is not None else art).load()
-    wrong = missing = extra = 0
-    img = ras.image()
-    diff = img.copy()
-    dpx = diff.load()
-    for y in range(H + M):
-        for x in range(W + 2 * M):
-            c = dpx[x, y]
-            dpx[x, y] = (c[0] // 3, c[1] // 3, c[2] // 3)
-    for region in regions:
-        rx0, ry0, rx1, ry1 = region[:4]
-        behind = len(region) > 4 and region[4]
-        for y in range(ry0, ry1):
-            for x in range(rx0, rx1):
-                r, g, b, a = apx[x, y]
-                idx = (y + M) * ras.w + x + M
-                got = ras.owner[idx]
-                col = ras.color[idx]
-                if a >= 128:
-                    if got is None:
-                        missing += 1
-                        dpx[x + M, y + M] = (255, 0, 255)
-                    elif col != (r, g, b):
-                        wrong += 1
-                        dpx[x + M, y + M] = (255, 0, 0)
-                    else:
-                        dpx[x + M, y + M] = (r, g, b)
-                elif got is not None and not behind:
-                    extra += 1
-                    dpx[x + M, y + M] = (0, 255, 255)
-    if out_png:
+    counts = _ortho_differences(ras, apx, regions, M)
+    if out_png and (diagnostic_limit is None or sum(counts) > diagnostic_limit):
+        img = ras.image()
+        diff = img.point([v // 3 for v in range(256)] * 3)
+        _ortho_differences(ras, apx, regions, M, diff.load())
         sheet = Image.new("RGB", ((W + 2 * M) * 3 + 8, H + M), (0, 0, 0))
         bgart = Image.new("RGB", (W, H), (0, 0, 0))
         bgart.paste(art, (0, 0), art)
@@ -3185,7 +3299,7 @@ def ortho_check(model, out_png=None, exact=None, margin=32, reference=None):
         sheet.paste(diff, (2 * (W + 2 * M) + 8, 0))
         sheet = sheet.resize((sheet.width * 3, sheet.height * 3), Image.NEAREST)
         sheet.save(out_png)
-    return wrong, missing, extra
+    return counts
 
 
 # --- true voxels -------------------------------------------------------------

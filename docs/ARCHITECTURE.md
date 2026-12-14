@@ -46,9 +46,10 @@ function pointers (callbacks, native script commands) are guarded for
    instead, whenever NDSP has fewer than three frames queued, and
    `FrameShown` in `3ds_platform.c` runs a hidden frame when the game has
    fallen a frame behind the display - in the field only: a battle keeps
-   the GBA's timing, save under its party menu, summary and bag, where
-   hidden frames keep real time with the engine still on the game's frames;
-   without a DSP the clock mode mixes once per frame as before);
+   its frames as on the GBA, save under its party menu, summary and bag,
+   where hidden frames keep real time; the sound engine stays on the DSP's
+   clock in a battle too, except a link battle's, so a late frame costs no
+   click; without a DSP the clock mode mixes once per frame as before);
 2. latches the GBA registers, OAM and palettes and presents: the compositor
    decodes changed tiles into an RGBA5551 atlas and draws BG/OBJ layers with
    the PICA200 at native 400x240 on the top screen; the voxel overworld, when
@@ -124,7 +125,9 @@ to the action and move menus.
 objects. Chunks are built in slices across frames, uploads per frame are
 capped by the GX queue (32 entries), building textures stream from a worker
 thread, and a fixed sun with baked shade and cast sprite shadows grades the
-scene (`VOXEL_LIGHTING`). Buildings, trees, signposts and drawn terrain relief
+scene (`VOXEL_LIGHTING`); OPTIONS' SHADOW QUALITY HIGH (the New 3DS default)
+casts the sun's shadows from a PICA200 shadow map drawn once a frame
+instead. Buildings, trees, signposts and drawn terrain relief
 are modelled on the host from each map's own art (`3ds_port/scripts/gen_voxel_*.py`)
 and read at runtime from `voxel/*.bin`. How to work on them:
 [VOXEL_GUIDE.md](VOXEL_GUIDE.md).
@@ -136,7 +139,7 @@ shared, so the second eye costs its draw calls and fill. The plane of zero
 parallax stands just in front of the player; the game's text and weather are
 composed on it, the same in both eyes. A New 3DS has the frame for the second
 pass; on an Old 3DS the world stays flat unless OPTIONS' 3D WORLD says ON
-(`sVoxelStereo` in `3ds_video.c`), and 3D DEPTH scales the slider. Both are
+(`sVoxelStereo` in `src/video/frame.inc`), and 3D DEPTH scales the slider. Both are
 extras on the SETTINGS tab's second screen (`3ds_extras.c`).
 
 ## The camera at a map's edge
@@ -164,3 +167,26 @@ The 128 KiB flash image is mirrored in RAM and written range by range to
 `sdmc:/3ds/emerald3ds/port.log` (the previous session is kept as
 `port-prev.log`) from a background thread, because SD writes on the render
 thread cost 50–500 ms on hardware.
+
+## ROM profiles and other games
+
+`builder/emerald3ds_builder/rom.py` keeps verified input identities in
+`SUPPORTED_PROFILES`: game, cartridge code, fingerprint, name, region and
+original language. The validator's `ROM_PROFILES` fingerprint mapping and
+web release metadata use these records. `KNOWN_CODES` also names unsupported
+games for error messages; a recognised header alone never enables a build.
+`UNSUPPORTED_PROFILES` separately records the verified English Ruby/Sapphire
+revisions 0, 1 and 2 from pret/pokeruby's checksum files at
+[`5784633`](https://github.com/pret/pokeruby/tree/5784633ce4ef7ade1a7f2d2d0c288e3d5e6cdd7f).
+These fingerprints produce a "recognised but not supported" error for ROM
+input and release recipes. They never enter the build allowlist, even if passed
+explicitly to the validator. The English GBA FireRed/LeafGreen revisions 0 and 1 are also recorded, from
+[`pret/pokefirered ce6406d`](https://github.com/pret/pokefirered/tree/ce6406d8c2eaf46d543c8a2606de0c3cb1951982).
+Their ROM and recipe errors say the same "not supported", as does regional
+FRLG header recognition. Other regions remain header-only recognition.
+Web payload publication also rejects an unregistered recipe fingerprint.
+Translations can keep one input profile while choosing another output language.
+
+Emerald 3DS is an Emerald-only port: these profiles only exist so the error
+names the game the player gave, and a recognised profile never makes another
+game buildable.

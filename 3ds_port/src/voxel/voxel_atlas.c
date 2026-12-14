@@ -17,6 +17,7 @@
 #include "voxel_building.h"
 #include "voxel_grade.h"
 #include "voxel_relief.h"
+#include "voxel_tree.h"
 
 /* Largest 4bpp tileset payload: 512 tiles of 32 bytes, doubled for headroom
  * because a compressed payload only declares its size at run time. */
@@ -24,6 +25,8 @@
 
 #define TILES_PER_TILESET 512u
 #define SUBTILE_PX 8u
+
+extern const struct Tileset gTileset_General;
 
 /* In texels; see VoxelAtlas_SlotUV. */
 #define VOXEL_ATLAS_EDGE_INSET (1.0f / 32.0f)
@@ -204,12 +207,37 @@ static bool CutSourceOf(const struct Tileset *primary, const struct Tileset *sec
         && sCutTileset[i] == (*metatile < NUM_METATILES_IN_PRIMARY ? primary : secondary);
 }
 
+/* What a tuft's `cut` is (AtlasSourceOf): no cut tile's rows - its clear
+ * pixels are read off the drawing (TuftClear). As rows, nothing is clear. */
+static const uint8_t sTuftCut[32];
+_Static_assert(VOXEL_TUFTS == VOXEL_TUFT_COUNT, "one atlas id a tuft");
+
+/* A tuft (voxel_tree.h): its tall grass tile, on the pairs that draw it -
+ * the General's with any secondary tileset, another's with its own. */
+static bool TuftSourceOf(const struct Tileset *primary, const struct Tileset *secondary,
+                         unsigned i, unsigned *metatile, unsigned *floor)
+{
+    const void *of;
+
+    return primary == &gTileset_General
+        && VoxelTree_TuftSource(i, &of, metatile, floor)
+        && (of == NULL || of == (const void *)secondary);
+}
+
 static bool AtlasSourceOf(const struct Tileset *primary, const struct Tileset *secondary,
                           unsigned id, unsigned *metatile, unsigned *hidden, const uint8_t **cut)
 {
     unsigned layoutId, quarters, i = id - VOXEL_METATILE_REAL;
 
     *cut = NULL;
+    if (id >= VOXEL_TUFT_FIRST)
+    {
+        unsigned floor;
+
+        *hidden = 0;
+        *cut = sTuftCut;
+        return TuftSourceOf(primary, secondary, id - VOXEL_TUFT_FIRST, metatile, &floor);
+    }
     if (id < VOXEL_METATILE_REAL)
     {
         *metatile = id;
@@ -394,6 +422,68 @@ static const struct CutPlan *CutPlanOf(const uint8_t *cut)
     return plan;
 }
 
+static bool ComposeAt(const struct AtlasSource *src, const uint16_t *entries,
+                      uint16_t *dest, unsigned baseX, unsigned baseY, unsigned width,
+                      unsigned hidden, const uint8_t *cut, uint16_t *mean);
+
+/*
+ * The pixels of a tall grass tile that are the ground it grows on, a bit
+ * each: clear in its tuft (voxel_tree.h). Read off the General's tall grass
+ * and the grass it grows on, which every tuft is drawn after: the ground is
+ * what is reached from the tile's edge through the grass's own colours. The
+ * leaves' highlights are one of those colours too, but closed in by their
+ * outline, and the ground seen between the leaves stays with the tuft.
+ * Nothing clear where the pair has neither tile.
+ */
+static void TuftClear(const struct AtlasSource *src, uint16_t clear[16])
+{
+    const uint16_t *shape = MetatileEntries(src, VOXEL_TUFT_SHAPE);
+    const uint16_t *floor = MetatileEntries(src, VOXEL_TUFT_SHAPE_FLOOR);
+    uint16_t art[2][VOXEL_ATLAS_SLOT * VOXEL_ATLAS_SLOT];
+    uint8_t stack[VOXEL_ATLAS_SLOT * VOXEL_ATLAS_SLOT];
+    uint16_t queued[16] = {0};
+    unsigned top = 0;
+
+#define ART_TEXEL(x, y) ((((y) >> 3) * 2u + ((x) >> 3)) * 64u + sMorton[((y) & 7u) * 8u + ((x) & 7u)])
+    memset(clear, 0, 16 * sizeof(clear[0]));
+    if (shape == NULL || floor == NULL)
+        return;
+    memset(art, 0, sizeof(art));
+    ComposeAt(src, shape, art[0], 0, 0, VOXEL_ATLAS_SLOT, 0, NULL, NULL);
+    ComposeAt(src, floor, art[1], 0, 0, VOXEL_ATLAS_SLOT, 0, NULL, NULL);
+    /* from the tile's edge; a pixel is queued once, so never past the stack */
+    for (unsigned i = 0; i < 256; ++i)
+        if ((i & 15u) == 0 || (i & 15u) == 15 || i < 16 || i >= 240)
+        {
+            stack[top++] = (uint8_t)i;
+            queued[i >> 4] |= (uint16_t)(1u << (i & 15u));
+        }
+    while (top > 0)
+    {
+        static const int8_t kSide[4][2] = { { -1, 0 }, { 1, 0 }, { 0, -1 }, { 0, 1 } };
+        const unsigned at = stack[--top], x = at & 15u, y = at >> 4;
+        const uint16_t texel = art[0][ART_TEXEL(x, y)];
+        bool ground = false;
+
+        for (unsigned i = 0; i < 256 && !ground; ++i)
+            ground = art[1][i] == texel;
+        if (!ground)
+            continue;
+        clear[y] |= (uint16_t)(1u << x);
+        for (unsigned k = 0; k < 4; ++k)
+        {
+            const unsigned nx = x + (unsigned)kSide[k][0], ny = y + (unsigned)kSide[k][1];
+
+            if (nx < 16 && ny < 16 && !((queued[ny] >> nx) & 1u))
+            {
+                queued[ny] |= (uint16_t)(1u << nx);
+                stack[top++] = (uint8_t)(ny * 16 + nx);
+            }
+        }
+    }
+#undef ART_TEXEL
+}
+
 /*
  * Composes one metatile straight into its packed slot of the destination,
  * less the upper-layer quarters in `hidden`. Returns whether everything it
@@ -403,7 +493,7 @@ static const struct CutPlan *CutPlanOf(const uint8_t *cut)
  */
 static bool ComposeAt(const struct AtlasSource *src, const uint16_t *entries,
                       uint16_t *dest, unsigned baseX, unsigned baseY, unsigned width,
-                      unsigned hidden, const uint8_t *cut)
+                      unsigned hidden, const uint8_t *cut, uint16_t *mean)
 {
     bool black = true;
 
@@ -419,7 +509,23 @@ static bool ComposeAt(const struct AtlasSource *src, const uint16_t *entries,
     /* a cut tile's background is clear: the alpha test leaves the ground
      * drawn flat under it to show (less what its straight diagonals take
      * in: VoxelRelief_CutClear) */
-    if (cut != NULL)
+    if (cut == sTuftCut)
+    {
+        uint16_t *origin = dest + CtrVideo_Texel(baseX, baseY, width);
+        unsigned blocks = width / SUBTILE_PX;
+        uint16_t clear[16];
+
+        /* a tuft: the ground it grows on clear, laid flat under its cards */
+        TuftClear(src, clear);
+        for (unsigned y = 0; y < 16; ++y)
+            for (unsigned bits = clear[y]; bits != 0; bits &= bits - 1u)
+            {
+                unsigned x = (unsigned)__builtin_ctz(bits);
+
+                origin[(((y >> 3) * blocks + (x >> 3)) * 64u) + sMorton[(y & 7u) * 8u + (x & 7u)]] &= (uint16_t)~1u;
+            }
+    }
+    else if (cut != NULL)
     {
         const struct CutPlan *plan = CutPlanOf(cut);
         uint16_t *origin = dest + CtrVideo_Texel(baseX, baseY, width);
@@ -445,14 +551,42 @@ static bool ComposeAt(const struct AtlasSource *src, const uint16_t *entries,
         }
 #undef SLOT_TEXEL
     }
+    /* The mean of what was drawn (VoxelAtlasMap.mean): the four blocks are
+     * each one run of 64 texels, whatever their order inside. */
+    if (mean != NULL)
+    {
+        unsigned r = 0, g = 0, b = 0, n = 0;
+
+        for (unsigned quadrant = 0; quadrant < 4; ++quadrant)
+        {
+            const uint16_t *block = dest + CtrVideo_Texel(baseX + (quadrant % 2) * SUBTILE_PX,
+                                                          baseY + (quadrant / 2) * SUBTILE_PX, width);
+
+            for (unsigned i = 0; i < SUBTILE_PX * SUBTILE_PX; ++i)
+            {
+                uint16_t t = block[i];
+
+                if ((t & 1u) == 0)
+                    continue;
+                r += t >> 11;
+                g += (t >> 6) & 31u;
+                b += (t >> 1) & 31u;
+                ++n;
+            }
+        }
+        *mean = n == 0 ? 0
+              : (uint16_t)(((r + n / 2) / n) << 11 | ((g + n / 2) / n) << 6 | ((b + n / 2) / n) << 1 | 1u);
+    }
     return black;
 }
 
 static bool ComposeMetatile(const struct AtlasSource *src, const uint16_t *entries,
-                            uint16_t *dest, unsigned slot, unsigned hidden, const uint8_t *cut)
+                            uint16_t *dest, unsigned slot, unsigned hidden, const uint8_t *cut,
+                            uint16_t *mean)
 {
     return ComposeAt(src, entries, dest, (slot % VOXEL_ATLAS_COLUMNS) * VOXEL_ATLAS_SLOT,
-                     (slot / VOXEL_ATLAS_COLUMNS) * VOXEL_ATLAS_SLOT, VOXEL_ATLAS_W, hidden, cut);
+                     (slot / VOXEL_ATLAS_COLUMNS) * VOXEL_ATLAS_SLOT, VOXEL_ATLAS_W, hidden, cut,
+                     mean);
 }
 
 /*
@@ -508,6 +642,204 @@ bool VoxelAtlas_IsVoid(const VoxelMapInstance *inst, int metatile)
     return bits != NULL && (bits[metatile >> 3] & (1u << (metatile & 7))) != 0;
 }
 
+bool VoxelAtlas_VoidBit(const void *primary, const void *secondary, unsigned metatile)
+{
+    if (primary == NULL || metatile >= VOXEL_METATILE_IDS)
+        return false;
+    for (unsigned i = 0; i < VOID_PAIRS; ++i)
+        if (sVoid[i].primary == primary && sVoid[i].secondary == secondary)
+            return (sVoid[i].black[metatile >> 3] & (1u << (metatile & 7))) != 0;
+    return false;
+}
+
+/*
+ * The pairs' plans (voxel_atlas.h): as many as the void bits keep. A place is
+ * a slot counted over the pages' metatile slots, page by page (VOXEL_SOLID_BASE
+ * a page), plus one; 0 is none.
+ */
+#define PLAN_PAIRS 8
+static struct
+{
+    const void *primary, *secondary;
+    uint16_t at[VOXEL_METATILE_IDS];
+    unsigned span;      /* places given out: the next new id takes this one */
+    unsigned stamp;
+} sPlan[PLAN_PAIRS];
+static unsigned sPlanStamp;
+static bool sPlanOn = true;
+static VoxelAtlasPlanCounts sPlanCounts;
+_Static_assert(VOXEL_METATILE_IDS <= VOXEL_ATLAS_PAGES * VOXEL_SOLID_BASE,
+               "a plan gives every id a place of its own");
+
+/* Turned on or off, every plan is forgotten. */
+void VoxelAtlas_SetStablePlan(bool on)
+{
+    sPlanOn = on;
+    memset(sPlan, 0, sizeof(sPlan));
+}
+
+void VoxelAtlas_TakePlanCounts(VoxelAtlasPlanCounts *counts)
+{
+    *counts = sPlanCounts;
+    memset(&sPlanCounts, 0, sizeof(sPlanCounts));
+}
+
+static unsigned PlanPages(unsigned places)
+{
+    return (places + VOXEL_SOLID_BASE - 1u) / VOXEL_SOLID_BASE;
+}
+
+/* A place as slotOf encodes a slot, and back. */
+static unsigned PlaceSlot(unsigned place)
+{
+    return (place / VOXEL_SOLID_BASE) * VOXEL_ATLAS_MAX_SLOTS + place % VOXEL_SOLID_BASE + 1u;
+}
+
+static unsigned SlotPlace(unsigned slot)
+{
+    return ((slot - 1u) / VOXEL_ATLAS_MAX_SLOTS) * VOXEL_SOLID_BASE + (slot - 1u) % VOXEL_ATLAS_MAX_SLOTS;
+}
+
+static bool RealSlot(unsigned slot)
+{
+    return slot != 0 && slot != VOXEL_SLOT_ABSENT && slot != VOXEL_SLOT_PENDING;
+}
+
+/* The pair's plan, the least recently used one emptied for it if it has none. */
+static int PlanOf(const void *primary, const void *secondary)
+{
+    unsigned oldest = 0;
+
+    for (unsigned i = 0; i < PLAN_PAIRS; ++i)
+    {
+        if (sPlan[i].primary == primary && sPlan[i].secondary == secondary && primary != NULL)
+        {
+            sPlan[i].stamp = ++sPlanStamp;
+            return (int)i;
+        }
+        if (sPlan[i].stamp < sPlan[oldest].stamp)
+            oldest = i;
+    }
+    memset(&sPlan[oldest], 0, sizeof(sPlan[oldest]));
+    sPlan[oldest].primary = primary;
+    sPlan[oldest].secondary = secondary;
+    sPlan[oldest].stamp = ++sPlanStamp;
+    return (int)oldest;
+}
+
+/*
+ * The plan for a job: a fresh atlas keeps the pair's plan unless it would
+ * take more pages than a fresh layout of the ids in use; an extension needs
+ * the plan its atlas was laid out by, or takes that atlas's slots as the
+ * plan. Either way every slot the job's map holds is the plan's place.
+ */
+static int PlanForJob(VoxelAtlasJob *job, const VoxelAtlasMap *base)
+{
+    int p;
+
+    if (!sPlanOn)
+        return -1;
+    p = PlanOf(job->primary, job->secondary);
+    if (base == NULL)
+    {
+        unsigned inUse = 0, top = 0, fresh = 0, end;
+
+        for (unsigned id = 0; id < VOXEL_METATILE_IDS; ++id)
+            if (job->used[id])
+            {
+                ++inUse;
+                if (sPlan[p].at[id] == 0)
+                    ++fresh;
+                else if (sPlan[p].at[id] > top)
+                    top = sPlan[p].at[id];
+            }
+        end = fresh != 0 && sPlan[p].span + fresh > top ? sPlan[p].span + fresh : top;
+        if (sPlan[p].span != 0 && PlanPages(end) > PlanPages(inUse))
+        {
+            memset(sPlan[p].at, 0, sizeof(sPlan[p].at));
+            sPlan[p].span = 0;
+            ++sPlanCounts.relayouts;
+        }
+        else if (sPlan[p].span != 0)
+            ++sPlanCounts.planned;
+        return p;
+    }
+    for (unsigned id = 0; id < VOXEL_METATILE_IDS; ++id)
+        if (RealSlot(base->slotOf[id]) && sPlan[p].at[id] != SlotPlace(base->slotOf[id]) + 1u)
+        {
+            memset(sPlan[p].at, 0, sizeof(sPlan[p].at));
+            sPlan[p].span = 0;
+            for (unsigned m = 0; m < VOXEL_METATILE_IDS; ++m)
+                if (RealSlot(base->slotOf[m]))
+                {
+                    unsigned place = SlotPlace(base->slotOf[m]);
+
+                    sPlan[p].at[m] = (uint16_t)(place + 1u);
+                    if (place + 1u > sPlan[p].span)
+                        sPlan[p].span = place + 1u;
+                }
+            ++sPlanCounts.reseeds;
+            break;
+        }
+    memset(job->taken, 0, sizeof(job->taken));
+    for (unsigned id = 0; id < VOXEL_METATILE_IDS; ++id)
+        if (RealSlot(base->slotOf[id]))
+        {
+            unsigned place = SlotPlace(base->slotOf[id]);
+
+            job->taken[place >> 5] |= 1u << (place & 31u);
+        }
+    return p;
+}
+
+/*
+ * A slot for id `m`, which has none in the job's map: its place in the plan,
+ * or without one the next after the map's last. A new id of an extension
+ * whose place - the plan's, or the next one - is on a page the map has not
+ * got takes instead the first place free in the map, from the id the plan
+ * kept it for (not in this map): never more pages than the order of meeting
+ * took. A fresh atlas keeps a plan whose places for ids it does not use may
+ * lie past its pages (PlanForJob), so the plan's own place is no exception.
+ * False when full.
+ */
+static bool AssignSlot(VoxelAtlasJob *job, unsigned m, unsigned *slot)
+{
+    VoxelAtlasMap *map = &job->map;
+    unsigned place;
+
+    if (job->plan >= 0)
+    {
+        uint16_t *at = sPlan[job->plan].at;
+        unsigned candidate = at[m] != 0 ? at[m] - 1u : sPlan[job->plan].span;
+
+        if (job->extend && map->used != 0 && PlanPages(candidate + 1u) > PlanPages(map->used))
+            for (unsigned hole = 0; hole < PlanPages(map->used) * VOXEL_SOLID_BASE; ++hole)
+                if (!(job->taken[hole >> 5] & (1u << (hole & 31u))))
+                {
+                    for (unsigned id = 0; id < VOXEL_METATILE_IDS; ++id)
+                        if (at[id] == hole + 1u)
+                            at[id] = 0;
+                    at[m] = (uint16_t)(hole + 1u);
+                    if (hole + 1u > sPlan[job->plan].span)
+                        sPlan[job->plan].span = hole + 1u;
+                    ++sPlanCounts.moved;
+                    break;
+                }
+        if (at[m] == 0)
+            at[m] = (uint16_t)++sPlan[job->plan].span;
+        place = at[m] - 1u;
+        job->taken[place >> 5] |= 1u << (place & 31u);
+    }
+    else
+        place = map->used;
+    if (place >= VOXEL_ATLAS_PAGES * VOXEL_SOLID_BASE)
+        return false;
+    *slot = PlaceSlot(place);
+    if (place + 1u > map->used)
+        map->used = place + 1u;
+    return true;
+}
+
 /*
  * The composition, a piece at a time. A town's atlas is a few hundred
  * metatiles and two decompressed tilesets: 70-130 ms on an Old 3DS, which in
@@ -545,6 +877,7 @@ bool VoxelAtlas_JobBegin(VoxelAtlasJob *job, const VoxelMapInstance *inst, uint1
                          const VoxelAtlasMap *base)
 {
     memset(job, 0, sizeof(*job));
+    job->plan = -1;
     if (inst == NULL || dest == NULL)
         return false;
     job->primary = inst->primaryTileset;
@@ -568,6 +901,16 @@ bool VoxelAtlas_JobBegin(VoxelAtlasJob *job, const VoxelMapInstance *inst, uint1
 
         if (AtlasSourceOf(job->primary, job->secondary, id, &m, &hidden, &cut) && m < VOXEL_METATILE_REAL && job->used[m])
             job->used[id] = job->used[m];
+    }
+    /* and the ground a tuft grows on, which no cell of the map need name */
+    for (unsigned i = 0; i < VOXEL_TUFTS; ++i)
+    {
+        unsigned m, floor;
+
+        if (job->used[VOXEL_TUFT_FIRST + i]
+         && TuftSourceOf(job->primary, job->secondary, i, &m, &floor)
+         && job->used[floor] < job->used[VOXEL_TUFT_FIRST + i])
+            job->used[floor] = job->used[VOXEL_TUFT_FIRST + i];
     }
     /* An older in-flight chunk can request an extension after all of its
      * materials were already published. Do not decode both tilesets and
@@ -600,6 +943,7 @@ bool VoxelAtlas_JobBegin(VoxelAtlasJob *job, const VoxelMapInstance *inst, uint1
         PORT_LOG("[ERROR] VOXEL atlas: no heap for tileset scratch\n");
         return false;
     }
+    job->plan = PlanForJob(job, base);
     job->active = true;
     memset(dest, 0, VOXEL_ATLAS_PIXELS * sizeof(uint16_t));
     FillSolidSlots(dest);
@@ -668,16 +1012,13 @@ bool VoxelAtlas_JobStep(VoxelAtlasJob *job, unsigned metatiles)
         }
         if (!slot || slot == VOXEL_SLOT_PENDING)
         {
-            if (map->used >= VOXEL_ATLAS_PAGES * VOXEL_SOLID_BASE)
+            if (!AssignSlot(job, m, &slot))
             {
                 map->overflowed = true;
                 map->slotOf[m] = VOXEL_SLOT_PENDING;
                 continue;
             }
-            slot = (map->used / VOXEL_SOLID_BASE) * VOXEL_ATLAS_MAX_SLOTS
-                 + map->used % VOXEL_SOLID_BASE + 1u;
             map->slotOf[m] = (uint16_t)slot;
-            ++map->used;
             ++job->added;
         }
         if ((slot - 1u) / VOXEL_ATLAS_MAX_SLOTS != job->page)
@@ -689,7 +1030,7 @@ bool VoxelAtlas_JobStep(VoxelAtlasJob *job, unsigned metatiles)
         }
         voidBits[m >> 3] &= (uint8_t)~(1u << (m & 7));
         if (ComposeMetatile(&src, entries, job->dest,
-                            (slot - 1u) % VOXEL_ATLAS_MAX_SLOTS, hidden, cut))
+                            (slot - 1u) % VOXEL_ATLAS_MAX_SLOTS, hidden, cut, &map->mean[m]))
             voidBits[m >> 3] |= (uint8_t)(1u << (m & 7));
     }
     if (job->next < VOXEL_METATILE_IDS)
@@ -783,7 +1124,7 @@ unsigned VoxelAtlas_RefreshAnimatedPageRows(const VoxelMapInstance *inst, const 
             continue;
         if (voidBits != NULL)
             voidBits[m >> 3] &= (uint8_t)~(1u << (m & 7));
-        if (ComposeMetatile(&src, entries, dest, (slot - 1u) % VOXEL_ATLAS_MAX_SLOTS, hidden, cut) && voidBits != NULL)
+        if (ComposeMetatile(&src, entries, dest, (slot - 1u) % VOXEL_ATLAS_MAX_SLOTS, hidden, cut, NULL) && voidBits != NULL)
             voidBits[m >> 3] |= (uint8_t)(1u << (m & 7));
         if (rows != NULL)
             *rows |= 1u << (((slot - 1u) % VOXEL_ATLAS_MAX_SLOTS) / VOXEL_ATLAS_COLUMNS);
@@ -1286,7 +1627,7 @@ bool VoxelAnim_Compose(VoxelAnimPass *pass, const uint8_t *liveTiles, bool (*sti
             if (AtlasSourceOf(pass->primary[srcPair], pass->secondary[srcPair], block->lower,
                               &base, &hidden, &cut)
              && (entries = MetatileEntries(&src, base)) != NULL)
-                black = ComposeAt(&src, entries, whole, 0, 0, VOXEL_ATLAS_SLOT, hidden, cut);
+                black = ComposeAt(&src, entries, whole, 0, 0, VOXEL_ATLAS_SLOT, hidden, cut, NULL);
             /* a 16x16 texture is its four blocks, quadrant by quadrant: this
              * one's and the three after it */
             memcpy(pixels, whole, sizeof(whole));

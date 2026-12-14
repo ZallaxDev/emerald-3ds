@@ -50,6 +50,9 @@ class FrenchStagingTests(unittest.TestCase):
         self.locales.mkdir(parents=True)
         # Avoid any dependency on reference symbols from a real cartridge.
         (self.locales / "french-symbols.s.gz").write_bytes(gzip.compress(b".syntax unified\n"))
+        # The stager copies the battle box tiles from fixed offsets of the real
+        # cartridge; point them inside the synthetic bytes instead.
+        self.battle_box = (("graphics/battle_interface/hpbar.4bpp", 96, 32),)
 
     def stage(self):
         (self.locales / "french.json.gz").write_bytes(
@@ -57,6 +60,7 @@ class FrenchStagingTests(unittest.TestCase):
         with patch.object(localize_french, "ROOT", self.root), \
                 patch.object(localize_french, "FRENCH_SHA1", self.sha), \
                 patch.object(localize_french, "load_rom", return_value=self.rom), \
+                patch.object(localize_french, "BATTLE_BOX_GRAPHICS", self.battle_box), \
                 contextlib.redirect_stdout(io.StringIO()):
             localize_french.stage(self.tree, self.rom.source)
 
@@ -72,6 +76,8 @@ class FrenchStagingTests(unittest.TestCase):
         self.assertEqual((self.tree / "src/phrases.c").read_text(),
                          "const unsigned short words[][2] = {{0x1110,0x1312},{0x1514,0x1716}};\n")
         self.assertIn("LANGUAGE_FRENCH", (self.tree / "include/constants/global.h").read_text())
+        self.assertEqual((self.tree / "graphics/battle_interface/hpbar.4bpp").read_bytes(),
+                         self.data[96:128])
 
     def test_wrong_rom_hash_is_rejected_before_any_write(self):
         self.manifest["rom_sha1"] = "00" * 20

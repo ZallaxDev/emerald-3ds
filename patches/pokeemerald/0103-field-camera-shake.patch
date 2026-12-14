@@ -1,0 +1,49 @@
+Emerald 3DS changes to pret/pokeemerald 76463dac15cad36aca5e2b3f6366abf9e53f814f: the pan a script shakes the field with, for the voxel camera to shake too
+Applies after 0102-visible-wild-chase.patch; apply with tools/bootstrap.py.
+
+diff --git a/include/field_camera.h b/include/field_camera.h
+index a5d69f0e6ff67e2b998fd8a799d0244142547227..9151d14740a828300ccbb6feb3d112ff5e369ac4 100644
+--- a/include/field_camera.h
++++ b/include/field_camera.h
+@@ -35,6 +35,8 @@ u32 GetMapClosedEdges(void);
+ // tilemap buffers while they exist.
+ void FieldCamera_RegisterTileBanks(void);
+ void FieldCamera_UnregisterTileBanks(void);
++// The pan a script shakes the view with, zero under the panning callback.
++void GetScriptCameraPanning(s16 *horizontal, s16 *vertical);
+ #endif
+ 
+ #endif //GUARD_FIELD_CAMERA_H
+diff --git a/src/field_camera.c b/src/field_camera.c
+index b14556b7fb91272d992e6c711794b703a74aa2ec..41e1c12084958d39b7237b6b7c7e06c9c7d5c2f6 100644
+--- a/src/field_camera.c
++++ b/src/field_camera.c
+@@ -1107,6 +1107,28 @@ void SetCameraPanning(s16 horizontal, s16 vertical)
+     sVerticalCameraPan = vertical + 32;
+ }
+ 
++#if defined(PLATFORM_3DS)
++// The pan a script has set (SetCameraPanning), in pixels, for the voxel
++// camera to shake with the picture: the quakes of Sootopolis, the sealed
++// chamber, the Sky Pillar and Mirage Tower, a fall through a cracked floor,
++// the truck; and the half tile the Battle Arena and the multi corridor are
++// centred by (OffsetCameraForBattle), which the 3D view takes as the picture
++// does. Each of them takes the panning callback away first; with it in place
++// (the bike's pan ahead) the pan is the callback's, and zero.
++void GetScriptCameraPanning(s16 *horizontal, s16 *vertical)
++{
++    if (sFieldCameraPanningCallback == NULL)
++    {
++        *horizontal = sHorizontalCameraPan;
++        *vertical = sVerticalCameraPan - 32;
++    }
++    else
++    {
++        *horizontal = *vertical = 0;
++    }
++}
++#endif
++
+ void InstallCameraPanAheadCallback(void)
+ {
+     sFieldCameraPanningCallback = CameraPanningCB_PanAhead;

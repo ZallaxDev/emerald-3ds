@@ -42,12 +42,15 @@ const VoxelMapInstance *VoxelWorld_GetInstanceAt(int x,int y)
 {
     return x>=sMap.originX && y>=sMap.originY && x<sMap.originX+8 && y<sMap.originY+8 ? &sMap : NULL;
 }
-/* Set: every cell's own metatile, for the ground variant check. */
+/* Set: every cell's own metatile, for the ground variant check. A cell of
+ * the towns the sliced-model check builds has no grid here: no metatile, so
+ * a model standing only while a cell holds one (when) stands in neither
+ * build. */
 static int sOwnMetatile=-1;
 int VoxelWorld_GetMetatileId(int x,int y)
 {
     if (sOwnMetatile>=0) return sOwnMetatile;
-    assert(VoxelWorld_GetInstanceAt(x,y));
+    if (!VoxelWorld_GetInstanceAt(x,y)) return -1;
     return (y-sMap.originY)*8+x-sMap.originX;
 }
 /* One pond cell; the rest is ground, blocked or not - a house's cells, a
@@ -57,7 +60,10 @@ VoxelVisualShape VoxelWorld_ClassifyTile(int x,int y)
     if (!VoxelWorld_GetInstanceAt(x,y)) return VOXEL_SHAPE_VOID;
     return x-sMap.originX==6 && y-sMap.originY==2 ? VOXEL_SHAPE_WATER : VOXEL_SHAPE_FLAT;
 }
+/* (never the same twice: the belt keeps nothing from one case to the next) */
+unsigned VoxelWorld_InstanceBuilds(void) { static unsigned builds; return ++builds; }
 int VoxelWorld_BorderMetatile(int x,int y) { (void)x; (void)y; return -1; }
+bool VoxelAtlas_IsVoid(const VoxelMapInstance *inst, int metatile) { (void)inst; (void)metatile; return false; }
 bool VoxelWorld_BorderIsWater(int x, int y) { (void)x; (void)y; return false; }
 void VoxelWorld_GetPlayerWorldCoords(float *x,float *z) { *x=7+sMap.originX; *z=7+sMap.originY; }
 void VoxelAtlas_SlotUV(unsigned slot,float *u,float *v,float *ue,float *ve)

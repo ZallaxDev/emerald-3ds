@@ -24,7 +24,7 @@ them, at the console's capacity. What it shows is what the console has.
         (a patch's edge, under a lifted roof) against the drawing round
         it: the cells where it shows a colour the drawing has not there
         (PREFIX_under.png: those cells in red on the map's drawing)
-    python voxel_engine_view.py check [LAYOUT ...]
+    python voxel_engine_view.py check [LAYOUT ...] [--jobs N]
         every map (or those): chunks that refuse triangles (the console
         drops them: holes), static models over their memory budget; with
         no layouts also connected maps whose building pages cannot share
@@ -43,6 +43,8 @@ import shutil
 import struct
 import subprocess
 import sys
+from functools import cache
+from itertools import repeat
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PORT = os.path.dirname(HERE)
@@ -73,6 +75,7 @@ PAGE_ARENA = 1088 * 1024          # ctr_voxel.c VOXEL_PAGE_VRAM_BUDGET
 SHAPE_FLAT, SHAPE_WATER = 0, 7    # voxel_world.h VoxelVisualShape
 SUN_DX, SUN_DZ, AMBIENT = 0.85, 0.55, 0.70
 TREE_DIM = 128
+TREE_HEIGHT = 256
 # the secondary tilesets voxel_tree.c tells apart, as voxel_scene_dump.c reads them
 TREE_TILESETS = {"gTileset_Dewford": 1, "gTileset_Fortree": 2, "gTileset_Mauville": 3,
                  "gTileset_Lavaridge": 4, "gTileset_Rustboro": 5, "gTileset_Lilycove": 6,
@@ -124,6 +127,8 @@ class Buildings:
         nverts, nvar, ndecks = struct.unpack_from("<IHH", b, 16)
         # VXB9: the placements' conditions (voxel_building.c PlacementLive)
         nconds = struct.unpack_from("<H", b, 24)[0] if b[:4] == b"VXB9" else 0
+        # and the models hung between two cells (voxel_cable.py), after them
+        nspans = struct.unpack_from("<H", b, 26)[0] if b[:4] == b"VXB9" else 0
         head = o = 28 if b[:4] == b"VXB9" else 24
         raw_pages = [struct.unpack_from("<HHI", b, o + 8 * i) for i in range(npages)]
         self.page_glow = [b[:4] in (b"VXB8", b"VXB9") and bool(height & 0x8000)
@@ -156,6 +161,12 @@ class Buildings:
             k, metatile, x, y = struct.unpack_from("<HHBB", b, o + 6 * i)
             self.conditions[k] = (metatile, x, y)
         o += nconds * 6
+        # model -> (ax, ay, bx, by, x0, x1): voxel_building.c's spans
+        self.spans = {}
+        for i in range(nspans):
+            k, ax, ay, bx, by, x0, x1, _ = struct.unpack_from("<HbbbbhhH", b, o + 12 * i)
+            self.spans[k] = (ax, ay, bx, by, x0, x1)
+        o += nspans * 12
         o += (-o) & 3
         self.vert_at = o
         self._pages = {}
@@ -235,9 +246,9 @@ def model_shade(vs):
 
 def tree_atlas():
     blob = open(os.path.join(PORT, "romfs", "voxel", "trees.rgba5551"), "rb").read()
-    img = Image.new("RGBA", (TREE_DIM, TREE_DIM))
+    img = Image.new("RGBA", (TREE_DIM, TREE_HEIGHT))
     px = img.load()
-    for y in range(TREE_DIM):
+    for y in range(TREE_HEIGHT):
         for x in range(TREE_DIM):
             t = struct.unpack_from("<H", blob, 2 * texel_offset(x, y, TREE_DIM))[0]
             px[x, y] = ((t >> 11) << 3, ((t >> 6) & 31) << 3, ((t >> 1) & 31) << 3,
@@ -257,9 +268,14 @@ def dump(layout_id):
     """[chunk dicts] of the layout as the console builds it."""
     build_dump()
     entry, index = layout_entry(layout_id)
+    return dump_layout(entry, index, vc.MapEvents()), index
+
+
+def dump_layout(entry, index, events, *, geometry=True):
+    layout_id = entry["id"]
     w, h = entry["width"], entry["height"]
     blocks = vb.read_u16(os.path.join(vb.ROOT, entry["blockdata_filepath"]))
-    cells = vc.Layout(entry, vc.MapEvents())
+    cells = vc.Layout(entry, events)
     shapes = bytes(SHAPE_WATER if cells.behaviour(x, y) in vc.WATER else SHAPE_FLAT
                    for y in range(h) for x in range(w))
     primary, secondary = entry["primary_tileset"], entry["secondary_tileset"]
@@ -288,13 +304,16 @@ def dump(layout_id):
             pm, lit, x, y, z = struct.unpack_from("<II3f", data, o)
             statics.append((pm, lit, (x, y, z)))
             o += 20
-        verts = struct.unpack_from("<%df" % (count * 6), data, o)
+        chunk = {"cx": cx, "cy": cy, "count": count, "dropped": dropped,
+                 "terrain": terrain, "first": first, "page": page, "statics": statics}
+        if geometry:
+            verts = struct.unpack_from("<%df" % (count * 6), data, o)
+            chunk["verts"] = [verts[i * 6:i * 6 + 6] for i in range(count)]
+        elif o + count * 24 > len(data):
+            raise struct.error("truncated scene vertex data")
         o += count * 24
-        vs = [verts[i * 6:i * 6 + 6] for i in range(count)]
-        chunks.append({"cx": cx, "cy": cy, "count": count, "dropped": dropped,
-                       "terrain": terrain, "first": first, "page": page, "statics": statics,
-                       "verts": vs})
-    return chunks, index
+        chunks.append(chunk)
+    return chunks
 
 
 # ── the picture ────────────────────────────────────────────────────────────
@@ -323,6 +342,39 @@ def scene(layout_id):
     return groups, pages, bld, chunks
 
 
+def unlean(groups, pages, row_of=None, amount=None):
+    """`scene`'s triangles in the drawing's own space, before the engine's
+    lean (voxel_relief.h): same groups, same order, so it lines up with
+    `scene`'s by index. The terrain's points, each h up, were drawn lean * h
+    north (vl.unlean_tri); a tree or a building stands upright on the ground
+    (VoxelBuilder_StretchZ), moved north only as much as the ground at its
+    foot is high, so all of it comes back by that ground's height: found
+    where the terrain, once given back, stands under it. `row_of(z, y)` is
+    the row of the drawing a point at height y drawn at z stands on (the
+    default is a drawn map's, z - y)."""
+    amount = vl.lean() if amount is None else amount
+    if amount == 0.0:
+        return groups, pages
+    row_of = row_of or (lambda z, y: math.floor(z - y))
+    atlas = [vl.unlean_tri(t, amount) for t in groups["atlas"]]
+    ground = {}
+    for t in atlas:
+        for (x, y, z, u, v, s) in t:
+            cell = (int(math.floor(x)), row_of(z, y))
+            if y > ground.get(cell, -1e9):
+                ground[cell] = y
+
+    def stand(t):
+        x = sum(p[0] for p in t) / 3
+        z = sum(p[2] for p in t) / 3
+        g = 0.0
+        for _ in range(4):      # the foot's height moves the row it is looked up on
+            g = ground.get((int(math.floor(x)), row_of(z + amount * g, g)), g)
+        return tuple((p[0], p[1], p[2] + amount * g) + tuple(p[3:]) for p in t)
+    flat = dict(groups, atlas=atlas, trees=[stand(t) for t in groups["trees"]])
+    return flat, {k: [stand(t) for t in tris] for k, tris in pages.items()}
+
+
 def textures(layout_id, groups, bld, pages):
     """(triangles, texture, uv map to texels) for every group of the scene."""
     atlas = vl.Atlas(layout_id)
@@ -330,7 +382,7 @@ def textures(layout_id, groups, bld, pages):
         atlas.need(vl.atlas_id(t))
     S = vl.GRID * 16
     out = [(groups["atlas"], atlas.img, lambda u, v: (u * S, v * S)),
-           (groups["trees"], tree_atlas(), lambda u, v: (u * TREE_DIM, (1.0 - v) * TREE_DIM))]
+           (groups["trees"], tree_atlas(), lambda u, v: (u * TREE_DIM, (1.0 - v) * TREE_HEIGHT))]
     for page, tris in pages.items():
         if page >= 0:
             img = bld.page(page)
@@ -343,7 +395,7 @@ def view(args):
     groups, pages, bld, chunks = scene(args.layout)
     at = tuple(int(v) for v in args.at.split(","))
     allt = groups["atlas"] + groups["trees"] + [t for ts in pages.values() for t in ts]
-    cam = vl.camera(allt, at, args.pitch, args.dist, args.yaw)
+    cam = vl.camera(allt, at, args.pitch, args.dist, args.yaw, leant=vl.lean())
     W, H = cam.width * args.scale, cam.height * args.scale
     cam2 = vb.Camera(cam.target, cam.pitch, cam.yaw, cam.distance, cam.fov, W, H)
     ras = vl.Raster(W, H, bg=(255, 0, 255))
@@ -386,6 +438,9 @@ def gba(args):
     (a tree is a model of its own; a cliff's real depth): their cells show
     as differences, the rest should not."""
     groups, pages, bld, chunks = scene(args.layout)
+    # (in the drawing's own space: the engine's lean would shear every
+    # surface off the picture it is compared with)
+    groups, pages = unlean(groups, pages)
     entry, _ = layout_entry(args.layout)
     w, h = entry["width"], entry["height"]
     W, H = w * 16, h * 16
@@ -492,34 +547,39 @@ def under(args):
         return near[(X, Y)]
 
     groups_tex = textures(args.layout, groups, bld, pages)
+    # the same triangles in the drawing's space: where a pixel's ground is
+    # compared with the drawing and which cell a triangle is in; the camera
+    # looks at the leant ones
+    fgroups, fpages = unlean(groups, pages)
+    flat_tex = groups_tex if fgroups is groups else textures(args.layout, fgroups, bld, fpages)
     allt = groups["atlas"] + groups["trees"] + [t for ts in pages.values() for t in ts]
     bad, views = {}, 0
     for cz in range(args.step // 2, h, args.step):
         for cx in range(args.step // 2, w, args.step):
             views += 1
-            cam = vl.camera(allt, (cx, cz), args.pitch, args.dist, 0.0)
+            cam = vl.camera(allt, (cx, cz), args.pitch, args.dist, 0.0, leant=vl.lean())
             W, H = cam.width, cam.height
             cam2 = vb.Camera(cam.target, cam.pitch, cam.yaw, cam.distance, cam.fov, W, H)
             reach = cam.distance * 2.2
             depth, shown = [-1e30] * (W * H), [None] * (W * H)
-            for g, (tris, tex, uvmap) in enumerate(groups_tex):
+            for g, ((tris, tex, uvmap), (flats, _, _)) in enumerate(zip(groups_tex, flat_tex)):
                 tpx = tex.load()
                 tw, th = tex.size
-                for tri in tris:
+                for tri, flat in zip(tris, flats):
                     mx = sum(p[0] for p in tri) / 3
                     mz = sum(p[2] for p in tri) / 3
                     if abs(mx - cam.target[0]) > reach or abs(mz - cam.target[2]) > reach:
                         continue
-                    cell = (int(math.floor(mx)), int(math.floor(mz)))
+                    cell = (int(math.floor(mx)), int(math.floor(sum(p[2] for p in flat) / 3)))
                     mine = g == 0 and cell in owned
                     vs = []
-                    for (x, y, z, u, v, s) in tri:
+                    for (x, y, z, u, v, s), fp in zip(tri, flat):
                         pr = cam2.project((x, y, z))
                         if pr is None:
                             break
                         sx, sy, d, iw = pr
                         tu, tv = uvmap(u, v)
-                        vs.append((sx, sy, d, iw, tu * iw, tv * iw, x * iw, z * iw))
+                        vs.append((sx, sy, d, iw, tu * iw, tv * iw, x * iw, fp[2] * iw))
                     else:
                         (x0, y0, d0, w0, u0, v0, X0, Z0), (x1, y1, d1, w1, u1, v1, X1, Z1), \
                             (x2, y2, d2, w2, u2, v2, X2, Z2) = vs
@@ -626,16 +686,52 @@ def page_pairs(bld):
     return sorted(bad)
 
 
+@cache
+def check_events():
+    # The map files are read-only during a check. Each worker reads them once.
+    return vc.MapEvents()
+
+
+def check_dump(layout):
+    entry, index = layout
+    try:
+        return dump_layout(entry, index, check_events(), geometry=False), None
+    except SystemExit as error:
+        return None, str(error)
+
+
+def check_dumps(names, by_name, jobs):
+    # Prepare the executable before starting any worker that could use it.
+    if not names:
+        return
+    try:
+        build_dump()
+    except SystemExit as error:
+        yield from repeat((None, str(error)), len(names))
+        return
+    check_events.cache_clear()
+    layouts = (by_name[name] for name in names)
+    if jobs == 1 or len(names) == 1:
+        yield from map(check_dump, layouts)
+    else:
+        # The browser's relief generator imports this module to read buildings.
+        from concurrent.futures import ProcessPoolExecutor
+        from multiprocessing import get_context
+
+        with ProcessPoolExecutor(max_workers=min(jobs, len(names)), mp_context=get_context("spawn")) as pool:
+            yield from pool.map(check_dump, layouts)
+
+
 def check(args):
-    names = args.layouts or [e["id"] for e in vl.layouts() if "id" in e
+    layouts = vl.layouts()
+    names = args.layouts or [e["id"] for e in layouts if "id" in e
                              and e.get("primary_tileset") == "gTileset_General"]
+    by_name = {e["id"]: (e, i) for i, e in reversed(list(enumerate(layouts, 1))) if "id" in e}
     bld = Buildings()
     failed = False
-    for name in names:
-        try:
-            chunks, _ = dump(name)
-        except SystemExit as e:
-            print("%-40s dump failed: %s" % (name, e))
+    for name, (chunks, error) in zip(names, check_dumps(names, by_name, args.jobs)):
+        if error is not None:
+            print("%-40s dump failed: %s" % (name, error))
             failed = True
             continue
         worst = max(chunks, key=lambda c: c["count"]) if chunks else None
@@ -689,6 +785,7 @@ def main():
     c = sub.add_parser("check")
     c.add_argument("layouts", nargs="*")
     c.add_argument("--verbose", action="store_true")
+    c.add_argument("--jobs", type=int, default=1, help="number of layouts to check concurrently")
     args = ap.parse_args()
     if args.cmd == "view":
         view(args)
@@ -697,6 +794,8 @@ def main():
         return gba(args)
     if args.cmd == "under":
         return under(args)
+    if args.jobs < 1:
+        c.error("--jobs must be positive")
     return check(args)
 
 

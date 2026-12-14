@@ -4,13 +4,14 @@ The bottom screen's own pixel art: the RUN button's shoe (off and on), the
 Y badge of the registered-item button, the dock's Pokédex icon (Emerald has
 no Pokédex item graphic), the header's grass (the wild list's toggle), sun and
 moon (the clock), the Nuzlocke tracker's tombstone, the trainer card's star,
-a fallen Pokémon's cross, and the title screen's "Developed by" logo
-(assets/artwork/logo.png). Everything else the bottom screen draws comes from
-the game.
+a fallen Pokémon's cross, the dock's BAG (the player's green bag as an item
+icon: Emerald's only bag item icon is the Berry Pouch) and the title screen's
+"Developed by" logo (assets/artwork/logo.png). Everything else the bottom
+screen draws comes from the game.
 
 The indexed PNGs in assets/artwork/bottom/ are the source; this script turns
 them into src/3ds_bottom_art.h (4bpp tiles in the GBA's one-dimensional
-sprite layout and two 16-colour BGR555 palettes, colour 0 transparent; the
+sprite layout and three 16-colour BGR555 palettes, colour 0 transparent; the
 logo as one coverage byte a pixel, its alpha, to lay its white over the
 screen).
 
@@ -195,6 +196,52 @@ ZOOM_IN = [
 ]
 ZOOM_OUT = [r.replace("kwwwkwwwk", "kwwwwwwwk") for r in ZOOM_IN]
 
+# The third palette: the dock's BAG, the player's green bag (graphics/bag/
+# bag_male.png) brought down to an item icon, in that bag's own greens
+# (graphics/bag/bag.pal) with a dark outline.
+PALETTE3 = [
+    ("_", (0, 0, 0)),         # transparent
+    ("o", (24, 49, 24)),      # outline
+    ("A", (156, 255, 131)),   # flap, light
+    ("1", (115, 255, 139)),
+    ("2", (98, 222, 123)),    # body
+    ("3", (82, 197, 106)),    # straps, seam
+    ("4", (74, 164, 90)),
+    ("5", (57, 139, 74)),     # flap's edge, shade
+    ("6", (49, 106, 57)),
+    ("w", (255, 255, 255)),   # buckle
+    ("B", (213, 213, 222)),
+    ("C", (189, 189, 197)),
+    ("D", (98, 98, 115)),     # buckle's shadow, strap's tab
+]
+
+BAG = [
+    "______________oooo______",
+    "_____________oAA14o_____",
+    "____________oAAA124o____",
+    "___________o1111224o____",
+    "__________o122222245o___",
+    "_________oAAA5222245o___",
+    "________oAAAAAA52245o___",
+    "_______oAAAAAAAAA5245o__",
+    "______o5AAAAAAAAA5245o__",
+    "_____o455AAAAAAA52245o__",
+    "_____o4525AAAAA522245o__",
+    "_____o45325AAA5232245o__",
+    "____o452322CwC2232245o__",
+    "____o452322CBC2232245o__",
+    "____o4523222D22232245o__",
+    "___o54523222222232445o__",
+    "___o54523222222232445o__",
+    "___o544D33333333334445o_",
+    "___o544D44444444444445o_",
+    "___o54443444444443445o__",
+    "____o5443444444443455o__",
+    "_____o65543444443556o___",
+    "______oo66555555566o____",
+    "________ooooooooooo_____",
+]
+
 SPRITES = [
     # (file, C name, tiles wide, tiles high, palette)
     ("shoe_off.png", "sArtShoeOff", 3, 3, 1),
@@ -210,6 +257,7 @@ SPRITES = [
     ("nuzlocke.png", "sArtNuzlocke", 3, 3, 2),
     ("zoom_in.png", "sArtZoomIn", 2, 2, 1),
     ("zoom_out.png", "sArtZoomOut", 2, 2, 1),
+    ("bag.png", "sArtBag", 3, 3, 3),
 ]
 
 
@@ -247,6 +295,7 @@ def init_pngs(force):
     save(ascii_image(ZOOM_OUT), "zoom_out.png")
     save(ascii_image(GRASS, PALETTE2), "grass.png")
     save(ascii_image(NUZ, PALETTE2), "nuzlocke.png")
+    save(ascii_image(BAG, PALETTE3), "bag.png")
     save(drawn_image(draw_sun), "sun.png")
     save(drawn_image(draw_moon), "moon.png")
     save(drawn_image(draw_star), "star.png")
@@ -317,18 +366,19 @@ def main():
     pal += [0] * (16 - len(pal))
     lines.append("    " + ", ".join("0x%04X" % v for v in pal) + ",")
     lines.append("};")
-    lines.append("static const u16 sArtPalette2[16] = {")
-    pal = [((r >> 3) | ((g >> 3) << 5) | ((b >> 3) << 10)) for _, (r, g, b) in PALETTE2]
-    pal += [0] * (16 - len(pal))
-    lines.append("    " + ", ".join("0x%04X" % v for v in pal) + ",")
-    lines.append("};")
+    for n, palette in ((2, PALETTE2), (3, PALETTE3)):
+        lines.append("static const u16 sArtPalette%d[16] = {" % n)
+        pal = [((r >> 3) | ((g >> 3) << 5) | ((b >> 3) << 10)) for _, (r, g, b) in palette]
+        pal += [0] * (16 - len(pal))
+        lines.append("    " + ", ".join("0x%04X" % v for v in pal) + ",")
+        lines.append("};")
     for name, cname, wt, ht, palette in SPRITES:
         im = Image.open(os.path.join(ART, name))
         if im.mode != "P" or im.size != (wt * 8, ht * 8):
             sys.exit("%s: expected an indexed %dx%d PNG" % (name, wt * 8, ht * 8))
         data = tiles_4bpp(im, wt, ht)
         lines.append("")
-        lines.append("/* %s: %dx%d tiles, sArtPalette%s. */" % (name, wt, ht, "" if palette == 1 else "2"))
+        lines.append("/* %s: %dx%d tiles, sArtPalette%s. */" % (name, wt, ht, "" if palette == 1 else str(palette)))
         lines.append("static const u8 %s[%d] = {" % (cname, len(data)))
         for i in range(0, len(data), 16):
             lines.append("    " + ", ".join("0x%02X" % b for b in data[i:i + 16]) + ",")

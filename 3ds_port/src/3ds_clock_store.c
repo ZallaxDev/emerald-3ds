@@ -7,6 +7,7 @@
 #include "3ds_data.h"
 #include "3ds_pak.h"
 #include "3ds_platform.h"
+#include "3ds_save_io.h"
 
 #define CLOCK_FILE "emerald3ds.clock"
 #define CLOCK_TEMP "emerald3ds.clock.tmp"
@@ -46,6 +47,21 @@ bool CtrClockStore_NeedsNotice(CtrClockStoreStatus status)
     return status == CTR_CLOCK_STORE_MISSING || status == CTR_CLOCK_STORE_INVALID || status == CTR_CLOCK_STORE_MISMATCH;
 }
 
+static size_t Bound(size_t size)
+{
+    return size < CTR_CLOCK_SLOT_BYTES ? size : CTR_CLOCK_SLOT_BYTES;
+}
+
+/* The CRC a record of this save carries: of the slot in use. */
+static uint32_t SlotCrc(const void *save, size_t size)
+{
+    size_t slot = CTR_CLOCK_SLOT_BYTES / 2;
+
+    if (size < CTR_CLOCK_SLOT_BYTES)
+        return CtrPak_Crc32(0, save, size);
+    return CtrPak_Crc32(0, (const unsigned char *)save + (CtrSave_ActiveSlot() & 1u) * slot, slot);
+}
+
 bool CtrClockStore_Load(const void *save, size_t size)
 {
     unsigned char bytes[CLOCK_BYTES];
@@ -82,7 +98,9 @@ bool CtrClockStore_Load(const void *save, size_t size)
          || ReadNumber(bytes + 36, 4) != CtrPak_Crc32(0, bytes, 36)
          || ReadNumber(bytes + 28, 8) > INT64_MAX)
             continue;
-        if (ReadNumber(bytes + 8, 4) != CtrPak_Crc32(0, save, size))
+        if (ReadNumber(bytes + 8, 4) != SlotCrc(save, size)
+         && ReadNumber(bytes + 8, 4) != CtrPak_Crc32(0, save, Bound(size))
+         && ReadNumber(bytes + 8, 4) != CtrPak_Crc32(0, save, size))
         {
             mismatch = true;
             continue;
@@ -106,8 +124,6 @@ bool CtrClockStore_Save(const void *save, size_t size)
 {
     unsigned char bytes[CLOCK_BYTES] = {0};
     CtrDayNightSnapshot snapshot;
-    FILE *file;
-    bool valid;
 
     /* A scenario being played saves into memory only (Port_WriteFlash): the
      * player's own clock file stays the one that matches the player's save. */
@@ -116,37 +132,14 @@ bool CtrClockStore_Save(const void *save, size_t size)
     if (save == NULL || size == 0 || !CtrDayNight_Snapshot(&snapshot))
         return false;
     memcpy(bytes, "EM3DCLK1", 8);
-    WriteNumber(bytes + 8, CtrPak_Crc32(0, save, size), 4);
+    WriteNumber(bytes + 8, SlotCrc(save, size), 4);
     bytes[12] = snapshot.shifted;
     WriteNumber(bytes + 16, snapshot.timeMs, 4);
     WriteNumber(bytes + 20, snapshot.berryBonusMs, 8);
     WriteNumber(bytes + 28, (uint64_t)snapshot.wallSeconds, 8);
     WriteNumber(bytes + 36, CtrPak_Crc32(0, bytes, 36), 4);
-    file = CtrFs_OpenData(CLOCK_TEMP, "wb");
-    if (file == NULL)
-        goto fail;
-    valid = fwrite(bytes, 1, sizeof(bytes), file) == sizeof(bytes) && fflush(file) == 0;
-    if (fclose(file) != 0)
-        valid = false;
-    if (valid && rename(CTR_DATA_DIR CLOCK_TEMP, CTR_DATA_DIR CLOCK_FILE) == 0)
+    if (CtrSave_Replace(CLOCK_FILE, CLOCK_TEMP, CLOCK_BACKUP, bytes, sizeof(bytes)))
         return true;
-    if (valid)
-    {
-        file = CtrFs_OpenData(CLOCK_FILE, "rb");
-        if (file != NULL)
-        {
-            fclose(file);
-            remove(CTR_DATA_DIR CLOCK_BACKUP);
-            if (rename(CTR_DATA_DIR CLOCK_FILE, CTR_DATA_DIR CLOCK_BACKUP) == 0)
-            {
-                if (rename(CTR_DATA_DIR CLOCK_TEMP, CTR_DATA_DIR CLOCK_FILE) == 0)
-                    return true;
-                rename(CTR_DATA_DIR CLOCK_BACKUP, CTR_DATA_DIR CLOCK_FILE);
-            }
-        }
-    }
-    remove(CTR_DATA_DIR CLOCK_TEMP);
-fail:
     CtrLog_Write(CTR_LOG_ERROR, "clock: sidecar write failed; game save is unchanged");
     return false;
 }

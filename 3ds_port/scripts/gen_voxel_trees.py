@@ -7,7 +7,8 @@ import struct
 
 from PIL import Image
 
-DIM = 128
+DIM = 128          # width
+HEIGHT = 256
 SOURCES = (("tree_crown.png", (32, 36), (0, 0)),
            ("tree_trunk.png", (32, 32), (32, 0)),
            ("tree_small_crown.png", (16, 32), (32, 32)),
@@ -28,7 +29,27 @@ SOURCES = (("tree_crown.png", (32, 36), (0, 0)),
            ("tree_north_base_ash.png", (32, 16), (32, 96)),
            ("tall_grass.png", (16, 32), (80, 32)),
            ("tall_grass_floor.png", (16, 16), (96, 32)),
-           ("tree_small_trunk_access.png", (16, 16), (112, 32)))
+           ("tree_small_trunk_access.png", (16, 16), (112, 32)),
+           # Jagged Pass and Mt Chimney: the ashen trees, and the General's
+           # large tree on Jagged Pass's soil
+           ("tree_crown_ash.png", (32, 36), (0, 128)),
+           ("tree_trunk_ash.png", (32, 32), (32, 128)),
+           ("tree_trunk_soil.png", (32, 32), (64, 128)),
+           ("tree_small_crown_ash.png", (16, 32), (96, 128)),
+           ("tree_small_trunk_ash.png", (16, 16), (112, 128)),
+           ("tree_small_trunk_evergrande.png", (16, 16), (112, 144)),
+           # Mossdeep's large round tree (3x3) and its 2x2 on the sand
+           ("tree_crown_mossdeep_large.png", (48, 48), (0, 176)),
+           ("tree_base_mossdeep_large.png", (48, 16), (48, 176)),
+           ("tree_base_sand_mossdeep.png", (32, 16), (48, 192)),
+           # the secret base's shrub (Route 119, 120)
+           ("shrub_crown.png", (48, 32), (0, 224)),
+           ("shrub_crown_open.png", (16, 32), (48, 224)),
+           ("shrub_floor.png", (48, 16), (64, 112)),
+           # Birth Island's large round tree: its crown, and its trunk row's
+           # ground with 8 texels of grass either side
+           ("tree_crown_birth_large.png", (48, 48), (80, 192)),
+           ("tree_base_birth_large.png", (64, 16), (0, 112)))
 
 
 def texel_offset(x, y):
@@ -39,7 +60,7 @@ def texel_offset(x, y):
 
 
 def pack(assets):
-    pixels = bytearray(DIM * DIM * 2)
+    pixels = bytearray(DIM * HEIGHT * 2)
     for name, size, (ox, oy) in SOURCES:
         with Image.open(assets / name) as source:
             if source.size != size:
@@ -63,7 +84,7 @@ def main():
     pixels = pack(args.assets)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_bytes(pixels)
-    print(f"voxel trees: {DIM}x{DIM}, {len(pixels)} bytes -> {args.output}")
+    print(f"voxel trees: {DIM}x{HEIGHT}, {len(pixels)} bytes -> {args.output}")
 
 
 if __name__ == "__main__":

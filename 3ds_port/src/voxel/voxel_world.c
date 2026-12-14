@@ -22,16 +22,21 @@
 #include "field_player_avatar.h"
 #include "field_camera.h"
 #include "constants/map_types.h"
+#include "constants/event_objects.h"
 #include "constants/maps.h"
 #include "constants/metatile_behaviors.h"
 #include "port_platform.h"
+#include "3ds_field_view.h"
 
 #include "voxel_world.h"
+#include "voxel_who.h"
 #include "voxel_regions.h"
 #include "voxel_tree.h"
 #include "voxel_atlas.h"
 #include "voxel_relief.h"
+#include "voxel_mesh_builder.h"
 #ifdef PLATFORM_3DS
+#include "3ds_map_events.h"
 #include "3ds_video.h"
 #include "voxel_building.h"
 #include "field_weather.h"
@@ -64,7 +69,43 @@ struct VoxelMemo
     unsigned count;
 };
 
-static struct VoxelMemo sAttributeMemo, sMapMemo, sBorderMemo;
+/* (a thread its own: voxel_who.h) */
+static struct VoxelMemo sAttributeMemoOf[VOXEL_THREADS], sMapMemoOf[VOXEL_THREADS], sBorderMemoOf[VOXEL_THREADS];
+#define sAttributeMemo (sAttributeMemoOf[VOXEL_WHO])
+#define sMapMemo (sMapMemoOf[VOXEL_WHO])
+#define sBorderMemo (sBorderMemoOf[VOXEL_WHO])
+
+#ifdef PLATFORM_3DS
+/* The current map's grid as the build's worker reads it (GetRawBlock). */
+static uint16_t sLiveCopy[MAX_MAP_DATA_SIZE];
+static int sLiveCopyWidth, sLiveCopyHeight;
+/* The worker met the camera's maps changed: what it built is not the world's. */
+static volatile bool sWorkerMissed;
+
+bool VoxelWorld_WorkerMissed(void)
+{
+    return sWorkerMissed;
+}
+
+void VoxelWorld_SnapshotLive(void)
+{
+    int width = gBackupMapLayout.width, height = gBackupMapLayout.height;
+    u8 index;
+
+    /* The camera's maps placed for the current map, which only this thread
+     * may do: the worker reads them as they are (VoxelWorld_BorderMetatile),
+     * and after a crossing nothing else may have asked yet. */
+    MapGridGetCameraBorderAt(0, 0, &index);
+    sWorkerMissed = false;
+    sLiveCopyWidth = sLiveCopyHeight = 0;
+    if (gBackupMapLayout.map == NULL || width <= 0 || height <= 0
+     || (unsigned)width * (unsigned)height > MAX_MAP_DATA_SIZE)
+        return;
+    memcpy(sLiveCopy, gBackupMapLayout.map, (size_t)width * (size_t)height * sizeof(uint16_t));
+    sLiveCopyWidth = width;
+    sLiveCopyHeight = height;
+}
+#endif
 
 void VoxelWorld_BeginBatch(void)
 {
@@ -292,11 +333,27 @@ static const struct
     { MAP_GROUP(MAP_ROUTE131), MAP_NUM(MAP_ROUTE131), NULL, LAYOUT_ROUTE131_SKY_PILLAR },
 };
 
+/* The swaps' conditions the build in progress asked, and their answers: kept
+ * with what it was built from (sBuiltFrom), and asked again by
+ * VoxelWorld_UpdateInstances. A bit a swap. */
+_Static_assert(ARRAY_COUNT(sLayoutSwaps) <= 8, "a swap's answer is a bit of a byte");
+static uint8_t sSwapsAsked, sSwapsAnswered;
+
+static bool SwapAsked(unsigned i)
+{
+    bool answer = sLayoutSwaps[i].swapped();
+
+    sSwapsAsked |= (uint8_t)(1u << i);
+    if (answer)
+        sSwapsAnswered |= (uint8_t)(1u << i);
+    return answer;
+}
+
 static u16 NeighbourLayoutId(const struct MapHeader *header, int mapGroup, int mapNum)
 {
     for (unsigned i = 0; i < ARRAY_COUNT(sLayoutSwaps); ++i)
         if (sLayoutSwaps[i].mapGroup == mapGroup && sLayoutSwaps[i].mapNum == mapNum
-         && (sLayoutSwaps[i].swapped == NULL || sLayoutSwaps[i].swapped())
+         && (sLayoutSwaps[i].swapped == NULL || SwapAsked(i))
          && Port_GetMapLayoutById(sLayoutSwaps[i].layoutId) != NULL)
             return sLayoutSwaps[i].layoutId;
     return header->mapLayoutId;
@@ -551,6 +608,38 @@ static int CurrentLift(int mapGroup, int mapNum)
     return lift > LIFT_FORGET || lift < -LIFT_FORGET ? 0 : lift;
 }
 
+/*
+ * What the last build read that the game can change while it runs, for
+ * VoxelWorld_UpdateInstances to build again only once one of them has:
+ *  - gMapHeader, whole: the current map's layout, connections, type and
+ *    events. The game writes it only as it loads a map or swaps its layout
+ *    in (overworld.c: LoadCurrentMapData, LoadSaveblockMapHeader,
+ *    SetCurrentMapLayout);
+ *  - the save block's location and layout id;
+ *  - the answer of each layout swap a neighbour was placed with (Route
+ *    111's tower flag, Mirage Island's day and party: NeighbourLayoutId);
+ *  - the map version (3ds_map_events.c), which every load, layout swap and
+ *    crossing moves as well.
+ * Nothing else it reads moves: the other maps' headers, connections and
+ * layouts are the ROM's, and a seam's step is read off the relief, loaded
+ * once and never changed (voxel_relief.c, VoxelRelief_SeamStep). The lifts
+ * are the build's own: the current map keeps the one it had in the last set
+ * (CurrentLift) and the others follow from it and the seams, so a build from
+ * the same inputs makes the same set, lifts and lift memory included - it
+ * was rebuilt every frame on that understanding.
+ */
+static struct
+{
+    bool valid;
+    struct MapHeader header;
+    s8 mapGroup, mapNum;
+    u16 layoutId;
+    uint8_t swapsAsked, swapsAnswered;
+    uint32_t version;
+} sBuiltFrom;
+/* Builds so far: what anything kept from the instances is checked against. */
+static uint32_t sInstanceBuilds;
+
 void VoxelWorld_BuildInstances(void)
 {
     unsigned near;
@@ -560,6 +649,17 @@ void VoxelWorld_BuildInstances(void)
     VoxelBuildings_SetVariantFits(VariantFits);
     VoxelBuildings_SetDrawings(VoxelWorld_LayoutDrawing);
 #endif
+    memcpy(&sBuiltFrom.header, &gMapHeader, sizeof(gMapHeader));
+    sBuiltFrom.mapGroup = gSaveBlock1Ptr->location.mapGroup;
+    sBuiltFrom.mapNum = gSaveBlock1Ptr->location.mapNum;
+    sBuiltFrom.layoutId = gSaveBlock1Ptr->mapLayoutId;
+#ifdef PLATFORM_3DS
+    sBuiltFrom.version = CtrMap_Version();
+#endif
+    sBuiltFrom.swapsAsked = sBuiltFrom.swapsAnswered = 0;
+    sBuiltFrom.valid = true;
+    sSwapsAsked = sSwapsAnswered = 0;
+    ++sInstanceBuilds;
     sInstanceCount = 0;
     sPlacedCount = 0;
     if (gMapHeader.mapLayout == NULL)
@@ -587,6 +687,52 @@ void VoxelWorld_BuildInstances(void)
         AddConnections(&sPlaced[i], false, i < near);
     for (unsigned i = 0; i < sInstanceCount; ++i)
         RememberLift(&sInstances[i]);
+    sBuiltFrom.swapsAsked = sSwapsAsked;
+    sBuiltFrom.swapsAnswered = sSwapsAnswered;
+}
+
+/* Would a build now read anything other than the last one did? */
+static bool InstancesCurrent(void)
+{
+    if (!sBuiltFrom.valid
+     || gSaveBlock1Ptr->location.mapGroup != sBuiltFrom.mapGroup
+     || gSaveBlock1Ptr->location.mapNum != sBuiltFrom.mapNum
+     || gSaveBlock1Ptr->mapLayoutId != sBuiltFrom.layoutId
+     || memcmp(&gMapHeader, &sBuiltFrom.header, sizeof(gMapHeader)) != 0)
+        return false;
+#ifdef PLATFORM_3DS
+    if (CtrMap_Version() != sBuiltFrom.version)
+        return false;
+#endif
+    /* (only the swaps it asked: the others placed no map it drew) */
+    for (unsigned i = 0; i < ARRAY_COUNT(sLayoutSwaps); ++i)
+        if ((sBuiltFrom.swapsAsked >> i) & 1u
+         && sLayoutSwaps[i].swapped() != (((sBuiltFrom.swapsAnswered >> i) & 1u) != 0))
+            return false;
+    return true;
+}
+
+bool VoxelWorld_InstancesAreCurrent(void)
+{
+    return InstancesCurrent();
+}
+
+bool VoxelWorld_UpdateInstances(void)
+{
+#ifdef PLATFORM_3DS
+    /* as every build sets them, every frame as before */
+    VoxelBuildings_SetVariantFits(VariantFits);
+    VoxelBuildings_SetDrawings(VoxelWorld_LayoutDrawing);
+#endif
+    if (InstancesCurrent())
+        return false;
+    VoxelWorld_BuildInstances();
+    return true;
+}
+
+unsigned VoxelWorld_InstanceBuilds(void)
+{
+    return (unsigned)sInstanceBuilds;
 }
 
 unsigned VoxelWorld_InstanceCount(void)
@@ -640,6 +786,17 @@ static u16 GetRawBlock(int worldX, int worldY, const VoxelMapInstance **outInst)
         int bx = localX + MAP_OFFSET;
         int by = localY + MAP_OFFSET;
 
+#ifdef PLATFORM_3DS
+        /* The build's worker reads the grid as its job began
+         * (VoxelWorld_SnapshotLive): the game writes the live one, and at a
+         * crossing lays it out again, while the worker runs. */
+        if (VOXEL_WHO != 0)
+        {
+            if (bx >= 0 && bx < sLiveCopyWidth && by >= 0 && by < sLiveCopyHeight)
+                return sLiveCopy[bx + sLiveCopyWidth * by];
+            return 0;
+        }
+#endif
         if (bx >= 0 && bx < gBackupMapLayout.width
          && by >= 0 && by < gBackupMapLayout.height)
             return gBackupMapLayout.map[bx + gBackupMapLayout.width * by];
@@ -740,7 +897,8 @@ bool VoxelWorld_UnderGroundMask(int worldX, int worldY, uint16_t rows[16])
         const void *primary, *secondary;
         uint16_t metatileId;
         uint16_t rows[16];
-    } sCache[UNDER_GROUND_CACHE];
+    } sCacheOf[VOXEL_THREADS][UNDER_GROUND_CACHE];
+#define sCache (sCacheOf[VOXEL_WHO])
     const VoxelMapInstance *inst = NULL;
     u16 block = GetRawBlock(worldX, worldY, &inst);
     const uint8_t *tiles = CtrVideo_GetBgVram();
@@ -795,9 +953,15 @@ bool VoxelWorld_UnderGroundMask(int worldX, int worldY, uint16_t rows[16])
 #endif
 }
 
+/*
+ * The General tileset's trees and long grass are outdoor art: a map that
+ * draws them has them stood up, whatever its type. Faraway Island and Birth
+ * Island are outdoors the game calls indoor (MAP_TYPE_INDOOR); no room with
+ * the General tileset draws a tree.
+ */
 bool VoxelWorld_UsesTreeSprites(const VoxelMapInstance *inst)
 {
-    return inst != NULL && !inst->indoor && inst->primaryTileset == &gTileset_General;
+    return inst != NULL && inst->primaryTileset == &gTileset_General;
 }
 
 /* ── Classification ─────────────────────────────────────────────────────── */
@@ -1021,7 +1185,15 @@ float VoxelWorld_FogDensity(void)
 
 bool VoxelWorld_Underground(void)
 {
-    return gMapHeader.mapType == MAP_TYPE_UNDERGROUND;
+    /* a map the game types as a cave but that stands under the open sky
+     * (relief_fixes.json "open_air") is lit as any map outdoors */
+    return gMapHeader.mapType == MAP_TYPE_UNDERGROUND
+        && !VoxelRelief_OpenAir(gMapHeader.mapLayoutId);
+}
+
+bool VoxelWorld_FlashDark(void)
+{
+    return gSaveBlock1Ptr != NULL && gSaveBlock1Ptr->flashLevel > 0;
 }
 
 bool VoxelWorld_MapIsConnected(void)
@@ -1032,6 +1204,46 @@ bool VoxelWorld_MapIsConnected(void)
 unsigned VoxelWorld_ClosedEdges(void)
 {
     return GetMapClosedEdges();
+}
+
+void VoxelWorld_GetScriptPan(int *x, int *y)
+{
+    s16 horizontal, vertical;
+
+    GetScriptCameraPanning(&horizontal, &vertical);
+    *x = horizontal;
+    *y = vertical;
+}
+
+/*
+ * The maps that fade at their sides (VoxelEdgeFade): those with nothing past
+ * them worth showing, where the world would otherwise end in a cut. Mt
+ * Chimney's summit: its own rock's colour, darkened towards black, as though
+ * the mountain fell away too far below to see.
+ */
+static const struct
+{
+    u16 map;
+    VoxelEdgeFade fade;
+} sEdgeFadeMaps[] = {
+    { MAP_MT_CHIMNEY, { CTR_FIELD_EDGE_WEST | CTR_FIELD_EDGE_EAST | CTR_FIELD_EDGE_NORTH | CTR_FIELD_EDGE_SOUTH,
+                        5.0f, 1.0f, 0x000000, 0.45f } },
+};
+
+bool VoxelWorld_EdgeFade(VoxelEdgeFade *fade)
+{
+    u16 map;
+
+    if (gSaveBlock1Ptr == NULL || gMapHeader.mapLayout == NULL)
+        return false;
+    map = (gSaveBlock1Ptr->location.mapGroup << 8) | gSaveBlock1Ptr->location.mapNum;
+    for (unsigned i = 0; i < ARRAY_COUNT(sEdgeFadeMaps); ++i)
+        if (sEdgeFadeMaps[i].map == map)
+        {
+            *fade = sEdgeFadeMaps[i].fade;
+            return true;
+        }
+    return false;
 }
 
 /*
@@ -1163,19 +1375,50 @@ static int EdgeFillAt(int worldX, int worldY)
 {
     VoxelEdgeFill fill;
 
-    if (sInstanceCount == 0 || !VoxelRelief_EdgeFillAt(&sInstances[0], worldX, worldY, &fill))
+    /* its owner's, a neighbour's as well as the current map's
+     * (VoxelMesh_BeltFill) */
+    if (sInstanceCount == 0 || !VoxelMesh_BeltFill(worldX, worldY, &fill))
         return -1;
     return fill.metatile;
 }
 
-/* The edge fills' metatiles for this map, kept in its atlas. */
-static void MarkEdgeFills(const VoxelMapInstance *inst, uint8_t *used)
+/* The edge fills' metatiles for this map under `limit`, kept in the atlas. */
+static void MarkEdgeFills(const VoxelMapInstance *inst, uint8_t *used, int limit)
 {
     int metatile;
 
     for (unsigned i = 0; VoxelRelief_EdgeFills((unsigned)inst->layoutId, i, &metatile); ++i)
-        if (metatile >= 0 && metatile < NUM_METATILES_TOTAL)
+        if (metatile >= 0 && metatile < limit)
             used[metatile] = 2;
+}
+
+/*
+ * What the belt draws that is no cell's and no border's: the fills past the
+ * edges and the cliffs' face, the current map's and those of every map the
+ * belt can go on from (VoxelMesh_BeltFill, BeltFaceUV). The belt is drawn
+ * with the current map's atlas alone, so only for that atlas, and of another
+ * map only what these tilesets hold: the same primary's metatiles, and the
+ * secondary's when it is the same - exactly what those two accept.
+ */
+static void MarkBelt(const void *primaryTileset, const void *secondaryTileset, uint8_t *used)
+{
+    if (sInstanceCount == 0 || sInstances[0].indoor
+     || sInstances[0].primaryTileset != primaryTileset
+     || sInstances[0].secondaryTileset != secondaryTileset)
+        return;
+    for (unsigned i = 0; i < sInstanceCount; ++i)
+    {
+        const VoxelMapInstance *inst = &sInstances[i];
+        int limit, face;
+
+        if (inst->indoor || inst->primaryTileset != primaryTileset)
+            continue;
+        limit = inst->secondaryTileset == secondaryTileset ? NUM_METATILES_TOTAL : NUM_METATILES_IN_PRIMARY;
+        MarkEdgeFills(inst, used, limit);
+        face = VoxelRelief_FaceTile(inst);
+        if (face >= 0 && face < limit && used[face] < 1)
+            used[face] = 1;
+    }
 }
 
 /* The cut records' grounds and walls, in the window MarkUsedMetatiles reads
@@ -1207,6 +1450,7 @@ static void MarkCut(int x, int y, int ground, int wall, void *ctx)
 void VoxelWorld_MarkUsedMetatiles(const void *primaryTileset, const void *secondaryTileset,
                                   uint8_t *used)
 {
+    MarkBelt(primaryTileset, secondaryTileset, used);
     for (unsigned i = 0; i < sInstanceCount; ++i)
     {
         const VoxelMapInstance *inst = &sInstances[i];
@@ -1228,8 +1472,6 @@ void VoxelWorld_MarkUsedMetatiles(const void *primaryTileset, const void *second
             if (y1 > sMaterialView[3] + sMaterialMargin - inst->originY)
                 y1 = sMaterialView[3] + sMaterialMargin - inst->originY;
         }
-        if (i == 0)
-            MarkEdgeFills(inst, used);
         const uint16_t *map = i == 0 ? gBackupMapLayout.map : Voxel_ResolveMap(layout);
         if (map != NULL)
             for (int y = y0; y < y1; ++y)
@@ -1403,25 +1645,61 @@ uint32_t VoxelWorld_BlockHash(int x0, int y0, int x1, int y1)
  * tiles the layout's 2x2 border block outwards for ever, which is why a town
  * looks like it sits in a wood rather than on a plate over a black sky.
  *
- * Whose border, and in which phase, is fieldmap.c's to say: the nearest map's
- * whose border the current tilesets draw, the same answer the 2D camera
- * gives, and the same from either side of a crossing. Past an edge filled
- * for the current map (VoxelRelief_EdgeFill), its fill.
+ * Whose border: the map's the belt stands by there (VoxelMesh_BeltOwner),
+ * the one that gives the cell its level - the nearest, but in the corner two
+ * maps make, the one whose edge is lower. The nearest alone drew another
+ * map's border on that one's level: north of Route 121, beside Lilycove's
+ * west edge, a wedge of Lilycove's sea among Route 121's wood, at the
+ * wood's height. In which phase is fieldmap.c's to say, and so is the
+ * whole answer where that map's border is not one the current tilesets
+ * draw: the nearest drawable, the 2D camera's. The same from either side of
+ * a crossing. Past an edge filled for the current map
+ * (VoxelRelief_EdgeFill), its fill.
  */
 int VoxelWorld_BorderMetatile(int worldX, int worldY)
 {
     const uint16_t *border;
-    const void *source, *resolved;
+    const VoxelMapInstance *owner;
+    const void *source = NULL, *resolved;
     u8 index;
-    int fill;
+    int fill, ex, ey;
 
     if (sInstanceCount == 0 || sInstances[0].layout == NULL)
         return -1;
     fill = EdgeFillAt(worldX, worldY);
     if (fill >= 0)
         return fill;
-    source = MapGridGetCameraBorderAt(worldX - sInstances[0].originX,
-                                      worldY - sInstances[0].originY, &index);
+    owner = VoxelMesh_BeltOwner(worldX, worldY, &ex, &ey);
+#ifdef PLATFORM_3DS
+    /* The build's worker only reads the camera's maps, and only while they
+     * are the current map's: placing them again is the game's thread's
+     * (fieldmap.c), and a job that met them changed is dropped anyway. */
+    if (VOXEL_WHO != 0)
+    {
+        if (!MapGridCameraMapsCurrent())
+        {
+            sWorkerMissed = true;
+            return -1;
+        }
+        if (owner != NULL)
+            source = MapGridPeekCameraBorderOf((u16)(owner->mapGroup << 8 | owner->mapNum),
+                                               worldX - sInstances[0].originX,
+                                               worldY - sInstances[0].originY, &index);
+        if (source == NULL)
+            source = MapGridPeekCameraBorderAt(worldX - sInstances[0].originX,
+                                               worldY - sInstances[0].originY, &index);
+    }
+    else
+#endif
+    {
+    if (owner != NULL)
+        source = MapGridGetCameraBorderOf((u16)(owner->mapGroup << 8 | owner->mapNum),
+                                          worldX - sInstances[0].originX,
+                                          worldY - sInstances[0].originY, &index);
+    if (source == NULL)
+        source = MapGridGetCameraBorderAt(worldX - sInstances[0].originX,
+                                          worldY - sInstances[0].originY, &index);
+    }
     if (source == NULL)
         return -1;
     if (!MemoGet(&sBorderMemo, source, &resolved))
@@ -1537,24 +1815,113 @@ unsigned VoxelWorld_NearbyPayloads(const void **payloads, unsigned max)
     return count;
 }
 
-uint32_t VoxelWorld_PayloadSignature(void)
+static const void *ObjectPayload(u8 graphicsId)
+{
+    const struct ObjectEventGraphicsInfo *info = GetObjectEventGraphicsInfo(graphicsId);
+
+    return info != NULL && info->images != NULL ? info->images[0].data : NULL;
+}
+
+/*
+ * Whether an object's picture can change while its map stays: what
+ * GetObjectEventGraphicsInfo (event_object_movement.c) reads besides the id.
+ * An id from a variable (OBJ_EVENT_GFX_VARS and on), the follower's
+ * (NUM_OBJ_EVENT_GFX, follower_mon.h) and the Mauville old man's (the bard,
+ * who is whichever old man the save has) are looked up each time; any other
+ * id is an entry of the ROM's table of pictures, and so is its picture.
+ */
+static bool ObjectPayloadMoves(u8 graphicsId)
+{
+    return graphicsId >= NUM_OBJ_EVENT_GFX || graphicsId == OBJ_EVENT_GFX_BARD;
+}
+
+/*
+ * The signature's share no frame changes between two builds of the
+ * instances - their layouts and headers, which are the ROM's, and every
+ * picture that is a fixed entry of its table - worked out once a build, and
+ * the objects whose picture can change, asked again each call. It was all
+ * asked every frame: every object of every map in the set, some hundreds.
+ */
+#define VOXEL_PAYLOAD_MOVING_MAX 32u
+
+static struct
+{
+    bool known;
+    uint32_t builds;       /* the build of the instances it is for */
+    uint32_t hash;
+    unsigned moving;       /* past VOXEL_PAYLOAD_MOVING_MAX: all asked each call */
+    struct
+    {
+        uint8_t instance, event;
+    } moves[VOXEL_PAYLOAD_MOVING_MAX];
+} sPayloadFixed;
+
+static void PayloadFixedShare(void)
 {
     uint32_t hash = 2166136261u;
+
+    sPayloadFixed.moving = 0;
     for (unsigned i = 0; i < sInstanceCount; ++i)
     {
         const struct MapHeader *header = sInstances[i].header;
         const struct MapEvents *events = header != NULL ? header->events : NULL;
+
         hash = (hash ^ (uint32_t)(uintptr_t)sInstances[i].layout) * 16777619u;
         hash = (hash ^ (uint32_t)(uintptr_t)header) * 16777619u;
         if (events == NULL || events->objectEvents == NULL)
             continue;
+        /* (objectEventCount is a u8: an event's index fits a byte) */
         for (unsigned j = 0; j < events->objectEventCount; ++j)
         {
-            const struct ObjectEventGraphicsInfo *info =
-                GetObjectEventGraphicsInfo(events->objectEvents[j].graphicsId);
-            const void *payload = info != NULL && info->images != NULL ? info->images[0].data : NULL;
-            hash = (hash ^ (uint32_t)(uintptr_t)payload) * 16777619u;
+            u8 graphicsId = events->objectEvents[j].graphicsId;
+
+            if (!ObjectPayloadMoves(graphicsId))
+                hash = (hash ^ (uint32_t)(uintptr_t)ObjectPayload(graphicsId)) * 16777619u;
+            else
+            {
+                if (sPayloadFixed.moving < VOXEL_PAYLOAD_MOVING_MAX)
+                {
+                    sPayloadFixed.moves[sPayloadFixed.moving].instance = (uint8_t)i;
+                    sPayloadFixed.moves[sPayloadFixed.moving].event = (uint8_t)j;
+                }
+                ++sPayloadFixed.moving;
+            }
         }
+    }
+    sPayloadFixed.hash = hash;
+    sPayloadFixed.builds = sInstanceBuilds;
+    sPayloadFixed.known = true;
+}
+
+uint32_t VoxelWorld_PayloadSignature(void)
+{
+    uint32_t hash;
+
+    if (!sPayloadFixed.known || sPayloadFixed.builds != sInstanceBuilds)
+        PayloadFixedShare();
+    hash = sPayloadFixed.hash;
+    if (sPayloadFixed.moving > VOXEL_PAYLOAD_MOVING_MAX)
+    {
+        /* Too many to list: every object of every map, as it always was. */
+        for (unsigned i = 0; i < sInstanceCount; ++i)
+        {
+            const struct MapHeader *header = sInstances[i].header;
+            const struct MapEvents *events = header != NULL ? header->events : NULL;
+
+            if (events == NULL || events->objectEvents == NULL)
+                continue;
+            for (unsigned j = 0; j < events->objectEventCount; ++j)
+                hash = (hash ^ (uint32_t)(uintptr_t)ObjectPayload(events->objectEvents[j].graphicsId))
+                     * 16777619u;
+        }
+        return hash;
+    }
+    for (unsigned k = 0; k < sPayloadFixed.moving; ++k)
+    {
+        const struct MapHeader *header = sInstances[sPayloadFixed.moves[k].instance].header;
+
+        hash = (hash ^ (uint32_t)(uintptr_t)ObjectPayload(
+                   header->events->objectEvents[sPayloadFixed.moves[k].event].graphicsId)) * 16777619u;
     }
     return hash;
 }

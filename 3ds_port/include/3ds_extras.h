@@ -44,11 +44,17 @@ typedef struct
     const uint8_t *(*text)(void);
 } CtrExtra;
 
+/* Optional timing-based RNG seed at boot and soft reset (OFF by default).
+ * Original proposal: ZallaxDev/emerald-3ds#140. */
+#define CTR_BOOT_SEED_KEY "boot_seed"
+
 extern const CtrExtra gCtrExtras[];
 extern const char *const gCtrExtrasOffOn[2];   /* "OFF", "ON" */
 extern const unsigned gCtrExtraCount;
 
 int CtrExtras_Value(const CtrExtra *extra);
+/* If false, this extra is absent from the OPTIONS page entirely. */
+bool CtrExtras_Available(const CtrExtra *extra);
 /* For the game code: the value of the extra with this key (0 when no build
  * line has it). */
 int CtrExtras_Get(const char *key);

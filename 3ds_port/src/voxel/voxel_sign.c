@@ -15,6 +15,10 @@
 #define SIGN_MASK_PATH "voxel/signposts.bin"
 #endif
 #define SIGN_MAGIC "VXS3"
+#ifndef WINDOW_LIGHT_PATH
+#define WINDOW_LIGHT_PATH "voxel/windowlights.bin"
+#endif
+#define WINDOW_LIGHT_MAGIC "VXW1"
 
 typedef struct
 {
@@ -28,6 +32,27 @@ typedef struct
 static SignRecord *sIndex;
 static unsigned sCount;
 static bool sTried;
+/* Where each layout's records start in sIndex (sFirstCount entries, the last
+ * one past every layout; NULL: search them all). Every cell of a build asks
+ * for its sign, most maps have none or a few, and the whole index's search
+ * was nine probes a record's size apart. */
+static uint16_t *sFirst;
+static unsigned sFirstCount;
+
+/* The light the lit windows and glass doors of a building throw on the ground
+ * in front of them (gen_voxel_buildings.write_window_lights): one pool a window
+ * or door, in pixels of its map, sorted by layout. */
+typedef struct
+{
+    uint16_t layout;
+    int16_t x0, x1, z;      /* the span along the wall, and the wall's z */
+    uint8_t depth, low;     /* pixels the pool reaches out; the glass's lowest */
+    uint16_t pad;
+} WindowLight;
+
+static WindowLight *sLights;
+static unsigned sLightCount;
+static bool sLightsTried;
 
 void VoxelSign_Shutdown(void)
 {
@@ -35,6 +60,76 @@ void VoxelSign_Shutdown(void)
     sIndex = NULL;
     sCount = 0;
     sTried = false;
+    free(sFirst);
+    sFirst = NULL;
+    sFirstCount = 0;
+    free(sLights);
+    sLights = NULL;
+    sLightCount = 0;
+    sLightsTried = false;
+}
+
+/* The window lights, once. Without the file there are none: the glass still
+ * glows, nothing lights the ground. */
+static bool LoadLights(void)
+{
+    uint8_t header[8];
+    FILE *file;
+    unsigned count;
+
+    if (sLightsTried) return sLights != NULL;
+    sLightsTried = true;
+    file = VoxelFile_Open(WINDOW_LIGHT_PATH);
+    if (!file) return false;
+    if (fread(header, 1, sizeof(header), file) != sizeof(header)
+        || memcmp(header, WINDOW_LIGHT_MAGIC, 4) != 0) {
+        fclose(file);
+        return false;
+    }
+    count = (unsigned)header[4] | ((unsigned)header[5] << 8)
+          | ((unsigned)header[6] << 16) | ((unsigned)header[7] << 24);
+    if (count == 0 || count > 65535u) {
+        fclose(file);
+        return false;
+    }
+    sLights = malloc((size_t)count * sizeof(*sLights));
+    if (!sLights || fread(sLights, sizeof(*sLights), count, file) != count) {
+        free(sLights); sLights = NULL;
+        fclose(file);
+        return false;
+    }
+    sLightCount = count;
+    fclose(file);
+    return true;
+}
+
+static unsigned MaskKey(const SignRecord *r)
+{
+    return ((unsigned)r->layout << 20) | ((unsigned)r->y << 10) | r->x;
+}
+
+/* sFirst[L]: the first record whose key is L's or past it, as the search
+ * orders them - so a key of layout L lies between sFirst[L] and sFirst[L + 1]
+ * and the search there ends where the whole one does. Only for an index in
+ * key order (the search needs it anyway); without, none. */
+static void BuildFirst(void)
+{
+    unsigned last;
+
+    for (unsigned i = 1; i < sCount; ++i)
+        if (MaskKey(&sIndex[i - 1]) > MaskKey(&sIndex[i]))
+            return;
+    last = MaskKey(&sIndex[sCount - 1]) >> 20;
+    sFirst = malloc(((size_t)last + 2u) * sizeof(*sFirst));
+    if (sFirst == NULL)
+        return;
+    sFirstCount = last + 2u;
+    for (unsigned layout = 0, i = 0; layout < sFirstCount; ++layout)
+    {
+        while (i < sCount && MaskKey(&sIndex[i]) < (layout << 20))
+            ++i;
+        sFirst[layout] = (uint16_t)i;
+    }
 }
 
 static bool LoadMasks(void)
@@ -63,25 +158,29 @@ static bool LoadMasks(void)
         return false;
     }
     fclose(file);
+    BuildFirst();
     return true;
 }
 
 void VoxelSign_Init(void)
 {
     LoadMasks();
+    LoadLights();
 }
 
 static const SignRecord *FindMask(unsigned layout, int x, int y)
 {
-    unsigned lo = 0, hi;
+    unsigned lo = 0, hi, want = (layout << 20) | ((unsigned)y << 10) | (unsigned)x;
     if (!LoadMasks()) return NULL;
     hi = sCount;
+    /* (a cell inside the layout's keys: x and y under 1024) */
+    if (sFirst != NULL && layout < 4095u && want >> 20 == layout) {
+        lo = layout < sFirstCount ? sFirst[layout] : sCount;
+        hi = layout + 1u < sFirstCount ? sFirst[layout + 1u] : sCount;
+    }
     while (lo < hi) {
         unsigned mid = lo + (hi - lo) / 2;
-        const SignRecord *r = &sIndex[mid];
-        unsigned key = ((unsigned)r->layout << 20) | ((unsigned)r->y << 10) | r->x;
-        unsigned want = (layout << 20) | ((unsigned)y << 10) | (unsigned)x;
-        if (key < want) lo = mid + 1;
+        if (MaskKey(&sIndex[mid]) < want) lo = mid + 1;
         else hi = mid;
     }
     if (lo == sCount || sIndex[lo].layout != layout
@@ -196,12 +295,73 @@ static void LampGround(VoxelBuilder *builder, const VoxelMapInstance *inst,
         }
 }
 
+/*
+ * The light of one lit window or glass door on the ground in front of it: half
+ * of the lamp pool's disc, stretched along the span, brightest at the wall and
+ * gone at its other edge and ends. One quad a cell it covers that may be lit
+ * (as a lamp's pool on uneven ground), drawn with the lamps' ground light in
+ * the same draw. Nothing is built where the ground is no floor.
+ */
+static void WindowPool(VoxelBuilder *b, const VoxelMapInstance *inst, const WindowLight *w)
+{
+    float left = inst->originX + w->x0 / 16.0f - 0.25f, right = inst->originX + w->x1 / 16.0f + 0.25f;
+    float wall = inst->originY + w->z / 16.0f, out = wall + w->depth / 16.0f;
+    int firstX = (int)floorf(left), lastX = (int)floorf(right - 0.001f);
+    int firstZ = (int)floorf(wall + 0.001f), lastZ = (int)floorf(out - 0.001f);
+
+    if (right <= left || out <= wall)
+        return;
+    b->base = VoxelRelief_Base(inst);
+    for (int zpos = firstZ; zpos <= lastZ; ++zpos)
+        for (int xpos = firstX; xpos <= lastX; ++xpos)
+        {
+            float ax = xpos < left ? left : (float)xpos, bx = xpos + 1 > right ? right : (float)(xpos + 1);
+            float az = zpos < wall ? wall : (float)zpos, bz = zpos + 1 > out ? out : (float)(zpos + 1);
+            float u0 = (ax - left) / (right - left), u1 = (bx - left) / (right - left);
+            float v0 = 0.5f + 0.5f * (az - wall) / (out - wall), v1 = 0.5f + 0.5f * (bz - wall) / (out - wall);
+
+            if (!LampLit(inst, xpos, zpos))
+                continue;
+            if (b->capacity - b->count < 6u)
+                return;
+            b->lift = VoxelRelief_CellLift(inst, xpos, zpos);
+            b->shift = VoxelRelief_CellShift(inst, xpos, zpos);
+            VoxelBuilder_Quad(b,
+                &(VoxelVertex){ax, 0.0f, az, u0, v0, 1.0f},
+                &(VoxelVertex){bx, 0.0f, az, u1, v0, 1.0f},
+                &(VoxelVertex){bx, 0.0f, bz, u1, v1, 1.0f},
+                &(VoxelVertex){ax, 0.0f, bz, u0, v1, 1.0f});
+        }
+}
+
+static void EmitWindowLights(VoxelBuilder *ground, const VoxelMapInstance *inst,
+                             int x0, int y0, int x1, int y1)
+{
+    if (ground == NULL || !LoadLights())
+        return;
+    for (unsigned index = 0; index < sLightCount; ++index)
+    {
+        const WindowLight *w = &sLights[index];
+        int cellX = inst->originX + (w->x0 + w->x1) / 32, cellZ = inst->originY + w->z / 16;
+
+        if (w->layout != inst->layoutId || cellX < x0 - 2 || cellX >= x1 + 2
+         || cellZ < y0 - 2 || cellZ >= y1 + 2)
+            continue;
+        WindowPool(ground, inst, w);
+    }
+}
+
 void VoxelSign_EmitNight(VoxelBuilder *glass, VoxelBuilder *ground,
                        const VoxelMapInstance *inst, int x0, int y0, int x1, int y1)
 {
-    if (glass == NULL || inst == NULL || inst->indoor || !LoadMasks())
+    if (glass == NULL || inst == NULL || inst->indoor)
         return;
-    for (unsigned index = 0; index < sCount; ++index)
+    /* The lamps first, then the windows' light with what is left of the
+     * ground's reserve: a town of lit houses took it all, and the lamps'
+     * own pools were the ones left out. */
+    bool masks = LoadMasks();
+
+    for (unsigned index = 0; masks && index < sCount; ++index)
     {
         const SignRecord *record = &sIndex[index];
         int xpos = inst->originX + record->x, zpos = inst->originY + record->y;
@@ -231,7 +391,7 @@ void VoxelSign_EmitNight(VoxelBuilder *glass, VoxelBuilder *ground,
             if (left > right)
                 continue;
             if (glass->capacity - glass->count < 12u)
-                return;
+                goto windows;
             float leftX = xpos + left / 16.0f, rightX = xpos + (right + 1) / 16.0f;
             float bottom = (last - (int)row) / 16.0f, top = bottom + 1.0f / 16.0f;
             for (unsigned face = 0; face < 2; ++face)
@@ -246,6 +406,8 @@ void VoxelSign_EmitNight(VoxelBuilder *glass, VoxelBuilder *ground,
         }
         LampGround(ground, inst, xpos + 0.5f, (front + back) * 0.5f);
     }
+windows:
+    EmitWindowLights(ground, inst, x0, y0, x1, y1);
 }
 
 static void PixelUV(const VoxelSignMask *m, unsigned x, unsigned y, float *u, float *v)
@@ -540,7 +702,7 @@ void VoxelSign_Emit(VoxelBuilder *b, float wx, float wz, float baseY,
     if (b->lighting && constant < 0.0f)
         b->lightingConstant = VoxelLighting_Sample(
             wx + 0.5f, baseY + 0.5f + b->lift + b->base,
-            VoxelBuilder_StretchZ(b, wz + 0.5f + b->shift));
+            VoxelBuilder_SunZ(b, wz + 0.5f + b->shift));
     EmitSign(b, wx, wz, baseY, m, depthPixels, shade);
     b->lightingConstant = constant;
 #else
@@ -594,10 +756,30 @@ static bool ShadowOf(const VoxelMapInstance *inst, int x, int y, SignShadow *s)
         }
     if (s->high == s->count)
         return false;
+    s->zMid = (float)(y - (head ? 1 : 0)) + (float)(s->low / 8) * 0.5f + 0.25f;
     relief = VoxelRelief_Cell(inst, x, y);
     if (relief != NULL)
-        s->base = relief[3 * VOXEL_RELIEF_SIDE + 2] / 16.0f;
-    s->zMid = (float)(y - (head ? 1 : 0)) + (float)(s->low / 8) * 0.5f + 0.25f;
+    {
+        /* Where voxel_mesh_builder.c stands it: lifted and moved south by
+         * its relief - under its board on a slope, else by the cell's - less
+         * what the rays already take off a cell of a drawn map (voxel_
+         * lighting.c Cell: its lift and shift are VoxelRelief_CellShift).
+         * Counted twice, a sign on a drawn map's raised ground cast from as
+         * high again over its drawing: on Fortree's terrace three tiles up,
+         * its shadow fell two and a half tiles east of it. */
+        const int under = 3 * VOXEL_RELIEF_SIDE + 2;
+        const int16_t *depth = VoxelRelief_Depth(inst, x, y);
+        float lift = VoxelRelief_CellLift(inst, x, y), shift = VoxelRelief_CellShift(inst, x, y);
+        float taken = VoxelRelief_IsDrawn(inst) ? VoxelRelief_CellShift(inst, x, y) : 0.0f;
+
+        if (VoxelRelief_IsSlope(relief))
+        {
+            lift = relief[under] / 16.0f;
+            shift = depth != NULL ? depth[under] / 16.0f : 0.0f;
+        }
+        s->base = lift - taken;
+        s->zMid += shift - taken;
+    }
     {
         /* on a bridge's deck (voxel_mesh_builder.c stands it there) */
         float deck;
@@ -633,3 +815,5 @@ bool VoxelSign_Occludes(const VoxelMapInstance *inst, int x, int y,
         return false;
     return (s.rows[row] & (uint16_t)(1u << column)) != 0;
 }
+
+_Static_assert(sizeof(WindowLight) == 12, "windowlights.bin records are 12 bytes");

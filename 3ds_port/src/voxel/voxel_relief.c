@@ -35,6 +35,20 @@
  *   all of it), s16 top (pixels over the map's base: where the fill's top
  *   stands), u16 metatiles[4] (the map's own ids: a 2x2 block tiled out as
  *   the game's border block is, VoxelRelief_EdgeFillAt)
+ *   then, if the fixes list layouts under the open sky though the game types
+ *   their maps as caves (VoxelRelief_OpenAir), "OPEN", u16 layouts, u16 0;
+ *   layouts x 2: u16 layout, sorted (after "UNDR", when there is one)
+ *   then, if any door or cave mouth of the map's faces stands upright (the
+ *   lean leaves them vertical, at the foot of the face; VoxelRelief_Upright),
+ *   "UPRT", u16 cells, u16 0, cells x 4: u16 layout, u8 x, u8 y, sorted by
+ *   layout, y, x - the opening's cells (its foot, the warp, and the cell above
+ *   it when the drawing goes on up into it); the generator writes it last,
+ *   from the final lattices (gen_voxel_relief.apply_tail_tables)
+ *   then, if any stairs up a face are drawn as steps (VoxelRelief_Steps),
+ *   "STEP", u16 cells, u16 0, cells x 6: u16 layout, u8 x, u8 y, u16 riser
+ *   mask (bit r: pixel row r of the cell's drawing, 0 north, is a riser), sorted
+ *   by layout, y, x; after "UPRT" (any of "EDGE", "UPRT", "STEP" may be
+ *   absent, in this order)
  *   and last u32 the table's offset, "CUTS".
  *
  * A point's depth is its height in the world, its map's base and its own
@@ -53,6 +67,7 @@
 #endif
 
 #include "voxel_relief.h"
+#include "voxel_who.h"
 #include "voxel_file.h"
 
 #ifndef VOXEL_RELIEF_PATH
@@ -80,18 +95,34 @@ typedef struct
     const uint8_t *cells;  /* into sBlob: x, y and the stored heights */
     uint8_t stride;        /* bytes a cell: CELL_BYTES, or WIDE_CELL_BYTES */
     int16_t *heights;      /* GRID per cell, pixels */
+    /* Where each row's cells start (height + 1 entries; NULL: search them
+     * all): Find searches the one row, a handful of cells, rather than the
+     * map's thousands - a dozen probes a stride apart, each a cache miss on
+     * the console, for every cell the memo had not kept. */
+    uint16_t *rows;
     /* A drawn map's surface where it stands, for the sun to be stopped by:
-     * its height (pixels) every lattice step of world X and Z, not of the
-     * drawing's rows - a point of the drawing lies as far south as it is
-     * high, so the table runs past the map's south edge as many cells as its
-     * highest point is tall (SURFACE_SPAN at least). */
+     * its height (pixels) at the middle of every lattice step of world X and
+     * Z, not of the drawing's rows - a point of the drawing lies as far
+     * south as it is high, so the table runs past the map's south edge as
+     * many cells as its highest point is tall (SURFACE_SPAN at least). The
+     * middles, not the lattice points: a block's wall stands on a lattice
+     * line, and a point on it held one side's height or the other's, so
+     * between it and the next the block's edge sloped a quarter tile into
+     * the block or out of it (a shadow a quarter tile short, or long). */
     int8_t *surface;       /* in units of surfaceUnit pixels */
     uint8_t surfaceUnit;   /* 2, or 4 where 2 do not reach its top */
     uint16_t surfaceW, surfaceH;
+    /* The highest and the lowest of it over each world cell, two bytes a
+     * cell in the table's units (VoxelRelief_SurfaceTop): the lighting asks
+     * for every cell its rays cross, and read them off thirty-six samples. */
+    int8_t *surfaceCell;
     float top;             /* its highest point, tiles */
 } ReliefLayout;
 
 #define SURFACE_SPAN 6
+/* How far north of a row past every map's cells SurfaceAt looks for the map
+ * whose table reaches it (as the lighting's DRAWN_PAST_ROWS). */
+#define SURFACE_PAST_ROWS 16
 /* A rise between two lattice points of a drawing's column this high (pixels)
  * is a wall, not a slope (BuildSurface): half a level. */
 #define SURFACE_WALL 8
@@ -111,9 +142,23 @@ typedef struct
     int16_t x, y;
     int k;
 } FindMemo;
-static FindMemo sFindMemo[FIND_MEMO_SIDE * FIND_MEMO_SIDE];
+static FindMemo sFindMemoOf[VOXEL_THREADS][FIND_MEMO_SIDE * FIND_MEMO_SIDE];
+#define sFindMemo (sFindMemoOf[VOXEL_WHO])
 
 static int Find(const ReliefLayout *l, const VoxelMapInstance *inst, int x, int y);
+
+/* The upright cells last asked for (VoxelRelief_Upright), by their place in the
+ * same 8x8 tiling: every relief cell of a chunk and every walker's step asks.
+ * Exact, as the Find memo is: a slot is one layout and cell, a miss searches. */
+typedef struct
+{
+    int layoutId;
+    int16_t x, y;       /* the layout's own cells */
+    bool used, upright;
+    float top, foot;
+} UprightMemo;
+static UprightMemo sUprightMemoOf[VOXEL_THREADS][FIND_MEMO_SIDE * FIND_MEMO_SIDE];
+#define sUprightMemo (sUprightMemoOf[VOXEL_WHO])
 
 /* The rows a south seam's ease is spread over (VoxelRelief_Stretch): six a
  * level, at most half the map; voxel_relief_fixes.py ease_rows. */
@@ -137,6 +182,30 @@ static const uint8_t *sCutVariants, *sCutCells;
 static unsigned sCutVariantCount, sCutCellCount;
 static const uint8_t *sEdges;
 static unsigned sEdgeCount;
+static const uint8_t *sUpright;     /* "UPRT": u16 layout, u8 x, u8 y a cell */
+static unsigned sUprightCount;
+#define UPRIGHT_BYTES 4
+static const uint8_t *sUnder;       /* "UNDR": u16 layout, u8 x, u8 y, u16 tile, u16 wall, s16 heights[25] */
+static unsigned sUnderCount;
+static int16_t *sUnderHeights;      /* the heights of each, aligned */
+#define UNDER_BYTES 58
+static const uint8_t *sOpenAir;     /* "OPEN": u16 layout under the open sky, sorted */
+static unsigned sOpenAirCount;
+#define OPEN_AIR_BYTES 2
+static const uint8_t *sSteps;       /* "STEP": u16 layout, u8 x, u8 y, u16 riser mask a cell */
+static unsigned sStepCount;
+#define STEP_BYTES 6
+
+/* The step cells last asked for (VoxelRelief_Steps), tiled as sFindMemo. */
+typedef struct
+{
+    int layoutId;
+    int16_t x, y;       /* the layout's own cells */
+    bool used;
+    uint16_t mask;      /* 0: not a step cell */
+} StepMemo;
+static StepMemo sStepMemoOf[VOXEL_THREADS][FIND_MEMO_SIDE * FIND_MEMO_SIDE];
+#define sStepMemo (sStepMemoOf[VOXEL_WHO])
 #define EDGE_BYTES 18
 #define CUT_VARIANT_BYTES 36
 #define CUT_CELL_BYTES 14
@@ -152,7 +221,8 @@ typedef struct
     int16_t x, y;
     int record;            /* index into sCutCells, -1: not cut */
 } CutMemo;
-static CutMemo sCutMemo[FIND_MEMO_SIDE * FIND_MEMO_SIDE];
+static CutMemo sCutMemoOf[VOXEL_THREADS][FIND_MEMO_SIDE * FIND_MEMO_SIDE];
+#define sCutMemo (sCutMemoOf[VOXEL_WHO])
 
 /* floorf as a conversion and one correction: the library call it replaces was
  * made at every step of every shadow ray over a mountain. */
@@ -172,12 +242,133 @@ static uint32_t U32(const uint8_t *p)
 
 static void ForgetSeams(void);
 
+/* ── Maps drawn from their own mesh (voxel/meshes.bin) ─────────────────── */
+
+#ifndef VOXEL_MESHES_PATH
+#ifdef VOXEL_HOST_FILES
+#define VOXEL_MESHES_PATH "romfs/voxel/meshes.bin"
+#else
+#define VOXEL_MESHES_PATH "voxel/meshes.bin"
+#endif
+#endif
+#define MESH_LAYOUT_BYTES 16
+#define MESH_TRI_BYTES 28
+
+typedef struct
+{
+    uint16_t layoutId, width, height;
+    const uint32_t *index;      /* width * height + 1: each cell's first triangle */
+    const VoxelMeshTri *tris;
+} MeshLayout;
+
+static uint8_t *sMeshBlob;
+static MeshLayout *sMeshLayouts;
+static unsigned sMeshLayoutCount;
+
+_Static_assert(sizeof(VoxelMeshTri) == MESH_TRI_BYTES, "meshes.bin triangle layout");
+
+static void MeshesShutdown(void)
+{
+    free(sMeshLayouts);
+    free(sMeshBlob);
+    sMeshLayouts = NULL;
+    sMeshBlob = NULL;
+    sMeshLayoutCount = 0;
+}
+
+/* Optional: without the file every map is drawn from its relief, as ever. */
+static void MeshesInit(void)
+{
+    FILE *file = VoxelFile_Open(VOXEL_MESHES_PATH);
+    long size;
+
+    MeshesShutdown();
+    if (file == NULL)
+        return;
+    fseek(file, 0, SEEK_END);
+    size = ftell(file);
+    fseek(file, 0, SEEK_SET);
+    sMeshBlob = size >= 8 ? malloc((size_t)size) : NULL;
+    if (sMeshBlob == NULL || fread(sMeshBlob, 1, (size_t)size, file) != (size_t)size
+     || memcmp(sMeshBlob, "VXM1", 4) != 0)
+        goto fail;
+    fclose(file);
+    file = NULL;
+    sMeshLayoutCount = U16(sMeshBlob + 4);
+    if (8 + (long)MESH_LAYOUT_BYTES * sMeshLayoutCount > size)
+        goto fail;
+    sMeshLayouts = calloc(sMeshLayoutCount ? sMeshLayoutCount : 1, sizeof(*sMeshLayouts));
+    if (sMeshLayouts == NULL)
+        goto fail;
+    for (unsigned i = 0; i < sMeshLayoutCount; ++i)
+    {
+        const uint8_t *h = sMeshBlob + 8 + MESH_LAYOUT_BYTES * i;
+        MeshLayout *m = &sMeshLayouts[i];
+        uint32_t cells, io = U32(h + 8), to = U32(h + 12), tris;
+
+        m->layoutId = (uint16_t)U16(h);
+        m->width = (uint16_t)U16(h + 2);
+        m->height = (uint16_t)U16(h + 4);
+        cells = (uint32_t)m->width * m->height;
+        if ((io & 3u) != 0 || (to & 3u) != 0 || io + 4u * (cells + 1u) > (uint32_t)size)
+            goto fail;
+        m->index = (const uint32_t *)(sMeshBlob + io);
+        tris = m->index[cells];
+        if (to + (uint64_t)MESH_TRI_BYTES * tris > (uint64_t)size)
+            goto fail;
+        m->tris = (const VoxelMeshTri *)(sMeshBlob + to);
+    }
+    PORT_LOG("[VIDEO] VOXEL meshes: %u map(s) drawn from their own mesh\n", sMeshLayoutCount);
+    return;
+fail:
+    PORT_LOG("[VIDEO] VOXEL meshes: %s unreadable, ignored\n", VOXEL_MESHES_PATH);
+    if (file != NULL)
+        fclose(file);
+    MeshesShutdown();
+}
+
+static const MeshLayout *MeshOf(const VoxelMapInstance *inst)
+{
+    if (inst == NULL)
+        return NULL;
+    for (unsigned i = 0; i < sMeshLayoutCount; ++i)
+        if (sMeshLayouts[i].layoutId == (unsigned)inst->layoutId
+         && sMeshLayouts[i].width == inst->width && sMeshLayouts[i].height == inst->height)
+            return &sMeshLayouts[i];
+    return NULL;
+}
+
+bool VoxelRelief_HasMesh(const VoxelMapInstance *inst)
+{
+    return MeshOf(inst) != NULL;
+}
+
+const VoxelMeshTri *VoxelRelief_MeshCell(const VoxelMapInstance *inst, int x, int y,
+                                         unsigned *count)
+{
+    const MeshLayout *m = MeshOf(inst);
+    int lx, ly;
+    uint32_t cell;
+
+    *count = 0;
+    if (m == NULL)
+        return NULL;
+    lx = x - inst->originX;
+    ly = y - inst->originY;
+    if (lx < 0 || ly < 0 || lx >= m->width || ly >= m->height)
+        return NULL;
+    cell = (uint32_t)ly * m->width + (uint32_t)lx;
+    *count = m->index[cell + 1] - m->index[cell];
+    return *count != 0 ? &m->tris[m->index[cell]] : NULL;
+}
+
 bool VoxelRelief_Init(void)
 {
     FILE *file;
     long size;
 
     VoxelRelief_Shutdown();
+    MeshesInit();
     file = VoxelFile_Open(VOXEL_RELIEF_PATH);
     if (file == NULL)
     {
@@ -211,6 +402,44 @@ bool VoxelRelief_Init(void)
                 sEdgeCount = U16(e + 4);
                 sEdges = e + 8;
                 if ((long)(sEdges - sBlob) + (long)(EDGE_BYTES * sEdgeCount) > size - 8)
+                    goto fail;
+                e = sEdges + EDGE_BYTES * sEdgeCount;
+            }
+            if ((long)(e - sBlob) + 8 <= size - 8 && memcmp(e, "UNDR", 4) == 0)
+            {
+                sUnderCount = U16(e + 4);
+                sUnder = e + 8;
+                if ((long)(sUnder - sBlob) + (long)(UNDER_BYTES * sUnderCount) > size - 8)
+                    goto fail;
+                sUnderHeights = malloc((size_t)(sUnderCount ? sUnderCount : 1) * GRID * sizeof(int16_t));
+                if (sUnderHeights == NULL)
+                    goto fail;
+                for (unsigned k = 0; k < sUnderCount; ++k)
+                    for (unsigned g = 0; g < GRID; ++g)
+                        sUnderHeights[k * GRID + g] = (int16_t)U16(sUnder + k * UNDER_BYTES + 8 + 2 * g);
+                e = sUnder + UNDER_BYTES * sUnderCount;
+            }
+            if ((long)(e - sBlob) + 8 <= size - 8 && memcmp(e, "OPEN", 4) == 0)
+            {
+                sOpenAirCount = U16(e + 4);
+                sOpenAir = e + 8;
+                if ((long)(sOpenAir - sBlob) + (long)(OPEN_AIR_BYTES * sOpenAirCount) > size - 8)
+                    goto fail;
+                e = sOpenAir + OPEN_AIR_BYTES * sOpenAirCount;
+            }
+            if ((long)(e - sBlob) + 8 <= size - 8 && memcmp(e, "UPRT", 4) == 0)
+            {
+                sUprightCount = U16(e + 4);
+                sUpright = e + 8;
+                if ((long)(sUpright - sBlob) + (long)(UPRIGHT_BYTES * sUprightCount) > size - 8)
+                    goto fail;
+                e = sUpright + UPRIGHT_BYTES * sUprightCount;
+            }
+            if ((long)(e - sBlob) + 8 <= size - 8 && memcmp(e, "STEP", 4) == 0)
+            {
+                sStepCount = U16(e + 4);
+                sSteps = e + 8;
+                if ((long)(sSteps - sBlob) + (long)(STEP_BYTES * sStepCount) > size - 8)
                     goto fail;
             }
         }
@@ -249,6 +478,19 @@ bool VoxelRelief_Init(void)
             const uint8_t *a = l->cells + (k - 1) * l->stride, *c = a + l->stride;
             if (a[1] > c[1] || (a[1] == c[1] && a[0] >= c[0]))
                 goto fail;  /* not in row order: the search would miss cells */
+        }
+        /* (rows past 255 cannot be told apart by a cell's byte: no index) */
+        l->rows = l->height <= 256u ? malloc(((size_t)l->height + 1u) * sizeof(*l->rows)) : NULL;
+        if (l->rows != NULL)
+        {
+            unsigned k = 0;
+
+            for (unsigned y = 0; y <= l->height; ++y)
+            {
+                while (k < cells && l->cells[k * l->stride + 1] < y)
+                    ++k;
+                l->rows[y] = (uint16_t)k;
+            }
         }
         l->heights = malloc((size_t)(cells ? cells : 1) * GRID * sizeof(int16_t));
         if (l->heights == NULL)
@@ -325,13 +567,16 @@ fail:
 
 void VoxelRelief_Shutdown(void)
 {
+    MeshesShutdown();
     for (unsigned i = 0; sLayouts != NULL && i < sLayoutCount; ++i)
     {
         free(sLayouts[i].surface);
+        free(sLayouts[i].surfaceCell);
         free(sLayouts[i].heights);
+        free(sLayouts[i].rows);
     }
-    memset(sFindMemo, 0, sizeof(sFindMemo));
-    memset(sCutMemo, 0, sizeof(sCutMemo));
+    memset(sFindMemoOf, 0, sizeof(sFindMemoOf));
+    memset(sCutMemoOf, 0, sizeof(sCutMemoOf));
     ForgetSeams();
     free(sLayouts);
     free(sLayoutIndex);
@@ -345,6 +590,18 @@ void VoxelRelief_Shutdown(void)
     sCutVariantCount = sCutCellCount = 0;
     sEdges = NULL;
     sEdgeCount = 0;
+    sUpright = NULL;
+    sUprightCount = 0;
+    memset(sUprightMemoOf, 0, sizeof(sUprightMemoOf));
+    sSteps = NULL;
+    sStepCount = 0;
+    free(sUnderHeights);
+    sUnderHeights = NULL;
+    sUnder = NULL;
+    sUnderCount = 0;
+    sOpenAir = NULL;
+    sOpenAirCount = 0;
+    memset(sStepMemoOf, 0, sizeof(sStepMemoOf));
 }
 
 bool VoxelRelief_EdgeFill(unsigned layoutId, unsigned edge, int along, unsigned index, VoxelEdgeFill *fill)
@@ -437,7 +694,41 @@ static const int8_t kCutDir[8][2] = { { 0, -1 }, { 0, 1 }, { -1, 0 }, { 1, 0 },
 
 /* The rock's eight sides (its hull: a*i + b*j <= c over its pixels), and
  * whether it is that hull: a polygon. */
+static bool CutHullOf(const uint8_t *rows, int c[8]);
+
+/* The hulls last worked out, by their 16x16 rows: a map has a few dozen cut
+ * shapes, and each cut cell of every build tested its 256 pixels against
+ * eight sides twice over. Keyed by the rows' bytes themselves, whatever
+ * buffer they are in; a slot only ever answers the very rows it holds. */
+#define CUT_HULL_MEMO 32u
+typedef struct
+{
+    uint8_t rows[32];
+    int c[8];
+    bool polygon, used;
+} CutHullMemo;
+static CutHullMemo sCutHullMemoOf[VOXEL_THREADS][CUT_HULL_MEMO];
+#define sCutHullMemo (sCutHullMemoOf[VOXEL_WHO])
+
 static bool CutHull(const uint8_t *rows, int c[8])
+{
+    uint32_t h = 2166136261u;
+    CutHullMemo *memo;
+
+    for (unsigned i = 0; i < 32; ++i)
+        h = (h ^ rows[i]) * 16777619u;
+    memo = &sCutHullMemo[(h ^ (h >> 16)) & (CUT_HULL_MEMO - 1u)];
+    if (!memo->used || memcmp(memo->rows, rows, 32) != 0)
+    {
+        memcpy(memo->rows, rows, 32);
+        memo->polygon = CutHullOf(rows, memo->c);
+        memo->used = true;
+    }
+    memcpy(c, memo->c, sizeof(memo->c));
+    return memo->polygon;
+}
+
+static bool CutHullOf(const uint8_t *rows, int c[8])
 {
     int rock = 0;
 
@@ -629,11 +920,63 @@ int VoxelRelief_Cut(const VoxelMapInstance *inst, int x, int y, float *foot, int
     return (int)U16(c + 4);
 }
 
+const int16_t *VoxelRelief_Under(const VoxelMapInstance *inst, int x, int y, int *tile, int *wall)
+{
+    unsigned lo = 0, hi = sUnderCount, key;
+
+    if (inst == NULL || sUnderCount == 0)
+        return NULL;
+    x -= inst->originX;
+    y -= inst->originY;
+    if (x < 0 || y < 0 || x > 255 || y > 255)
+        return NULL;
+    /* by layout, row, column */
+    key = ((unsigned)inst->layoutId << 16) | ((unsigned)y << 8) | (unsigned)x;
+    while (lo < hi)
+    {
+        unsigned mid = (lo + hi) / 2;
+        const uint8_t *c = sUnder + UNDER_BYTES * mid;
+        unsigned at = (U16(c) << 16) | ((unsigned)c[3] << 8) | c[2];
+
+        if (at == key)
+        {
+            if (tile != NULL)
+                *tile = U16(c + 4) == 0xFFFFu ? -1 : (int)U16(c + 4);
+            if (wall != NULL)
+                *wall = U16(c + 6) == 0xFFFFu ? -1 : (int)U16(c + 6);
+            return sUnderHeights + mid * GRID;
+        }
+        if (at < key)
+            lo = mid + 1;
+        else
+            hi = mid;
+    }
+    return NULL;
+}
+
+static float Sample(const int16_t *g, float worldX, float worldZ);
+
+float VoxelRelief_UnderAt(const VoxelMapInstance *inst, float worldX, float worldZ)
+{
+    return Sample(VoxelRelief_Under(inst, FloorI(worldX), FloorI(worldZ), NULL, NULL), worldX, worldZ);
+}
+
 void VoxelRelief_ForEachCut(const VoxelMapInstance *inst, VoxelReliefCutVisit visit, void *ctx)
 {
     unsigned lo = 0, hi = sCutCellCount, first;
 
-    if (inst == NULL || sCutCells == NULL)
+    if (inst == NULL)
+        return;
+    /* (and what the layers under its raised floors are drawn with) */
+    for (unsigned k = 0; k < sUnderCount; ++k)
+    {
+        const uint8_t *c = sUnder + UNDER_BYTES * k;
+
+        if (U16(c) == (unsigned)inst->layoutId)
+            visit((int)c[2], (int)c[3], U16(c + 4) == 0xFFFFu ? -1 : (int)U16(c + 4),
+                  U16(c + 6) == 0xFFFFu ? -1 : (int)U16(c + 6), ctx);
+    }
+    if (sCutCells == NULL)
         return;
     first = (unsigned)inst->layoutId << 16;
     while (lo < hi)
@@ -901,6 +1244,13 @@ static int Find(const ReliefLayout *l, const VoxelMapInstance *inst, int x, int 
         return memo->k;
     key = ((unsigned)y << 8) | (unsigned)x;
     hi = l->count;
+    if (l->rows != NULL)
+    {
+        /* (keys are strictly increasing, Init: the one match is the one
+         * the whole search finds) */
+        lo = l->rows[y];
+        hi = l->rows[y + 1];
+    }
     memo->layout = l;
     memo->x = (int16_t)x;
     memo->y = (int16_t)y;
@@ -942,6 +1292,14 @@ unsigned VoxelRelief_Belt(const VoxelMapInstance *inst)
     return l != NULL ? l->belt : 0u;
 }
 
+bool VoxelRelief_OpenAir(unsigned layoutId)
+{
+    for (unsigned i = 0; i < sOpenAirCount; ++i)
+        if (U16(sOpenAir + OPEN_AIR_BYTES * i) == layoutId)
+            return true;
+    return false;
+}
+
 bool VoxelRelief_IsSlope(const int16_t *grid)
 {
     for (unsigned i = 1; grid != NULL && i < VOXEL_RELIEF_SIDE * VOXEL_RELIEF_SIDE; ++i)
@@ -964,11 +1322,303 @@ float VoxelRelief_CellShift(const VoxelMapInstance *inst, int x, int y)
 
 static float Sample(const int16_t *g, float worldX, float worldZ);
 
+static float sLean = VOXEL_RELIEF_LEAN_DEFAULT;
+
+float VoxelRelief_Lean(void)
+{
+#ifdef VOXEL_HOST_FILES
+    /* the host's tools: VOXEL_LEAN=0 draws the faces as they were */
+    static bool read;
+
+    if (!read)
+    {
+        const char *env = getenv("VOXEL_LEAN");
+
+        read = true;
+        if (env != NULL)
+            VoxelRelief_SetLean((float)atof(env));
+    }
+#endif
+    return sLean;
+}
+
+void VoxelRelief_SetLean(float lean)
+{
+    sLean = lean < 0.0f ? 0.0f : lean > 1.0f ? 1.0f : lean;
+}
+
+/* Openings stood upright (VoxelRelief_Upright)? Off: on the console the
+ * porch that closes an upright mouth over a leaning face read as a box stuck
+ * on the slope (user, 2026-11-11), so a mouth leans with its face like any
+ * other drawing. settings.txt's voxel_upright_caves=1 and the host's
+ * VOXEL_UPRIGHT=1 stand them up again, to compare. */
+static bool sUprightOpenings = false;
+
+void VoxelRelief_SetUprightOpenings(bool on)
+{
+    sUprightOpenings = on;
+    memset(sUprightMemoOf, 0, sizeof(sUprightMemoOf));
+    memset(sStepMemoOf, 0, sizeof(sStepMemoOf));
+}
+
+static bool UprightOpenings(void)
+{
+#ifdef VOXEL_HOST_FILES
+    static bool read;
+
+    if (!read)
+    {
+        const char *env = getenv("VOXEL_UPRIGHT");
+
+        read = true;
+        if (env != NULL)
+            VoxelRelief_SetUprightOpenings(atoi(env) != 0);
+    }
+#endif
+    return sUprightOpenings;
+}
+
+/* Is the cell (layout id, the layout's own x, y) in the "UPRT" table? A
+ * binary search over its sorted records. */
+static bool InUprightTable(int layoutId, int x, int y)
+{
+    unsigned lo = 0, hi = sUprightCount;
+    uint32_t key;
+
+    if (sUprightCount == 0 || x < 0 || y < 0 || x > 0xFF || y > 0xFF || layoutId < 0 || layoutId > 0xFFFF)
+        return false;
+    key = ((uint32_t)layoutId << 16) | ((uint32_t)y << 8) | (uint32_t)x;
+    while (lo < hi)
+    {
+        unsigned mid = (lo + hi) / 2;
+        const uint8_t *c = sUpright + mid * UPRIGHT_BYTES;
+        uint32_t at = ((uint32_t)U16(c) << 16) | ((uint32_t)c[3] << 8) | c[2];
+
+        if (at == key)
+            return true;
+        if (at < key)
+            lo = mid + 1;
+        else
+            hi = mid;
+    }
+    return false;
+}
+
+/* The cell is in the table and its lattice falls south, every column (the
+ * highest and lowest lattice points are returned, pixels). */
+static bool UprightCell(const ReliefLayout *l, const VoxelMapInstance *inst, int x, int y,
+                        int *highest, int *lowest)
+{
+    const int16_t *g;
+    const unsigned south = (VOXEL_RELIEF_SIDE - 1) * VOXEL_RELIEF_SIDE;
+    int k;
+
+    if (!InUprightTable(inst->layoutId, x - inst->originX, y - inst->originY))
+        return false;
+    k = Find(l, inst, x, y);
+    if (k < 0)
+        return false;
+    g = l->heights + (unsigned)k * GRID;
+    for (unsigned i = 0; i < VOXEL_RELIEF_SIDE; ++i)
+        if (g[i] <= g[south + i])
+            return false;
+    *highest = g[0];
+    *lowest = g[south];
+    for (unsigned i = 0; i < VOXEL_RELIEF_SIDE; ++i)
+    {
+        if (g[i] > *highest)
+            *highest = g[i];
+        if (g[south + i] < *lowest)
+            *lowest = g[south + i];
+    }
+    return true;
+}
+
+bool VoxelRelief_Upright(const VoxelMapInstance *inst, int x, int y, float *top, float *foot)
+{
+    const ReliefLayout *l = LayoutOf(inst);
+    UprightMemo *memo;
+    int lx, ly, high, low, top_px, foot_px;
+
+    if (sUprightCount == 0 || !UprightOpenings() || l == NULL)
+        return false;
+    lx = x - inst->originX;
+    ly = y - inst->originY;
+    memo = &sUprightMemo[((unsigned)ly & (FIND_MEMO_SIDE - 1u)) * FIND_MEMO_SIDE
+                         + ((unsigned)lx & (FIND_MEMO_SIDE - 1u))];
+    if (!(memo->used && memo->layoutId == inst->layoutId && memo->x == lx && memo->y == ly))
+    {
+        memo->used = true;
+        memo->layoutId = inst->layoutId;
+        memo->x = (int16_t)lx;
+        memo->y = (int16_t)ly;
+        memo->upright = UprightCell(l, inst, x, y, &high, &low);
+        if (memo->upright)
+        {
+            /* its run along the column: the highest point of the topmost cell
+             * of it, the lowest of the lowest (an opening is two cells; a
+             * run is bounded all the same) */
+            top_px = high;
+            foot_px = low;
+            for (int k = 1; k <= 4 && UprightCell(l, inst, x, y - k, &high, &low); ++k)
+                if (high > top_px)
+                    top_px = high;
+            for (int k = 1; k <= 4 && UprightCell(l, inst, x, y + k, &high, &low); ++k)
+                if (low < foot_px)
+                    foot_px = low;
+            memo->top = top_px / 16.0f;
+            memo->foot = foot_px / 16.0f;
+        }
+    }
+    if (!memo->upright)
+        return false;
+    if (top != NULL)
+        *top = memo->top;
+    if (foot != NULL)
+        *foot = memo->foot;
+    return true;
+}
+
+/* The riser mask of the cell (layout id, the layout's own x, y) in the "STEP"
+ * table, 0 when it is not in it (a mask always has risers). A binary search
+ * over its sorted records. */
+static unsigned StepTableMask(int layoutId, int x, int y)
+{
+    unsigned lo = 0, hi = sStepCount;
+    uint32_t key;
+
+    if (sStepCount == 0 || x < 0 || y < 0 || x > 0xFF || y > 0xFF || layoutId < 0 || layoutId > 0xFFFF)
+        return 0;
+    key = ((uint32_t)layoutId << 16) | ((uint32_t)y << 8) | (uint32_t)x;
+    while (lo < hi)
+    {
+        unsigned mid = (lo + hi) / 2;
+        const uint8_t *c = sSteps + mid * STEP_BYTES;
+        uint32_t at = ((uint32_t)U16(c) << 16) | ((uint32_t)c[3] << 8) | c[2];
+
+        if (at == key)
+            return U16(c + 4);
+        if (at < key)
+            lo = mid + 1;
+        else
+            hi = mid;
+    }
+    return 0;
+}
+
+/* A plain face: every column falls from the north row to the south row by
+ * the same amount > 0, every row is level across, and the rows are equally
+ * spaced (gen_voxel_relief.plain_face, the test the generator lists the table
+ * by). */
+static bool PlainFace(const int16_t *g)
+{
+    const int fall = g[0] - g[GRID - VOXEL_RELIEF_SIDE];
+    const int step = (g[0] - g[GRID - VOXEL_RELIEF_SIDE]) / (int)(VOXEL_RELIEF_SIDE - 1);
+
+    if (fall <= 0 || step * (int)(VOXEL_RELIEF_SIDE - 1) != fall)
+        return false;
+    for (unsigned j = 0; j < VOXEL_RELIEF_SIDE; ++j)
+        for (unsigned i = 0; i < VOXEL_RELIEF_SIDE; ++i)
+            if (g[j * VOXEL_RELIEF_SIDE + i] != g[0] - (int)j * step)
+                return false;
+    return true;
+}
+
+bool VoxelRelief_Steps(const VoxelMapInstance *inst, int x, int y, unsigned *risers)
+{
+    const ReliefLayout *l = LayoutOf(inst);
+    StepMemo *memo;
+    int lx, ly;
+
+    if (sStepCount == 0 || l == NULL)
+        return false;
+    lx = x - inst->originX;
+    ly = y - inst->originY;
+    memo = &sStepMemo[((unsigned)ly & (FIND_MEMO_SIDE - 1u)) * FIND_MEMO_SIDE
+                      + ((unsigned)lx & (FIND_MEMO_SIDE - 1u))];
+    if (!(memo->used && memo->layoutId == inst->layoutId && memo->x == lx && memo->y == ly))
+    {
+        unsigned mask = StepTableMask(inst->layoutId, lx, ly);
+        int k;
+
+        memo->used = true;
+        memo->layoutId = inst->layoutId;
+        memo->x = (int16_t)lx;
+        memo->y = (int16_t)ly;
+        memo->mask = 0;
+        if (mask != 0 && (k = Find(l, inst, x, y)) >= 0
+            && PlainFace(l->heights + (unsigned)k * GRID)
+            && !VoxelRelief_Upright(inst, x, y, NULL, NULL))
+            memo->mask = (uint16_t)mask;
+    }
+    if (memo->mask == 0)
+        return false;
+    if (risers != NULL)
+        *risers = memo->mask;
+    return true;
+}
+
+/* The ground a walker stands on at a point, over the map's base: on a cell
+ * of steps (VoxelRelief_Steps) the tread under it, as the mesh builder's
+ * EmitSteps lays them - the cell's depth is its treads', each by its rows
+ * among the tread rows, and a tread stands under as much of the fall as the
+ * riser rows north of it are of all riser rows. Never under the slope's line:
+ * the mean slope sank a walker's feet in the south half of every tread. */
+static float GroundAt(const VoxelMapInstance *inst, float worldX, float worldZ)
+{
+    const int x = FloorI(worldX), y = FloorI(worldZ);
+    const int16_t *g = VoxelRelief_Cell(inst, x, y);
+    unsigned risers;
+
+    if (g != NULL && VoxelRelief_Lean() > 0.0f && VoxelRelief_Steps(inst, x, y, &risers))
+    {
+        int nR = 0, rc = 0, tc = 0;
+        float at;
+
+        for (int r = 0; r < 16; ++r)
+            nR += (int)((risers >> r) & 1u);
+        at = (worldZ - y) * (float)(16 - nR);
+        for (int r = 0; r < 16; ++r)
+            if ((risers >> r) & 1u)
+                ++rc;
+            else if ((float)++tc > at)
+                break;
+        if (nR > 0 && nR < 16)
+            return (g[0] - (float)(g[0] - g[GRID - VOXEL_RELIEF_SIDE]) * rc / nR) / 16.0f;
+    }
+    return Sample(g, worldX, worldZ);
+}
+
+/* How far north of a walker its ground is read too, tiles: it comes down a
+ * riser over this much of the tread below instead of in one frame. */
+#define STEP_EASE 0.15f
+
 float VoxelRelief_LiftAt(float worldX, float worldZ)
 {
     int x = FloorI(worldX), y = FloorI(worldZ);
     const VoxelMapInstance *inst = VoxelWorld_GetInstanceAt(x, y);
+    float foot;
 
+    /* a walker enters an opening on its floor, not up the slope: its plane
+     * stands at the foot of the face (VoxelRelief_Upright), the floor is
+     * behind it. With no lean the opening is the wall it was */
+    if (VoxelRelief_Lean() > 0.0f && VoxelRelief_Upright(inst, x, y, NULL, &foot))
+        return VoxelRelief_Base(inst) + foot;
+    if (VoxelRelief_Lean() > 0.0f && VoxelRelief_Steps(inst, x, y, NULL))
+    {
+        /* the mean of the ground over the stretch just north: the treads
+         * there are no lower, so the feet are never under a tread */
+        float sum = 0.0f;
+
+        for (int k = 0; k < 4; ++k)
+        {
+            const float z = worldZ - STEP_EASE * k / 3.0f;
+            const VoxelMapInstance *at = VoxelWorld_GetInstanceAt(x, FloorI(z));
+
+            sum += at == inst ? GroundAt(inst, worldX, z) : GroundAt(inst, worldX, (float)y);
+        }
+        return VoxelRelief_Base(inst) + sum / 4.0f;
+    }
     return VoxelRelief_Base(inst) + Sample(VoxelRelief_Cell(inst, x, y), worldX, worldZ);
 }
 
@@ -976,11 +1626,20 @@ float VoxelRelief_ShiftAt(float worldX, float worldZ)
 {
     int x = FloorI(worldX), y = FloorI(worldZ);
     const VoxelMapInstance *inst = VoxelWorld_GetInstanceAt(x, y);
-    float shift = Sample(VoxelRelief_Depth(inst, x, y), worldX, worldZ);
+    float shift, lift, foot;
 
+    /* an opening's floor is flat, at its foot's level (VoxelRelief_LiftAt) */
+    if (VoxelRelief_Lean() > 0.0f && VoxelRelief_Upright(inst, x, y, NULL, &foot))
+        shift = lift = foot;
+    else
+    {
+        shift = Sample(VoxelRelief_Depth(inst, x, y), worldX, worldZ);
+        lift = Sample(VoxelRelief_Cell(inst, x, y), worldX, worldZ);
+    }
     /* where it is drawn: on a map's eased rows, as its ground is, and as far
      * south again as its map's base is high (VoxelBuilder_StretchZ) */
-    return VoxelRelief_StretchZ(inst, worldZ + shift) + VoxelRelief_Base(inst) - worldZ;
+    return VoxelRelief_StretchZ(inst, worldZ + shift) + VoxelRelief_Base(inst) - worldZ
+         - VoxelRelief_Lean() * (VoxelRelief_Base(inst) + lift);
 }
 
 static float Sample(const int16_t *g, float worldX, float worldZ)
@@ -1004,33 +1663,77 @@ static float Sample(const int16_t *g, float worldX, float worldZ)
     return (a * (1 - fy) + b * fy) / 16.0f;
 }
 
-/* A lattice point of a layout's drawing: its height over the base and its
- * depth, pixels - as far south as it stands high in the world. */
-static void Point(const ReliefLayout *l, unsigned i, unsigned j, int *h, int *d)
+/* A cell's lattice point as it is drawn: on a cut tile (VoxelRelief_Cut) the
+ * points over its clear background are the ground at its foot, drawn flat
+ * under the rock - the lattice lifts them with the rock, and a ramp's cut
+ * corner shaded the open ground beside it. */
+static int DrawnHeight(const ReliefLayout *l, const VoxelMapInstance *inst, int k,
+                       unsigned x, unsigned y, unsigned a, unsigned b)
+{
+    /* (the table is built a column of cells at a time: one cell's record,
+     * read once, answers its twenty-five points) */
+    static const ReliefLayout *sOf;
+    static unsigned sX, sY;
+    static const uint8_t *sRows;
+    static int sFoot;
+    unsigned px = a * 4u, py = b * 4u;
+
+    if (sOf != l || sX != x || sY != y)
+    {
+        float foot;
+        int ground, wall, cut;
+        unsigned sides, layout, metatile;
+
+        sOf = l;
+        sX = x;
+        sY = y;
+        sRows = NULL;
+        cut = VoxelRelief_Cut(inst, (int)x, (int)y, &foot, &ground, &wall, &sides);
+        if (cut >= 0 && cut != VOXEL_RELIEF_NO_VARIANT
+         && VoxelRelief_CutVariant((unsigned)cut, &layout, &metatile, &sRows))
+            sFoot = (int)lroundf(foot * 16.0f);
+        else
+            sRows = NULL;
+    }
+    if (sRows != NULL)
+    {
+        if (px > 15u) px = 15u;
+        if (py > 15u) py = 15u;
+        if ((((unsigned)sRows[2 * py] | ((unsigned)sRows[2 * py + 1] << 8)) >> px) & 1u)
+            return sFoot;
+    }
+    return l->heights[(unsigned)k * GRID + b * VOXEL_RELIEF_SIDE + a];
+}
+
+/* Halfway between lattice columns a and a + 1 of cell column x, at lattice
+ * row j: the middle of a quarter tile, never on a wall (a lattice point
+ * is, between one side's height and the other's). */
+static void MidPoint(const ReliefLayout *l, unsigned x, unsigned a, unsigned j, int *h, int *d)
 {
     const unsigned n = VOXEL_RELIEF_SIDE - 1;
-    unsigned x = i / n, y = j / n, a, b;
+    unsigned y = j / n, b;
     int k;
     VoxelMapInstance inst;
 
     if (x >= l->width) x = l->width - 1u;
     if (y >= l->height) y = l->height - 1u;
-    a = i - x * n;
     b = j - y * n;
     memset(&inst, 0, sizeof(inst));
     inst.layoutId = l->layoutId;
     k = Find(l, &inst, (int)x, (int)y);
-    *h = k >= 0 ? l->heights[(unsigned)k * GRID + b * VOXEL_RELIEF_SIDE + a] : 0;
+    *h = k >= 0 ? (DrawnHeight(l, &inst, k, x, y, a, b)
+                 + DrawnHeight(l, &inst, k, x, y, a + 1, b) + 1) / 2 : 0;
     *d = l->base + *h;
 }
 
 /* Each column of the drawing, walked down its rows, runs south through the
- * world as v + d: the height at every world lattice row it passes is read off
- * between the two points either side of it (the drawing never folds over). */
+ * world as v + d: the height at the middle of every world lattice step it
+ * passes is read off between the two points either side of it (the drawing
+ * never folds over). */
 static bool BuildSurface(ReliefLayout *l)
 {
     const unsigned n = VOXEL_RELIEF_SIDE - 1, step = 16 / n;
-    unsigned w = l->width * n + 1u, rows, span = SURFACE_SPAN;
+    unsigned w = l->width * n, rows, span = SURFACE_SPAN;
     int top = 0, most = 0, deepest = l->base;
 
     /* The highest point stands as many cells south of its row as it is tall
@@ -1045,7 +1748,7 @@ static bool BuildSurface(ReliefLayout *l)
     if (deepest > 0 && (unsigned)(deepest + 15) / 16u + 1u > span)
         span = (unsigned)(deepest + 15) / 16u + 1u;
     l->surfaceUnit = most > 254 ? 4 : 2;
-    rows = (l->height + span) * n + 1u;
+    rows = (l->height + span) * n;
     l->surface = calloc((size_t)w * rows, 1);
     if (l->surface == NULL)
         return false;
@@ -1056,17 +1759,18 @@ static bool BuildSurface(ReliefLayout *l)
         int h0, d0;
         unsigned k = 0;
 
-        Point(l, i, 0, &h0, &d0);
+        MidPoint(l, i / n, i % n, 0, &h0, &d0);
         for (unsigned j = 1; j <= l->height * n; ++j)
         {
             int h1, d1;
             float z0 = (float)((j - 1) * step) + d0, z1;
 
-            Point(l, i, j, &h1, &d1);
+            MidPoint(l, i / n, i % n, j, &h1, &d1);
             z1 = (float)(j * step) + d1;
-            for (; k < rows && (float)(k * step) <= z1; ++k)
+            for (; k < rows && ((float)k + 0.5f) * step <= z1; ++k)
             {
-                float t = z1 > z0 ? ((float)(k * step) - z0) / (z1 - z0) : 1.0f;
+                float at = ((float)k + 0.5f) * step;
+                float t = z1 > z0 ? (at - z0) / (z1 - z0) : 1.0f;
                 int v;
 
                 if (t < 0.0f) t = 0.0f;
@@ -1081,7 +1785,7 @@ static bool BuildSurface(ReliefLayout *l)
                  * rises across that row's step, never under the block's
                  * edge, which would let the sun through its top's lip. */
                 if (h1 - h0 >= SURFACE_WALL)
-                    t = (float)((k + 1) * step) > z1 ? 1.0f : 0.0f;
+                    t = at >= z1 ? 1.0f : 0.0f;
                 v = (int)(h0 + (h1 - h0) * t + 0.5f);
                 {
                     int u = l->surfaceUnit;
@@ -1094,7 +1798,42 @@ static bool BuildSurface(ReliefLayout *l)
         }
     }
     l->top = top / 16.0f;
+    {
+        unsigned cellRows = rows / n;
+
+        l->surfaceCell = malloc((size_t)l->width * cellRows * 2u);
+        if (l->surfaceCell == NULL)
+            return false;
+        for (unsigned z = 0; z < cellRows; ++z)
+            for (unsigned x = 0; x < l->width; ++x)
+            {
+                int high = 0, low = INT16_MAX;
+
+                /* (SurfaceAt reads a sample past the cell's edge, half a
+                 * step out) */
+                for (int k = (int)(z * n) - 1; k <= (int)(z * n + n); ++k)
+                    for (int i = (int)(x * n) - 1; i <= (int)(x * n + n); ++i)
+                    {
+                        int v = i < 0 || k < 0 || i >= (int)w || k >= (int)rows
+                              ? 0 : l->surface[(unsigned)k * w + (unsigned)i];
+
+                        if (v > high) high = v;
+                        if (v < low) low = v;
+                    }
+                l->surfaceCell[(z * l->width + x) * 2u] = (int8_t)high;
+                l->surfaceCell[(z * l->width + x) * 2u + 1u] = (int8_t)low;
+            }
+    }
     return true;
+}
+
+/* Between two samples of the surface `t` of the way: a slope, or a wall
+ * (SURFACE_WALL) standing halfway between them, on the edge of their steps. */
+static inline float Blend(float a, float b, float t)
+{
+    if (fabsf(b - a) >= (float)SURFACE_WALL)
+        return t < 0.5f ? a : b;
+    return a + (b - a) * t;
 }
 
 static float SurfacePoint(const ReliefLayout *l, int i, int k)
@@ -1106,24 +1845,36 @@ static float SurfacePoint(const ReliefLayout *l, int i, int k)
 
 float VoxelRelief_SurfaceAt(float worldX, float worldZ)
 {
-    const int n = VOXEL_RELIEF_SIDE - 1;
     int x = FloorI(worldX), z = FloorI(worldZ);
     const VoxelMapInstance *inst = VoxelWorld_GetInstanceAt(x, z);
+
+    /* past every map's cells: the map north of it, whose drawing (and table)
+     * runs on as far south as it stands high (the lighting's Cell) */
+    for (int up = 1; inst == NULL && up <= SURFACE_PAST_ROWS; ++up)
+        inst = VoxelWorld_GetInstanceAt(x, z - up);
+    return VoxelRelief_SurfaceOn(inst, worldX, worldZ);
+}
+
+float VoxelRelief_SurfaceOn(const VoxelMapInstance *inst, float worldX, float worldZ)
+{
+    const int n = VOXEL_RELIEF_SIDE - 1;
     const ReliefLayout *l = LayoutOf(inst);
     float fx, fz;
     int i, k;
 
     if (l == NULL || l->surface == NULL)
         return 0.0f;
-    fx = (worldX - inst->originX) * n;
+    /* (the table's samples are the middles of its steps) */
+    fx = (worldX - inst->originX) * n - 0.5f;
     /* the table is of the drawing on its base: a lift moves it south too */
-    fz = (worldZ - inst->originY) * n - inst->lift / 4.0f;
+    fz = (worldZ - inst->originY) * n - inst->lift / 4.0f - 0.5f;
     i = FloorI(fx);
     k = FloorI(fz);
     fx -= i;
     fz -= k;
-    return ((SurfacePoint(l, i, k) * (1 - fx) + SurfacePoint(l, i + 1, k) * fx) * (1 - fz)
-          + (SurfacePoint(l, i, k + 1) * (1 - fx) + SurfacePoint(l, i + 1, k + 1) * fx) * fz)
+    /* a slope between two samples, a wall halfway (on the step's edge) */
+    return Blend(Blend(SurfacePoint(l, i, k), SurfacePoint(l, i + 1, k), fx),
+                 Blend(SurfacePoint(l, i, k + 1), SurfacePoint(l, i + 1, k + 1), fx), fz)
            / 16.0f;
 }
 
@@ -1138,9 +1889,20 @@ float VoxelRelief_SurfaceTop(const VoxelMapInstance *inst, int x, int z, float *
         return 0.0f;
     x -= inst->originX;
     z -= inst->originY;
-    /* (a lift is in 4-pixel steps, one of the table's rows each) */
-    for (int k = z * n - inst->lift / 4; k <= z * n + n - inst->lift / 4; ++k)
-        for (int i = x * n; i <= x * n + n; ++i)
+    if (inst->lift == 0 && l->surfaceCell != NULL)
+    {
+        const int8_t *cell;
+
+        if (x < 0 || z < 0 || x >= l->width || z >= l->surfaceH / n)
+            return 0.0f;
+        cell = l->surfaceCell + ((unsigned)z * l->width + (unsigned)x) * 2u;
+        *bottom = (float)(l->surfaceUnit * cell[1]) / 16.0f;
+        return (float)(l->surfaceUnit * cell[0]) / 16.0f;
+    }
+    /* (a lift is in 4-pixel steps, one of the table's rows each; SurfaceAt
+     * reads a sample past the cell's edge, half a step out) */
+    for (int k = z * n - 1 - inst->lift / 4; k <= z * n + n - inst->lift / 4; ++k)
+        for (int i = x * n - 1; i <= x * n + n; ++i)
         {
             float v = SurfacePoint(l, i, k);
 

@@ -614,18 +614,21 @@ index 0000000000000000000000000000000000000000..79a9c8769c26c9a9a07af94b871873b7
 +#endif
 \ No newline at end of file
 diff --git a/src/agb_flash.c b/src/agb_flash.c
-index ffec206fee09a51d061a2d662b4ad1c8002745b2..36513746d8b75b285c726536e6e1a455ddd0cdc8 100644
+index ffec206fee09a51d061a2d662b4ad1c8002745b2..23d945650229112f201280ae2b7ae192ea2900e3 100644
 --- a/src/agb_flash.c
 +++ b/src/agb_flash.c
-@@ -1,5 +1,7 @@
+@@ -1,5 +1,10 @@
 +#include "global.h"
  #include "gba/gba.h"
  #include "gba/flash_internal.h"
 +#include "platform.h"
++
++u32 VerifyFlashSector(u16 sectorNum, u8 *src);
++u32 VerifyFlashSectorNBytes(u16 sectorNum, u8 *src, u32 n);
  
  static u8 sTimerNum;
  static u16 sTimerCount;
-@@ -36,6 +38,9 @@ do {                             \
+@@ -36,6 +41,9 @@ do {                             \
  
  u16 ReadFlashId(void)
  {
@@ -635,7 +638,7 @@ index ffec206fee09a51d061a2d662b4ad1c8002745b2..36513746d8b75b285c726536e6e1a455
      u16 flashId;
      u16 readFlash1Buffer[0x20];
      u8 (*readFlash1)(u8 *);
-@@ -60,6 +65,7 @@ u16 ReadFlashId(void)
+@@ -60,6 +68,7 @@ u16 ReadFlashId(void)
      DELAY();
  
      return flashId;
@@ -643,7 +646,7 @@ index ffec206fee09a51d061a2d662b4ad1c8002745b2..36513746d8b75b285c726536e6e1a455
  }
  
  void FlashTimerIntr(void)
-@@ -138,6 +144,10 @@ void ReadFlash_Core(vu8 *src, u8 *dest, u32 size)
+@@ -138,6 +147,10 @@ void ReadFlash_Core(vu8 *src, u8 *dest, u32 size)
  
  void ReadFlash(u16 sectorNum, u32 offset, u8 *dest, u32 size)
  {
@@ -654,7 +657,7 @@ index ffec206fee09a51d061a2d662b4ad1c8002745b2..36513746d8b75b285c726536e6e1a455
      u8 *src;
      u16 i;
      vu16 readFlash_Core_Buffer[0x40];
-@@ -170,10 +180,14 @@ void ReadFlash(u16 sectorNum, u32 offset, u8 *dest, u32 size)
+@@ -170,10 +183,14 @@ void ReadFlash(u16 sectorNum, u32 offset, u8 *dest, u32 size)
      src = FLASH_BASE + (sectorNum << gFlash->sector.shift) + offset;
  
      readFlash_Core(src, dest, size);
@@ -669,7 +672,7 @@ index ffec206fee09a51d061a2d662b4ad1c8002745b2..36513746d8b75b285c726536e6e1a455
      while (size-- != 0)
      {
          if (*tgt++ != *src++)
-@@ -181,8 +195,10 @@ u32 VerifyFlashSector_Core(u8 *src, u8 *tgt, u32 size)
+@@ -181,8 +198,10 @@ u32 VerifyFlashSector_Core(u8 *src, u8 *tgt, u32 size)
      }
  
      return 0;
@@ -680,7 +683,7 @@ index ffec206fee09a51d061a2d662b4ad1c8002745b2..36513746d8b75b285c726536e6e1a455
  u32 VerifyFlashSector(u16 sectorNum, u8 *src)
  {
      u16 i;
-@@ -220,7 +236,9 @@ u32 VerifyFlashSector(u16 sectorNum, u8 *src)
+@@ -220,7 +239,9 @@ u32 VerifyFlashSector(u16 sectorNum, u8 *src)
  
      return verifyFlashSector_Core(src, tgt, size);
  }
@@ -690,7 +693,7 @@ index ffec206fee09a51d061a2d662b4ad1c8002745b2..36513746d8b75b285c726536e6e1a455
  u32 VerifyFlashSectorNBytes(u16 sectorNum, u8 *src, u32 n)
  {
      u16 i;
-@@ -256,6 +274,7 @@ u32 VerifyFlashSectorNBytes(u16 sectorNum, u8 *src, u32 n)
+@@ -256,6 +277,7 @@ u32 VerifyFlashSectorNBytes(u16 sectorNum, u8 *src, u32 n)
  
      return verifyFlashSector_Core(src, tgt, n);
  }

@@ -43,7 +43,7 @@ from PIL import Image
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import voxel_fortree  # noqa: E402
 
-from voxel_building import (Band, ProjCanopy, ProjDome, ProjHull, ProjLathe, ProjSection, BakedLathe, VoxelLathe, Card, Grown, PlanHip, PlanPrism, PlanPyramid, PlatePrism, SectionPrism, Cylinder, Frustum, HeightSolid, HipRoof, Mound, PlainWall, Prism, Proj,
+from voxel_building import (Band, Banded, ProjCanopy, ProjDome, ProjHull, ProjLathe, ProjSection, BakedLathe, VoxelLathe, Card, Grown, PlanHip, PlanPrism, PlanPyramid, PlatePrism, SectionPrism, Cylinder, Frustum, HeightSolid, HipRoof, Mound, PlainWall, Prism, Proj,
                             Strip, Tile, Vault, Volume, Walls, clip, own_bands, _unit, strip_face,
                             LayoutArt, anim_frame,
                             SHADE_ART, SHADE_BACK, SHADE_EAST, SHADE_WEST)
@@ -1332,6 +1332,14 @@ def battle_tent(art):
 # mainsail behind it.
 # the harbour bollard's profile, (y, radius) from its foot
 BOLLARD = [(0, 6.5), (2, 6), (5, 6), (6, 5.5), (7, 7), (8.5, 7), (9, 4), (11, 0)]
+# Lilycove's beacon (art 16x32, its foot at v 27), the same way on a plan
+# half as deep as wide: a drum on the ground (r 7), a post (r 4.5), the
+# gallery flaring to r 8 at y 14, the lamp (r 4) domed on it, 27 high in
+# all. Fitted to the drawing's outline row by row: at 45 degrees it covers
+# exactly the drawn pixels of every row.
+BEACON = [(0, 6), (2, 7), (4, 7), (6, 4.5), (10, 4.5), (12, 6.5), (14, 8), (16, 7.5), (18, 6),
+          (20, 4), (22, 4), (24, 2.5), (26, 1), (27, 0)]
+BEACON_Z = 25
 BOAT_Z = 35
 # the sails (x, y) in the keel's plane, and the mast (x0, x1, y0, y1)
 BOAT_SAILS = [[(27, 33), (9, 12), (27, 12)], [(32, 32), (44, 11), (32, 11)]]
@@ -1587,78 +1595,188 @@ def sootopolis_parts(volume, depth, step=1, cell=2, side=(2, 8)):
     return parts
 
 
+# The round bush of Slateport and Ever Grande (the same drawing in both
+# tilesets): a smooth dome under it, its outline without the grass dots
+# drawn round it (they would stand up as part of it)
+ROUND_BUSH_KEEP = [(6, 1, 10, 2), (4, 2, 12, 3), (3, 3, 13, 4), (2, 4, 14, 6), (1, 6, 14, 10),
+                   (2, 10, 14, 12), (3, 12, 13, 14), (5, 14, 11, 15)]
+
+
+def round_bush(name="bush", x=0.0, z=0.0):
+    """The round bush's dome, its cell's corner at (x, z)."""
+    return [ProjDome(name, x + 7.5, z + 8.6, 7.6, 7.0, 8.0)]
+
+
 LEAGUE_FACADE = {(238, 156, 90), (246, 197, 123), (164, 90, 49), (205, 115, 41)}
+LEAGUE_COLUMN = {(65, 74, 106), (98, 98, 123), (131, 131, 139)}
+# the portico's four columns (x0, x1, the row under their foot)
+LEAGUE_COLUMNS = ((51, 59, 100), (64, 72, 106), (104, 112, 106), (117, 125, 100))
+# the cells of its rectangle that are the round bushes before it (and the
+# grass beside them): the `ever_grande_bush` specs', not the League's
+LEAGUE_BUSH_CELLS = {(i, j) for i in (0, 1, 2, 8, 9, 10) for j in (6, 7)}
+
+
+def league_canopy_foot(u):
+    """The row under the canopy at column u: lower towards its middle (its
+    plan an arc), clear of the columns' capitals under its ends."""
+    d = u if u < 88 else 175 - u
+    return 70 if d < 51 else 77 if d < 59 else 76 if d < 62 else 77 if d < 64 else \
+        78 if d < 76 else 79
+
+
+def league_outline(cols, top, foot, x0, x1, step=4):
+    """A plan curve (x, value) every `step` px from x0 to x1 that covers the
+    per-column values of `cols` (u -> v): with `top`, never below the
+    least of the columns either side of a knot; else never above the
+    greatest (so the straight line between two knots covers the columns
+    between them)."""
+    out = []
+    xs = list(range(x0, x1, step)) + [x1]
+    for x in xs:
+        near = [cols[u] for u in range(x - step, x + step) if u in cols]
+        out.append((float(x), float(min(near) if top else max(near))))
+    return out
 
 
 def pokemon_league(art):
     """Ever Grande's Pokemon League (art 176x128), its facade cut by the
-    map's top edge: a block on a plan with its front corners cut (the
-    drawing's slanting wings, x 0-16 and 160-176, their feet rising 16 to
-    z 80), its front z 96 and its roof above the map (open_top); four
-    columns against the doors; a half-round dais 3.5 high before them
-    reaching z 124; the curved canopy over them, 13 thick at y 35-48, lifted along
-    the ray on its own; and the four round bushes either side."""
-    tex = Mound.with_ring(art, ())
+    map's top edge, and the portico before its doors. Flat faces, the
+    drawing projected:
+
+    - the block: a plan with its front corners cut (the drawing's slanting
+      wings, x 0-16 and 160-176, their feet rising 16 to z 80), its front
+      z 96, 160 high; above the map's top edge its faces repeat the
+      drawing's first rows (a floor of the facade is 32 rows, a turn of
+      the wings' glazing 48), its roof laid with the brickwork between the
+      windows. Its front reads the facade with the portico taken off it
+      (the facade's rows a floor or two along; between the doors, the
+      glazing beside the columns), or it would show the canopy and the
+      columns again behind them from the side;
+    - the canopy: a band 15 high (y 31.5-46.5) on an arc, its back from the
+      facade at its ends to 8 px before it in the middle, its front at the
+      drawn foot of each column of it (the arc is why its top edge falls
+      8 rows and its foot 9 towards the middle);
+    - four round columns, r 4, from the dais to the canopy, their feet where
+      they are drawn (the inner pair 6 px before the outer);
+    - the dais: a half-round platform 3.5 high, its front where its drawn
+      foot is.
+
+    Each piece of the portico reads a band of its own pixels alone, so
+    that where it stands past them it is clear, not another's colours."""
     px = art.load()
-    H = art.size[1]
+    W, H = art.size
     # the grass flecks below the wings' slanting feet are the ground's
     for v in range(H):
-        for u in range(art.size[0]):
+        for u in range(W):
             if (u < 16 and v > 80 + u) or (u >= 160 and v > 80 + (175 - u)):
                 if v < 96:
                     px[u, v] = (0, 0, 0, 0)
-    tex = Mound.with_ring(art, ())
+
+    # the canopy's first row in each column (its cream top; the emblem
+    # under it has the facade's oranges): down to the row under it, or at
+    # its ends, where the facade shows below it, to the facade's first pixel
+    ctop, cfoot = {}, {}
+    for u in range(48, 128):
+        rows = [v for v in range(47, 80) if px[u, v][3] >= 128 and px[u, v][:3] not in LEAGUE_FACADE]
+        if rows:
+            ctop[u] = rows[0]
+            cfoot[u] = league_canopy_foot(u)
+            if cfoot[u] <= 70:
+                cfoot[u] = next(v for v in range(rows[0], 80) if px[u, v][:3] in LEAGUE_FACADE)
+
+    def column(u, v):
+        for (a, b, f) in LEAGUE_COLUMNS:
+            if a <= u < b and league_canopy_foot(u) <= v < f:
+                if v >= f - 2 and (u - a < 2 or b - u <= 2):
+                    return False    # the dais's rim round its foot
+                return v < 94 or px[u, v][:3] in LEAGUE_COLUMN
+        return False
 
     def own(u, v):
         if px[u, v][3] < 128:
             return None
-        if v >= 96 and (u < 48 or u >= 128):
-            return "bush"
-        if 48 <= u < 128 and 47 <= v < 77 and px[u, v][:3] not in LEAGUE_FACADE:
+        if u in ctop and ctop[u] <= v < cfoot[u]:
             return "canopy"
-        if v >= 94 and 40 <= u < 136:
+        if column(u, v):
+            return "column"
+        if v >= 94 and 47 <= u < 129:
             return "dais"
         return "block"
-    names = ("block", "canopy", "dais", "bush")
-    tex, band = own_bands(tex, H, {n: (lambda n: lambda u, v: own(u, v) == n)(n) for n in names})
+    tex = Mound.with_ring(art, ())
+    out = Image.new("RGBA", (W, H * 7), (0, 0, 0, 0))
+    out.paste(tex, (0, 0))
+    opx = out.load()
+    band = {"facade": 3, "canopy": 4, "column": 5, "dais": 6}
+    def along(u, v):
+        """The facade's nearest pixel to (u, v) on its row: between the
+        doors, the glazing either side, the near side first."""
+        side = 1 if u < 88 else -1
+        for k in range(16):
+            for s_ in (side, -side):
+                if own(u + s_ * k, v) == "block":
+                    return px[u + s_ * k, v]
+        return None
 
-    def other(n):
-        return lambda u, v: own(u, v) not in (None, n)
-    L = 35.0
-    COLS = ((51, 61), (63, 74), (102, 113), (115, 125))
-    columns = Volume()
-    for cx in (56, 68, 108, 120):
-        columns.lathe(cx, 96, [(0, 5.5), (L + 1, 5.5)], squash=0.55)
-    canopy = Volume().slab(88, 96 - L, 41, 16, 0, 13.5, p=2.0)
-    dais = Volume().slab(88, 96, 46, 28.5, 0, 3.5, p=2.0)
-    dais.hollow(dais.box, 0, 176, -1, 10, 0, 97.5)     # its top drawn from row 94
-    bush = Volume()
-    for cx in (24, 40, 136, 152):
-        for vb_ in (111, 127):
-            bush.dome(cx, vb_ - 6, 8, 6.5, 8.5)
-    # the block: flat faces, the drawing projected; its roof, above the
-    # map's top edge, laid with the brickwork between the windows
-    parts = [Grown(PlanPrism("league_block", [(16, 24), (160, 24), (176, 40), (176, 80), (160, 96),
-                                              (16, 96), (0, 80), (0, 40)], 0, 160, (24, 40, 96),
-                             top=Tile(100, 20, 116, 30)), 2 * H)]
+    for v in range(H):
+        for u in range(W):
+            o = own(u, v)
+            if o in ("canopy", "column", "dais"):
+                opx[u, v + band[o] * H] = px[u, v]
+            c = px[u, v] if o == "block" else None
+            if o not in (None, "block") and v < 96 and 16 <= u < 160:
+                if 59 <= u < 117 and 72 <= v < 80:
+                    # over the doors, behind the canopy's foot: the glazing
+                    # and its frames on up from row 80, straight
+                    c = along(u, 80)
+                elif o == "column" and 76 <= v < 92:
+                    c = along(u, v)
+                else:
+                    # a floor's run of windows repeats every 32 columns
+                    # between the white pilasters (23-150)
+                    for s_ in (-32, 32, -64, 64, -96, 96):
+                        if c is None and 23 <= u + s_ < 151 and own(u + s_, v) == "block":
+                            c = px[u + s_, v]
+            if c is not None:
+                opx[u, v + band["facade"] * H] = c
+            elif o is not None and not 16 <= u < 160:
+                opx[u, v + band["facade"] * H] = px[u, v]
 
-    def column(u, v):
-        return 76 <= v < 94 and any(a <= u < b for a, b in COLS) and own(u, v) == "block"
-    # the columns: their own pixels; the facade round them is behind them,
-    # the canopy and the dais hide their ends
-    parts.append(HeightSolid("league_columns", tex, H, columns, depth=(0.0, float(H)), step=1,
-                             mirror_z=96.0, cell=2, band=band["block"],
-                             mask=lambda u, v: own(u, v) in ("canopy", "dais"),
-                             behind=lambda u, v: own(u, v) in ("block", "bush") and not column(u, v)))
-    for name, vol, lift, mz, st, cell in (
-            ("canopy", canopy, L, 61.0, 1, 2),
-            ("dais", dais, 0.0, 96.0, 2, 4),
-            ("bush", bush, 0.0, 110.0, 1, 2)):
-        parts.append(HeightSolid("league_" + name, tex, H, vol, depth=(0.0, float(H)), step=st,
-                                 mirror_z=mz, cell=cell, band=band[name], lift=lift,
-                                 mask=other(name) if name != "canopy" else None,
-                                 behind=other(name) if name == "canopy" else None))
-    return parts, tex
+    def outline(name, top):
+        cols = {}
+        for u in range(W):
+            vs = [v for v in range(H) if own(u, v) == name]
+            if vs:
+                cols[u] = min(vs) if top else max(vs) + 1
+        return cols
+    # the block: flat faces, the facade without the portico; above the map,
+    # the drawing's first floor again (the wings their glazing's turn)
+    block = PlanPrism("league_block", [(16, 24), (160, 24), (176, 40), (176, 80), (160, 96),
+                                       (16, 96), (0, 80), (0, 40)], 0, 160, (24, 40, 96),
+                      top=Tile(100, 20, 116, 30),
+                      repeat_up=[None, None, None, 48, 32, 48, None, None], side_repeat=32)
+    parts = [Banded(block, band["facade"] * H, behind=2 * H)]
+    # the canopy: an arc 15 high, its back from the first canopy row of each
+    # column, its front from the row under it
+    y0, y1 = 31.5, 46.5
+    top, foot = outline("canopy", True), outline("canopy", False)
+    back = [(x, v + y1) for x, v in league_outline(top, True, 0, 48, 128)]
+    front = [(x, v + y0) for x, v in league_outline(foot, False, 0, 48, 128)]
+    canopy = PlanPrism("league_canopy", front + back[::-1], y0, y1, (72, 80, 78))
+    parts.append(Banded(canopy, band["canopy"] * H, behind=2 * H))
+    # the columns: round, from the dais to under the canopy, their foot's
+    # front on the drawn foot's last row
+    for (a, b, f) in LEAGUE_COLUMNS:
+        r, sq, yf = (b - a) / 2.0, 0.875, 2.5
+        cz = f + yf - r * sq / math.cos(math.pi / 12)
+        parts.append(ProjLathe("league_column", (a + b) / 2.0, cz, [(yf, r), (y0 + 0.5, r)],
+                               squash=sq, offset=band["column"] * H))
+    # the dais: a half-round slab 3.5 high from the facade
+    dfoot = outline("dais", False)
+    dfront = league_outline(dfoot, False, 0, 47, 129)
+    dais = PlanPrism("league_dais", [(47.0, 96.0)] + dfront + [(129.0, 96.0)], 0, 3.5,
+                     (80, 96, 116))
+    parts.append(Banded(dais, band["dais"] * H, behind=2 * H))
+    return parts, out
 
 
 DOME_BOXES = ((24, 184, 24, 170, 216), (40, 168, 48, 160, 200),
@@ -2059,6 +2177,71 @@ def flower_box(art):
     return [Grown(p, 2 * H) for p in parts], Mound.with_ring(art, ())
 
 
+def weather_institute(art):
+    """The Weather Institute on Route 119 (art 176 x 128), the same east and
+    west of x 88.
+
+        body    one flat-roofed block 56 high: a long hall whose ends are
+                rounded off in facets (the plan below, read off the foot of
+                the walls and the roof's outline). Its roof is rows 6-55 of
+                the middle (the louvred panels, the back edge's dark line)
+                and the brown tops of the ends; its front the walls: the
+                portico's facade at z 112, the brown panels and the glass
+                slanting back to the ends.
+        pillars the portico's four, 8 wide, standing 8 in front of the
+                facade and as high: their tops are the pale caps of rows
+                56-63, their feet row 119.
+        posts   the same four columns again at the roof's back edge, 3 high
+                (rows 3-5).
+        steps   the door's, rows 112-119, a slab 1 high.
+        domes   on each end's roof: a wide low one, the white radome on
+                its shoulder (drawn over it though it is further back, so
+                it stands higher), a small one on its front and another
+                beside it on the roof. A solid lifted onto the roof.
+
+    Route 119's trees are drawn over the west end's foot: there the walls
+    take the east end's pixels, mirrored, and the crowns stay the map's."""
+    W, H = art.size
+    L = 56.0
+    art = art.copy()
+    px = art.load()
+    east = {px[u, v][:3] for v in range(H) for u in range(W // 2, W) if px[u, v][3] >= 128}
+    for v in range(H):
+        for u in range(W // 2):
+            if px[u, v][3] >= 128 and px[u, v][:3] not in east:
+                px[u, v] = px[W - 1 - u, v]
+    tex = Mound.with_ring(art, ())
+    apx = art.load()
+    half = [(128, 62), (134, 64), (138, 66), (158, 70), (164, 75), (166, 79.5), (168, 83), (168, 93),
+            (166, 95), (164, 97.5), (161, 100), (151, 104), (143, 104.5), (128, 112)]
+    plan = half + [(W - x, z) for (x, z) in reversed(half)]
+    domes = Volume()
+    for m in (lambda x: x, lambda x: W - x):
+        (domes.dome(m(139.5), 32.4, 19.5, 17.1, 8.0)
+         .dome(m(144.5), 27.3, 13.5, 11.2, 11.2, y0=6.0)
+         .dome(m(143.5), 44.9, 5.5, 4.6, 4.6, y0=3.0)
+         .dome(m(157.0), 40.0, 6.0, 5.0, 5.0))
+    roofish = {}
+
+    def on_domes(u, v):
+        if (u, v) not in roofish:
+            roofish[(u, v)] = v < 52 and silhouette(domes, u, v, 64)
+        return roofish[(u, v)]
+    tex, band = own_bands(tex, H, {"domes": on_domes})
+    other = lambda u, v: apx[u, v][3] >= 128 and not on_domes(u, v)
+    box = lambda x0, x1, z0, z1: [(x0, z0), (x1, z0), (x1, z1), (x0, z1)]
+    parts = [PlanPrism("institute", plan, 0, L, (122, 126, 119))]
+    for a in (48, 72, 96, 120):
+        parts.append(PlanPrism("pillar", box(a, a + 8, 112, 120), 0, L, (a + 2, a + 6, 119)))
+        parts.append(PlanPrism("post", box(a, a + 8, 60, 62), L, L + 3, (a + 2, a + 6, 119),
+                               top=Tile(a + 1, 4, a + 7, 6)))
+    parts.append(PlanPrism("steps", box(80, 96, 113, 120), 0, 1, (82, 86, 119)))
+    parts = [Grown(p, 2 * H) for p in parts]
+    parts.append(HeightSolid("radomes", tex, H, domes, depth=(0.0, 64.0), step=1, mirror_z=32.0,
+                             cell=2, tol=1, band=band["domes"], lift=L, behind=other))
+    return parts, tex
+
+
 def sootopolis_posts(art):
     """The stone posts before the Cave of Origin (art 16x32, two cells of
     metatile 280), two to a cell: each 8 wide, a box 8 high on z 8-16 of
@@ -2394,22 +2577,61 @@ TRICK_EXACT = [(2, 72, 78, 96), (0, 64, 80, 72), (0, 30, 16, 64), (64, 30, 80, 6
 
 
 def lilycove_motel():
-    """Lilycove's Cove Lily Motel (96 x 80): the same build thatched, its
-    upper storey (x 17-80) standing behind four rows of the lower roof:
+    """Lilycove's Cove Lily Motel (96 x 80): Littleroot's house
+    (littleroot_house) thatched and 16 wider, built the same way - a hipped
+    lower roof over the whole width, the upper storey (x 17-80) standing on
+    it where the pent drawn in front of it ends, its own hipped roof:
 
         rows  0- 9  upper ridge cap           rows 16-25 lower ridge cap (wings)
         rows  9-16  upper ridge front         rows 25-31 lower ridge front
-        rows 16-35  upper thatch              rows 31-50 lower thatch
+        rows 16-35  upper thatch              rows 46-50 lower thatch (pent)
         rows 35-40  upper eave                rows 50-56 lower eave
         rows 40-46  upper storey's windows    rows 56-80 ground floor
     """
-    return two_storey_house(
-        96, 80,
-        dict(cap=(16, 25), teeth=(25, 31), slope=(31, 50), course=(32, 40), fascia=(50, 56),
-             wrap=(18, 58), fascia_wrap=(18, 58), ridge_wrap=(2, 10)),
-        dict(cap=(0, 9), teeth=(9, 16), slope=(16, 35), course=(16, 24), fascia=(35, 40),
-             wrap=(18, 58), fascia_wrap=(18, 58), ridge_wrap=(22, 62)),
-        (17, 80), (40, 46), 4, (56, 80), (3, 6), (30, 38))
+    front_z, back_z = 80, 16    # the four collision rows, as Littleroot's
+    overhang = 2
+    thatch = (18, 58)           # clean courses away from the verges
+
+    lower = HipRoof(
+        "roof_lo", 0, 96, zf=front_z + overhang, zb=back_z - overhang, y0=front_z + overhang - 56,
+        fascia=Strip((50, 56), wrap=thatch),
+        # the four rows drawn in front of the upper storey, then courses
+        # (courses of the upper roof's clean thatch, as Littleroot's lower
+        # roof repeats its upper courses: rows 32-40 held the upper eave)
+        slope=Strip((46, 50), repeat=(16, 24), wrap=thatch),
+        teeth=(25, 31), cap=(16, 25), pitch=PITCH, run=7,
+        ridge_u=(0, 96), end_tile=Tile(2, 25, 10, 31), ridge_wrap=(2, 10))
+
+    # The upper storey stands on the pent roof where its fourth row ends.
+    z_wall, y_base = lower.slope_point(4)
+    zf_hi = z_wall + overhang
+    y0_hi = zf_hi - 40          # the upper eave's foot is drawn on row 40
+    zb_hi = (lower.zf + lower.zb) - zf_hi
+    upper = HipRoof(
+        "roof_hi", 17, 80, zf=zf_hi, zb=zb_hi, y0=y0_hi,
+        fascia=Strip((35, 40), wrap=thatch),
+        slope=Strip((31, 35), repeat=(16, 24), wrap=thatch),
+        teeth=(9, 16), cap=(0, 9), pitch=PITCH, run=6,
+        ridge_u=(17, 80), end_tile=Tile(22, 9, 30, 16), ridge_wrap=(22, 62))
+
+    storey_back = zb_hi + overhang
+    band = Tile(30, 40, 38, 46, top=y0_hi)
+    storey = Prism(
+        "storey", 19, 78,
+        [(z_wall, y_base - 2), (z_wall, y0_hi), (storey_back, y0_hi), (storey_back, y_base - 2)],
+        edges={0: Proj(40, 46), 2: band}, skip=(1, 3),
+        caps=[Band(-64, 200, band, z_wall, front=band, back=band, z1=storey_back)])
+
+    wall_top = lower.y0
+    brick = Tile(56, 56, 64, 80, top=wall_top - 2)
+    corner = Tile(3, 56, 9, 80, top=wall_top - 2)
+    base = Prism(
+        "ground_floor", 2, 94,
+        [(front_z, 0), (front_z, wall_top), (back_z, wall_top), (back_z, 0)],
+        edges={0: Proj(56, 80), 2: brick}, skip=(1, 3),
+        caps=[Band(0, wall_top - 2, brick, front_z, front=corner, back=corner, z1=back_z),
+              Band(wall_top - 2, wall_top + 1, Tile(56, 56, 64, 57, top=wall_top), front_z)])
+    return [base, lower, storey, upper]
 
 
 def pink_house(width, x0=1):
@@ -2773,7 +2995,7 @@ def piece(name, shape, height, base=0, fill=None, leave=(), side=None, solid=Non
           back=None, card=False, top=None, foot=None, walls=(), cells=(), against=None,
           claim=(), through=False, round=None, legs=None, run=(), plan=None, skip=(),
           when=None, at=(), tiles=None, anim=None, ribbon=None, found=False, flat=False,
-          variants=False, posts=None, squash=None, turn=None):
+          variants=False, posts=None, squash=None, turn=None, stand=False, flank=False):
     """`back`: the Z its top runs back to, where the cartridge's collision
     says it ends (or the wall it stands against); `against`: that wall's Z,
     where a top drawn deeper than the room in front of it stops, flat, the
@@ -2829,7 +3051,14 @@ def piece(name, shape, height, base=0, fill=None, leave=(), side=None, solid=Non
     `squash`: with "lathe", its plan that deep for its width (0.7 if not
     given; 1.0 round); `turn`: with "lathe", (sides, bands) - its polygon's
     sides and the rings up it, (16, 4) if not given, fewer for a plain
-    drum (the console's chunks hold so many triangles)."""
+    drum (the console's chunks hold so many triangles); `stand`: its top is
+    stood on - whoever stands in its cells (a leader on a sofa, cells the
+    collision keeps the player off) stands on it, `base + height` up: deck
+    rows (gen_voxel_buildings: the deck table) wherever it stands; `flank`:
+    a railing running down a column, drawn as its top line alone: its sides
+    are one plane of bars down its middle, its `side` tile (vb.Relief
+    flank_tile, as a town's railings), not its drawn edge carried along
+    them."""
     return {"name": name, "shape": shape, "height": height, "base": base,
             "fill": fill, "leave": leave, "side": side, "solid": solid,
             "back": back, "card": card, "top": top, "foot": foot, "walls": walls,
@@ -2837,7 +3066,7 @@ def piece(name, shape, height, base=0, fill=None, leave=(), side=None, solid=Non
             "round": round, "legs": legs, "run": run, "plan": plan, "skip": skip,
             "when": when, "at": at, "tiles": tiles, "anim": anim, "ribbon": ribbon,
             "found": found, "flat": flat, "variants": variants, "posts": posts,
-            "squash": squash, "turn": turn}
+            "squash": squash, "turn": turn, "stand": stand, "flank": flank}
 
 
 def own_shell(pieces):
@@ -4267,16 +4496,39 @@ def museum_1f():
 # 2F: the back wall with the stairs up painted on it, its two ends a cell
 # forward, and a statue each side of the stairs - the west one 1F's, found
 # again (reuse_pieces); the east one faces the other way. The five stands
-# stay drawn: the game hangs the contest paintings in their frames
-# (setmetatile, LilycoveCity_LilycoveMuseum_2F/scripts.inc), and a model
-# would keep the empty frames of the drawing.
+# are picture walls, 13 px deep and 35 tall. The game hangs the contest
+# paintings in their frames (setmetatile,
+# LilycoveCity_LilycoveMuseum_2F/scripts.inc), so each stands only while
+# its frame is empty (`when`); museum_2f_paintings has it with its
+# painting hung.
 
 MUSEUM_2F_FLOOR = ("e6e6e6", "9c9c9c", "d5d5d5", "c5c5c5", "b4b4b4", "7b7b7b")
 MUSEUM_2F_WALL_SIDE = (96, 0, 112, 32)
+MUSEUM_2F_FRAME = 0x258             # the empty frame's left half
+MUSEUM_2F_PAINTING = 0x25A          # METATILE_LilycoveMuseum_Painting0_Left; each 2 on
+# each stand's west cell and top row, and the painting the script hangs in it
+MUSEUM_2F_STANDS = ((1, 4, 4), (9, 4, 2), (17, 4, 1), (5, 8, 0), (13, 8, 3))
+
+
+def museum_2f_stand(x, y, frame):
+    """The stand from cell (x, y), four cells wide, while its frame's left
+    half (a cell over and two down) holds `frame`."""
+    x0, y0 = x * 16, y * 16 + 8
+    return piece("stand_%d_%d" % (x, y), [(x0, y0, x0 + 64, y0 + 48)], 35, solid=True,
+                 side=(x0 + 4, y0 + 18, x0 + 16, y0 + 23), when=(x + 1, y + 2, frame))
+
+
+MUSEUM_2F_PAINTINGS_DRAW = {c: m for (x, y, n) in MUSEUM_2F_STANDS
+                            for c, m in (((x + 1, y + 2), MUSEUM_2F_PAINTING + 2 * n),
+                                         ((x + 2, y + 2), MUSEUM_2F_PAINTING + 2 * n + 1))}
+
+
+def museum_2f_paintings():
+    return [museum_2f_stand(x, y, MUSEUM_2F_PAINTING + 2 * n) for (x, y, n) in MUSEUM_2F_STANDS]
 
 
 def museum_2f():
-    return [
+    return [museum_2f_stand(x, y, MUSEUM_2F_FRAME) for (x, y, n) in MUSEUM_2F_STANDS] + [
         piece("statue_e", [(240, 16, 256, 35)], 19, base=6, round="lathe", leave=MUSEUM_2F_FLOOR),
         piece("statue_e_base", [(240, 35, 256, 48)], 6),
         piece("wall_w", [(0, 0, 64, 48)], 32, fill=16, foot=48, side=MUSEUM_2F_WALL_SIDE,
@@ -4306,10 +4558,10 @@ def trainer_fan_club():
         piece("table_w", [(66, 144, 94, 177)], 11, leave=GENERIC_RUG, solid=True, fill=1,
               foot=177),
         piece("partition_w", [(0, 107, 47, 137)], 26, fill=16, foot=144, side=FAN_CLUB_WALL_SIDE,
-              walls=[((47, 144), (47, 118))]),
+              walls=[((47, 144), (47, 118))], solid=True),
         piece("partition_e", [(145, 107, 192, 144)], 26, fill=16, foot=144,
-              side=FAN_CLUB_WALL_SIDE, walls=[((145, 118), (145, 144))]),
-        piece("wall", [(0, 0, 192, 32)], 32, fill=16, foot=32, side=FAN_CLUB_WALL_SIDE),
+              side=FAN_CLUB_WALL_SIDE, walls=[((145, 118), (145, 144))], solid=True),
+        piece("wall", [(0, 0, 192, 32)], 32, fill=16, foot=32, side=FAN_CLUB_WALL_SIDE, solid=True),
         piece("side_w", [], 32, side=FAN_CLUB_WALL_SIDE, walls=[((0, 224), (0, 32))]),
         piece("side_e", [], 32, side=FAN_CLUB_WALL_SIDE, walls=[((192, 32), (192, 224))]),
     ]
@@ -4360,9 +4612,12 @@ def day_care():
         piece("plant_s", [(0, 114, 16, 143)], 28, leave=DAY_CARE_FLOOR, card=True),
         piece("table", [(160, 82, 192, 111)], 5, leave=DAY_CARE_GRASS, solid=True,
               side=(164, 84, 188, 100)),
-        piece("fence", [(96, 128, 192, 144)], 15, through=True,
+        # the post at its west end stands on its row, taller than the
+        # pickets (its whole drawing, rows 112-143): on its own row above, it
+        # stood a cell behind the fence, apart from it
+        piece("fence", [(105, 128, 192, 144)], 15, through=True,
               leave=DAY_CARE_FLOOR + DAY_CARE_GRASS),
-        piece("gatepost", [(96, 112, 105, 128)], 15, leave=DAY_CARE_FLOOR),
+        piece("gatepost", [(96, 112, 105, 144)], 28, leave=DAY_CARE_FLOOR + DAY_CARE_GRASS),
         piece("pc", [(160, 8, 176, 40)], 24, leave=DAY_CARE_WALL, back=32),
         # the crates' rims are the wall's wood: only its paint is left
         piece("crate_w", [(80, 23, 96, 48)], 7, leave=DAY_CARE_PAINT, against=32),
@@ -4416,7 +4671,10 @@ def seashore_house():
 # behind it two recesses, each with its own back wall and side walls (their
 # tops the orange strips down the drawing): the reception's, with its desk
 # across the front and a glass case in each back corner, and the stairs',
-# the stairs up painted on its back wall. Every wall 28 px, its top 4 px.
+# the stairs up painted on its back wall. Every wall 28 px, its top 4 px,
+# solid: a wall standing on its foot row and not solid has its ends
+# dressed as a railing's, the drawn column projected - the wallpaper's
+# stripes ran down them on the slant; solid, they take `side`.
 
 DEVON_FLOOR = ("cd837b", "deaca4", "bd6252")
 DEVON_WALL = ("835a31", "e69c62", "6a7b41", "839473", "9c9c9c", "acb494")
@@ -4430,21 +4688,21 @@ def devon_corp_1f():
         piece("case_e", [(128, 22, 144, 48)], 26, round="lathe", leave=DEVON_FLOOR + DEVON_WALL),
         piece("desk", [(48, 62, 128, 80)], 8, leave=DEVON_FLOOR, solid=True),
         # the recesses' side walls, down from their back walls to the front
-        piece("wall_rww", [(44, 0, 48, 80)], 28, fill=16, foot=80, side=side,
+        piece("wall_rww", [(44, 0, 48, 80)], 28, fill=16, foot=80, side=side, solid=True,
               walls=[((48, 80), (48, 32))]),
-        piece("wall_rwe", [(144, 0, 148, 80)], 28, fill=16, foot=80, side=side,
+        piece("wall_rwe", [(144, 0, 148, 80)], 28, fill=16, foot=80, side=side, solid=True,
               walls=[((144, 32), (144, 80))]),
-        piece("wall_rew", [(204, 0, 208, 80)], 28, fill=16, foot=80, side=side,
+        piece("wall_rew", [(204, 0, 208, 80)], 28, fill=16, foot=80, side=side, solid=True,
               walls=[((208, 80), (208, 32))]),
-        piece("wall_ree", [(256, 0, 260, 80)], 28, fill=16, foot=80, side=side,
+        piece("wall_ree", [(256, 0, 260, 80)], 28, fill=16, foot=80, side=side, solid=True,
               walls=[((256, 32), (256, 80))]),
         # the recesses' back walls
-        piece("wall_rw", [(48, 0, 144, 32)], 28, fill=16, foot=32, side=side),
-        piece("wall_re", [(208, 0, 256, 32)], 28, fill=16, foot=32, side=side),
+        piece("wall_rw", [(48, 0, 144, 32)], 28, fill=16, foot=32, side=side, solid=True),
+        piece("wall_re", [(208, 0, 256, 32)], 28, fill=16, foot=32, side=side, solid=True),
         # the front wall
-        piece("wall_w", [(0, 48, 44, 80)], 28, fill=16, foot=80, side=side),
-        piece("wall_c", [(148, 48, 204, 80)], 28, fill=16, foot=80, side=side),
-        piece("wall_e", [(260, 48, 304, 80)], 28, fill=16, foot=80, side=side),
+        piece("wall_w", [(0, 48, 44, 80)], 28, fill=16, foot=80, side=side, solid=True),
+        piece("wall_c", [(148, 48, 204, 80)], 28, fill=16, foot=80, side=side, solid=True),
+        piece("wall_e", [(260, 48, 304, 80)], 28, fill=16, foot=80, side=side, solid=True),
         piece("side_w", [], 28, side=side, walls=[((0, 144), (0, 80))]),
         piece("side_e", [], 28, side=side, walls=[((304, 80), (304, 144))]),
     ]
@@ -4481,10 +4739,10 @@ def tent_lobby():
               + [(208 - x, z) for x, z in reversed(TENT_COUNTER_INNER)] + [(160, 48), (144, 48)]),
         # the curtain down each side, from the back wall
         piece("wall_cw", [(0, 0, 16, 80)], 32, fill=16, foot=80, side=side, leave=TENT_FLOOR,
-              walls=[((16, 80), (16, 32))]),
+              walls=[((16, 80), (16, 32))], solid=True),
         piece("wall_ce", [(192, 0, 208, 80)], 32, fill=16, foot=80, side=side, leave=TENT_FLOOR,
-              walls=[((192, 32), (192, 80))]),
-        piece("wall", [(16, 0, 192, 32)], 32, fill=16, foot=32, side=side),
+              walls=[((192, 32), (192, 80))], solid=True),
+        piece("wall", [(16, 0, 192, 32)], 32, fill=16, foot=32, side=side, solid=True),
         piece("side_w", [], 32, side=side, walls=[((0, 160), (0, 80))]),
         piece("side_e", [], 32, side=side, walls=[((208, 80), (208, 160))]),
     ]
@@ -4515,9 +4773,12 @@ def slateport_fan_club():
     side = SLATEPORT_FAN_SIDE
     wall_floor = SLATEPORT_FAN_WALL + SLATEPORT_FAN_FLOOR
     return [
-        piece("plant_sw", [(0, 150, 16, 176)], 26, card=True, leave=SLATEPORT_FAN_FLOOR),
-        piece("plant_se", [(208, 150, 224, 176)], 26, card=True, leave=SLATEPORT_FAN_FLOOR),
-        piece("table", [(80, 94, 144, 128)], 10, leave=SLATEPORT_FAN_RUG, solid=True),
+        # their leaves from row 147: from 150 their tips lay on the floor
+        piece("plant_sw", [(0, 147, 16, 176)], 29, card=True, leave=SLATEPORT_FAN_FLOOR),
+        piece("plant_se", [(208, 147, 224, 176)], 29, card=True, leave=SLATEPORT_FAN_FLOOR),
+        # the glass table as drawn, rows 98-130, its legs too: from row 94 it
+        # took the sofa's foot behind it and stood over the sofa
+        piece("table", [(80, 98, 144, 131)], 12, leave=SLATEPORT_FAN_RUG, solid=True),
         piece("plant_w", [(48, 20, 64, 47)], 27, card=True, leave=wall_floor),
         piece("plant_e", [(160, 20, 176, 47)], 27, card=True, leave=wall_floor),
         # pilasters: the wall's own pattern 5 px forward, their tops its trim
@@ -4670,13 +4931,15 @@ def room_shell(w, h, foot=32, side=None, top=0):
 
 # The Shop tileset's mint glass counters (Lavaridge's Herb Shop, the Seaside
 # Cycling Road's gates): 7 px, their arms to the wall's foot. The Herb Shop's
-# register is the Department Store's, found again (reuse_pieces).
+# register is the Department Store's, on this counter: its own (`alone`), as
+# the Store's, found again, stood on the Store's 10 px counter, over this one.
 
 MINT_SHOP_FLOOR = ("e69c39", "f6c539", "f6e673", "cd8320", "ac5a20")
 
 
 def herb_shop():
     return [
+        dict(piece("register", [(82, 25, 95, 39)], 8, base=7, solid=True), alone=True),
         piece("counter", [(0, 44, 96, 63), (80, 28, 96, 44)], 7, leave=MINT_SHOP_FLOOR,
               plan=[(0, 52), (80, 52), (80, 35), (96, 35), (96, 63), (0, 63)]),
     ] + room_shell(176, 128)
@@ -4693,7 +4956,9 @@ def cycling_gate():
 
 def safari_rest_house():
     return [
-        piece("table", [(49, 79, 79, 112)], 8, leave=("ded552", "bdb431", "8b8b8b"),
+        # its own columns, 50-77 (from 49 to 79 it took a column of each
+        # chair beside it, their dark outline on its sides)
+        piece("table", [(50, 79, 78, 112)], 8, leave=("ded552", "bdb431", "8b8b8b"),
               solid=True),
     ] + room_shell(160, 144, foot=64, top=32)
 
@@ -4719,7 +4984,12 @@ def institute_desk(name, x, y):
 def institute_1f():
     side = INSTITUTE_SIDE
     return [
-        piece("machine", [(4, 32, 28, 62)], 17, leave=INSTITUTE_FLOOR),
+        # the bed: its mattress 6 px (the footboard and legs its front), its
+        # top back to the headboard, which stands at its head, the wall seen
+        # between its rails (as a 17 px box, its blanket stood up)
+        piece("bed", [(4, 42, 28, 64)], 6, leave=INSTITUTE_FLOOR, back=42, solid=True,
+              side=(10, 48, 16, 54)),
+        piece("bed_head", [(5, 32, 27, 42)], 10, card=True, leave=INSTITUTE_FLOOR),
         piece("bookcases", [(128, 16, 192, 48)], 20, leave=INSTITUTE_FLOOR, against=32),
     ] + [institute_desk("desk_%d" % x, x, 64) for x in (176, 192, 256, 272)] + [
         piece("partition_ww", [(48, 0, 64, 99)], 29, fill=16, foot=99, side=side, against=32,
@@ -4747,9 +5017,9 @@ def institute_2f():
         # the last bookcase, single (the pairs before it are 1F's)
         piece("bookcase_e", [(208, 16, 240, 48)], 20, leave=INSTITUTE_FLOOR, against=32),
         piece("partition_n", [(64, 0, 80, 99)], 29, fill=16, foot=99, side=side, against=32,
-              walls=[((64, 32), (64, 99)), ((80, 99), (80, 32))]),
+              walls=[((64, 32), (64, 99)), ((80, 99), (80, 32))], solid=True),
         piece("partition_s", [(64, 112, 80, 176)], 29, fill=16, foot=205, side=side,
-              walls=[((64, 141), (64, 205)), ((80, 205), (80, 141))]),
+              walls=[((64, 141), (64, 205)), ((80, 205), (80, 141))], solid=True),
     ] + room_shell(320, 176)
 
 
@@ -4814,7 +5084,11 @@ def cable_car_station():
 # printer on its arm), the pillar down to the display stand, the two
 # stands, and the two desks against the back wall (the lab's red book found
 # again on each: they stand on the wall's foot, 8 px into the room, as the
-# Centers' computer). The wall is drawn 4 px down, the void above it.
+# Centers' computer). The wall is drawn 4 px down, the void above it. The
+# stands are low walls, as the back wall is drawn (a white top, a face 23 px
+# tall); the east one before the rack, its face over the first bicycle's
+# top. The side walls are a stretch of the back wall clear of the tools
+# hung on it and the desks.
 
 BIKE_FLOOR = ("acbdac", "83948b", "d5ded5", "cdcdcd")
 BIKE_WALL = ("eeeede", "cdcdb4", "acac8b", "947b6a", "000000")
@@ -4822,20 +5096,20 @@ BIKE_WALL = ("eeeede", "cdcdb4", "acac8b", "947b6a", "000000")
 
 def bike_shop():
     fl = BIKE_FLOOR
-    side = (60, 4, 76, 32)
+    side = (144, 4, 160, 32)
+    stand_e = piece("stand_e", [(160, 60, 192, 88)], 23, leave=fl)
     bikes = [piece("bike_w%d" % k, [(0, y, 26, y + 16)], 16, card=True, leave=fl)
              for k, y in enumerate((40, 56, 72, 88, 104, 120))]
     # the east rack's: the last takes the rack's upright down to the wall's foot
     bikes += [piece("bike_e%d" % k, [(162, y0, 192, y1)], y1 - y0, card=True, leave=fl)
-              for k, (y0, y1) in enumerate(((86, 104), (104, 120), (120, 144)))]
-    return bikes + [
+              for k, (y0, y1) in enumerate(((88, 104), (104, 120), (120, 144)))]
+    return [stand_e] + bikes + [
         piece("printer", [(32, 26, 48, 38)], 8, base=10, leave=BIKE_WALL),
         piece("counter", [(32, 38, 48, 69), (48, 46, 80, 69)], 10, leave=fl,
               plan=[(32, 48), (48, 48), (48, 56), (79, 56), (79, 57), (80, 57), (80, 69),
                     (32, 69)]),
         piece("box", [(80, 46, 96, 63)], 7, leave=fl),
-        piece("stand_w", [(96, 60, 128, 88)], 8, leave=fl),
-        piece("stand_e", [(160, 60, 192, 80)], 8, leave=fl),
+        piece("stand_w", [(96, 60, 128, 88)], 23, leave=fl),
         piece("desk_w", [(112, 20, 144, 41)], 9, leave=fl + BIKE_WALL, solid=True, against=32),
         piece("desk_e", [(160, 20, 192, 41)], 9, leave=fl + BIKE_WALL, solid=True, against=32),
         # the shelf, its sides its top's grey
@@ -4925,7 +5199,11 @@ def mossdeep_game_corner_1f():
 
 
 def mystery_events_house_1f():
-    return [
+    # the chairs' seats are the houses', found again; their backs, drawn a
+    # pixel over another floor, are their own (as House2's)
+    backs = [piece("chair_%s_back" % n, [(x, y, x + 4, y + 16)], 9, leave=EVENTS_FLOOR, solid=True)
+             for n, x, y in (("nw", 98, 64), ("sw", 98, 80), ("ne", 154, 64), ("se", 154, 80))]
+    return backs + [
         piece("table", [(114, 64, 142, 91)], 4, leave=EVENTS_FLOOR, solid=True),
     ] + room_shell(176, 128)
 
@@ -4943,13 +5221,48 @@ def mystery_events_house_1f():
 # back wall (see below).
 
 E4_WALL_SIDE = (32, 16, 48, 32)
+# The entry door (5-7, 12-13), which elite_four.inc closes behind the player
+# (EntryDoor_ClosedTop over ClosedBottom). Open, the front wall's top runs on
+# over the doorway: a lintel, the band's last 8 rows its front, lifted to the
+# wall's top; shut, the door is a stretch of the wall, read off the room
+# drawn so (each room's `_closed`).
+E4_DOOR_TOP, E4_DOOR_BOTTOM = 0x206, 0x20E
+E4_DOOR_DRAW = dict([((x, 12), E4_DOOR_TOP) for x in (5, 6, 7)] +
+                    [((x, 13), E4_DOOR_BOTTOM) for x in (5, 6, 7)])
 
 
-def elite_four_room(floor):
+# The back wall stands to row 2's foot, where the side walls start: the
+# spotlights along it (row 2) and the door's lower half painted on its face.
+# They change together when the member is beaten (elite_four.inc,
+# SetAdvanceToNextRoomMetatiles: the lights off, the door open), so the wall
+# stands in each state (`when`, its first spotlight), the other read off the
+# room drawn so (each room's `_advance`) - stood on row 2's top edge, the
+# lights and the door's foot had lain on the floor before it.
+E4_LAMP_ON, E4_LAMP_OFF = 0x20D, 0x2DE          # Right spotlight, at (0, 2)
+E4_ADVANCE_DRAW = dict([((x, 2), 0x2DE) for x in (0, 2, 4, 9, 11)] +
+                       [((x, 2), 0x2DD) for x in (1, 3, 8, 10, 12)] +
+                       [((6, 1), 0x344), ((6, 2), 0x345)])
+
+
+def e4_back_wall(lamp):
+    return piece("wall", [(0, 0, 208, 48)], 32, fill=16, foot=48, side=E4_WALL_SIDE, solid=True,
+                 when=(0, 2, lamp))
+
+
+def e4_entrance_door():
+    return piece("wall_front_door", [(80, 172, 128, 224)], 32, fill=16, foot=224, side=E4_WALL_SIDE,
+                 solid=True, when=(6, 12, E4_DOOR_TOP))
+
+
+def elite_four_room(floor, door_open):
     """`floor`: the room's own floor colours (the pillars' tops are the
-    border's, so only the main floor is left round them)."""
+    border's, so only the main floor is left round them); `door_open`: the
+    metatile of the open entry doorway (the room's floor), while which the
+    lintel stands."""
     side = E4_WALL_SIDE
     return [
+        piece("wall_front_lintel", [(80, 172, 128, 192)], 8, base=24, side=side, solid=True,
+              when=(6, 12, door_open)),
         piece("pillar_w", [(0, 68, 26, 147)], 69, leave=floor),
         piece("pillar_e", [(182, 68, 208, 147)], 69, leave=floor),
         # the door painted on the back wall, as the rooms' doors are: a
@@ -4960,9 +5273,9 @@ def elite_four_room(floor):
         # row on: a piece's rectangle lays every cell in it in its model, and
         # the spotlights and the entry door stay drawn to change. Named as
         # walls, the room's own (own_shell)
-        piece("wall", [(0, 0, 208, 32)], 32, fill=16, foot=32, side=side),
-        piece("wall_front_w", [(0, 172, 80, 224)], 32, fill=16, foot=224),
-        piece("wall_front_e", [(128, 172, 208, 224)], 32, fill=16, foot=224),
+        e4_back_wall(E4_LAMP_ON),
+        piece("wall_front_w", [(0, 172, 80, 224)], 32, fill=16, foot=224, side=side, solid=True),
+        piece("wall_front_e", [(128, 172, 208, 224)], 32, fill=16, foot=224, side=side, solid=True),
         piece("side_w", [], 32, side=side, walls=[((0, 204), (0, 48))]),
         piece("side_e", [], 32, side=side, walls=[((208, 48), (208, 204))]),
     ]
@@ -5331,8 +5644,9 @@ def mossdeep_gym():
                               side=lambda x0, y0, x1, y1: (x0 + 4, y1 - 16, x0 + 10, y1 - 10))
     boxes = [piece("box_%d_%d" % c, cells_rects([c]), 8, leave=fl, solid=True)
              for c in ((5, 7), (8, 7), (8, 8), (3, 21), (7, 19), (9, 19))]
+    # (Tate and Liza stand on it: the deck table lifts them onto its top)
     sofa = piece("sofa", cells_rects([(22, 7), (23, 7), (24, 7), (25, 7), (22, 8), (25, 8)]),
-                 12, leave=fl)
+                 12, leave=fl, stand=True)
     return pieces + boxes + [sofa]
 
 
@@ -5604,18 +5918,27 @@ def frontier_dome_lobby():
 # the Battle Factory's: as the Tower's, a divider 10 px tall from the wall
 # to a terminal or to a counter's end, the counters round them; and two
 # bins by the door. Its back wall stands to row 5, its base band and the
-# doorways into the back painted on it.
+# doorways into the back painted on it. The dividers and counters are
+# solid, their sides their own grey: projected, a divider's side was its
+# drawn column slanting down it.
 def frontier_factory_lobby():
+    def divider(name, rect):
+        # between its orange stripes
+        return piece(name, [rect], 10, solid=True, side=(rect[0] + 5, 80, rect[0] + 11, 96))
+
+    def counter(name, rect):
+        # its front's grey
+        return piece(name, [rect], 10, solid=True, side=(rect[0] + 6, 121, rect[0] + 14, 126))
     return [
-        piece("divider_2", [(32, 72, 48, 100)], 10),
+        divider("divider_2", (32, 72, 48, 100)),
         piece("terminal_2", [(32, 100, 48, 128)], 18),
-        piece("counter_3", [(48, 108, 64, 128)], 10),
-        piece("counter_5", [(80, 108, 112, 128)], 10),
-        piece("divider_7", [(112, 72, 128, 128)], 10),
-        piece("divider_11", [(176, 72, 192, 128)], 10),
-        piece("counter_12", [(192, 108, 224, 128)], 10),
-        piece("counter_15", [(240, 108, 256, 128)], 10),
-        piece("divider_16", [(256, 72, 272, 100)], 10),
+        counter("counter_3", (48, 108, 64, 128)),
+        counter("counter_5", (80, 108, 112, 128)),
+        divider("divider_7", (112, 72, 128, 128)),
+        divider("divider_11", (176, 72, 192, 128)),
+        counter("counter_12", (192, 108, 224, 128)),
+        counter("counter_15", (240, 108, 256, 128)),
+        divider("divider_16", (256, 72, 272, 100)),
         piece("terminal_16", [(256, 100, 272, 128)], 18),
         piece("bin_15", [(240, 166, 256, 192)], 16),
         piece("bin_17", [(272, 166, 288, 192)], 16),
@@ -5633,7 +5956,10 @@ def frontier_palace_lobby():
         out += [
             piece("terminal_" + side, [(32 + dx, 108, 48 + dx, 136)], 28, card=True,
                   leave=PALACE_FLOOR),
-            piece("table_%s1" % side, [(32 + dx, 80, 56 + dx, 118)], 6, leave=PALACE_FLOOR),
+            # round the terminal's head (rows 108-117) before it: in its
+            # rectangle, the head lay on the table's top and front too
+            piece("table_%s1" % side, [(32 + dx, 80, 56 + dx, 108), (48 + dx, 108, 56 + dx, 118)], 6,
+                  leave=PALACE_FLOOR),
             piece("table_%s2" % side, [(56 + dx, 96, 80 + dx, 118)], 6, leave=PALACE_FLOOR),
             piece("table_%s3" % side, [(96 + dx, 96, 120 + dx, 118)], 6, leave=PALACE_FLOOR),
             piece("table_%s4" % side, [(120 + dx, 80, 144 + dx, 118)], 6, leave=PALACE_FLOOR),
@@ -5643,9 +5969,15 @@ def frontier_palace_lobby():
 
 # the Battle Pike's: fourteen copper pillars, a gold ball on each, 21 px
 # tall on their cells - those at the side walls too - and a glass terminal
-# on a post before the curtain
+# on a post before the curtain. A pillar is turned (`round="lathe"`): its
+# column, the wide cap on it and the ball sunk in the cap round, fitted to
+# its drawing, the room behind it - the curtain, the floor - not its own
 PIKE_CURTAIN = ("c50000", "ff0000", "7b3100", "523131", "ff9462")
 PIKE_FLOOR = ("7b6a31", "a48b31", "cdac31")
+# the other Pike rooms' pink floor, round their silver and gold pillars
+PIKE_ROOM_FLOOR = ("e6737b", "b45241", "ff9ca4")
+# a pillar's plan round; few sides, as there are fifty in the wild room
+PIKE_PILLAR_TURN = dict(round="lathe", squash=1.0, turn=(10, 5))
 
 
 def frontier_pike_lobby():
@@ -5653,7 +5985,12 @@ def frontier_pike_lobby():
              (1, 10), (9, 10), (3, 12), (7, 12)]
     return [piece("terminal", [(128, 44, 144, 72)], 28, card=True,
                   leave=PIKE_CURTAIN + PIKE_FLOOR)] + [
-        piece("pillar_%d_%d" % (x, y), [(x * 16, y * 16 - 15, x * 16 + 16, y * 16 + 16)], 21)
+        # the lobby's floor less its golds, which the caps are drawn in too;
+        # the two behind the desk a little shallower, their feet clear of
+        # its top's corners
+        piece("pillar_%d_%d" % (x, y), [(x * 16, y * 16 - 15, x * 16 + 16, y * 16 + 16)], 21,
+              leave=PIKE_CURTAIN + PIKE_FLOOR[1:2],
+              **dict(PIKE_PILLAR_TURN, **({"squash": 0.8} if (x, y) in ((4, 5), (6, 5)) else {})))
         for (x, y) in cells]
 
 
@@ -5679,6 +6016,11 @@ def frontier_arena_lobby():
 # stay drawn
 def frontier_pyramid_lobby():
     return [
+        # the terminal by the stairs, its own: its head before the terrace's
+        # dark face, which the Pike's terminal, found again, did not match -
+        # its head stayed drawn on the floor
+        dict(piece("terminal", [(80, 188, 96, 216)], 28, card=True,
+                   leave=("313183", "5a527b", "8b7b7b", "b49c7b")), alone=True),
         piece("pillar_w", [(32, 0, 48, 104)], 80),
         piece("pillar_e", [(192, 0, 208, 104)], 80),
         piece("brazier_w", [(64, 72, 80, 96)], 20),
@@ -5712,14 +6054,29 @@ FRONTIER_LOBBY_SIDES = {
 
 def pike_pillar(x, y):
     """A Battle Pike pillar on cell (x, y): its cap from 15 px above the
-    cell, 21 px tall, as the lobby's."""
-    return piece("pillar_%d_%d" % (x, y), [(x * 16, y * 16 - 15, x * 16 + 16, y * 16 + 16)], 21)
+    cell, 21 px tall, turned as the lobby's, on the rooms' pink floor."""
+    return piece("pillar_%d_%d" % (x, y), [(x * 16, y * 16 - 15, x * 16 + 16, y * 16 + 16)], 21,
+                 leave=PIKE_CURTAIN + PIKE_ROOM_FLOOR, **PIKE_PILLAR_TURN)
+
+
+# the Battle Tower battle room's floor, round its lamps
+TOWER_BATTLE_FLOOR = ("a4834a", "d5b46a", "ffffac")
+
+
+def tower_lamp(x, y):
+    """A lamp in a corner of the Tower's battle room: a drum under a gold
+    dome, 16 px tall, turned (`round="lathe"`). Its outline steps in round
+    the dome, so the back wall drawn either side of it, in the drum's own
+    greys, is not taken for its own; the floor round its foot is left."""
+    x0, y0 = x * 16, y * 16
+    return piece("lamp_%d_%d" % (x, y), [(x0 + 4, y0 - 8, x0 + 12, y0 - 2), (x0 + 2, y0 - 2, x0 + 14, y0),
+                                          (x0, y0, x0 + 16, y0 + 16)], 16,
+                 leave=TOWER_BATTLE_FLOOR, round="lathe", squash=1.0, turn=(12, 4))
 
 
 def tower_battle_room():
-    # the four lamps in its corners, 16 px tall
-    return [piece("lamp_%d_%d" % (x, y), [(x * 16, y * 16 - 8, x * 16 + 16, y * 16 + 16)], 16)
-            for (x, y) in ((0, 2), (9, 2), (0, 8), (9, 8))] + room_shell(160, 144, 32)
+    # the four lamps in its corners
+    return [tower_lamp(x, y) for (x, y) in ((0, 2), (9, 2), (0, 8), (9, 8))] + room_shell(160, 144, 32)
 
 
 def dome_pre_battle_room():
@@ -5761,13 +6118,65 @@ def pike_wild_mons_room():
     return [pike_pillar(x, y) for (x, y) in cells]
 
 
+# The Battle Factory's pre-battle room: the pipes, the shutters and the
+# doorways painted on its back wall; the consoles in the west alcove and the
+# desk in the east one standing before it (the desk's top stops at the wall,
+# what is on it drawn above that left on the wall); a desk and consoles each
+# side below them, the files on the west desk; the Poke Ball racks, upright
+# shelves of one to three rows, and the two white tables. The cartridge
+# blocks none of it (the attendant walks the player up the middle), and the
+# bins are found again.
+def factory_pre_battle_room():
+    racks = [((48, 160, 80, 200), "w1"), ((80, 160, 112, 184), "w2"),
+             ((144, 128, 176, 184), "e1"), ((176, 144, 208, 200), "e2")]
+    return [piece("rack_" + n, [r], r[3] - r[1] - 1) for r, n in racks] + [
+        piece("table_w", [(1, 161, 31, 192)], 9),
+        piece("table_e", [(241, 161, 271, 192)], 9),
+        piece("files_w", [(23, 112, 38, 127)], 14, base=9),
+        piece("desk_w", [(0, 112, 39, 144)], 9),
+        piece("consoles_w", [(39, 112, 72, 143)], 25),
+        piece("consoles_e", [(224, 112, 256, 144)], 26, solid=True, side=(228, 127, 252, 128)),
+        piece("console_e", [(256, 112, 272, 143)], 25),
+        piece("consoles_alcove_w", [(16, 72, 64, 104)], 26, solid=True, side=(18, 78, 30, 79)),
+        piece("desk_alcove_e", [(208, 72, 248, 104)], 9, against=96),
+    ] + room_shell(272, 224, 96)
+
+
+def factory_battle_room():
+    """The Factory's battle room: its back wall 40 px, its corners cut on the
+    slant - the wall's foot runs from (16, 41) down to the side at row 57,
+    its trim along it - each a prism on that corner (`plan`), its slanted
+    face the drawing, the floor below it in its cells left. (As a room_shell
+    on row 64, the back wall stood a stretch of floor forward of its foot.)"""
+    side = (64, 0, 80, 40)
+    floor = ("d5d5c5", "acac8b", "ffffff")
+    return [
+        piece("wall", [(16, 0, 192, 40)], 40, fill=16, foot=40, side=side),
+        piece("wall_corner_w", [(0, 0, 16, 57)], 40, plan=[(0, 40), (16, 40), (16, 41), (0, 57)],
+              side=side, leave=floor),
+        piece("wall_corner_e", [(192, 0, 208, 57)], 40, plan=[(192, 40), (208, 40), (208, 57), (192, 41)],
+              side=side, leave=floor),
+        piece("side_w", [], 40, side=side, walls=[((0, 192), (0, 57))]),
+        piece("side_e", [], 40, side=side, walls=[((208, 57), (208, 192))]),
+    ]
+
+
+# the corridor's tatami and its stripes, seen round its plants' leaves
+ARENA_TATAMI = ("d5b46a", "decd83", "eee6a4")
+
+
 def arena_corridor():
     """The Battle Arena's corridor runs round a block: its face to the south,
     shoji 64 px tall, its sides along the corridors; the black over it, and
-    between the two stretches of the back wall, is beyond the room."""
+    between the two stretches of the back wall, is beyond the room. A potted
+    plant stands in each corner (cards)."""
     side = (64, 0, 80, 48)
     shoji = (112, 128, 128, 192)
     return [
+        piece("plant_%d_%d" % (x, y), [(x * 16, y * 16, x * 16 + 16, y * 16 + 16)], 16, card=True,
+              leave=ARENA_TATAMI)
+        for (x, y) in ((0, 3), (17, 3), (0, 13), (17, 13))
+    ] + [
         piece("wall_w", [(0, 0, 96, 48)], 48, fill=16, foot=48, side=side),
         piece("wall_e", [(192, 0, 288, 48)], 48, fill=16, foot=48, side=side),
         piece("block", [(48, 128, 240, 192)], 64, fill=16, foot=192, side=shoji),
@@ -5803,12 +6212,10 @@ FRONTIER_ROOMS = [
      lambda: room_shell(272, 224, 64)),
     ("frontier_palace_battle_room", "LAYOUT_BATTLE_FRONTIER_BATTLE_PALACE_BATTLE_ROOM", 0x206,
      lambda: room_shell(240, 160, 48)),
-    # the pipes, the shutters, the doorways and the desks in the alcoves,
-    # all above row 6, painted on its wall
     ("frontier_factory_pre_battle_room", "LAYOUT_BATTLE_FRONTIER_BATTLE_FACTORY_PRE_BATTLE_ROOM",
-     0x202, lambda: room_shell(272, 224, 96)),
+     0x202, factory_pre_battle_room),
     ("frontier_factory_battle_room", "LAYOUT_BATTLE_FRONTIER_BATTLE_FACTORY_BATTLE_ROOM", 0x2f1,
-     lambda: room_shell(208, 192, 64)),
+     factory_battle_room),
     # the Pike's: their pillars copper (the lobby's), silver (the three-path
     # room's) and gold (the wild Pokemon's room's); the normal room's
     # curtain, which opens by script, is painted on its wall
@@ -5861,6 +6268,237 @@ def flat_art(make):
         tex = Mound.with_ring(art, ())
         return [Grown(p, 2 * art.size[1]) for p in make(art)], tex
     return parts
+
+
+
+# Ever Grande's shrine in the meadow west of the League (art 32 x 48, cells
+# 10-11, 16-18; drawn rows 12-46): a stone platform rows 36-45 (x 2-30) with
+# its lip row 46 (x 7-25), the walls rows 31-35 one pixel in on each side
+# (x 3-29) flush with it at z 46, and the roof: its lower course rows 21-30
+# full width (the eave's front row 30), the upper course rows 16-20 (x 5-27)
+# on up the same slope, and the gable rows 12-15 facing south, its ridge
+# running back. The city's script draws it after the League (setmetatile);
+# the meadow's flowers turn blue and the roof with them: the same shrine
+# drawn in its blue metatiles stands while the cells hold those.
+SHRINE_ORANGE = {(0, 0): 0x2A8, (1, 0): 0x2A9, (0, 1): 0x2AA, (1, 1): 0x2AB, (0, 2): 0x2AC, (1, 2): 0x2AD}
+SHRINE_BLUE = {(0, 0): 0x2AE, (1, 0): 0x2AF, (0, 1): 0x2B0, (1, 1): 0x2B1, (0, 2): 0x2B2, (1, 2): 0x2B3}
+
+
+def celebi_shrine():
+    """As deep as it is wide (its two cells of collision): the platform and
+    the walls run back to z 20-22. The drawn front stands as the drawing
+    projected - the lower roof course rows 21-30, the upper one rows 16-20 on
+    up its slope, the gable rows 12-15 (its foot down at the eave behind,
+    where the roof behind meets it) - and behind it a hipped roof laid in
+    courses of the drawing's own lit tiles (Littleroot's method) covers the
+    rest of the depth, never stretched."""
+    back = HipRoof(
+        "roof_back", 2, 30, zf=36, zb=20, y0=15,
+        fascia=Strip((30, 31), wrap=(3, 9)),
+        slope=Strip((22, 30), repeat=(22, 26), wrap=(3, 9)),
+        teeth=(22, 22), cap=(22, 22), pitch=38, run=2,
+        ridge_u=(2, 30), end_tile=Tile(3, 22, 9, 30), ridge=False)
+    return [
+        # its top the platform's own stone: one pixel of it shows beside the
+        # walls, where at 45 degrees the drawing has the ground
+        PlanPrism("platform", [(2, 20), (30, 20), (30, 46), (2, 46)], 0, 10, (4, 8, 46),
+                  top=Tile(4, 40, 9, 42)),
+        PlanPrism("lip", [(7, 46), (25, 46), (25, 47), (7, 47)], 0, 1, (8, 12, 47)),
+        PlanPrism("walls", [(3, 22), (29, 22), (29, 46), (3, 46)], 10, 15, (4, 8, 46)),
+        back,
+        SectionPrism("roof_low", [(46, 15), (46, 16), (41, 20), (36, 15)], 2, 30, (8, 12, 46)),
+        SectionPrism("roof_high", [(41, 20), (38.5, 22.5), (33.5, 17.5), (33.5, 15), (36, 15)], 5, 27, (8, 12, 40)),
+        # back to the roof behind's ridge (z 28): a cross gable, the hipped
+        # roof under it all along
+        PlatePrism("gable", [(11, 15), (21, 15), (21, 22.5), (16, 27.5), (11, 22.5)], 30, 38.5, (14, 18, 40)),
+    ]
+
+
+# What the shrine must reproduce exactly at 45 degrees: its drawn outline,
+# row by row (the roof behind rises past it, and the platform's ledge shows
+# beside the walls, where the drawing shows grass).
+SHRINE_EXACT = [(2, 36, 30, 48), (3, 31, 29, 36), (2, 21, 30, 31), (5, 16, 27, 21),
+                (15, 12, 17, 13), (14, 13, 18, 14), (13, 14, 19, 15), (12, 15, 20, 16)]
+
+
+def ever_grande_shrine(cells):
+    """Ever Grande as its script draws it after the League: the shrine in
+    the meadow, in these metatiles (the orange ones, or the blue while the
+    meadow is blue)."""
+    layout = LayoutArt("LAYOUT_EVER_GRANDE_CITY")
+    layout.blocks = list(layout.blocks)
+    for (i, j), mt in cells.items():
+        k = (16 + j) * layout.w + 10 + i
+        layout.blocks[k] = (layout.blocks[k] & ~0x3FF) | mt
+    return layout
+
+
+# Ever Grande's gates over the paths up to the League (art W x 80, W 112 or
+# 80): two stone pillars at the ends, and on them the orange lintel, a slab
+# 10 thick (34-44) on z 44-80 the whole width: its slatted top the
+# drawing's rows 0-36, its back corners cut where the drawing slants (rows
+# 0-8), its front the dark band rows 36-46. The three slots between its
+# slats (rows 10-11, 18-19, 26-27, x 25 - W-25) are open: the drawing shows
+# the ground through them. Under it the path runs on: the cells the
+# lintel's drawing covered take the path's own metatiles of the row past
+# the pillars.
+#
+# Each pillar (front z 79, its foot row 79, 14 deep) is one column x 0-16
+# (the east one W-16 - W), 34 high under the lintel. Its three stone blocks
+# are drawn a pixel wider or narrower than one another, with notches at the
+# joints: stepped blocks left ledges a pixel wide whose tops read the grass
+# beside them, so the column is the widest block's, and every pixel of
+# grass inside it (shaded grass too, not the ground's) takes the stone beside it (its outline, from the middle
+# out). Row 79, the foot's (y 0-1), is the grass under it: it takes row 78.
+GATE_FRONT, GATE_PILLAR, GATE_TOP, GATE_DEPTH = 80, 34, 44, 14
+GATE_FOOT = 79
+GATE_SLOTS = (10, 11, 18, 19, 26, 27)
+
+
+def gate_art(art):
+    """The drawing with the lintel's slots cleared (holes in its top) and the
+    pillars' columns filled with their stone."""
+    art = art.copy()
+    px = art.load()
+    W = art.size[0]
+    for v in GATE_SLOTS:
+        for u in range(25, W - 25):
+            px[u, v] = (0, 0, 0, 0)
+    for u0 in (0, W - 16):
+        mid = u0 + 8
+        # the stone's colours: those of the column's middle (its edges carry
+        # shaded grass the ground test leaves opaque)
+        stone = {px[u, v] for u in range(u0 + 4, u0 + 12) for v in range(48, GATE_FOOT)
+                 if px[u, v][3] >= 128}
+        for v in range(GATE_PILLAR + 12, GATE_FOOT):
+            for u in list(range(mid, u0 + 16)) + list(range(mid - 1, u0 - 1, -1)):
+                if px[u, v] not in stone:
+                    px[u, v] = px[u - 1 if u >= mid else u + 1, v]
+        for u in range(u0, u0 + 16):
+            px[u, GATE_FOOT] = px[u, GATE_FOOT - 1]
+    # the lintel's front, its rows 36-46: its ends are drawn a pixel or two
+    # in at the bottom (grass there), filled likewise from the middle out
+    band = {px[u, v] for u in range(24, W - 24) for v in range(36, 46)}
+    for v in range(36, 46):
+        for u in list(range(W // 2, W)) + list(range(W // 2 - 1, -1, -1)):
+            if px[u, v] not in band:
+                px[u, v] = px[u - 1 if u >= W // 2 else u + 1, v]
+    return art
+
+
+def ever_grande_gate(art):
+    W = art.size[0]
+    back = GATE_TOP          # z 44: the top lifted 44 is drawn on row 0
+    lintel = [(15, back), (W - 15, back), (W - 8, back + 7), (W, back + 8), (W, GATE_FRONT),
+              (0, GATE_FRONT), (0, back + 8), (8, back + 7)]
+    # its ends and back the front's band round them (rows 35-45, on row 79:
+    # row 80 - 34 is the grass under it)
+    parts = [PlanPrism("lintel", lintel, GATE_PILLAR, GATE_TOP, (40, 48, GATE_FRONT - 1))]
+    z0 = GATE_FOOT - GATE_DEPTH
+    for u0 in (0, W - 16):
+        parts.append(PlanPrism(
+            "pillar", [(u0, z0), (u0 + 16, z0), (u0 + 16, GATE_FOOT), (u0, GATE_FOOT)],
+            0, GATE_PILLAR, (u0 + 4, u0 + 12, GATE_FOOT)))
+    return parts
+
+
+def gate_exact(W):
+    """What the gate must reproduce: the lintel (but its front's filled
+    ends), and the pillars inside the outline their filled pixels thicken."""
+    return [(0, 0, W, 43), (2, 43, W - 2, 46)] + [(u0 + 2, 46, u0 + 14, GATE_FOOT) for u0 in (0, W - 16)]
+
+
+def ever_grande_gate_spec(name, x, y, w, path):
+    """The spec of the gate at cell (x, y), w cells wide, the path under it
+    in its columns `path` (west to east: 0x23C, 0x23D, 0x23E)."""
+    under = {(i, j): GRASS for j in range(3) for i in range(w)}
+    under.update({(i, j): mt for j in range(3) for i, mt in zip(path, (0x23C, 0x23D, 0x23E))})
+    pillars = {(i, j): GRASS for j in (3, 4) for i in (0, w - 1)}
+    return {
+        "name": name,
+        "layout": "LAYOUT_EVER_GRANDE_CITY",
+        "rect": (x, y, w, 5),
+        "ground": [GRASS, 0x23C, 0x23D, 0x23E],
+        "ground_px": True,
+        "owned": set(under) | set(pillars),
+        "cell_ground": {**under, **pillars},
+        "parts_art": lambda art: flat(lambda: ever_grande_gate(art))(gate_art(art)),
+        "exact": gate_exact(16 * w),
+    }
+
+
+# Lilycove's museum (160 x 96, cells 7..16 x 1..6): a long block 44 high
+# (its flat roof drawn rows 16-52), its middle (x 40-120) a storey higher,
+# and its entrance standing 14 out over the stairs (z 96-110) at the lower
+# roof's height:
+#
+#     x 56-62, 98-104  the canopy's edges, a beam each from the facade to a
+#                      pillar: their tops drawn rows 52-66, their fronts the
+#                      lamps rows 66-72; under each at its front a pillar
+#                      5 x 5, all round the drawing's front inside its
+#                      outline (x 57-63, rows 72-90, then its light row held
+#                      on down to its foot on the stairs' rail)
+#     x 62-98          the canopy between them: its top with the grille
+#                      rows 52-66, its front rows 66-72, 6 thick
+#
+# Under the canopy the facade is the doorway's dark (rows 73-79): projected
+# it was the canopy's grille again, hidden in the drawing.
+MUSEUM_PILLARS = ((56, 62), (98, 104))
+
+
+def lilycove_museum(art):
+    parts, tex = flat(lambda: [
+        PlanPrism("museum", [(0, 52), (160, 52), (160, 96), (0, 96)], 0, 44, (2, 10, 96)),
+        PlanPrism("museum_hall", [(40, 60), (120, 60), (120, 94), (40, 94)], 0, 68, (42, 50, 94))])(art)
+    band = Tile(70, 66, 78, 72, top=44)          # the canopy's front band, plain
+    top = Proj(52, 66)
+    front = Proj(66, 72)
+    for i, (x0, x1) in enumerate(MUSEUM_PILLARS):
+        parts.append(Prism(
+            "museum_beam_%d" % i, x0, x1, [(110, 38), (110, 44), (96, 44), (96, 38)],
+            edges={0: front, 1: top}, skip=(2, 3), caps=[Band(38, 45, band, 110)]))
+        # every face of it the drawing's front, inside its outline and its
+        # blue shading column (x 57-62, 97-102:
+        # the outline column 56 was a dark line down it, and its sides read
+        # other columns): rows 72-87 under the beam, 15 high so they never
+        # repeat (row 87 is its dark
+        # foot line, a black band round it), then the plain light rows 88-90 held on down to its foot on the stairs' rail, 3 under the door
+        for k, (y0, y1, rows) in enumerate(((23, 38, (72, 87)), (-3, 23, (88, 90)))):
+            u0, u1 = ((57, 62), (97, 102))[i]
+            # (the light below from the doorway's plain 8 x 8, x 64-72 rows
+            # 87-95: the pillar's own three rows repeated showed seams)
+            face = Tile(u0, rows[0], u1, rows[1], top=y1) if k == 0 else Tile(64, 87, 72, 95, top=y1)
+            parts.append(Prism(
+                "museum_pillar_%d_%d" % (i, k), x0, x1, [(110, y0), (110, y1), (105, y1), (105, y0)],
+                edges={0: face, 2: face}, skip=(1, 3), caps=[Band(y0, y1, face, 110)]))
+    # the stairs' rails (cells 10 and 13 of rows 7-8, x 56-64 and 96-104):
+    # the relief draws their tops; their sides on the steps, edge on to the
+    # GBA camera, were its edge column drawn down - the rail's dark outline,
+    # a navy hollow beside the steps. There each has a wall a hair proud of
+    # it, plain light, under its top (68 at z 96 down half a pixel a pixel
+    # to 54 at z 124, then its scroll down to the ground at z 128) and with
+    # no top of its own (a slab's covered the drawn top). Their outer sides
+    # are the rock's slope, up to their edge: a wall there only stood out
+    # in front of the slope's foot, a white wedge
+    white = Tile(64, 87, 72, 95)           # plain light, 8 x 8 (one column showed seams)
+    # Its top is the relief's rail as the console draws it (leant, its
+    # slope steeper than the drawing's half a pixel a pixel: read off the
+    # engine's mesh, a quarter under it), down the scroll to the ground and
+    # on north into the facade; drawn with the drawing's slope it stood a
+    # pixel proud, and ended upright over the scroll, a slab
+    rail = [(124, -16.5), (124, -16.25), (121.5, -10.25), (111, -4.25), (97, 3.75), (90, 7.75),
+            (90, -16.5)]
+    for i, (a, b, west) in enumerate(((64, 64.25, False), (95.75, 96, True))):
+        parts.append(Prism(
+            "museum_rail_%d" % i, a, b, rail, skip=range(len(rail)), west=west, east=not west,
+            caps=[Band(-17, 5, white, 124)]))
+    parts.append(Prism(
+        "museum_canopy", 62, 98, [(110, 38), (110, 44), (96, 44), (96, 38)],
+        edges={0: front, 1: top}, skip=(2, 3), west=False, east=False))
+    parts.append(Prism(
+        "museum_doorway", 62, 98, [(96.5, 24), (96.5, 38), (96, 38), (96, 24)],
+        edges={0: Tile(64, 73, 96, 79, top=38)}, skip=(1, 2, 3), west=False, east=False))
+    return parts, tex
 
 
 SPECS = [
@@ -6187,11 +6825,10 @@ SPECS = [
         "ground_px": True,
         # the bush's own outline: the grass dots drawn round it (its top
         # row, beside its crown and foot) would stand up as part of it
-        "keep": [(6, 1, 10, 2), (4, 2, 12, 3), (3, 3, 13, 4), (2, 4, 14, 6), (1, 6, 14, 10),
-                 (2, 10, 14, 12), (3, 12, 13, 14), (5, 14, 11, 15)],
+        "keep": ROUND_BUSH_KEEP,
         # a smooth dome under its drawing: the height field cut column by
         # column left fins on its flanks and stood in steps
-        "parts": lambda: [ProjDome("bush", 7.5, 8.6, 7.6, 7.0, 8.0)],
+        "parts": round_bush,
         "exact": [(0, 0, 16, 16)],
     },
     {
@@ -6212,6 +6849,30 @@ SPECS = [
         # left a fin on its flank
         "parts": lambda: [ProjLathe("bollard", 8, 11.5, BOLLARD, squash=0.5, seg=10)],
         "exact": [(0, 0, 16, 16)],
+    },
+    {
+        # Lilycove's beacon, the little lighthouse on the grass point by the
+        # beach (art 16x32, all on the upper layer): a white drum on the
+        # grass, a post, a white gallery, the yellow lamp on top. It stands
+        # on the point's back row; its gallery and lamp are drawn over the
+        # beach behind, a level lower: that cell stays the relief's, drawn
+        # without them (relief_bare)
+        "name": "lilycove_beacon",
+        # its projected shapes stand past its drawing: cut to it
+        "clip_art": True,
+        "layout": "LAYOUT_LILYCOVE_CITY",
+        "relief_bare": True,
+        "rect": (61, 33, 1, 2),
+        # the grass it stands on, the beach its top is drawn over
+        "ground": [0x002, 0x19E],
+        "ground_px": True,
+        # its shadow drawn on the grass round its foot is the ground's
+        "ground_rgb": {(131, 131, 139)},
+        # turned smooth on a plan half as deep as wide, ten sides round, as
+        # the bollard (12 or 16 sides: more of its flanks smeared, 102 and
+        # 114 stretched triangles against 58)
+        "parts": lambda: [ProjLathe("beacon", 8, BEACON_Z, BEACON, squash=0.5, seg=10)],
+        "exact": [(0, 0, 16, 32)],
     },
     {
         # Route 109's beach parasols (red, blue and green: found by their own
@@ -6435,13 +7096,17 @@ SPECS = [
         "exact": [(3, 55, 62, 78), (10, 29, 54, 55), (32, 2, 57, 18, True)],
     },
     {
-        # a bather buried in Lavaridge's hot sand: a mound
+        # a bather buried in Lavaridge's hot sand: a mound, drawn rows 7-23
+        # and the whole 16 px wide. The dome's ray at 45 degrees grazes it
+        # where the drawing starts (z 17 - hypot(6.5, 8) = row 7) and its foot
+        # is the drawing's (17 + 6.5): set further south (z 20) and narrower,
+        # the drawing's sides stood as slivers in the air, two ears
         "name": "sand_bath",
         "layout": "LAYOUT_LAVARIDGE_TOWN",
         "rect": (3, 8, 1, 2),
         "ground": [0x2A8],
         "ground_px": True,
-        "parts_art": small_round("sand_bath", Volume().dome(8, 20, 7.5, 7, 7), depth=32.0),
+        "parts_art": small_round("sand_bath", Volume().dome(8, 17, 8.5, 6.5, 8), depth=32.0),
         "exact": [(0, 0, 16, 32)],
     },
     {
@@ -6564,14 +7229,17 @@ SPECS = [
     {
         # Lilycove's museum (160 x 96): a long block 44 high, its flat roof
         # drawn rows 16-52, and its middle (x 40-120) a storey higher, 68,
-        # its windowed front standing on the lower block's front edge
+        # its windowed front standing on the lower block's front edge, and
+        # over its door a canopy on two pillars (lilycove_museum)
         "name": "lilycove_museum",
         "layout": "LAYOUT_LILYCOVE_CITY",
         "rect": (7, 1, 10, 6),
         "ground": [GRASS, 0x002, 0x208, 0x207, 0x004],
-        "parts_art": flat(lambda: [PlanPrism("museum", [(0, 52), (160, 52), (160, 96), (0, 96)], 0, 44, (2, 10, 96)),
-                          PlanPrism("museum_hall", [(40, 60), (120, 60), (120, 94), (40, 94)], 0, 68, (42, 50, 94))]),
-        "exact": [(0, 0, 160, 96)],
+        "parts_art": lilycove_museum,
+        # all but the canopy's pillars below the beam (x 56-64, 96-104 from
+        # row 72): they stand forward on the stairs' rails, down to them,
+        # not on the facade where the drawing has them
+        "exact": [(0, 0, 160, 72), (0, 72, 56, 96), (64, 72, 96, 96), (104, 72, 160, 96)],
     },
     {
         # Lilycove's contest hall (112 x 112): a block 30 high on a plan with
@@ -6586,17 +7254,18 @@ SPECS = [
         "exact": [(0, 0, 112, 112)],
     },
     {
-        # Lilycove's harbour (112 x 96): a white block 34 high under a
-        # corrugated roof of low pitch - its red eave rows 54-62 standing 2
-        # out, the slope drawn rows 1-54 up to the ridge over z 56 (the back
-        # half hidden behind it)
+        # Lilycove's harbour (112 x 96): a white block 34 high (its facade
+        # rows 62-96) under a flat corrugated roof - the red eave rows
+        # 54-62 its parapet's front, the top drawn rows 0-54 (the scalloped
+        # back edge rows 0-8, a course of rows 8-24 repeated to the real
+        # depth), as every flat roof is laid
         "name": "lilycove_harbor",
         "layout": "LAYOUT_LILYCOVE_CITY",
         "rect": (9, 27, 7, 6),
         "ground": [GRASS, 0x233, 0x22B, 0x23B],
-        "parts_art": flat(lambda: [SectionPrism("harbor", [(96, 0), (96, 34), (98, 36), (98, 44), (56, 55), (14, 44),
-                                                (14, 36), (16, 34), (16, 0)], 0, 112, (2, 10, 96))]),
-        "exact": [(0, 0, 112, 96)],
+        "parts": lambda: flat_block(112, 96, ((8, 54), (8, 24), (0, 8)), (54, 62), 62),
+        # the scalloped back edge (rows 0-8) stands at the real depth
+        "exact": flat_block_exact(112, 96, 8),
     },
     {
         "name": "safari_gate",
@@ -6631,7 +7300,9 @@ SPECS = [
         "rect": (36, 20, 6, 5),
         "ground": [GRASS, 0x004, 0x233],
         "parts": lilycove_motel,
-        "exact": [(3, 56, 93, 80), (22, 50, 74, 56), (22, 40, 72, 50), (26, 16, 58, 40)],
+        # the upper roof from its last drawn course (row 31) down: above it
+        # its courses repeat the clean thatch (rows 16-24), not the drawing
+        "exact": [(3, 56, 93, 80), (22, 50, 74, 56), (22, 40, 72, 50), (26, 31, 58, 40)],
     },
     {
         # Mossdeep's red-roofed house (64 x 64): a block 22 high (its facade
@@ -6796,47 +7467,97 @@ SPECS = [
     {
         # Ever Grande's Pokemon League: see pokemon_league()
         "name": "pokemon_league",
-        # a coarser grid for its round parts (2026-10-10: the console's
-        # budgets), the drawing still projected wherever the view sees it
-        "lod": (6, 6, 3),
         "layout": "LAYOUT_EVER_GRANDE_CITY",
         "rect": (13, 0, 11, 8),
+        # the bushes before it are the round bush's (ever_grande_bush)
+        "owned": {(i, j) for j in range(8) for i in range(11)} - LEAGUE_BUSH_CELLS,
         "ground": [0x001, 0x222, 0x221, 0x270, 0x271, 0x272],
         "ground_px": True,
         "parts_art": pokemon_league,
         "exact": [(0, 0, 176, 128)],
     },
     {
-        # Ever Grande's round bushes along the paths (the League's own four
-        # are in its model): a low dome of leaves, on grass and on shade
+        # Ever Grande's round bushes along the paths and before the League:
+        # Slateport's bush, on grass and on shade
         "name": "ever_grande_bush",
-        # a coarser grid for its round parts (2026-10-10: the console's
-        # budgets), the drawing still projected wherever the view sees it
-        "lod": (6, 6, 3),
+        # Slateport's bush (the same drawing): its projected dome cut to it
+        "clip_art": True,
         "layout": "LAYOUT_EVER_GRANDE_CITY",
         "rect": (14, 8, 1, 1),
         "ground": [0x001, 0x222, 0x221],
         "ground_px": True,
         "owned": {(0, 0)},
-        "repeat_at": [(14, 8), (15, 8), (14, 9), (15, 9), (14, 10), (15, 10), (21, 10), (22, 10),
-                      (23, 24), (29, 24), (23, 25), (24, 25), (28, 25), (29, 25)],
-        "parts_art": small_round("bush", Volume().dome(8, 9, 8, 6.5, 8.5)),
+        "repeat_at": [(14, 7), (14, 8), (15, 8), (14, 9), (15, 9), (14, 10), (15, 10), (21, 10),
+                      (22, 10), (23, 24), (29, 24), (23, 25), (24, 25), (28, 25), (29, 25)],
+        # its cell as the map paints it round the bush (the grass dots)
+        "patch_own": True,
+        "keep": ROUND_BUSH_KEEP,
+        "parts": round_bush,
         "exact": [(0, 0, 16, 16)],
     },
     {
         "name": "ever_grande_bush_shade",
-        # a coarser grid for its round parts (2026-10-10: the console's
-        # budgets), the drawing still projected wherever the view sees it
-        "lod": (6, 6, 3),
+        # Slateport's bush (the same drawing): its projected dome cut to it
+        "clip_art": True,
         "layout": "LAYOUT_EVER_GRANDE_CITY",
         "rect": (21, 8, 1, 1),
         "ground": [0x221, 0x222, 0x001],
         "ground_px": True,
         "owned": {(0, 0)},
-        "repeat_at": [(21, 8), (22, 8), (21, 9), (22, 9)],
-        "parts_art": small_round("bush", Volume().dome(8, 9, 8, 6.5, 8.5)),
+        "repeat_at": [(15, 6), (21, 6), (22, 6), (21, 7), (22, 7), (21, 8), (22, 8), (21, 9),
+                      (22, 9)],
+        # its cell as the map paints it round the bush (the grass dots)
+        "patch_own": True,
+        "keep": ROUND_BUSH_KEEP,
+        "parts": round_bush,
         "exact": [(0, 0, 16, 16)],
     },
+    {
+        # the same bush on the shade's slanting edge (before the League)
+        "name": "ever_grande_bush_edge",
+        "clip_art": True,
+        "layout": "LAYOUT_EVER_GRANDE_CITY",
+        "rect": (14, 6, 1, 1),
+        "ground": [0x221, 0x222, 0x001],
+        "ground_px": True,
+        "owned": {(0, 0)},
+        "repeat_at": [(14, 6), (15, 7)],
+        "patch_own": True,
+        "keep": ROUND_BUSH_KEEP,
+        "parts": round_bush,
+        "exact": [(0, 0, 16, 16)],
+    },
+    {
+        # the shrine in Ever Grande's meadow: see celebi_shrine(); drawn by
+        # the city's script after the League, it stands while the cell under
+        # its altar holds its orange metatile
+        "name": "celebi_shrine",
+        "layout": "LAYOUT_EVER_GRANDE_CITY",
+        "layout_art": ever_grande_shrine(SHRINE_ORANGE),
+        "placed": [("LAYOUT_EVER_GRANDE_CITY", 10, 16, 0x288)],
+        "rect": (10, 16, 2, 3),
+        "ground": [GRASS] + list(range(0x288, 0x290)),
+        "ground_px": True,
+        "when": (0, 2, SHRINE_ORANGE[(0, 2)]),
+        "parts_art": flat(celebi_shrine),
+        "exact": SHRINE_EXACT,
+    },
+    {
+        # the same shrine once the meadow is blue (its blue metatiles)
+        "name": "celebi_shrine_blue",
+        "layout": "LAYOUT_EVER_GRANDE_CITY",
+        "layout_art": ever_grande_shrine(SHRINE_BLUE),
+        "rect": (10, 16, 2, 3),
+        "ground": [GRASS] + list(range(0x290, 0x298)),
+        "ground_px": True,
+        "placed": [("LAYOUT_EVER_GRANDE_CITY", 10, 16, 0x290)],
+        "when": (0, 2, SHRINE_BLUE[(0, 2)]),
+        "parts_art": flat(celebi_shrine),
+        "exact": SHRINE_EXACT,
+    },
+    # the gates over the paths up to the League: see ever_grande_gate()
+    ever_grande_gate_spec("ever_grande_gate", 15, 11, 7, (2, 3, 4)),
+    ever_grande_gate_spec("ever_grande_gate_small", 24, 19, 5, (1, 2, 3)),
     {
         # the Battle Frontier's Battle Dome: see battle_dome()
         "name": "battle_dome",
@@ -7115,12 +7836,27 @@ SPECS = [
         # Mossdeep's Space Center (144 x 224): see space_center(); the sea
         # behind the rocket stays the map's paint
         "name": "space_center",
+        # the towers and the rocket are drawn over the sea and the shore
+        # behind them, levels lower: those cells stay the relief's, drawn
+        # without them (relief_bare) - laid flat at the plateau's height
+        # they stood out over the sea, the building's shape cut out of them
+        "relief_bare": [(i, j) for j in range(4) for i in range(1, 7)],
+        # the sea and the shore's edge either side of them are no cells of
+        # its own at all
+        "owned": {(i, j) for j in range(14) for i in range(9)} - {(i, j) for j in range(4)
+                                                                  for i in (0, 7, 8)},
+        # the shore's edge and the grass either side of the towers are the
+        # map's: read as the launch pad's they stood 16 high
+        "keep": [(15, 0, 113, 96), (0, 96, 144, 224)],
         # a coarser grid for its round parts (2026-10-10: the console's
         # budgets), the drawing still projected wherever the view sees it
         "lod": (4, 4, 2),
         "layout": "LAYOUT_MOSSDEEP_CITY",
         "rect": (60, 2, 9, 14),
-        "ground": [0x170, GRASS, 0x002, 0x004],
+        # it stands on the plateau's grass, whatever its cells' ring counts
+        # (the sea is the commonest cell round its rectangle)
+        "ground": [GRASS, 0x170, 0x002, 0x004],
+        "ground_fixed": True,
         "ground_px": True,
         "parts_art": space_center,
         # the sea and the shore behind the rocket, as the map paints them
@@ -7313,11 +8049,45 @@ SPECS = [
         "ground_fixed": True,
     },
     {
+        # The Acro Bike's rails over Route 119's river (voxel_fence.py, kind
+        # "beam"): a white beam 14 pixels over the water - its top the last
+        # five rows of the rail's cell, its front the first three of the
+        # cell south of it - on posts two pixels wide; down a column, a
+        # strip with its front and post at its south end. The water under
+        # it, and the shadow the map paints there, are the map's own lower
+        # layer. Raised as terrain (voxel_terraces) each cell stood up
+        # whole, its water with it. The rails' ends drawn over a bank (0EC,
+        # 0F0, 0F2, their fronts 0F8, 0FA) are the bank's cells: the relief's.
+        "name": "bike_rail",
+        "components": {
+            "primary": "gTileset_General",
+            "tiles": {0x0ED, 0x0F1, 0x0F3, 0x0F4, 0x0F5, 0x0F7, 0x0F9, 0x0FB, 0x0FC, 0x0FD},
+            # the Safari Zone's, over its grass: the same drawing in the
+            # Lilycove tileset's metatiles (its ends over the rocks, 312 and
+            # 314, the relief's as Route 119's)
+            "also": {"gTileset_Lilycove": {0x313, 0x315, 0x316, 0x31D, 0x31E, 0x320, 0x321, 0x322}},
+            "block": 4, "upper": True,
+            "posts": {
+                "kind": "beam", "ref": 0x0FB, "height": 14, "front": 3, "depth": 2,
+                # the cells ridden (the rest are the posts' cells, south of
+                # them): voxel_props.beam_decks lifts whoever is on them
+                "ride": {0x0ED, 0x0F1, 0x0F3, 0x0F4, 0x0F7, 0x0FB, 0x0FC, 0x0FD},
+                "ride_also": {"gTileset_Lilycove": {0x313, 0x316, 0x31D, 0x31E}},
+                # the beam's own colours (top and front), a post's, and the
+                # front's rows for the faces the drawing never shows
+                "body": (0, 0, 16, 16), "post": (3, 3, 5, 11), "strip": (1, 0, 15, 2),
+            },
+        },
+        "ground": [0x170, GRASS],
+    },
+    {
         # Lilycove's blue iron railings, read column by column like the fence
         "name": "railing_lilycove",
         "components": {
             "secondary": "gTileset_Lilycove",
-            "tiles": {0x249, 0x250, 0x251, 0x252, 0x258, 0x25A},
+            # (341: a row's post where a run goes down a column from it,
+            # Route 121's flower beds)
+            "tiles": {0x249, 0x250, 0x251, 0x252, 0x258, 0x25A, 0x341},
             "height": 12, "hull": 12, "bridge": 3, "block": 4,
             "upper": True,
             "flank": 0x251,
@@ -7332,7 +8102,11 @@ SPECS = [
         "components": {
             "primary": "gTileset_General",
             "tiles": {0x03D, 0x03E, 0x03F, 0x045, 0x047, 0x04D, 0x04E, 0x04F,
-                      0x055, 0x056, 0x057, 0x05D, 0x05E, 0x05F},
+                      0x055, 0x056, 0x057, 0x05D, 0x05E, 0x05F,
+                      # the south row's slabs on the paving, not on the
+                      # lawn (Route 121's landing): its corners lay flat,
+                      # sunk under the slabs beside them
+                      0x065, 0x066, 0x067},
             "height": 3, "block": 4,
             # the slab's middle (05E) has no stone drawn in it: it is the
             # plain paving inside a frame of curb (Southern Island, Route
@@ -7480,6 +8254,26 @@ SPECS = [
         },
         "ground": [0x211],
     },
+    {
+        # Route 119's Weather Institute: see weather_institute(). The cliff
+        # behind its roof and the grass at its feet are the map's; so are
+        # the two tufts either side of the steps.
+        "name": "weather_institute",
+        # a coarser grid for its radomes (the console's budget for a map's
+        # static models), the drawing still projected wherever the view
+        # sees it
+        "lod": (4, 4, 2),
+        "layout": "LAYOUT_ROUTE119",
+        "rect": (1, 26, 11, 8),
+        "ground": [GRASS, 0x07C, 0x0A9, 0x091, 0x089, 0x071, 0x074, 0x07D, 0x07A, 0x003],
+        "ground_px": True,
+        "ground_rgb": [(115, 197, 164), (164, 213, 197), (156, 115, 115), (131, 90, 90),
+                       (189, 148, 139), (98, 65, 82)],
+        "keep": [(0, 0, 176, 112), (48, 112, 56, 120), (72, 112, 104, 120), (120, 112, 128, 120)],
+        "parts_art": weather_institute,
+        "exact": [(48, 0, 176, 112), (0, 0, 48, 78), (48, 112, 56, 120), (72, 112, 104, 120),
+                  (120, 112, 128, 120)],
+    },
     # Fortree's tree houses, decks and rope bridges in the treetops
     # (voxel_fortree.py): lifted 28 px over the forest floor, the console
     # lifting whoever walks on them. The house at (10, 11) is the one at
@@ -7564,11 +8358,13 @@ SPECS = [
         "exact": [(0, 0, 48, 48)],
     },
     {
+        # a plank stands while its cell holds it raised (its step swaps it)
         "name": "fortree_bridge",
         "layout": "LAYOUT_FORTREE_CITY",
         "rect": (13, 4, 1, 1),
         "ground": FORTREE_GROUND,
         "ground_fixed": True,
+        "when": (0, 0, 0x256),
         "parts_art": flat_art(voxel_fortree.bridge_cell),
         "exact": [(0, 0, 16, 16)],
     },
@@ -7579,9 +8375,26 @@ SPECS = [
         "rect": (30, 14, 1, 1),
         "ground": [0x261] + FORTREE_GROUND,
         "ground_fixed": True,
+        "when": (0, 0, 0x24E),
         "parts_art": flat_art(voxel_fortree.bridge_cell),
         "exact": [(0, 0, 16, 16)],
     },
+] + [
+    {
+        # the same planks trodden down (field_tasks.c swaps the metatile
+        # under the player's step), a pixel lower, at every cell of them
+        "name": name + "_lowered",
+        "layout": "LAYOUT_FORTREE_CITY",
+        "layout_art": voxel_fortree.lowered_art(raised),
+        "rect": voxel_fortree.bridge_cells(raised)[0] + (1, 1),
+        "ground": ground + FORTREE_GROUND,
+        "placed": [("LAYOUT_FORTREE_CITY", x, y, ground[0] if ground else 0x1)
+                   for (x, y) in voxel_fortree.bridge_cells(raised)],
+        "when": (0, 0, voxel_fortree.BRIDGE_LOWERED[raised]),
+        "parts_art": flat_art(voxel_fortree.bridge_cell),
+        "exact": [(0, 0, 16, 16)],
+    }
+    for (name, raised, ground) in (("fortree_bridge", 0x256, []), ("fortree_bridge_path", 0x24E, [0x261]))
 ] + [
     # Slateport market's goods: round things, each a dome off its own
     # drawing like the rocks, on the paving's own cells
@@ -7643,6 +8456,43 @@ SPECS = [
         "rise": 1.0,
         "step": 2,
     },
+    {
+        # Fallarbor's olive rock, a cell across, on Route 113's ash, the
+        # town's dirt and the Fossil Maniac's tunnel: a dome like the boulder
+        "name": "fallarbor_rock",
+        "props": "fallarbor_rock",
+        "ground": [0x279],
+        "rise": 1.0,
+        "step": 2,
+    },
+    {
+        # its three pebbles, one behind and two before it
+        "name": "fallarbor_pebbles",
+        "props": "fallarbor_pebbles",
+        "ground": [0x218],
+        "rise": 1.0,
+        "step": 2,
+    },
+    {
+        # The cable car's poles and cable, Route 112's and Mt. Chimney's,
+        # wherever they are drawn (voxel_cable.py): the poles on their feet,
+        # the cable hung from one to the next, the rock going on under both
+        "name": "cable_car",
+        "cable_car": True,
+        "ground": [0x271],
+    },
+] + [
+    # The caves' loose rocks, a cell each (voxel_props: the floor drawn
+    # round them in the same tile cut away), each a dome off its drawing on
+    # the cave's floor, in every palette the caves draw them in
+    {"name": name, "props": name, "ground": [ground], "rise": 1.0, "step": 2}
+    for name, ground in (("cave_rocks_brown", 0x201), ("cave_rocks_grey", 0x31B),
+                         ("cave_rocks_orange", 0x2DD), ("cave_rocks_dark", 0x2F5),
+                         ("cave_pebbles_brown", 0x201), ("cave_stone_back_brown", 0x201),
+                         ("cave_stone_front_brown", 0x201), ("cave_stone_back_dark", 0x2F5),
+                         ("cave_stone_front_dark", 0x2F5), ("cave_boulder_grey", 0x201),
+                         ("cave_moss_mound", 0x201))
+] + [
     {
         "name": "devon_corporation",
         "layout": "LAYOUT_RUSTBORO_CITY",
@@ -7893,6 +8743,12 @@ SPECS = [
                      "pieces": own_shell(museum_2f())},
     },
     {
+        # the stands with the contest paintings hung (MUSEUM_2F_PAINTINGS_DRAW)
+        "name": "museum_2f_paintings",
+        "interior": {"layout": "LAYOUT_LILYCOVE_CITY_LILYCOVE_MUSEUM_2F", "ground": [0x268],
+                     "draw": MUSEUM_2F_PAINTINGS_DRAW, "pieces": own_shell(museum_2f_paintings())},
+    },
+    {
         # Lilycove's Pokemon Trainer Fan Club
         "name": "trainer_fan_club",
         "interior": {"layout": "LAYOUT_LILYCOVE_CITY_POKEMON_TRAINER_FAN_CLUB", "ground": [0x223],
@@ -7969,7 +8825,11 @@ SPECS = [
     },
     {
         "name": "herb_shop",
+        # (its register's rectangle its `pit`: the Store's register, found
+        # again there, is not stood over its own - a found piece stands
+        # wherever it is drawn again, a room's own piece or not)
         "interior": {"layout": "LAYOUT_LAVARIDGE_TOWN_HERB_SHOP", "ground": [0x268],
+                     "pit": [(82, 25, 95, 39)],
                      "pieces": own_shell(herb_shop())},
     },
     {
@@ -8046,22 +8906,70 @@ SPECS = [
     {
         "name": "sidneys_room",
         "interior": {"layout": "LAYOUT_EVER_GRANDE_CITY_SIDNEYS_ROOM", "ground": [0x22c],
-                     "pieces": own_shell(elite_four_room(("c59462", "cda473")))},
+                     "pieces": own_shell(elite_four_room(("c59462", "cda473"), 0x22c))},
+    },
+    {
+        # the entry door shut behind the player (E4_DOOR_DRAW)
+        "name": "sidneys_room_closed",
+        "interior": {"layout": "LAYOUT_EVER_GRANDE_CITY_SIDNEYS_ROOM", "ground": [0x22c],
+                     "draw": E4_DOOR_DRAW, "pieces": own_shell([e4_entrance_door()])},
+    },
+    {
+        # the member beaten: the lights off, the door on open (E4_ADVANCE_DRAW)
+        "name": "sidneys_room_advance",
+        "interior": {"layout": "LAYOUT_EVER_GRANDE_CITY_SIDNEYS_ROOM", "ground": [0x22c],
+                     "draw": E4_ADVANCE_DRAW, "pieces": own_shell([e4_back_wall(E4_LAMP_OFF)])},
     },
     {
         "name": "phoebes_room",
         "interior": {"layout": "LAYOUT_EVER_GRANDE_CITY_PHOEBES_ROOM", "ground": [0x25c],
-                     "pieces": own_shell(elite_four_room(("a47bac", "b48bbd")))},
+                     "pieces": own_shell(elite_four_room(("a47bac", "b48bbd"), 0x25c))},
+    },
+    {
+        # the entry door shut behind the player (E4_DOOR_DRAW)
+        "name": "phoebes_room_closed",
+        "interior": {"layout": "LAYOUT_EVER_GRANDE_CITY_PHOEBES_ROOM", "ground": [0x25c],
+                     "draw": E4_DOOR_DRAW, "pieces": own_shell([e4_entrance_door()])},
+    },
+    {
+        # the member beaten: the lights off, the door on open (E4_ADVANCE_DRAW)
+        "name": "phoebes_room_advance",
+        "interior": {"layout": "LAYOUT_EVER_GRANDE_CITY_PHOEBES_ROOM", "ground": [0x25c],
+                     "draw": E4_ADVANCE_DRAW, "pieces": own_shell([e4_back_wall(E4_LAMP_OFF)])},
     },
     {
         "name": "glacias_room",
         "interior": {"layout": "LAYOUT_EVER_GRANDE_CITY_GLACIAS_ROOM", "ground": [0x28c],
-                     "pieces": own_shell(elite_four_room(("bdc5ff", "cdd5ff")))},
+                     "pieces": own_shell(elite_four_room(("bdc5ff", "cdd5ff"), 0x28c))},
+    },
+    {
+        # the entry door shut behind the player (E4_DOOR_DRAW)
+        "name": "glacias_room_closed",
+        "interior": {"layout": "LAYOUT_EVER_GRANDE_CITY_GLACIAS_ROOM", "ground": [0x28c],
+                     "draw": E4_DOOR_DRAW, "pieces": own_shell([e4_entrance_door()])},
+    },
+    {
+        # the member beaten: the lights off, the door on open (E4_ADVANCE_DRAW)
+        "name": "glacias_room_advance",
+        "interior": {"layout": "LAYOUT_EVER_GRANDE_CITY_GLACIAS_ROOM", "ground": [0x28c],
+                     "draw": E4_ADVANCE_DRAW, "pieces": own_shell([e4_back_wall(E4_LAMP_OFF)])},
     },
     {
         "name": "drakes_room",
         "interior": {"layout": "LAYOUT_EVER_GRANDE_CITY_DRAKES_ROOM", "ground": [0x2bc],
-                     "pieces": own_shell(elite_four_room(("e67341", "ff7341")))},
+                     "pieces": own_shell(elite_four_room(("e67341", "ff7341"), 0x2bc))},
+    },
+    {
+        # the entry door shut behind the player (E4_DOOR_DRAW)
+        "name": "drakes_room_closed",
+        "interior": {"layout": "LAYOUT_EVER_GRANDE_CITY_DRAKES_ROOM", "ground": [0x2bc],
+                     "draw": E4_DOOR_DRAW, "pieces": own_shell([e4_entrance_door()])},
+    },
+    {
+        # the member beaten: the lights off, the door on open (E4_ADVANCE_DRAW)
+        "name": "drakes_room_advance",
+        "interior": {"layout": "LAYOUT_EVER_GRANDE_CITY_DRAKES_ROOM", "ground": [0x2bc],
+                     "draw": E4_ADVANCE_DRAW, "pieces": own_shell([e4_back_wall(E4_LAMP_OFF)])},
     },
     {
         "name": "league_1f",
@@ -8184,7 +9092,10 @@ SPECS = [
     },
     {
         "name": "frontier_pyramid_lobby",
+        # (its terminal's rectangle its `pit`: the Pike's terminal, found
+        # again there, is not stood over its own)
         "interior": {"layout": FRONTIER_LOBBIES["pyramid"][0], "ground": [FRONTIER_LOBBIES["pyramid"][4]],
+                     "pit": [(80, 188, 96, 216)],
                      "pieces": own_shell(frontier_lobby("pyramid"))},
     },
     {
@@ -8360,12 +9271,35 @@ o..#.....#.####
 }
 
 
+# the puzzle rooms' tatami, its lines and its shade, round the partitions
+TRICK_FLOOR = ("c5ffac", "a4cd6a", "83ac4a", "8b8b8b", "6a8b31")
+# the rooms whose partitions' tops, drawn `height` rows north of their
+# cells, are their own (TRICK_PUZZLES: the cream ones)
+TRICK_TOPS_ABOVE = (1, 3)
+
+
 def trick_house_puzzle(n):
     height, text = TRICK_PUZZLES[n]
     rows = text.split()
     cells = [(x, y + 2) for y, row in enumerate(rows) for x, c in enumerate(row) if c == "#"]
-    return rect_pieces("partition", runs_of(cells), height) + trick_house_shell(
+    shell = trick_house_shell(
         {(x, y + 2) for y, row in enumerate(rows) for x, c in enumerate(row) if c == "o"})
+    if n not in TRICK_TOPS_ABOVE:
+        return rect_pieces("partition", runs_of(cells), height) + shell
+    # A partition stands on its cells, its top `height` rows above them as the
+    # GBA draws it: its rectangle starts that much higher, the tatami there
+    # left (`leave`), where the cell above it is floor - from its cells' edge,
+    # that much of its top lay flat on the floor north of it. Under another
+    # partition its top is that one's front.
+    own = set(cells)
+    out = []
+    for (x0, y0, x1, y1) in run_rects(runs_of(cells)):
+        above = all((x // 16, y0 // 16 - 1) not in own for x in range(x0, x1, 16))
+        top = y0 - height if above else y0
+        out.append(piece("partition_%d_%d" % (x0 // 16, y0 // 16), [(x0, top, x1, y1)],
+                         height if above else min(height, y1 - y0 - 4),
+                         leave=TRICK_FLOOR if above else ()))
+    return out + shell
 
 
 # the eighth's jars on its ice, one to each cell, to a pixel short of its
@@ -8412,8 +9346,10 @@ def trick_house_corridor():
     side = (64, 0, 80, 32)
     return [
         piece("wall", [(48, 0, 240, 32)], 32, fill=16, foot=32, side=side),
-        piece("wall_mid", [(0, 96, 48, 128)], 32, fill=16, foot=128, side=side),
-        piece("wall_low", [(48, 320, 96, 352)], 32, fill=16, foot=352, side=side),
+        # the lower two run back to the dark behind them (`back`): a slab a
+        # cell deep, they left floor laid behind them under the dark
+        piece("wall_mid", [(0, 96, 48, 128)], 32, fill=16, foot=128, side=side, back=96, solid=True),
+        piece("wall_low", [(48, 320, 96, 352)], 32, fill=16, foot=352, side=side, back=320, solid=True),
     ]
 
 
@@ -8461,21 +9397,51 @@ SPECS += [{"name": "trick_house_puzzle%d" % n,
 
 
 # The link rooms (the Colosseums, the Trade Center, the Record Corner, the
-# Union Room): a back wall, and side walls on the inner edge of the rims
-# down their sides, the rims behind them; the rim across the front, with
-# its doorway, is the front wall the GBA's camera looks over, and stays
-# drawn. And the truck the game starts in.
+# Union Room): a back wall, and side walls down the rims along their sides;
+# the rim across the front, with its doorway, is the front wall the GBA's
+# camera looks over, and stays drawn. And the truck the game starts in.
 
 def link_room(w, h, foot, x0, x1, z1, top=0):
     """A link room: its back wall (x0 to x1, standing on `foot`) and its
-    side walls along x0 and x1 from it to z1, the front rim's edge."""
+    side walls along x0 and x1 from it to z1, the front rim's edge. Where a
+    rim runs down a side, the wall is the rim whole: a block the wall's
+    height, its top the rim as drawn (`flat`, as Mauville's gym), its inner
+    face the wall - a wall on the rim's inner edge alone left the rim at the
+    floor's level behind it, the floor seeming to run on past the wall."""
     side = (x0 + 16, top, x0 + 32, foot)
     return [
-        piece("wall", [(x0 - 16 if x0 else 0, top, x1 + 16 if x1 < w else w, foot)], foot - top,
-              fill=16, foot=foot, side=side),
-        piece("side_w", [], foot - top, side=side, walls=[((x0, z1), (x0, foot))]),
-        piece("side_e", [], foot - top, side=side, walls=[((x1, foot), (x1, z1))]),
+        piece("wall", [(x0 - 16, top, x1 + 16, foot)], foot - top, fill=16, foot=foot, side=side),
+        piece("side_w", [(x0 - 16, foot, x0, z1)], foot - top, side=side, flat=True,
+              walls=[((x0, z1), (x0, foot))]),
+        piece("side_e", [(x1, foot, x1 + 16, z1)], foot - top, side=side, flat=True,
+              walls=[((x1, foot), (x1, z1))]),
     ]
+
+
+# The Union Room's floor runs to the map's edges, and its walls stand there.
+# The back wall turns its corners on the slant, its foot dropping a pixel
+# every two to the map's edge (row 32 at x 15, row 39.5 at x 0): each
+# corner a prism (`plan`). The side walls are dressed with a stretch of the
+# back wall clear of the sign, its dashes every 16 px.
+def union_room():
+    side = (80, 0, 96, 32)
+    floor = ("9ceea4", "c5ffcd")
+    return [
+        piece("wall", [(15, 0, 225, 32)], 32, fill=16, foot=32, side=side),
+        piece("wall_corner_w", [(0, 0, 15, 40)], 32, plan=[(0, 32), (15, 32), (0, 39.5)],
+              side=side, leave=floor),
+        piece("wall_corner_e", [(225, 0, 240, 40)], 32, plan=[(225, 32), (240, 32), (240, 39.5)],
+              side=side, leave=floor),
+        piece("side_w", [], 32, side=side, walls=[((0, 176), (0, 39.5))]),
+        piece("side_e", [], 32, side=side, walls=[((240, 39.5), (240, 176))]),
+    ]
+
+
+def link_rims(x0, x1, z1, top=0):
+    """The rims a link room's side blocks stand on (link_room): drawn at the
+    floor's level, a wall's height south of where they stand."""
+    return [((x0 - 16, top, x0, z1), "the west rim, the side wall's top"),
+            ((x1, top, x1 + 16, z1), "the east rim, the side wall's top")]
 
 
 def record_corner():
@@ -8485,7 +9451,9 @@ def record_corner():
         piece("seat_sw", [(112, 85, 128, 111)], 14),
         piece("seat_ne", [(192, 53, 208, 79)], 14),
         piece("seat_se", [(192, 85, 208, 111)], 14),
-        piece("table", [(128, 67, 192, 112)], 12),
+        # round the receptionist, who stands in its middle (10,5): her cell
+        # left to the map, or the table's box hid all but her head
+        piece("table", [(128, 67, 192, 112)], 12, skip=[(10, 5)]),
     ] + link_room(320, 160, 32, 64, 256, 144)
 
 
@@ -8505,18 +9473,20 @@ def inside_of_truck():
 
 LINK_ROOMS = [
     ("battle_colosseum_2p", "LAYOUT_BATTLE_COLOSSEUM_2P", 0x255,
-     lambda: link_room(224, 144, 48, 16, 208, 128)),
+     lambda: link_room(224, 144, 48, 16, 208, 128), link_rims(16, 208, 128)),
     ("battle_colosseum_4p", "LAYOUT_BATTLE_COLOSSEUM_4P", 0x255,
-     lambda: link_room(224, 144, 48, 16, 208, 128)),
+     lambda: link_room(224, 144, 48, 16, 208, 128), link_rims(16, 208, 128)),
     # the trading machine between its two chairs, which stay drawn
     ("trade_center", "LAYOUT_TRADE_CENTER", 0x208,
-     lambda: [piece("machine", [(82, 68, 110, 104)], 16)] + link_room(192, 144, 48, 16, 176, 128)),
-    ("record_corner", "LAYOUT_RECORD_CORNER", 0x2c4, record_corner),
-    ("union_room", "LAYOUT_UNION_ROOM", 0x213, lambda: link_room(240, 192, 32, 0, 240, 176)),
-    ("inside_of_truck", "LAYOUT_INSIDE_OF_TRUCK", 0x20a, inside_of_truck),
+     lambda: [piece("machine", [(82, 68, 110, 104)], 16)] + link_room(192, 144, 48, 16, 176, 128),
+     link_rims(16, 176, 128)),
+    ("record_corner", "LAYOUT_RECORD_CORNER", 0x2c4, record_corner, link_rims(64, 256, 144)),
+    ("union_room", "LAYOUT_UNION_ROOM", 0x213, union_room, []),
+    ("inside_of_truck", "LAYOUT_INSIDE_OF_TRUCK", 0x20a, inside_of_truck, []),
 ]
-SPECS += [{"name": n, "interior": {"layout": lid, "ground": [g], "pieces": own_shell(f())}}
-          for (n, lid, g, f) in LINK_ROOMS]
+SPECS += [{"name": n, "interior": dict({"layout": lid, "ground": [g], "pieces": own_shell(f())},
+                                      **({"redrawn": rims} if rims else {}))}
+          for (n, lid, g, f, rims) in LINK_ROOMS]
 
 
 # The S.S. Tidal: the corridor round its block of cabins, the cargo on its
@@ -8537,10 +9507,13 @@ def ss_tidal_corridor():
 
 def kw_pieces(prefix, cells, height, extra):
     """rect_pieces(prefix, runs_of(cells), height) with each piece's own
-    keywords besides: `extra` {name: {keyword: value}}."""
-    return [piece(name, [(x0, y0, x1, y1)], min(height, y1 - y0 - 4), **extra.get(name, {}))
-            for (x0, y0, x1, y1) in run_rects(runs_of(cells))
-            for name in ["%s_%d_%d" % (prefix, x0 // 16, y0 // 16)]]
+    keywords besides: `extra` {name: {keyword: value}}, its `height` too."""
+    out = []
+    for (x0, y0, x1, y1) in run_rects(runs_of(cells)):
+        name = "%s_%d_%d" % (prefix, x0 // 16, y0 // 16)
+        kw = dict(extra.get(name, {}))
+        out.append(piece(name, [(x0, y0, x1, y1)], kw.pop("height", min(height, y1 - y0 - 4)), **kw))
+    return out
 
 
 def crate_stacks(cells):
@@ -8565,26 +9538,78 @@ SS_TIDAL_CARGO = cell_runs((2, 2, 3), (3, 2, 3), (6, 2, 3), (7, 2, 3), (10, 2, 3
 # its back wall, its side walls and its furniture - the beds, the tables and
 # chairs - a piece to each rectangle of their cells, 12 px
 SS_TIDAL_CABIN_X = (1, 10, 19, 28)
-# the beds whose sides would be their dark outline, projected: dressed with a
-# plain patch of their blanket instead; and a bin on the carpet, the carpet
-# round it left
+# the beds, their sides (which would be their dark outline, projected)
+# dressed with a plain patch of their blanket instead: 6 px tall, their
+# footboard and legs their front (at a table's 12 their blankets' feet stood
+# up); and the bins on the carpet, the carpet round them left
 SS_TIDAL_BLANKET = {"n0_1_2": (29, 41), "n0_6_2": (102, 41), "n1_10_2": (173, 41),
                     "n1_15_2": (246, 41), "n2_19_2": (317, 41), "n3_33_2": (534, 41),
-                    "s0_1_11": (29, 185), "s0_6_11": (102, 185), "s2_24_11": (390, 185)}
+                    "s0_1_11": (29, 185), "s0_6_11": (102, 185), "s1_15_11": (246, 185),
+                    "s2_24_11": (390, 185), "s3_28_11": (461, 185)}
+SS_TIDAL_CARPET = ("de7b52", "bd5a41", "bd7341", "dea462")
 SS_TIDAL_FURNITURE_KW = dict(
-    {"furniture_" + k: {"solid": True, "side": (x, y, x + 6, y + 6)}
+    {"furniture_" + k: {"solid": True, "side": (x, y, x + 6, y + 6), "height": 6}
      for k, (x, y) in SS_TIDAL_BLANKET.items()},
-    furniture_n1_10_5={"leave": ("de7b52", "bd5a41", "bd7341", "dea462")})
+    **{"furniture_" + k: {"leave": SS_TIDAL_CARPET}
+       for k in ("n0_7_7", "n1_10_5", "s1_16_13", "n2_23_7", "s3_28_13")})
 SS_TIDAL_FURNITURE = {
     "n0": "1,2 2,2 6,2 7,2 1,3 2,3 6,3 7,3 5,6 6,6 5,7 6,7 7,7",
     "s0": "1,11 2,11 6,11 7,11 1,12 2,12 6,12 7,12",
     "n1": "10,2 11,2 15,2 16,2 10,3 11,3 15,3 16,3 10,5 13,5 14,5 13,6 14,6",
-    "s1": "15,11 16,11 11,12 12,12 15,12 16,12 11,13 12,13 16,13",
-    "n2": "19,2 20,2 19,3 20,3 22,5 23,5 22,6 23,6 23,7",
+    "s1": "15,11 16,11 11,12 12,12 15,12 16,12 11,13 12,13",
+    "n2": "19,2 20,2 19,3 20,3 22,5 23,5 22,6 23,6",
     "s2": "19,11 20,11 24,11 25,11 19,12 20,12 24,12 25,12",
     "n3": "28,2 29,2 33,2 34,2 28,3 29,3 33,3 34,3 28,4 33,6 34,6 33,7 34,7",
-    "s3": "28,11 29,11 28,12 29,12 31,12 32,12 33,12 34,12 28,13 31,13 32,13 33,13 34,13",
+    "s3": "28,11 29,11 28,12 29,12 31,12 32,12 33,12 34,12 31,13 32,13 33,13 34,13",
 }
+# the bins against a bed or a table: pieces of their own (in the rectangles
+# of their cells, half of the bed stood as tall as the bin). The one under
+# n3's desk stays its west column's: the Hidden Floor's desks are its east
+# column, found again
+SS_TIDAL_BINS = {"s1": "16,13", "n2": "23,7", "s3": "28,13"}
+
+
+# A cabin wall's white top, drawn outside the cabin beside it, where the
+# wall is the ship's side; and halfway across the dark between two cabins
+CABIN_RIM, CABIN_HALF = 6, 16
+
+
+def cabin_sides(name, x0, x1, top, foot, end, side, gaps=(), reach=(CABIN_RIM, CABIN_RIM)):
+    """A cabin's side walls (the Tidal's and the Abandoned Ship's), from its
+    back wall (`top` to `foot`) to `end`: blocks the wall's height, reaching
+    out from the cabin (`reach`, west and east) over what is drawn beside
+    it - at the ship's sides its white rim, 6 px; between two cabins half
+    the dark between them, the two blocks one partition, its rims (where
+    drawn) and the dark its top. A wall on the cabin's edge alone left the
+    rims on the floor and the dark a slot between the walls' backs (the
+    black bars between the cabins). Open where a passage runs through a
+    side (`gaps`, [(side, z0, z1)]): the stretch before it is drawn a block,
+    its end face under its top; the one after it stays a wall on the cabin's
+    edge - a block there, the wall's height just south of the passage, hid
+    the passage and whoever walked it from the camera."""
+    h = foot - top
+    out = []
+    for s, x, r in (("w", x0, reach[0]), ("e", x1, reach[1])):
+        r0, r1 = (x - r, x) if s == "w" else (x, x + r)
+        cuts = sorted((z0, z1) for (t, z0, z1) in gaps if t == s)
+        runs, z = [], foot
+        for z0, z1 in cuts:
+            runs.append((z, z0)); z = z1
+        runs.append((z, end))
+        for i, (a, b) in enumerate(runs):
+            n = "side_%s_%s%s" % (name, s, "_%d" % i if len(runs) > 1 else "")
+            if a == foot:
+                out.append(piece(n, [(r0, top, r1, b)], h, solid=True, side=side))
+            else:
+                out.append(piece(n, [], h, side=side,
+                                 walls=[((x, b), (x, a)) if s == "w" else ((x, a), (x, b))]))
+    return out
+
+
+def cabin_reach(i, n):
+    """The `reach` of the i-th of n cabins side by side: half the dark
+    towards a neighbour, the rim at the ship's sides."""
+    return (CABIN_RIM if i == 0 else CABIN_HALF, CABIN_RIM if i == n - 1 else CABIN_HALF)
 
 
 def ss_tidal_rooms():
@@ -8593,14 +9618,14 @@ def ss_tidal_rooms():
         x0, x1 = cx * 16, (cx + 7) * 16
         for row, top, foot, end in (("n", 0, 32, 128), ("s", 144, 176, 272)):
             name = "%s%d" % (row, i)
-            cells = [tuple(int(v) for v in c.split(",")) for c in SS_TIDAL_FURNITURE[name].split()]
             side = (x0, top, x0 + 16, foot)
-            out += kw_pieces("furniture_" + name, cells, 12, SS_TIDAL_FURNITURE_KW)
+            for group in (SS_TIDAL_FURNITURE[name], SS_TIDAL_BINS.get(name, "")):
+                cells = [tuple(int(v) for v in c.split(",")) for c in group.split()]
+                out += kw_pieces("furniture_" + name, cells, 12, SS_TIDAL_FURNITURE_KW)
             out += [
                 piece("wall_" + name, [(x0, top, x1, foot)], 32, fill=16, foot=foot, side=side),
-                piece("side_%s_w" % name, [], 32, side=side, walls=[((x0, end), (x0, foot))]),
-                piece("side_%s_e" % name, [], 32, side=side, walls=[((x1, foot), (x1, end))]),
-            ]
+            ] + cabin_sides(name, x0, x1, top, foot, end, side,
+                            reach=cabin_reach(i, len(SS_TIDAL_CABIN_X)))
     return out
 
 
@@ -8783,27 +9808,18 @@ SPECS += [{"name": "sky_pillar_%s%s" % (f.lower(), clean.lower()),
 # cabins, a door burst open, and breaches in the walls and floor (blocked,
 # drawn dark), which stay drawn.
 
-def ship_cabin(name, x0, top, foot, end, gap=None, side_gaps=(), cells=7):
+def ship_cabin(name, x0, top, foot, end, gap=None, side_gaps=(), cells=7, reach=(CABIN_RIM, CABIN_RIM)):
     """A cabin `cells` wide from x0: its back wall from `top`, standing on
     `foot` (round a passage broken through it: `gap`, (x0, x1)), and its side
-    walls from it to `end`, open where a passage runs through them
-    (`side_gaps`, [(side, z0, z1)])."""
+    walls from it to `end` (cabin_sides, `reach`), open where a passage runs
+    through them (`side_gaps`, [(side, z0, z1)])."""
     x1 = x0 + 16 * cells
     side = (x0, top, x0 + 16, foot)
     out = []
     for i, (a, b) in enumerate([(x0, gap[0]), (gap[1], x1)] if gap else [(x0, x1)]):
         out.append(piece("wall_%s%s" % (name, "_%d" % i if gap else ""), [(a, top, b, foot)], 32,
                          fill=16, foot=foot, side=side))
-    for s, x in (("w", x0), ("e", x1)):
-        cuts = sorted((z0, z1) for (t, z0, z1) in side_gaps if t == s)
-        runs, z = [], foot
-        for z0, z1 in cuts:
-            runs.append((z, z0)); z = z1
-        runs.append((z, end))
-        for i, (a, b) in enumerate(runs):
-            out.append(piece("side_%s_%s%s" % (name, s, "_%d" % i if len(runs) > 1 else ""), [], 32, side=side,
-                             walls=[((x, b), (x, a)) if s == "w" else ((x, a), (x, b))]))
-    return out
+    return out + cabin_sides(name, x0, x1, top, foot, end, side, side_gaps, reach)
 
 
 def ship_corridors_1f():
@@ -8827,9 +9843,11 @@ def ship_corridors_1f():
 def ship_rooms_1f():
     """Four cabins: a passage broken between the two below (row 13), and one
     down from the north-east cabin through the south-east one's back wall."""
-    return (ship_cabin("n0", 16, 0, 32, 128) + ship_cabin("n1", 160, 0, 32, 128)
-            + ship_cabin("s0", 16, 144, 176, 272, side_gaps=[("e", 208, 224)])
-            + ship_cabin("s1", 160, 144, 176, 272, gap=(208, 224), side_gaps=[("w", 208, 224)]))
+    w, e = cabin_reach(0, 2), cabin_reach(1, 2)
+    return (ship_cabin("n0", 16, 0, 32, 128, reach=w) + ship_cabin("n1", 160, 0, 32, 128, reach=e)
+            + ship_cabin("s0", 16, 144, 176, 272, side_gaps=[("e", 208, 224)], reach=w)
+            + ship_cabin("s1", 160, 144, 176, 272, gap=(208, 224), side_gaps=[("w", 208, 224)],
+                         reach=e))
 
 
 def ship_rooms2_1f():
@@ -8838,18 +9856,39 @@ def ship_rooms2_1f():
     return ship_cabin("n0", 16, 0, 32, 128) + ship_cabin("s0", 16, 144, 176, 272, gap=(64, 80))
 
 
+# The doors whose bottoms the ship's scripts change, locked and unlocked
+# (METATILE_InsideShip_IntactDoor_Bottom_*): both shut, told apart by their
+# lights. A door's column of its block stands whole in each state (`when`),
+# the other state's read off the room drawn so (the `_unlocked`/`_locked`
+# rooms) - left drawn, its bottom lay on the floor under its upper half.
+SHIP_DOOR_LOCKED, SHIP_DOOR_UNLOCKED = 0x233, 0x22B
+
+
+def ship_door_column(name, rect, door, state, face, **kw):
+    """The column of a block of cabins down to the floor through the door
+    at `door` (x, y), standing while that door's bottom is `state`."""
+    return piece("%s_%s" % (name, "locked" if state == SHIP_DOOR_LOCKED else "unlocked"),
+                 [rect], 26, solid=True, side=face, when=door + (state,), **kw)
+
+
+def ship_corridors_b1f_door(state):
+    # the north-east block's door (11,4)
+    return ship_door_column("block_ne_door", (176, 0, 192, 79), (11, 4), state, (160, 54, 176, 78))
+
+
 def ship_corridors_b1f():
     """Below: two blocks of cabins running off the map's top edge, their
     doors on their south faces - the north-west one's burst open, painted on,
-    and the north-east one's (11,4) left drawn, its script changing it, a
-    lintel over it - and the back wall beside the stairs, which stay drawn.
-    Across the south, a third block's roof, its front past the map's edge:
-    its cabins' doors are on its back edge, walked onto, as 1F's are."""
+    and the north-east one's (11,4), its script changing it (its column
+    standing in each state: ship_door_column) - and the back wall beside the
+    stairs, which stay drawn. Across the south, a third block's roof, its
+    front past the map's edge: its cabins' doors are on its back edge,
+    walked onto, as 1F's are."""
     side = (0, 0, 16, 32)
     return [
         piece("block_nw", [(32, 0, 128, 79)], 26, solid=True, side=(32, 54, 48, 78)),
         piece("block_ne_w", [(160, 0, 176, 79)], 26, solid=True, side=(160, 54, 176, 78)),
-        piece("block_ne_lintel", [(176, 0, 192, 64)], 26, solid=True, foot=79, side=(160, 54, 176, 78)),
+        ship_corridors_b1f_door(SHIP_DOOR_UNLOCKED),
         piece("block_ne_e", [(192, 0, 208, 79)], 26, solid=True, side=(160, 54, 176, 78)),
         piece("block_s", [(64, 121, 208, 160)], 26, solid=True, side=(64, 121, 80, 147)),
         piece("wall_w", [(0, 0, 32, 32)], 32, fill=16, foot=32, side=side),
@@ -8857,19 +9896,30 @@ def ship_corridors_b1f():
     ]
 
 
+SHIP_HIDDEN_FACE = (32, 117, 48, 142)
+
+
+def ship_hidden_doors(state):
+    # the doors (3,8) and (6,8), their columns whole (the west one a row
+    # short at its top, under the indent at (3,3))
+    return [ship_door_column("block_%d" % x, (x * 16, y0, x * 16 + 16, 143), (x, 8), state,
+                             SHIP_HIDDEN_FACE)
+            for (x, y0) in ((3, 64), (6, 57))]
+
+
 def ship_hidden_corridors():
     """The hidden floor's corridor round its block of cabins (one row higher
     than 1F's: its face rows 7-8). Its script changes the doors' bottoms at
-    (3,8) and (6,8) and the indents on its back edge at (3,3) and (9,3):
-    those cells are in no piece, a lintel over each door, the columns under
-    the indents a row shorter. The flooded corner stays drawn."""
+    (3,8) and (6,8) - their columns standing in each state (ship_door_column)
+    - and the indents on its back edge at (3,3) and (9,3): those cells are in
+    no piece, the columns under them a row shorter. The flooded corner stays
+    drawn."""
     side = (16, 0, 32, 32)
-    face = (32, 117, 48, 142)
-    return [piece("block_%d" % (x0 // 16), [(x0, y0, x1, y1)], 26, solid=True, side=face,
-                  **({"foot": 143} if y1 < 143 else {}))
-            for (x0, y0, x1, y1) in ((32, 57, 48, 143), (48, 64, 64, 128), (64, 57, 96, 143),
-                                     (96, 57, 112, 128), (112, 57, 144, 143), (144, 64, 160, 143),
-                                     (160, 57, 176, 143))] + [
+    face = SHIP_HIDDEN_FACE
+    return [piece("block_%d" % (x0 // 16), [(x0, y0, x1, y1)], 26, solid=True, side=face)
+            for (x0, y0, x1, y1) in ((32, 57, 48, 143), (64, 57, 96, 143), (112, 57, 144, 143),
+                                     (144, 64, 160, 143), (160, 57, 176, 143))] + \
+        ship_hidden_doors(SHIP_DOOR_LOCKED) + [
         piece("wall", [(0, 0, 208, 32)], 32, fill=16, foot=32, side=side),
     ]
 
@@ -8884,8 +9934,8 @@ def ship_hidden_rooms():
            for (x, y) in ((22, 2), (40, 2), (40, 10))]
     for i, (x0, n) in enumerate(((16, 12), (240, 13), (480, 13))):
         gaps_n = [("e", 48, 64)] if i == 1 else [("w", 48, 64)] if i == 2 else []
-        out += ship_cabin("n%d" % i, x0, 0, 32, 112, side_gaps=gaps_n, cells=n)
-        out += ship_cabin("s%d" % i, x0, 128, 160, 240, cells=n)
+        out += ship_cabin("n%d" % i, x0, 0, 32, 112, side_gaps=gaps_n, cells=n, reach=cabin_reach(i, 3))
+        out += ship_cabin("s%d" % i, x0, 128, 160, 240, cells=n, reach=cabin_reach(i, 3))
     return out
 
 
@@ -8925,11 +9975,12 @@ ABANDONED_SHIP_ROOMS = [
     # three cabins in a row, the middle one's floor broken through to the
     # water below (drawn)
     ("abandoned_ship_rooms_b1f", "LAYOUT_ABANDONED_SHIP_ROOMS_B1F", 0x238,
-     lambda: sum((ship_cabin("c%d" % i, x0, 0, 32, 128) for i, x0 in enumerate((16, 160, 304))), [])),
+     lambda: sum((ship_cabin("c%d" % i, x0, 0, 32, 128, reach=cabin_reach(i, 3))
+                  for i, x0 in enumerate((16, 160, 304))), [])),
     # two cabins, a passage broken between them (row 4)
     ("abandoned_ship_rooms2_b1f", "LAYOUT_ABANDONED_SHIP_ROOMS2_B1F", 0x238,
-     lambda: ship_cabin("w", 16, 0, 32, 128, side_gaps=[("e", 64, 80)])
-     + ship_cabin("e", 160, 0, 32, 128, side_gaps=[("w", 64, 80)])),
+     lambda: ship_cabin("w", 16, 0, 32, 128, side_gaps=[("e", 64, 80)], reach=cabin_reach(0, 2))
+     + ship_cabin("e", 160, 0, 32, 128, side_gaps=[("w", 64, 80)], reach=cabin_reach(1, 2))),
     ("abandoned_ship_room_b1f", "LAYOUT_ABANDONED_SHIP_ROOM_B1F", 0x238,
      lambda: ship_cabin("c", 16, 0, 32, 128)),
     ("abandoned_ship_hidden_floor_corridors", "LAYOUT_ABANDONED_SHIP_HIDDEN_FLOOR_CORRIDORS", 0x202,
@@ -8953,86 +10004,115 @@ ABANDONED_SHIP_ROOMS = [
 ]
 SPECS += [{"name": n, "interior": {"layout": lid, "ground": [g], "pieces": own_shell(f())}}
           for (n, lid, g, f) in ABANDONED_SHIP_ROOMS]
+# the scripted doors' other state, read off the room drawn so
+SPECS += [
+    {"name": "abandoned_ship_hidden_floor_corridors_unlocked",
+     "interior": {"layout": "LAYOUT_ABANDONED_SHIP_HIDDEN_FLOOR_CORRIDORS", "ground": [0x202],
+                  "draw": {(3, 8): SHIP_DOOR_UNLOCKED, (6, 8): SHIP_DOOR_UNLOCKED},
+                  "pieces": own_shell(ship_hidden_doors(SHIP_DOOR_UNLOCKED))}},
+    {"name": "abandoned_ship_corridors_b1f_locked",
+     "interior": {"layout": "LAYOUT_ABANDONED_SHIP_CORRIDORS_B1F", "ground": [0x202],
+                  "draw": {(11, 4): SHIP_DOOR_LOCKED},
+                  "pieces": own_shell([ship_corridors_b1f_door(SHIP_DOOR_LOCKED)])}},
+]
 
 
 
 # The Aqua Hideout (#179), in the Facility tiles of Stern's Shipyard and the
 # harbor: its machines, desks, capsules, bins and crates are theirs, found
 # again (reuse_pieces). Its own: the partitions between its rooms - their
-# white tops and grey faces, 23 px, a piece to each rectangle of them, the
-# floor cut away round them (`leave`, as Sootopolis's gym) - the back walls,
-# the same partition with its top above the map's edge, and the railings
-# round its pools and channels: the long ones a cell deep, the side ones
-# half a cell, the floor and the water seen between their bars. The water,
-# its rock banks and the steps down into it stay drawn. Each floor's map:
-# `#` partition, `-` a long railing, `[` and `]` the west and east side
-# railings.
+# white tops and grey faces, a piece to each rectangle of them, the floor
+# cut away round them (`leave`, as Sootopolis's gym) - the back walls, the
+# same partition with its top above the map's edge, and the railings round
+# its pools and channels: the long ones a cell deep, the side ones half a
+# cell, the floor and the water seen between their bars. The water, its
+# rock banks and the steps down into it stay drawn. Each floor's map: `#`
+# partition, `-` a long railing, `[` and `]` the west and east side
+# railings, `:` beyond the room (the dark round it, a back wall drawn over
+# no collision): no floor.
+#
+# A partition's face is 27 px, from the light line at its top edge to its
+# foot; its top is white, as deep as its cells (`back`, their collision),
+# laid back there with its own white rows. Where the cell north of it is
+# floor, its top's front rows begin 4 px into that cell - the dark line and
+# the white the drawing puts there - as Dewford's blocks: on the floor they
+# read as a walkway between two walls. A run a single cell tall stands 4 px
+# lower than its cell, as rect_pieces stands it, or it would be all front.
+#
+# The railings stand 15 px, the harbor's and the shipyard's height (theirs
+# share its tiles): the top rail's dark line is their top, the light line
+# under it, the bars and the kerb at their foot their front. A side railing
+# is drawn as its top line alone: it is one plane of bars down its middle
+# (`flank`), the bars of a cell in the middle of the floor's first long
+# railing (as HARBOR_BARS), not its corner post. All of them are the
+# floor's own (`modelled`), not the harbor's found again.
 
 AQUA_TANKS = {"1F": ((2, 16), (24, 19), (2, 23), (24, 24)), "B2F": ((17, 7), (21, 8), (25, 8), (28, 8))}
+AQUA_FACE, AQUA_RAIL, AQUA_KERB = 27, 15, 5
 AQUA_FLOOR = ("acb494", "839473", "dedec5", "6a7b41", "8bb4ac", "a4cdbd", "9c8b94", "628b83", "739c8b")
 AQUA_SEE = AQUA_FLOOR + ("526ad5", "29418b", "39529c", "6a83d5", "acc5e6", "8ba4de")
 AQUA_MAPS = {
     "1F": """
-.....######################.
-.....#################.####.
-.#####....................#.
-.#####....................#.
-.#........................#.
-.#......------------......#.
-.#......[..........]......#.
-.#......[..........]......#.
-.#......------------......#.
-.#........................#.
-.#........................#.
-.#...--------..--------...#.
-.#...[................]...#.
-.#...[................]...#.
-.#...[................]...#.
-.#...[................]...#.
-.#...-................-...#.
-.#........................#.
-.#........................#.
-.#...-................-...#.
-.#...[................]...#.
-.#...[................]...#.
-.#...[................]...#.
-.#...[................]...#.
-.#...-................-...#.
-.#........................#.
-.#........................#.
-.#........................#.
-.#........................#.
-............................
+:::::######################:
+:::::#################.####:
+:#####....................#:
+:#####....................#:
+:#........................#:
+:#......------------......#:
+:#......[..........]......#:
+:#......[..........]......#:
+:#......------------......#:
+:#........................#:
+:#........................#:
+:#...--------..--------...#:
+:#...[................]...#:
+:#...[................]...#:
+:#...[................]...#:
+:#...[................]...#:
+:#...-................-...#:
+:#........................#:
+:#........................#:
+:#...-................-...#:
+:#...[................]...#:
+:#...[................]...#:
+:#...[................]...#:
+:#...[................]...#:
+:#...-................-...#:
+:#........................#:
+:#........................#:
+:#........................#:
+:#........................#:
+:..........................:
 """,
     "B1F": """
-.......###########################......###########
-.......#####.#####.##########.####......###########
-########......#..........#.......#......#.........#
-###.####......#..........#.......#......#.........#
-#.............#..........#.......#......#.........#
-#.............#..........#.......#......#.........#
-#.............####################......#---------#
-#.............####################......#[.......]#
-#.............#..........#.......#......#---------#
-#.............#..........#.......#......#.........#
-#.............#..........#.......#......#---------#
-#.............#..........#.......#......#[.......]#
-##########################.......#......#---------#
-##########################.......#......#.........#
-#........................#########......#---------#
-#........................#########......#[.......]#
-#---------------.................#......#---------#
-#[.............].................#......#.........#
-#[.............].................#......#.........#
-#---------------.................#......###########
-#................................#......###########
-#................................#.................
-##################################.................
-##################################.................
+:::::::###########################::::::###########
+:::::::#####.#####.##########.####::::::###########
+########......#..........#.......#::::::#.........#
+###.####......#..........#.......#::::::#.........#
+#.............#..........#.......#::::::#.........#
+#.............#..........#.......#::::::#.........#
+#.............####################::::::#---------#
+#.............####################::::::#[.......]#
+#.............#..........#.......#::::::#---------#
+#.............#..........#.......#::::::#.........#
+#.............#..........#.......#::::::#---------#
+#.............#..........#.......#::::::#[.......]#
+##########################.......#::::::#---------#
+##########################.......#::::::#.........#
+#........................#########::::::#---------#
+#........................#########::::::#[.......]#
+#---------------.................#::::::#---------#
+#[.............].................#::::::#.........#
+#[.............].................#::::::#.........#
+#---------------.................#::::::###########
+#................................#::::::###########
+#................................#:::::::::::::::::
+##################################:::::::::::::::::
+##################################:::::::::::::::::
 """,
     "B2F": """
-......########################...#
-......######.#####.###############
+::::::########################:::#
+::::::######.#####.###############
 #######.......#..................#
 ###.###.......#..................#
 #.....#.......#..................#
@@ -9062,21 +10142,45 @@ AQUA_MAPS = {
 def aqua_hideout(floor):
     rows = AQUA_MAPS[floor].strip("\n").split("\n")
     at = lambda ch: [(x, y) for y, r in enumerate(rows) for x, c in enumerate(r) if c == ch]
-    out = rect_pieces("partition", runs_of(at("#")), 23, leave=AQUA_FLOOR)
+
+    def lip(x0, y0, x1):
+        """4 px into the cell north, where that is floor (its top's lip)."""
+        return 4 if y0 and all(c == "." for c in rows[y0 // 16 - 1][x0 // 16:x1 // 16]) else 0
+
+    out = [piece("partition_%d_%d" % (x0 // 16, y0 // 16), [(x0, y0 - lip(x0, y0, x1), x1, y1)],
+                 min(AQUA_FACE, y1 - y0 - 4), back=y0, leave=AQUA_FLOOR)
+           for (x0, y0, x1, y1) in run_rects(runs_of(at("#")))]
     longs = run_rects(runs_of(at("-")))
-    # a side railing's long faces, which the drawing never shows: the bars of
-    # the floor's first long railing
+    # a side railing's side: the bars of the floor's first long railing, a
+    # cell in from its corner post
     x0, y0 = longs[0][0], longs[0][1]
-    bars = (x0 + 2, y0, x0 + 14, y0 + 8)
-    out += [piece("edge_rail_%d_%d" % (a // 16, b // 16), [(a, b, c, d)], 12, through=True, leave=AQUA_SEE)
+    bars = (x0 + 16, y0 + 3, x0 + 32, y0 + 10)
+    # and its kerb, the rows under the bars
+    kerb = (x0 + 16, y0 + 11, x0 + 32, y0 + 16)
+    out += [piece("edge_rail_%d_%d" % (a // 16, b // 16), [(a, b, c, d)], AQUA_RAIL, through=True,
+                  leave=AQUA_SEE)
             for (a, b, c, d) in longs]
-    # a west side railing two cells long or more is the harbor's or the
-    # shipyard's, found again (theirs share its tiles): those single cells
-    # long are the floor's own, and the east ones (mirrored) all are
+    # the side railings, west and east (mirrored), all the floor's own (the
+    # room's `modelled`): the harbor's and the shipyard's, which share their
+    # tiles, would bring their own room's floor under them. Only its top
+    # line is drawn, between the long railings north and south of it, one
+    # frame with them: it runs back to the front of the one north (`back`)
+    # and stands a railing's height south of its drawn end (`foot`), where
+    # the one south stands - its drawing alone would start and end it that
+    # much north of them. Of the 8 px strip it is drawn in, only the middle
+    # four columns are the rail (dark, white, grey, dark: the long one's top
+    # rail); the two either side are its base, the long one's kerb: a solid
+    # kerb under it, KERB px tall, joined to theirs as the rail is (the
+    # pieces claim front first, so the rail takes its four, the kerb the
+    # rest)
     for ch, dx in (("[", 0), ("]", 8)):
-        out += [piece("edge_rail_%s_%d_%d" % ("w" if ch == "[" else "e", a // 16, b // 16),
-                      [(a + dx, b, a + dx + 8, d)], 12, through=True, leave=AQUA_SEE, side=bars)
-                for (a, b, c, d) in run_rects(runs_of(at(ch))) if ch == "]" or d - b == 16]
+        for (a, b, c, d) in run_rects(runs_of(at(ch))):
+            name = "%s_%d_%d" % ("w" if ch == "[" else "e", a // 16, b // 16)
+            out += [piece("edge_rail_" + name, [(a + dx + 2, b, a + dx + 6, d)], AQUA_RAIL,
+                          through=True, leave=AQUA_SEE, side=bars, flank=True, back=b,
+                          foot=d + AQUA_RAIL),
+                    piece("edge_kerb_" + name, [(a + dx, b, a + dx + 8, d)], AQUA_KERB,
+                          leave=AQUA_SEE, side=kerb, back=b, foot=d + AQUA_RAIL)]
     # the tanks with pipes and a control panel along the walls, each floor's
     # own (named as blocks: drawn alike, found from one floor in the other
     # they would stand twice)
@@ -9086,9 +10190,17 @@ def aqua_hideout(floor):
     return out
 
 
+def aqua_side_rails(floor):
+    """The side railings' cells, in the room's pixels: the room's `modelled`."""
+    rows = AQUA_MAPS[floor].strip("\n").split("\n")
+    return [rect for ch in "[]"
+            for rect in run_rects(runs_of([(x, y) for y, r in enumerate(rows)
+                                           for x, c in enumerate(r) if c == ch]))]
+
+
 SPECS += [{"name": "aqua_hideout_%s" % f.lower(),
            "interior": {"layout": "LAYOUT_AQUA_HIDEOUT_%s" % f, "ground": [0x228],
-                        "pieces": own_shell(aqua_hideout(f))}}
+                        "pieces": own_shell(aqua_hideout(f)), "modelled": aqua_side_rails(f)}}
           for f in ("1F", "B1F", "B2F")]
 
 

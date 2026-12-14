@@ -34,6 +34,15 @@ bool VoxelRelief_CutVariant(unsigned i, unsigned *layout, unsigned *metatile, co
     if (!sDerived || i >= VOXEL_CUTS) return false;
     *layout = 1; *metatile = i; *rows = cut; return true;
 }
+/* The fake pair draws no tall grass (voxel_tree.h): its tuft ids are absent.
+ * TuftClear is tested on its own (Tufts). */
+const struct Tileset gTileset_General;
+bool VoxelTree_TuftSource(unsigned i, const void **secondaryTileset, unsigned *metatile,
+                          unsigned *floor)
+{
+    (void)i; (void)secondaryTileset; (void)metatile; (void)floor;
+    return false;
+}
 /* What voxel_relief.c gives a cut whose rock has no 45-degree side: its
  * background clear as drawn, and no pixel kept for the polygon's edge. */
 /* sFringe: pixel (1, 0) of the background kept, with the colour of (1, 1). */
@@ -203,7 +212,7 @@ static void Run(struct AtlasSource *src, unsigned trials, unsigned *blacks)
             entries[Random() % 8] = (uint16_t)((Random() & 0xF000) | 7); /* blank tile */
         memset(sNew, 0x5A, sizeof(sNew));
         memset(sOld, 0x5A, sizeof(sOld));
-        black = ComposeMetatile(src, entries, sNew, slot, 0, NULL);
+        black = ComposeMetatile(src, entries, sNew, slot, 0, NULL, NULL);
         ReferenceCompose(src, entries, sOld, slot);
         assert(memcmp(sNew, sOld, sizeof(sNew)) == 0);
         assert(black == ReferenceBlack(src, entries));
@@ -638,7 +647,7 @@ static void DerivedPages(void)
     do
     {
         while (!VoxelAtlas_JobStep(&job, 17)) {}
-        assert(job.ok && !job.map.overflowed && job.map.used == VOXEL_METATILE_IDS);
+        assert(job.ok && !job.map.overflowed && job.map.used == VOXEL_TUFT_FIRST);
         assert(job.map.slotOf[1023] == 1);
         unsigned expected = job.map.used - job.page * VOXEL_SOLID_BASE;
         if (expected > VOXEL_SOLID_BASE) expected = VOXEL_SOLID_BASE;
@@ -646,7 +655,9 @@ static void DerivedPages(void)
         struct AtlasSource src = {.primaryTiles = live, .secondaryTiles = live + sizeof(sPrimaryTiles),
             .primaryPalettes = sPrimaryPalettes, .secondaryPalettes = sSecondaryPalettes};
         memset(sOld, 0, sizeof(sOld)); FillSolidSlots(sOld);
-        for (unsigned m = 0; m < VOXEL_METATILE_IDS; ++m)
+        for (unsigned m = VOXEL_TUFT_FIRST; m < VOXEL_METATILE_IDS; ++m)
+            assert(job.map.slotOf[m] == 0); /* never asked for */
+        for (unsigned m = 0; m < VOXEL_TUFT_FIRST; ++m)
         {
             unsigned slot = job.map.slotOf[m] - 1u;
             assert(slot / VOXEL_ATLAS_MAX_SLOTS < VOXEL_ATLAS_PAGES);
@@ -717,6 +728,67 @@ static void DerivedPages(void)
     sDerived = false;
 }
 
+/* A tuft's clear pixels (TuftClear): the ground reached from the tile's
+ * edge through the colours of the grass it grows on. A ring of leaf round
+ * one pixel of that colour keeps it; a leaf touching the edge is not clear;
+ * the corner cut off by a diagonal of leaf (no way in by a side) is kept. */
+static void Tufts(void)
+{
+    static uint8_t tiles[512 * 32];
+    static uint16_t metatiles[1024 * 8], palettes[16 * 16];
+    struct AtlasSource src = {.primaryTiles = tiles, .secondaryTiles = tiles,
+        .primaryMetatiles = metatiles, .secondaryMetatiles = metatiles,
+        .primaryPalettes = palettes, .secondaryPalettes = palettes,
+        .primaryCount = 512, .secondaryCount = 512};
+    uint16_t clear[16], want[16];
+    static const char *const kShape[8] = {
+        "gggggggg",     /* tile 1, the tall grass's top left quarter: g the */
+        "gLLLgggg",     /* ground's colour, L leaf, h the ground's other    */
+        "gLhLgggg",     /* colour (a highlight) closed in by the leaf       */
+        "gLLLgggg",
+        "gggggggg",
+        "ggggggLg",
+        "gggggLgg",     /* a diagonal to the corner: the two pixels past it */
+        "LLLLLggg",     /* (6,7) (7,7)... are reached round its end         */
+    };
+
+    InitMorton();
+    for (unsigned c = 1; c < 16; ++c)
+        palettes[c] = (uint16_t)(c * 0x0421u);
+    /* tile 2: all ground (colour 1), with one highlight (colour 3) */
+    memset(tiles + 2 * 32, 0x11, 32);
+    tiles[2 * 32] = 0x13;
+    /* tile 1 from the picture: g = 1, L = 2, h = 3 */
+    for (unsigned y = 0; y < 8; ++y)
+        for (unsigned x = 0; x < 8; ++x)
+        {
+            unsigned c = kShape[y][x] == 'g' ? 1u : kShape[y][x] == 'L' ? 2u : 3u;
+
+            tiles[1 * 32 + y * 4 + x / 2] |= (uint8_t)(c << ((x & 1) * 4));
+        }
+    for (unsigned q = 0; q < 4; ++q)
+    {
+        metatiles[VOXEL_TUFT_SHAPE * 8 + q] = q == 0 ? 1 : 2;
+        metatiles[VOXEL_TUFT_SHAPE_FLOOR * 8 + q] = 2;
+    }
+    BuildColorTable(&src);
+    TuftClear(&src, clear);
+    for (unsigned y = 0; y < 16; ++y)
+    {
+        want[y] = 0xFFFF;
+        for (unsigned x = 0; x < 8 && y < 8; ++x)
+            if (kShape[y][x] == 'L' || (x == 2 && y == 2))
+                want[y] &= (uint16_t)~(1u << x);
+    }
+    for (unsigned y = 0; y < 16; ++y)
+        assert(clear[y] == want[y]);
+    /* a pair with neither tile: nothing clear */
+    src.primaryMetatiles = NULL;
+    TuftClear(&src, clear);
+    for (unsigned y = 0; y < 16; ++y)
+        assert(clear[y] == 0);
+}
+
 /* A cut tile as its kept plan draws it, met once and again: its clear
  * pixel without alpha, its fringe pixel the colour of the rock beside. */
 static void CutPlans(const struct AtlasSource *src)
@@ -731,8 +803,8 @@ static void CutPlans(const struct AtlasSource *src)
     {
         memset(plain, 0, sizeof(plain));
         memset(cut, 0, sizeof(cut));
-        ComposeAt(src, entries, plain, 0, 0, 16, 0, NULL);
-        ComposeAt(src, entries, cut, 0, 0, 16, 0, rows);
+        ComposeAt(src, entries, plain, 0, 0, 16, 0, NULL, NULL);
+        ComposeAt(src, entries, cut, 0, 0, 16, 0, rows, NULL);
         plain[CtrVideo_Texel(0, 0, 16)] &= (uint16_t)~1u;
         plain[CtrVideo_Texel(1, 0, 16)] = plain[CtrVideo_Texel(1, 1, 16)];
         assert(memcmp(plain, cut, sizeof(cut)) == 0);
@@ -748,10 +820,95 @@ bool Voxel_LoadTilesStep(const void *t, uint8_t *d, uint32_t n, VoxelTileLoad *l
     return true;
 }
 
+/* An atlas of the pair made with `used` (ids at 1, `first` visible at 2). */
+static void PlanBuild(VoxelAtlasMap *map, unsigned from, unsigned to, unsigned first,
+                      unsigned extraFrom, unsigned extraTo)
+{
+    VoxelMapInstance inst = {.primaryTileset = &kPrimary, .secondaryTileset = &kSecondary};
+
+    memset(sUsed, 0, sizeof(sUsed));
+    for (unsigned m = from; m < to; ++m) sUsed[m] = 1;
+    for (unsigned m = extraFrom; m < extraTo; ++m) sUsed[m] = 1;
+    sUsed[first] = 2;
+    assert(VoxelAtlas_Build(&inst, sOneGo, map, false));
+}
+
+/* The pair's plan: a rebuilt atlas keeps its ids' slots whatever the order
+ * they are met in, starts again when the plan would take more pages, and a
+ * new id of an extension takes a free place on the pages there are. */
+static void StablePlans(void)
+{
+    static VoxelAtlasMap a, b, c, d;
+    VoxelMapInstance inst = {.primaryTileset = &kPrimary, .secondaryTileset = &kSecondary};
+    VoxelAtlasPlanCounts counts;
+
+    sDerived = false;
+    VoxelAtlas_SetStablePlan(true);
+    PlanBuild(&a, 10, 60, 40, 0, 0);
+    PlanBuild(&b, 10, 60, 55, 100, 110);
+    for (unsigned m = 10; m < 60; ++m)
+        assert(a.slotOf[m] != 0 && b.slotOf[m] == a.slotOf[m]);
+    for (unsigned m = 100; m < 110; ++m)
+        assert(b.slotOf[m] != 0 && b.slotOf[m] != VOXEL_SLOT_ABSENT);
+    /* the order of meeting, without a plan: the visible id first */
+    VoxelAtlas_SetStablePlan(false);
+    PlanBuild(&c, 10, 60, 55, 100, 110);
+    assert(c.slotOf[55] == 1 && c.slotOf[55] != a.slotOf[55]);
+    /* a plan spread over two pages for ids that fit one: laid out again */
+    VoxelAtlas_SetStablePlan(true);
+    PlanBuild(&a, 0, 600, 0, 0, 0);
+    assert(VoxelAtlas_PageCount(&a) == 2);
+    VoxelAtlas_TakePlanCounts(&counts);
+    PlanBuild(&b, 550, 600, 550, 0, 0);
+    VoxelAtlas_TakePlanCounts(&counts);
+    assert(counts.relayouts == 1 && VoxelAtlas_PageCount(&b) == 1);
+    /* kept on one page: an extension's new id fills a hole there, not a new page */
+    PlanBuild(&a, 0, VOXEL_SOLID_BASE, 0, 0, 0);
+    PlanBuild(&b, 0, 10, 0, 0, 0);
+    assert(VoxelAtlas_PageCount(&b) == 1);
+    memset(sUsed, 0, sizeof(sUsed));
+    for (unsigned m = 0; m < 10; ++m) sUsed[m] = 1;
+    sUsed[700] = 1;
+    d = b;
+    assert(VoxelAtlas_Build(&inst, sOneGo, &d, true));
+    assert(VoxelAtlas_PageCount(&d) == 1 && d.slotOf[700] != 0 && d.slotOf[700] != VOXEL_SLOT_ABSENT);
+    for (unsigned m = 0; m < VOXEL_METATILE_IDS; ++m)
+        if (b.slotOf[m] != 0 && b.slotOf[m] != VOXEL_SLOT_ABSENT)
+            assert(d.slotOf[m] == b.slotOf[m]);
+    VoxelAtlas_TakePlanCounts(&counts);
+    assert(counts.moved == 1);
+    /* a plan kept for a fresh atlas on one page though it places an id the
+     * atlas does not use on the second: an extension meeting that id moves
+     * it onto the page there is, not opens the second */
+    VoxelAtlas_SetStablePlan(false);
+    VoxelAtlas_SetStablePlan(true);
+    PlanBuild(&a, 0, VOXEL_SOLID_BASE + 10u, 0, 0, 0);
+    assert(VoxelAtlas_PageCount(&a) == 2);
+    PlanBuild(&b, 0, 10, 0, 0, 0);
+    VoxelAtlas_TakePlanCounts(&counts);
+    assert(counts.relayouts == 0 && VoxelAtlas_PageCount(&b) == 1);
+    for (unsigned m = 0; m < 10; ++m)
+        assert(b.slotOf[m] == a.slotOf[m]);
+    memset(sUsed, 0, sizeof(sUsed));
+    for (unsigned m = 0; m < 10; ++m) sUsed[m] = 1;
+    sUsed[VOXEL_SOLID_BASE + 5u] = 1;
+    d = b;
+    assert(VoxelAtlas_Build(&inst, sOneGo, &d, true));
+    assert(VoxelAtlas_PageCount(&d) == 1 && d.slotOf[VOXEL_SOLID_BASE + 5u] != 0
+           && d.slotOf[VOXEL_SOLID_BASE + 5u] != VOXEL_SLOT_ABSENT
+           && d.slotOf[VOXEL_SOLID_BASE + 5u] != a.slotOf[VOXEL_SOLID_BASE + 5u]);
+    VoxelAtlas_TakePlanCounts(&counts);
+    assert(counts.moved == 1 && counts.reseeds == 0);
+    VoxelAtlas_SetStablePlan(false);
+}
+
 int main(void)
 {
     struct AtlasSource src;
     unsigned blacks = 0;
+
+    /* The cases below are of the order of meeting; the plan is its own. */
+    VoxelAtlas_SetStablePlan(false);
 
     memset(&src, 0, sizeof(src));
     src.primaryTiles = sPrimaryTiles;
@@ -783,8 +940,10 @@ int main(void)
     AnimatedTiles();
     PagedAtlases();
     DerivedPages();
+    Tufts();
     UnchangedExtension();
+    StablePlans();
     printf("PASS voxel atlas: block composer equals per-texel reference (%u black), "
-           "sliced atlases equal one-go ones, fresh and extended; unchanged extensions skipped, selective animation, four pages with variants and visible priority\n", blacks);
+           "sliced atlases equal one-go ones, fresh and extended; unchanged extensions skipped, selective animation, four pages with variants and visible priority, stable plans\n", blacks);
     return 0;
 }

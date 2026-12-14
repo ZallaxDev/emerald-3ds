@@ -132,7 +132,10 @@ uint32_t VoxelWorld_BlockHash(int x0, int z0, int x1, int z1)
             hash = (hash ^ (uint32_t)VoxelWorld_GetMetatileId(x, z)) * 16777619u;
     return hash;
 }
+/* (never the same twice: the belt keeps nothing from one case to the next) */
+unsigned VoxelWorld_InstanceBuilds(void) { static unsigned builds; return ++builds; }
 int VoxelWorld_BorderMetatile(int x, int z) { (void)x; (void)z; return -1; }
+bool VoxelAtlas_IsVoid(const VoxelMapInstance *inst, int metatile) { (void)inst; (void)metatile; return false; }
 bool VoxelWorld_BorderIsWater(int x, int z) { (void)x; (void)z; return false; }
 void VoxelWorld_GetPlayerWorldCoords(float *x, float *z) { *x = *z = 0; }
 void VoxelAtlas_SlotUV(unsigned slot, float *u0, float *v0, float *u1, float *v1)
@@ -223,6 +226,32 @@ static void MovingSunTests(void)
     sTreePresent = sRailPresent = false;
     sCeilingOverride = 0.0f;
     gVoxelLightingStepEveryPoint = false;
+    /* The moon (3ds_daynight.c: up and to the right, 0.30): a sprite's card
+     * sample (0.75 up) on open ground is in full light, so it casts its whole
+     * faint shadow; one at the south-west foot of the house is in the
+     * house's moon shadow, at the ambient, and casts none on top of it
+     * (CastShadowStrength, voxel_entities.c). */
+    assert(VoxelLighting_SetSun(-0.85f, 0.55f, 0.30f, 1100));
+    VoxelLighting_Reset();
+    assert(fabsf(VoxelLighting_Ambient() - 0.91f) < 0.0001f);
+    assert(VoxelLighting_SampleAlone(10.5f, 0.75f, 10.5f) == 1.0f);
+    assert(VoxelLighting_SampleAlone(3.5f, 0.75f, 6.5f) == VoxelLighting_Ambient());
+    assert(VoxelLighting_Sample(3.5f, 0.02f, 6.5f) < 1.0f);
+    /* A sprite's cast shadow on LOW asks the ground at its ends
+     * (VoxelLighting_LitAlone, voxel_entities.c CastShadowEnds), not a point
+     * 0.75 over it: at the far edge of the house's moon shadow the ground is
+     * shaded while that point is already in the light - where the sprite
+     * cast its shadow on top of the house's. Without the contact shading:
+     * at the wall's foot as at the far edge. */
+    assert(VoxelLighting_LitAlone(3.5f, 0.02f, 6.5f) == VoxelLighting_Ambient());
+    assert(VoxelLighting_LitAlone(2.0f, 0.02f, 7.2f) == VoxelLighting_Ambient());
+    assert(VoxelLighting_SampleAlone(2.0f, 0.75f, 7.2f) == 1.0f);
+    assert(VoxelLighting_LitAlone(10.5f, 0.02f, 10.5f) == 1.0f);
+    /* HIGH: the shadow map decides (ctr_voxel.c: the cast shadows go into its
+     * term); its samples cast no ray, so the ground reads lit */
+    assert(VoxelLighting_SetQuality(VOXEL_SHADOWS_HIGH));
+    assert(VoxelLighting_LitAlone(3.5f, 0.02f, 6.5f) == 1.0f);
+    assert(VoxelLighting_SetQuality(VOXEL_SHADOWS_LOW));
     assert(VoxelLighting_SetSun(0.85f, 0.55f, 1.0f, 0));
     VoxelLighting_Reset();
     puts("PASS moving sun: both shadow directions, face lighting, zero axes, bounded rays, cache reuse, night, hash invalidation, 56700 oracle samples");
@@ -418,6 +447,28 @@ int main(void)
     VoxelLighting_Reset();
     assert(VoxelLighting_Sample(12.9f, 0, 11.1f) < 0.8f);
     assert(VoxelLighting_Sample(12.9f, 0, 10.5f) > 0.9f);
+    /* SHADOW QUALITY HIGH: the shadow map casts everything, the railing
+     * and the crowns: no ray darkens a sample. Back on LOW, all as was. */
+    {
+        uint32_t lowHash = VoxelLighting_Hash(0, 0, 4, 4);
+
+        assert(VoxelLighting_Quality() == VOXEL_SHADOWS_LOW);
+        assert(VoxelLighting_SetQuality(VOXEL_SHADOWS_HIGH));
+        assert(!VoxelLighting_SetQuality(VOXEL_SHADOWS_HIGH));
+        assert(VoxelLighting_Ambient() == VOXEL_SHADOW_MAP_DARK);
+        assert(VoxelLighting_Hash(0, 0, 4, 4) != lowHash);
+        VoxelLighting_Reset();
+        assert(VoxelLighting_Sample(12.9f, 0, 11.1f) > 0.9f);
+        sTreePresent = true;
+        VoxelLighting_Reset();
+        assert(VoxelLighting_Sample(9.74f, 0, 5.13f) > 0.9f);
+        sTreePresent = false;
+        assert(VoxelLighting_SetQuality(VOXEL_SHADOWS_LOW));
+        assert(VoxelLighting_Ambient() == VOXEL_AMBIENT);
+        assert(VoxelLighting_Hash(0, 0, 4, 4) == lowHash);
+        VoxelLighting_Reset();
+        assert(VoxelLighting_Sample(12.9f, 0, 11.1f) < 0.8f);
+    }
     sRailPresent = false;
     VoxelLighting_Reset();
 
@@ -425,7 +476,7 @@ int main(void)
     sMaps[1].indoor = true;
     VoxelLighting_Reset();
     assert(VoxelLighting_Sample(3.5f, 0, 3.5f) == 1.0f);
-    puts("PASS lighting on: sample cache equivalence, ray ceiling, cell skipping, sun, AO, neighbour invalidation, rebase, seams, capacity, live trees, railing footprints, interiors");
+    puts("PASS lighting on: sample cache equivalence, ray ceiling, cell skipping, sun, AO, neighbour invalidation, rebase, seams, capacity, live trees, railing footprints, shadow quality, interiors");
 #else
     assert(builder.count == 6 && builder.dropped == 0);
     for (unsigned i = 0; i < builder.count; ++i) assert(storage[i].shade == 1.0f);

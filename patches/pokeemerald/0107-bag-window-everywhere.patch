@@ -1,0 +1,33 @@
+Emerald 3DS changes to pret/pokeemerald 76463dac15cad36aca5e2b3f6366abf9e53f814f: the bag in the bottom screen's window from a berry machine, the boxes and the Lilycove ladies too
+Applies after 0106-slow-faint.patch; apply with tools/bootstrap.py.
+
+diff --git a/src/item_menu.c b/src/item_menu.c
+--- a/src/item_menu.c
++++ b/src/item_menu.c
+@@ -2773,9 +2773,11 @@ bool8 CtrBag_IsOpen(void)
+ 
+ // The bag in the bottom screen's window: from the field, from the field's
+ // party menu (GIVE), from a battle's own menu, from the PC to deposit, from
+-// a shop to sell and from a berry patch to plant (the dock locked for these
+-// three, 3ds_bottom_ui.c: the bag goes back to the PC, the shop or the
+-// patch); from a berry machine and the rest it has the whole screen.
++// a shop to sell, from a berry patch to plant, from a berry machine, from
++// the boxes to give an item and to choose one for the Favor Lady, the Quiz
++// Lady or the apprentice (the dock locked for all but the first three,
++// 3ds_bottom_ui.c: the bag goes back to what opened it). Only a battle's
++// party menu and Wally's lesson keep the whole screen.
+ bool8 CtrBag_InWindow(void)
+ {
+     return gBagPosition.location == ITEMMENULOCATION_FIELD
+@@ -2783,6 +2785,11 @@ bool8 CtrBag_InWindow(void)
+         || gBagPosition.location == ITEMMENULOCATION_ITEMPC
+         || gBagPosition.location == ITEMMENULOCATION_SHOP
+         || gBagPosition.location == ITEMMENULOCATION_BERRY_TREE
++        || gBagPosition.location == ITEMMENULOCATION_BERRY_BLENDER_CRUSH
++        || gBagPosition.location == ITEMMENULOCATION_PCBOX
++        || gBagPosition.location == ITEMMENULOCATION_FAVOR_LADY
++        || gBagPosition.location == ITEMMENULOCATION_QUIZ_LADY
++        || gBagPosition.location == ITEMMENULOCATION_APPRENTICE
+         || (gBagPosition.location == ITEMMENULOCATION_PARTY && !gMain.inBattle);
+ }
+ 

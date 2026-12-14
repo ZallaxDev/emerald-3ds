@@ -1,0 +1,677 @@
+diff --git a/data/event_scripts.s b/data/event_scripts.s
+index 6a5683e6eab1c6694bae2b644ff9c3b0500b60f4..1974bdedef902b73bbb55493f64213631a61abef 100644
+--- a/data/event_scripts.s
++++ b/data/event_scripts.s
+@@ -453,6 +453,9 @@ gStdScripts_End::
+ 	.include "data/maps/MeteorFalls_JirachiChamber/scripts.inc"
+ 	.include "data/maps/VictoryRoad_HiddenPassage/scripts.inc"
+ 	.include "data/maps/VictoryRoad_HiddenChamber/scripts.inc"
++	.include "data/maps/AbandonedShip_FloodedHold/scripts.inc"
++	.include "data/maps/AbandonedShip_EngineRoom/scripts.inc"
++	.include "data/maps/AbandonedShip_EngineRoomUpper/scripts.inc"
+ 	.include "data/scripts/shared_secret_base.inc"
+ 	.include "data/maps/BattleColosseum_2P/scripts.inc"
+ 	.include "data/maps/TradeCenter/scripts.inc"
+diff --git a/data/layouts/AbandonedShip_EngineRoom/border.bin b/data/layouts/AbandonedShip_EngineRoom/border.bin
+new file mode 100644
+index 0000000000000000000000000000000000000000..19d90667980ced4e6b00a744509ce6de9504511a
+--- /dev/null
++++ b/data/layouts/AbandonedShip_EngineRoom/border.bin
+GIT binary patch
+literal 8
+LcmZQ%Vgy3~06YK<
+
+literal 0
+HcmV?d00001
+
+diff --git a/data/layouts/AbandonedShip_EngineRoom/map.bin b/data/layouts/AbandonedShip_EngineRoom/map.bin
+new file mode 100644
+index 0000000000000000000000000000000000000000..99fb7454ac15ef672373eb584cb6234d8c62f794
+--- /dev/null
++++ b/data/layouts/AbandonedShip_EngineRoom/map.bin
+GIT binary patch
+literal 208
+zcmYk!ISv9b5JXW{e|9k2FzgOV+Y)3Das$r65g;TRaRD;8q#5um5~zZf>Zxn1ij*i*
+z!KnZ2)LvClK#h(1<)IE<>NIH5!bw2D#NVg9QfbqnOAkY6Lp!xjk|aNxJ_Cl#>^yIs
+s7!q+ZV$53>EcwVq-+Zn*6XUm?tXO-A^jV+uJ(p}bmRJfl^8GQDFY=i!$N&HU
+
+literal 0
+HcmV?d00001
+
+diff --git a/data/layouts/AbandonedShip_EngineRoomUpper/border.bin b/data/layouts/AbandonedShip_EngineRoomUpper/border.bin
+new file mode 100644
+index 0000000000000000000000000000000000000000..19d90667980ced4e6b00a744509ce6de9504511a
+--- /dev/null
++++ b/data/layouts/AbandonedShip_EngineRoomUpper/border.bin
+GIT binary patch
+literal 8
+LcmZQ%Vgy3~06YK<
+
+literal 0
+HcmV?d00001
+
+diff --git a/data/layouts/AbandonedShip_EngineRoomUpper/map.bin b/data/layouts/AbandonedShip_EngineRoomUpper/map.bin
+new file mode 100644
+index 0000000000000000000000000000000000000000..2fe8fe29298fd217d755d52fda524c0b0875cedb
+--- /dev/null
++++ b/data/layouts/AbandonedShip_EngineRoomUpper/map.bin
+GIT binary patch
+literal 352
+zcmYk0$qvFW3`E7|Nn4hbt(02<@d1fcZuEEI2LBf%>{^v8%gJb-M&p(;a`d7JrkG(4
+z(QjVY`wx0jNuEBm00D3i{pIz&-!V@?CPR(_OQcYt!ioPp6s_?U*4V(aU&lJ0qo$NM
+z?3UPKhdrwcZai034UDI7z!AT`OR|zlLAfQA2x}m(^=qG|>=mx*p;7y_eVn(9wJX0z
+LW#h|-J39IUDav8B
+
+literal 0
+HcmV?d00001
+
+diff --git a/data/layouts/AbandonedShip_FloodedHold/border.bin b/data/layouts/AbandonedShip_FloodedHold/border.bin
+new file mode 100644
+index 0000000000000000000000000000000000000000..19d90667980ced4e6b00a744509ce6de9504511a
+--- /dev/null
++++ b/data/layouts/AbandonedShip_FloodedHold/border.bin
+GIT binary patch
+literal 8
+LcmZQ%Vgy3~06YK<
+
+literal 0
+HcmV?d00001
+
+diff --git a/data/layouts/AbandonedShip_FloodedHold/map.bin b/data/layouts/AbandonedShip_FloodedHold/map.bin
+new file mode 100644
+index 0000000000000000000000000000000000000000..317ce9c4ae25ab643a624ba7d1755cda09f44d73
+--- /dev/null
++++ b/data/layouts/AbandonedShip_FloodedHold/map.bin
+GIT binary patch
+literal 210
+zcmcb`c8={V5T8M!5$wBc*VwKC@f9$A9Y}*POzgZ7GQ41P5rvN|hs-_+SB0+QhtWwe
+UL{^Ppe+TMA=tYQwSjZ*;06D^B*8l(j
+
+literal 0
+HcmV?d00001
+
+diff --git a/data/layouts/layouts.json b/data/layouts/layouts.json
+index 6735a621255aaf7473f8072e1abff4ab75c56179..18b8c6026ad694b02894e6cf10e1664e9900b715 100644
+--- a/data/layouts/layouts.json
++++ b/data/layouts/layouts.json
+@@ -4440,6 +4440,36 @@
+       "secondary_tileset": "gTileset_Cave",
+       "border_filepath": "data/layouts/VictoryRoad_HiddenChamber/border.bin",
+       "blockdata_filepath": "data/layouts/VictoryRoad_HiddenChamber/map.bin"
++    },
++    {
++      "id": "LAYOUT_ABANDONED_SHIP_FLOODED_HOLD",
++      "name": "AbandonedShip_FloodedHold_Layout",
++      "width": 15,
++      "height": 7,
++      "primary_tileset": "gTileset_General",
++      "secondary_tileset": "gTileset_InsideShip",
++      "border_filepath": "data/layouts/AbandonedShip_FloodedHold/border.bin",
++      "blockdata_filepath": "data/layouts/AbandonedShip_FloodedHold/map.bin"
++    },
++    {
++      "id": "LAYOUT_ABANDONED_SHIP_ENGINE_ROOM",
++      "name": "AbandonedShip_EngineRoom_Layout",
++      "width": 13,
++      "height": 8,
++      "primary_tileset": "gTileset_General",
++      "secondary_tileset": "gTileset_InsideShip",
++      "border_filepath": "data/layouts/AbandonedShip_EngineRoom/border.bin",
++      "blockdata_filepath": "data/layouts/AbandonedShip_EngineRoom/map.bin"
++    },
++    {
++      "id": "LAYOUT_ABANDONED_SHIP_ENGINE_ROOM_UPPER",
++      "name": "AbandonedShip_EngineRoomUpper_Layout",
++      "width": 16,
++      "height": 11,
++      "primary_tileset": "gTileset_General",
++      "secondary_tileset": "gTileset_InsideShip",
++      "border_filepath": "data/layouts/AbandonedShip_EngineRoomUpper/border.bin",
++      "blockdata_filepath": "data/layouts/AbandonedShip_EngineRoomUpper/map.bin"
+     }
+   ]
+ }
+diff --git a/data/maps/AbandonedShip_EngineRoom/map.json b/data/maps/AbandonedShip_EngineRoom/map.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..77d20726a6f018a2ed1ed07d5df98d65124f0b07
+--- /dev/null
++++ b/data/maps/AbandonedShip_EngineRoom/map.json
+@@ -0,0 +1,28 @@
++{
++  "id": "MAP_ABANDONED_SHIP_ENGINE_ROOM",
++  "name": "AbandonedShip_EngineRoom",
++  "layout": "LAYOUT_ABANDONED_SHIP_ENGINE_ROOM",
++  "music": "MUS_ABANDONED_SHIP",
++  "region_map_section": "MAPSEC_ABANDONED_SHIP",
++  "requires_flash": false,
++  "weather": "WEATHER_SHADE",
++  "map_type": "MAP_TYPE_UNDERGROUND",
++  "allow_cycling": true,
++  "allow_escaping": true,
++  "allow_running": true,
++  "show_map_name": true,
++  "battle_scene": "MAP_BATTLE_SCENE_NORMAL",
++  "connections": null,
++  "object_events": [],
++  "warp_events": [
++    {
++      "x": 10,
++      "y": 2,
++      "elevation": 3,
++      "dest_map": "MAP_ABANDONED_SHIP_ENGINE_ROOM_UPPER",
++      "dest_warp_id": "0"
++    }
++  ],
++  "coord_events": [],
++  "bg_events": []
++}
+diff --git a/data/maps/AbandonedShip_EngineRoom/scripts.inc b/data/maps/AbandonedShip_EngineRoom/scripts.inc
+new file mode 100644
+index 0000000000000000000000000000000000000000..24bab49ac80f6c1eb07ea8b4579952c1e5bdd97e
+--- /dev/null
++++ b/data/maps/AbandonedShip_EngineRoom/scripts.inc
+@@ -0,0 +1,8 @@
++AbandonedShip_EngineRoom_MapScripts::
++	map_script MAP_SCRIPT_ON_RESUME, AbandonedShip_EngineRoom_OnResume
++	.byte 0
++
++@ Diving in the pool goes back down into the flooded hold.
++AbandonedShip_EngineRoom_OnResume:
++	setdivewarp MAP_ABANDONED_SHIP_FLOODED_HOLD, 12, 4
++	end
+diff --git a/data/maps/AbandonedShip_EngineRoomUpper/map.json b/data/maps/AbandonedShip_EngineRoomUpper/map.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..5b11cd003f45bfd4b021953e59a474baa439897e
+--- /dev/null
++++ b/data/maps/AbandonedShip_EngineRoomUpper/map.json
+@@ -0,0 +1,52 @@
++{
++  "id": "MAP_ABANDONED_SHIP_ENGINE_ROOM_UPPER",
++  "name": "AbandonedShip_EngineRoomUpper",
++  "layout": "LAYOUT_ABANDONED_SHIP_ENGINE_ROOM_UPPER",
++  "music": "MUS_ABANDONED_SHIP",
++  "region_map_section": "MAPSEC_ABANDONED_SHIP",
++  "requires_flash": false,
++  "weather": "WEATHER_SHADE",
++  "map_type": "MAP_TYPE_UNDERGROUND",
++  "allow_cycling": true,
++  "allow_escaping": true,
++  "allow_running": true,
++  "show_map_name": true,
++  "battle_scene": "MAP_BATTLE_SCENE_NORMAL",
++  "connections": null,
++  "object_events": [
++    {
++      "graphics_id": "OBJ_EVENT_GFX_ITEM_BALL",
++      "x": 2,
++      "y": 2,
++      "elevation": 3,
++      "movement_type": "MOVEMENT_TYPE_LOOK_AROUND",
++      "movement_range_x": 1,
++      "movement_range_y": 1,
++      "trainer_type": "TRAINER_TYPE_NONE",
++      "trainer_sight_or_berry_tree_id": "0",
++      "script": "AbandonedShip_EngineRoomUpper_EventScript_ItemEscapeRope",
++      "flag": "FLAG_ITEM_ABANDONED_SHIP_ENGINE_ROOM_ESCAPE_ROPE"
++    }
++  ],
++  "warp_events": [
++    {
++      "x": 13,
++      "y": 2,
++      "elevation": 3,
++      "dest_map": "MAP_ABANDONED_SHIP_ENGINE_ROOM",
++      "dest_warp_id": "0"
++    }
++  ],
++  "coord_events": [
++    {
++      "type": "trigger",
++      "x": 1,
++      "y": 10,
++      "elevation": 3,
++      "var": "VAR_TEMP_1",
++      "var_value": "0",
++      "script": "AbandonedShip_EngineRoomUpper_EventScript_FallThroughFloor"
++    }
++  ],
++  "bg_events": []
++}
+diff --git a/data/maps/AbandonedShip_EngineRoomUpper/scripts.inc b/data/maps/AbandonedShip_EngineRoomUpper/scripts.inc
+new file mode 100644
+index 0000000000000000000000000000000000000000..d9d896caf5636d69b4aec054bbcc8dea20b50793
+--- /dev/null
++++ b/data/maps/AbandonedShip_EngineRoomUpper/scripts.inc
+@@ -0,0 +1,22 @@
++AbandonedShip_EngineRoomUpper_MapScripts::
++	.byte 0
++
++@ The cracked floor in the bottom left corner gives way over the storage
++@ room on B1F: the fall lands at (7, 6) there.
++AbandonedShip_EngineRoomUpper_EventScript_FallThroughFloor::
++	lockall
++	setmetatile 1, 10, 0x327, FALSE
++	special DrawWholeMapView
++	delay 20
++	applymovement LOCALID_PLAYER, Movement_SetInvisible
++	waitmovement 0
++	playse SE_FALL
++	delay 60
++	setwarp MAP_ABANDONED_SHIP_ROOM_B1F, WARP_ID_NONE, 7, 6
++	special DoFallWarp
++	waitstate
++	end
++
++AbandonedShip_EngineRoomUpper_EventScript_ItemEscapeRope::
++	finditem ITEM_ESCAPE_ROPE
++	end
+diff --git a/data/maps/AbandonedShip_FloodedHold/map.json b/data/maps/AbandonedShip_FloodedHold/map.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..96845f4af5b0a5daf1d72202d582ee33f27e34dd
+--- /dev/null
++++ b/data/maps/AbandonedShip_FloodedHold/map.json
+@@ -0,0 +1,42 @@
++{
++  "id": "MAP_ABANDONED_SHIP_FLOODED_HOLD",
++  "name": "AbandonedShip_FloodedHold",
++  "layout": "LAYOUT_ABANDONED_SHIP_FLOODED_HOLD",
++  "music": "MUS_UNDERWATER",
++  "region_map_section": "MAPSEC_ABANDONED_SHIP",
++  "requires_flash": false,
++  "weather": "WEATHER_UNDERWATER_BUBBLES",
++  "map_type": "MAP_TYPE_UNDERWATER",
++  "allow_cycling": true,
++  "allow_escaping": false,
++  "allow_running": true,
++  "show_map_name": true,
++  "battle_scene": "MAP_BATTLE_SCENE_NORMAL",
++  "connections": null,
++  "object_events": [
++    {
++      "graphics_id": "OBJ_EVENT_GFX_ITEM_BALL",
++      "x": 7,
++      "y": 5,
++      "elevation": 3,
++      "movement_type": "MOVEMENT_TYPE_LOOK_AROUND",
++      "movement_range_x": 1,
++      "movement_range_y": 1,
++      "trainer_type": "TRAINER_TYPE_NONE",
++      "trainer_sight_or_berry_tree_id": "0",
++      "script": "AbandonedShip_FloodedHold_EventScript_ItemOldSeaMap",
++      "flag": "FLAG_ITEM_ABANDONED_SHIP_OLD_SEA_MAP"
++    }
++  ],
++  "warp_events": [
++    {
++      "x": 1,
++      "y": 4,
++      "elevation": 3,
++      "dest_map": "MAP_ABANDONED_SHIP_ROOM_B1F",
++      "dest_warp_id": "2"
++    }
++  ],
++  "coord_events": [],
++  "bg_events": []
++}
+diff --git a/data/maps/AbandonedShip_FloodedHold/scripts.inc b/data/maps/AbandonedShip_FloodedHold/scripts.inc
+new file mode 100644
+index 0000000000000000000000000000000000000000..6861feeef0aabd1e839bc56a111e8d187868c167
+--- /dev/null
++++ b/data/maps/AbandonedShip_FloodedHold/scripts.inc
+@@ -0,0 +1,17 @@
++AbandonedShip_FloodedHold_MapScripts::
++	map_script MAP_SCRIPT_ON_RESUME, AbandonedShip_FloodedHold_OnResume
++	.byte 0
++
++@ Surfacing (from the light water at the east end) comes up in the lower
++@ engine room's pool.
++AbandonedShip_FloodedHold_OnResume:
++	setdivewarp MAP_ABANDONED_SHIP_ENGINE_ROOM, 9, 6
++	end
++
++@ The OLD SEA MAP: shown to the ferry's sailor at LILYCOVE CITY's harbor,
++@ it takes the player to FARAWAY ISLAND (the game's own scripts, which the
++@ map's distribution enabled with this flag).
++AbandonedShip_FloodedHold_EventScript_ItemOldSeaMap::
++	finditem ITEM_OLD_SEA_MAP
++	setflag FLAG_ENABLE_SHIP_FARAWAY_ISLAND
++	end
+diff --git a/data/maps/AbandonedShip_Room_B1F/map.json b/data/maps/AbandonedShip_Room_B1F/map.json
+index ac9820a8ab2f7e592287c6bcc0cd6f9980ed32e8..9a153cbf2d6b55c3a266f40445da5c9d40bf8874 100644
+--- a/data/maps/AbandonedShip_Room_B1F/map.json
++++ b/data/maps/AbandonedShip_Room_B1F/map.json
+@@ -42,8 +42,25 @@
+       "elevation": 3,
+       "dest_map": "MAP_ABANDONED_SHIP_CORRIDORS_B1F",
+       "dest_warp_id": "5"
++    },
++    {
++      "x": 7,
++      "y": 2,
++      "elevation": 3,
++      "dest_map": "MAP_ABANDONED_SHIP_FLOODED_HOLD",
++      "dest_warp_id": "0"
++    }
++  ],
++  "coord_events": [
++    {
++      "type": "trigger",
++      "x": 7,
++      "y": 2,
++      "elevation": 3,
++      "var": "VAR_TEMP_1",
++      "var_value": "2",
++      "script": "AbandonedShip_Room_B1F_EventScript_FloorGivesWay"
+     }
+   ],
+-  "coord_events": [],
+   "bg_events": []
+ }
+diff --git a/data/maps/AbandonedShip_Room_B1F/scripts.inc b/data/maps/AbandonedShip_Room_B1F/scripts.inc
+index a5489e81009ffe43422be1256cc753e5aa6a144b..bc92777eb4243f0ab878735674f721294178de32 100644
+--- a/data/maps/AbandonedShip_Room_B1F/scripts.inc
++++ b/data/maps/AbandonedShip_Room_B1F/scripts.inc
+@@ -1,3 +1,53 @@
+ AbandonedShip_Room_B1F_MapScripts::
++	map_script MAP_SCRIPT_ON_TRANSITION, AbandonedShip_Room_B1F_OnTransition
++	map_script MAP_SCRIPT_ON_LOAD, AbandonedShip_Room_B1F_OnLoad
+ 	.byte 0
+ 
++@ After the League the floor by the far wall (7, 2) is cracked. With a
++@ POKeMON that knows SURF and one that knows DIVE in the party it gives way
++@ under the player: it breaks open, and the player sinks through it (as in
++@ LAVARIDGE GYM) into the flooded hold below. Without them it holds. Once
++@ the OLD SEA MAP is taken it has given way for good: a broken hole.
++@ VAR_TEMP_1: 0 the game's own floor, 1 cracked, 2 cracked and giving way,
++@ 3 broken.
++AbandonedShip_Room_B1F_OnTransition:
++	call AbandonedShip_Room_B1F_EventScript_CheckFloor
++	end
++
++AbandonedShip_Room_B1F_OnLoad:
++	call AbandonedShip_Room_B1F_EventScript_CheckFloor
++	call_if_eq VAR_TEMP_1, 1, AbandonedShip_Room_B1F_EventScript_DrawCrack
++	call_if_eq VAR_TEMP_1, 2, AbandonedShip_Room_B1F_EventScript_DrawCrack
++	call_if_eq VAR_TEMP_1, 3, AbandonedShip_Room_B1F_EventScript_DrawBrokenFloor
++	end
++
++AbandonedShip_Room_B1F_EventScript_CheckFloor:
++	setvar VAR_TEMP_1, 0
++	goto_if_unset FLAG_SYS_GAME_CLEAR, AbandonedShip_Room_B1F_EventScript_Return
++	setvar VAR_TEMP_1, 3
++	goto_if_set FLAG_ITEM_ABANDONED_SHIP_OLD_SEA_MAP, AbandonedShip_Room_B1F_EventScript_Return
++	setvar VAR_TEMP_1, 1
++	checkpartymove MOVE_SURF
++	goto_if_eq VAR_RESULT, PARTY_SIZE, AbandonedShip_Room_B1F_EventScript_Return
++	checkpartymove MOVE_DIVE
++	goto_if_eq VAR_RESULT, PARTY_SIZE, AbandonedShip_Room_B1F_EventScript_Return
++	setvar VAR_TEMP_1, 2
++AbandonedShip_Room_B1F_EventScript_Return:
++	return
++
++AbandonedShip_Room_B1F_EventScript_DrawCrack:
++	setmetatile 7, 2, 0x325, FALSE
++	return
++
++AbandonedShip_Room_B1F_EventScript_DrawBrokenFloor:
++	setmetatile 7, 2, 0x2AA, TRUE
++	return
++
++AbandonedShip_Room_B1F_EventScript_FloorGivesWay::
++	lockall
++	setmetatile 7, 2, 0x2AA, FALSE
++	special DrawWholeMapView
++	setwarp MAP_ABANDONED_SHIP_FLOODED_HOLD, 0
++	special DoLavaridgeGym1FWarp
++	waitstate
++	end
+diff --git a/data/maps/map_groups.json b/data/maps/map_groups.json
+index e285b02466225985f7f81129695233805fe8b578..0fd0a216fb01ee2bc3eaeed6e17cab22b8bca427 100644
+--- a/data/maps/map_groups.json
++++ b/data/maps/map_groups.json
+@@ -432,7 +432,10 @@
+     "MeteorFalls_StevensCave",
+     "MeteorFalls_JirachiChamber",
+     "VictoryRoad_HiddenPassage",
+-    "VictoryRoad_HiddenChamber"
++    "VictoryRoad_HiddenChamber",
++    "AbandonedShip_FloodedHold",
++    "AbandonedShip_EngineRoom",
++    "AbandonedShip_EngineRoomUpper"
+   ],
+   "gMapGroup_IndoorDynamic": [
+     "SecretBase_RedCave1",
+diff --git a/data/specials.inc b/data/specials.inc
+index a37732f7117b1b48e758896ffaf657b2633fa2b6..87530a8a6a8038d79d575dcb7e5fb83730acce50 100644
+--- a/data/specials.inc
++++ b/data/specials.inc
+@@ -545,3 +545,4 @@ gSpecials:
+ 	def_special LocalSession_Leave
+ 	def_special CheckJirachiCosmicAlignment
+ 	def_special CheckSpeciesInParty
++	def_special DoLavaridgeGym1FWarp
+diff --git a/data/tilesets/secondary/inside_ship/metatile_attributes.bin b/data/tilesets/secondary/inside_ship/metatile_attributes.bin
+index 70639c9663c329eb294b720b79766ab37e39cb76..0e7f22edda7cb3836875fcb06058d51ab34d1442 100644
+GIT binary patch
+delta 66
+lcmeyte1T=d4@MRSAeh)CHE{t8RwM<IXApowD2p2`2mq*K4(|W}
+
+delta 7
+Ocmcb>@`HK94@LkEv;%nn
+
+diff --git a/data/tilesets/secondary/inside_ship/metatiles.bin b/data/tilesets/secondary/inside_ship/metatiles.bin
+index cacf472653a098637bd28582c588b7196ff5ee29..3cd6c07458789b66a9ebbf083cc04ca389ef1095 100644
+GIT binary patch
+delta 717
+zcmY+CS60GM5Qeh@-GNWOXA|zjUcg48AT@x1g1v&h_wI<jM1RkjZFv*TNHQl6-<|nx
+znS1SqbmO&MXEjp`wNe{t^}o?h9n?u(KKAEZRKB*}?{}jcJu2MU?0}+w4x-n`y&SZ-
+zwjjXTcOUxDuR^m2Fo=+%Up8REz>u)X1`ny<%MU0w#DnY|U|6|fMBuT35kwIa9#L+L
+zt*8hg9_9##g~Ny=fusm2SV$uyY;lS+oR<2ya+918&SKQ<g13Pj@+e?T{5<D)%;JIw
+zqnu@@ZJscWB1)JLp~&Mr!6iBIB&INp8R^I@<}i;1sb9pBZv)FHyDV33S75DR72d#_
+zYWg}hP}VE@yuP4sVhh{Y5#Gff_HiH!9O4MaI1xU@8P0KmOS+<Kx*_fFbLMy6)GY{i
+psJiPpOt^1S_)s%IimP}upUh|T#q=KKE4|S>eaNG<>65+)!ar%EZ36%R
+
+delta 7
+OcmZorJs`i~06zc>Km!B-
+
+diff --git a/data/tilesets/secondary/inside_ship/palettes/11.pal b/data/tilesets/secondary/inside_ship/palettes/11.pal
+index 4b0812f094038215e9d7d7ea63170299929a834b..56ad55ff933efe618bc416e1326131d88e0dbbf2 100644
+--- a/data/tilesets/secondary/inside_ship/palettes/11.pal
++++ b/data/tilesets/secondary/inside_ship/palettes/11.pal
+@@ -2,13 +2,13 @@ JASC-PAL
+ 0100
+ 16
+ 0 0 0
+-0 0 0
+-0 0 0
+-0 0 0
+-0 0 0
+-0 0 0
+-0 0 0
+-0 0 0
++57 57 57
++131 90 49
++106 123 65
++197 90 65
++131 148 115
++172 180 148
++222 222 197
+ 0 0 0
+ 0 0 0
+ 0 0 0
+diff --git a/data/tilesets/secondary/inside_ship/palettes/12.pal b/data/tilesets/secondary/inside_ship/palettes/12.pal
+index 4b0812f094038215e9d7d7ea63170299929a834b..bbb6c9eb29bad9c42277fd09d68a987f70c6afee 100644
+--- a/data/tilesets/secondary/inside_ship/palettes/12.pal
++++ b/data/tilesets/secondary/inside_ship/palettes/12.pal
+@@ -2,18 +2,18 @@ JASC-PAL
+ 0100
+ 16
+ 0 0 0
+-0 0 0
+-0 0 0
+-0 0 0
+-0 0 0
+-0 0 0
+-0 0 0
+-0 0 0
+-0 0 0
+-0 0 0
+-0 0 0
+-0 0 0
+-0 0 0
+-0 0 0
+-0 0 0
++65 74 106
++98 98 123
++106 123 123
++189 98 82
++139 148 164
++205 131 123
++164 172 222
++172 180 189
++222 172 164
++213 213 57
++238 213 205
++213 222 246
++222 222 222
++255 255 255
+ 0 0 0
+diff --git a/data/tilesets/secondary/inside_ship/tiles.png b/data/tilesets/secondary/inside_ship/tiles.png
+index 5ddbe2859dbedaa1c75fdc562d7e3c5d63bb8865..6517f02f9fa304761c80b4290c2971f04078b5a0 100644
+GIT binary patch
+delta 4118
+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
+UTL;m<00000NkvXXu0mh|f}9}8ZU6uP
+
+delta 1991
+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
+Z`WNeEvxX`<A;bUx002ovPDHLkV1kc%Z;t=~
+
+diff --git a/include/constants/flags.h b/include/constants/flags.h
+index a42e8ef97341c51cf5888abfaaefc18d66fa091a..b570a25efbfdea6db6f513eea96ea67b7e94a62a 100644
+--- a/include/constants/flags.h
++++ b/include/constants/flags.h
+@@ -762,6 +762,8 @@
+ #define FLAG_DEFEATED_CELEBI                FLAG_UNUSED_0x26E
+ #define FLAG_HIDE_EVER_GRANDE_CITY_GRANDMOTHER FLAG_UNUSED_0x26F // set until the League is beaten
+ #define FLAG_CELEBI_MEADOW_BLOOMED          FLAG_UNUSED_0x272 // the meadow has turned blue once
++#define FLAG_ITEM_ABANDONED_SHIP_OLD_SEA_MAP FLAG_UNUSED_0x266 // the OLD SEA MAP in the flooded hold
++#define FLAG_ITEM_ABANDONED_SHIP_ENGINE_ROOM_ESCAPE_ROPE FLAG_UNUSED_0x267 // the ESCAPE ROPE in the upper engine room
+ 
+ // Event Flags
+ #define FLAG_HIDE_ROUTE_101_BIRCH_STARTERS_BAG                      0x2BC

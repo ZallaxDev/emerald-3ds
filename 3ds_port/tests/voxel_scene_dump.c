@@ -85,7 +85,7 @@ static uint8_t *sShapes;
 
 bool VoxelWorld_UsesTreeSprites(const VoxelMapInstance *m)
 {
-    return m != NULL && !m->indoor && m->primaryTileset == sGeneral;
+    return m != NULL && m->primaryTileset == sGeneral; /* as voxel_world.c */
 }
 const VoxelMapInstance *VoxelWorld_Instance(unsigned i) { return i == 0 ? &sMap : NULL; }
 const VoxelMapInstance *VoxelWorld_GetInstanceAt(int x, int y)
@@ -116,8 +116,11 @@ VoxelVisualShape VoxelWorld_ClassifyTile(int x, int y)
     return (VoxelVisualShape)sShapes[y * sMap.width + x];
 }
 int VoxelWorld_BorderMetatile(int x, int y) { (void)x; (void)y; return -1; }
+bool VoxelAtlas_IsVoid(const VoxelMapInstance *inst, int metatile) { (void)inst; (void)metatile; return false; }
 bool VoxelWorld_BorderIsWater(int x, int y) { (void)x; (void)y; return false; }
 unsigned VoxelWorld_InstanceCount(void) { return 1; }
+/* (one map a run: what the belt keeps by it is good throughout) */
+unsigned VoxelWorld_InstanceBuilds(void) { return 1; }
 /* the lighting caches what it casts by this: the map never changes here */
 uint32_t VoxelWorld_BlockHash(int x0, int y0, int x1, int y1)
 {
@@ -184,6 +187,19 @@ int main(int argc, char **argv)
     VoxelRegions_Init();
     VoxelBuildings_Init();
     VoxelSign_Init();
+#if CTR_VOXEL_LIGHTING
+    /* SHADOW QUALITY: VOXEL_SHADOWS=1 builds as HIGH (0, or unset, LOW) */
+    if (getenv("VOXEL_SHADOWS") != NULL)
+        VoxelLighting_SetQuality(atoi(getenv("VOXEL_SHADOWS")));
+    /* VOXEL_SUN="dx,dz[,strength]": the clock's sun instead of the fixed one */
+    if (getenv("VOXEL_SUN") != NULL)
+    {
+        float dx, dz, strength = 1.0f;
+
+        if (sscanf(getenv("VOXEL_SUN"), "%f,%f,%f", &dx, &dz, &strength) >= 2)
+            VoxelLighting_SetSun(dx, dz, strength, 0x5A11u);
+    }
+#endif
     if ((out = fopen(argv[2], "wb")) == NULL)
         return 2;
     countAt = ftell(out);

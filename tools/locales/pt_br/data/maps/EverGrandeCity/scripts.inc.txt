@@ -11,3 +11,23 @@ PORTÃO CENTRAL$
 CIDADE DE EVER GRANDE\p
 “O paraíso das flores, do mar e\n
 dos POKéMON.”$
+
+[EverGrandeCity_Text_GrandmotherShrineStory] 4e76667b32
+Quando eu era pequena, minha avó\n
+me falava de um pequeno santuário\l
+escondido num prado perto daqui…\p
+Lá descansa o guardião da floresta,\n
+dizia ela, e as flores ficam azuis\l
+quando ele desperta.\p
+Um aroma doce e uma estrela dos\n
+desejos… É isso que o despertaria.$
+
+[EverGrandeCity_Text_GrandmotherMeadowBlue] a820bf2545
+Então era verdade…\p
+As flores perto da montanha ficaram\n
+azuis por um instante.\p
+O guardião da floresta deve estar\n
+por perto.$
+
+[EverGrandeCity_Text_OldShrine] ad88e6084f
+É um santuário antigo…$

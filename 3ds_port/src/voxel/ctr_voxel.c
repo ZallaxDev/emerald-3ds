@@ -46,13 +46,17 @@
 #include "voxel_entities.h"
 #include "voxel_regions.h"
 #include "voxel_mesh_builder.h"
+#include "voxel_vertex_pack.h"
 #include "voxel_world.h"
+#include "voxel_who.h"
 #include "voxel_tree.h"
 #include "voxel_building.h"
 #include "voxel_grade.h"
 #include "voxel_relief.h"
 #include "voxel_lighting.h"
 #include "voxel_sign.h"
+#include "3ds_field_view.h"
+#include "../../compat/port_prof.h"
 
 #define VOXEL_SHADER_PATH "romfs:/shaders/voxel.shbin"
 
@@ -76,29 +80,6 @@
  * because the viewport covers the whole texture. */
 #define VOXEL_SURFACE_W 512.0f
 #define VOXEL_SURFACE_H 256.0f
-
-/* â”€â”€ GPU vertex format â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
- *
- * The builder works in VoxelVertex (six floats, 24 bytes). What the GPU reads
- * is this: the texture coordinates stay float, because the building pages are
- * not powers of two and their texel edges must stay exact, while position and
- * shade become shorts - positions in 1/512 tile relative to the draw's own
- * origin (a chunk corner, or the camera for the billboards), shade in 1/16384.
- * voxel.v.pica undoes both scales.
- *
- * A third less of everything: VRAM per chunk, staging, GPU copies and vertex
- * fetch. 1/512 of a tile is 1/32 of a pixel, and the origin a vertex is
- * measured from is always a whole tile, so two chunks quantise a shared edge
- * to exactly the same place.
- */
-typedef struct
-{
-    float u, v;
-    int16_t x, y, z, shade;
-} VoxelGpuVertex;
-
-#define VOXEL_POS_SCALE 512.0f
-#define VOXEL_SHADE_SCALE 16384.0f
 
 /* Vertices a single chunk may produce before the builder refuses more. */
 #if CTR_VOXEL_LIGHTING
@@ -175,6 +156,10 @@ typedef struct
      * UVs stay valid, only chunks that missed an id need building again. */
     uint32_t extension;
     bool extendPending;
+    /* Extension requests settled: a job begun and published or dropped, or
+     * none needed. A rebuild held back for the extension (JobHoldForAtlas)
+     * waits for the round after the one in flight, not for ever. */
+    uint32_t extendRounds;
     bool valid;
     VoxelAtlasMap map;
 } VoxelAtlasSlot;
@@ -212,9 +197,17 @@ static bool sAtlasCapacityBlocked;
 static bool sReady;
 static DVLB_s *sDvlb;
 static shaderProgram_s sProgram;
+/* The world's program without the shadow map's work (voxel_plain.v.pica), for
+ * every Draw that does not sample or draw one. Its `projection` register holds
+ * projection * modelView (SetProjection, UploadModelView). */
+static shaderProgram_s sPlainProgram;
+static bool sHavePlainProgram;
 static int sUniProjection = -1, sUniModelView = -1, sUniOrigin = -1;
 static int sUniShadeTint = -1, sUniTintDiff = -1, sUniGrade = -1, sUniFog = -1;
 static int sUniDappleU = -1, sUniDappleV = -1;
+static int sUniShadowU = -1, sUniShadowV = -1, sUniShadowW = -1, sUniShadowSel = -1;
+/* The map's edge (voxel.v.pica, EdgeFadePlace): -1 leaves it off. */
+static int sUniEdge = -1, sUniEdgeMul = -1, sUniEdgeAdd = -1;
 /* The tree crowns' brightness against the rest of the art, applied once as
  * the tree texture loads (BrightenCrowns). */
 #define VOXEL_TREE_BRIGHTNESS 1.12f
@@ -224,11 +217,27 @@ static bool sHaveDapple;
 /* Where the current map's origin lies on the ground the dapples are laid
  * over: crossing into a connected map moves the origin, not the pattern. */
 static int sDappleAnchorX, sDappleAnchorZ;
+static bool ShadowMapMake(void);
+static void ShadowMapFree(void);
 /* The sun rays' mesh over the screen, linear; see MakeRays. */
 static VoxelGpuVertex *sRays;
 static unsigned sRayCount;
+/* ... and the fan of a timed sun, one for every hour (MakeRayFan). */
+static VoxelGpuVertex *sRayFan;
+static unsigned sRayFanCount;
+/* The night's veil over the screen, linear; see MakeNightVeil. */
+static VoxelGpuVertex *sNightVeil;
+/* The lit windows' warm colour (ABGR), and the least of the hour's glow that
+ * shows: below a step of 8 bits the lamps' pools and the windows' masks are
+ * built, streamed and drawn for nothing - some twenty minutes of a day, as
+ * the glow eases in from nothing and out to it. */
+#define VOXEL_WINDOW_GLOW_COLOUR 0xFF54C4FFu
+#define VOXEL_GLOW_MIN (1.0f / 255.0f)
+static unsigned sNightVeilCount;
 /* The sunlit dust's vertices, rewritten every frame, linear; see DrawMotes. */
 static VoxelGpuVertex *sMotes;
+/* The night's fireflies, laid out each frame as the motes are (DrawFireflies). */
+static VoxelGpuVertex *sFireflies;
 /* This frame's bloom strength, for the 2D compositor (CtrVoxel_Bloom). */
 static float sBloomStrength;
 /* The fog's drifting banks and the dark of a cave (FogSheets, MakeGloom). */
@@ -236,6 +245,12 @@ static C3D_Tex sFogTex, sGloomTex;
 static VoxelGpuVertex *sFogSheets;
 static bool sHaveFog, sHaveGloom, sOwnsFog;
 static float sGloomAmount;
+/* A cave's own dark and the warm light round the player (MakeCaveVeil,
+ * CtrVoxel_CaveVeil): this Draw's strength, the light's flicker, and whether
+ * the dust is the cave's still air instead of the sunlit dust (DrawMotes). */
+static C3D_Tex sCaveVeilTex;
+static bool sHaveCaveVeil, sCaveAir;
+static float sCaveVeilAmount, sCaveVeilLight;
 /* The rain's, the sand's and the ash's particles (MakeWeather, DrawWeather):
  * their own program, the second in voxel.shbin, and two buffers made once. */
 typedef struct
@@ -249,13 +264,16 @@ static int sUniBoxOffset = -1, sUniBoxSize = -1, sUniBoxBase = -1, sUniAcross = 
 static WeatherVertex *sStreaks, *sFlakes;
 #if CTR_VOXEL_LIGHTING
 static float sGloomX, sGloomY;
+static float sCaveVeilX, sCaveVeilY;
 #endif
 #if CTR_VOXEL_LIGHTING
 static void MakeDapple(void);
 static void MakeRays(void);
 static void MakeMotes(void);
+static void MakeFireflies(void);
 static void MakeFog(void);
 static void MakeGloom(void);
+static void MakeCaveVeil(void);
 static void MakeWeather(void);
 static void LoadWeatherProgram(void);
 static void FadeFor(bool sprites);
@@ -279,10 +297,72 @@ static VoxelCamera sCamera;
 static float sSwoop;
 static float sSwoopHeight = 1.0f;
 static bool sSwoopCards = true, sSwoopShadows = true;
+/* The Fly cinematic's share of the camera this frame (CtrVoxel_SetFly). */
+static CtrVoxelFly sFly;
 /* Flattening, height becomes distance up the picture, as the GBA's art
  * draws a tall thing in the tiles above its base: tiles north per tile of
  * height lost. 1 puts a two-tall crown on the tile above its trunk. */
 #define VOXEL_SWOOP_SHEAR 0.0f /* 0 since the oblique end camera does this itself */
+
+/*
+ * ── The wide view ───────────────────────────────────────────────────────────
+ * A camera that sees more squares than a frame can build: the swoop's
+ * top-down framing (sSwoop > 0: its view rectangle is grown to the 2D field's
+ * whole extent, UpdateFrustum), a camera a caller holds high
+ * (CtrVoxel_SetWideView: the Fly's). Under it the streaming does not leave
+ * black squares but degrades in rings around the camera's target: the
+ * nearest squares get their full build, the ring beyond stays on drafts
+ * (DraftChunk: eight a frame within VOXEL_WIDE_DRAFT_MS), and past that a
+ * square the frame has nothing for is a flat quad in the colour of its
+ * ground (FillHoles: the atlas's mean of each metatile) - and the backdrop
+ * under all of it is the map's own colour (CtrVoxel_WideBackdrop), not the
+ * GBA's black. The rings close in as the frames go by: a hole is drafted the
+ * frame after it appears, and the builds take the drafts nearest the target
+ * as soon as no hole in the draft ring is left. The walking view never meets
+ * these gates - everything it wants fits the frame - and is left as it was;
+ * nor does the warm-up behind a cut, which builds the whole view before
+ * showing it.
+ */
+/* Full builds, in tiles from the camera's target (the larger axis: the rings
+ * are squares, as the chunks are). The settled walking view is about 20 x 15
+ * tiles round the player plus a chunk of slack, so a square whose centre is
+ * within 12 tiles is one the camera will show when it lands: built for real
+ * during the swoop, it does not pop in afterwards. */
+#define VOXEL_BAND_FULL 12.0f
+/* Drafts. The swoop's framing is the 2D field, 30 x 20 tiles plus the slack,
+ * so 28 tiles from the target covers all of it; a camera that sees further
+ * (the Fly's ninety squares) drafts this ring - (56/8)^2 = 49 squares, two
+ * or three frames of drafts - and fills the rest flat. */
+#define VOXEL_BAND_DRAFT 28.0f
+/* The drafts' budget a frame under the wide view (VOXEL_DRAFT_PER_FRAME and
+ * VOXEL_DRAFT_MS otherwise): eight is the frame's ceiling of chunk uploads,
+ * and three milliseconds is what eight cost at most. */
+#define VOXEL_WIDE_DRAFT_PER_FRAME VOXEL_CHUNK_UPLOADS_MAX
+#define VOXEL_WIDE_DRAFT_MS 3.0f
+/* The squares a view spans are logged ("VOXEL drafts:", "VOXEL wide:"): the
+ * walking view is a dozen to twenty, the swoop's about twenty-five, the
+ * Fly's ninety. Only the camera decides the wide view (CameraHigh): a big
+ * walking view (zoomed out, pitched up) keeps the walking streaming. */
+static bool sWideViewAsked;      /* CtrVoxel_SetWideView */
+static bool sWideView;           /* this update's verdict (UpdateView) */
+static unsigned sViewSquares;    /* chunks the view rectangle spans (UpdateFrustum) */
+static unsigned sWideHolesLeft;  /* holes inside the draft ring not drafted this frame */
+/* The fill (see there): the frame's flat squares and their vertices. */
+#define VOXEL_FILL_MAX 128u
+static unsigned sFillCount;
+static VoxelGpuVertex *sFillGpu; /* VOXEL_FILL_MAX * 6, linear */
+
+/* Whether the camera is up: the swoop's share of it, the Fly cinematic's
+ * high pose (CtrVoxel_SetFly), or a caller's word. */
+static bool CameraHigh(void)
+{
+    return sSwoop > 0.0f || sWideViewAsked || (sFly.active && sFly.lift > 0.05f);
+}
+
+void CtrVoxel_SetWideView(bool on)
+{
+    sWideViewAsked = on;
+}
 /*
  * The swoop's colour: as the camera goes to the 2D field's pose the world's
  * light eases to neutral - plain texture colour, no grade, haze, dapples,
@@ -331,6 +411,20 @@ _Static_assert(VOXEL_ATLAS_SLOTS <= VOXEL_ANIM_PAIRS, "a pass numbers its pairs 
 #define VOXEL_BUILDING_ANIM_BYTES 4096u
 static uint8_t sBuildingAnimDirty[128];
 static bool sBuildingAnimPending;
+/* A pass over the runs takes the tiles written until it began and goes on
+ * where the frame's room ended (sBuildingAnimNext): begun again from the
+ * first run each frame, with room for four copies, the runs past the fourth
+ * were never redrawn and the first four every frame (Mauville's Gym, twelve
+ * to its barriers). What is written meanwhile is the next pass's. */
+static uint8_t sBuildingAnimPass[128];
+static unsigned sBuildingAnimNext;
+static bool sBuildingAnimPassing;
+static void BuildingAnimForget(void)
+{
+    memset(sBuildingAnimDirty, 0, sizeof(sBuildingAnimDirty));
+    sBuildingAnimPending = sBuildingAnimPassing = false;
+    sBuildingAnimNext = 0;
+}
 static uint16_t *sBuildingAnimOut;
 static void AnimForget(VoxelAtlasSlot *slot)
 {
@@ -355,6 +449,9 @@ static bool AtlasJobBusy(void);
 static void AtlasJobCancel(void);
 static CtrVoxelStats sStats;
 static uint32_t sFrame;
+/* The outdoor light is worked out (LightFor): once from the frame's update
+ * to its last drawing, the glitter's and each eye's the same one. */
+static bool sOutdoorLit;
 
 /*
  * A tileset pair whose atlas could not be built is remembered, because
@@ -377,59 +474,21 @@ static float TicksMs(uint64_t ticks)
 /* â”€â”€ Packing â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 
 static void JobCancel(void);
+static void JobAwayHome(void);
+static void JobAtlasGone(const void *slot);
 static bool StaticMeshPrepare(unsigned pageModel, bool lit, unsigned triangles);
 static const struct StaticMesh *StaticMeshFind(unsigned pageModel, bool lit);
+static const struct StaticMesh *StaticMeshCurrent(unsigned pageModel, bool lit);
+static void StaticMeshesLateFree(void);
+static bool StaticBuildHeld(void);
+static void StaticBuildPlaceHeld(void);
+static bool StaticWantsRun(uint64_t started, float budget, bool missing);
 
-static unsigned sPackErrors;
-/* The furthest value that did not fit, and which of x, y, z or shade it was:
- * what the log needs to say which builder produced it. */
-static float sPackWorst;
-static char sPackAxis;
-
-static int16_t Quantise(float value, float scale)
-{
-    float scaled = value * scale + 0.5f;
-    int whole;
-
-    /*
-     * Round half up, never half away from zero: that is what keeps the
-     * result of a shared edge independent of the origin it is measured from.
-     * floor() by truncation and one correction, not floorf: ARMv6 has no
-     * rounding instruction and the library call was a third of a chunk build.
-     */
-    if (scaled >= 32767.0f || scaled < -32768.0f)
-    {
-        if (scaled >= 32768.0f || scaled < -32768.0f)
-        {
-            ++sPackErrors;
-            if (fabsf(value) > fabsf(sPackWorst))
-                sPackWorst = value;
-        }
-        return scaled >= 0.0f ? 32767 : -32768;
-    }
-    whole = (int)scaled;
-    if ((float)whole > scaled)
-        --whole;
-    return (int16_t)whole;
-}
+static VoxelPackStats sPackStats;
 
 static void Pack(const VoxelVertex *src, unsigned count, VoxelGpuVertex *dst)
 {
-    for (unsigned i = 0; i < count; ++i)
-    {
-        dst[i].u = src[i].u;
-        dst[i].v = src[i].v;
-        unsigned before = sPackErrors;
-
-        dst[i].x = Quantise(src[i].x, VOXEL_POS_SCALE);
-        dst[i].y = Quantise(src[i].y, VOXEL_POS_SCALE);
-        dst[i].z = Quantise(src[i].z, VOXEL_POS_SCALE);
-        if (sPackErrors != before && sPackAxis == 0)
-            sPackAxis = 'p';
-        dst[i].shade = Quantise(src[i].shade, VOXEL_SHADE_SCALE);
-        if (sPackErrors != before && sPackAxis == 0)
-            sPackAxis = 's';
-    }
+    VoxelPack_Vertices(src, count, dst, &sPackStats);
 }
 
 /* Says which mesh held values the vertex format cannot carry, at most once
@@ -438,17 +497,17 @@ static void ReportPackErrors(const char *what, int a, int b, int c, int d)
 {
     static uint32_t sReported;
 
-    if (sPackErrors != 0 && (sReported == 0 || sFrame - sReported >= 300))
+    if (sPackStats.errors != 0 && (sReported == 0 || sFrame - sReported >= 300))
     {
         sReported = sFrame;
         ++sStats.errors;
         CtrLog_Write(CTR_LOG_ERROR, "VOXEL: %u vertices out of packing range in %s %d,%d of %d:%d "
-                     "(worst %s %.2f)", sPackErrors, what, a, b, c, d,
-                     sPackAxis == 's' ? "shade" : "position", sPackWorst);
+                     "(worst %s %.2f)", sPackStats.errors, what, a, b, c, d,
+                     sPackStats.axis == 's' ? "shade" : "position", sPackStats.worst);
     }
-    sPackErrors = 0;
-    sPackWorst = 0.0f;
-    sPackAxis = 0;
+    sPackStats.errors = 0;
+    sPackStats.worst = 0.0f;
+    sPackStats.axis = 0;
 }
 
 /*
@@ -465,22 +524,6 @@ static void ReportPackErrors(const char *what, int a, int b, int c, int d)
  * It also measures the chunk on the packed integers (min/max of each axis, in
  * 1/512 tile): what the GPU draws, and no float comparison either.
  */
-typedef struct
-{
-    int32_t lo[3], hi[3];
-} PackBounds;
-
-static void GrowBounds(PackBounds *bounds, const VoxelGpuVertex *out)
-{
-    int32_t q[3] = {out->x, out->y, out->z};
-
-    for (int a = 0; a < 3; ++a)
-    {
-        if (q[a] < bounds->lo[a]) bounds->lo[a] = q[a];
-        if (q[a] > bounds->hi[a]) bounds->hi[a] = q[a];
-    }
-}
-
 #if defined(__arm__)
 #define VOXEL_HAVE_FAST_PACK 1
 static bool sFastPack;
@@ -514,11 +557,11 @@ static inline int16_t Clamp16(int32_t i, float value, char axis)
 {
     if (i > 32767 || i < -32768)
     {
-        ++sPackErrors;
-        if (fabsf(value) > fabsf(sPackWorst))
-            sPackWorst = value;
-        if (sPackAxis == 0)
-            sPackAxis = axis;
+        ++sPackStats.errors;
+        if (fabsf(value) > fabsf(sPackStats.worst))
+            sPackStats.worst = value;
+        if (sPackStats.axis == 0)
+            sPackStats.axis = axis;
         return i > 0 ? 32767 : -32768;
     }
     return (int16_t)i;
@@ -527,7 +570,7 @@ static inline int16_t Clamp16(int32_t i, float value, char axis)
 /* Never inlined: nothing of the caller's arithmetic may land between the two
  * changes of rounding mode. */
 static __attribute__((noinline)) void PackFloor(const VoxelVertex *src, unsigned count,
-                                                VoxelGpuVertex *dst, PackBounds *bounds)
+                                                VoxelGpuVertex *dst, VoxelPackBounds *bounds)
 {
     uint32_t fpscr = FpscrFloor();
 
@@ -546,7 +589,7 @@ static __attribute__((noinline)) void PackFloor(const VoxelVertex *src, unsigned
         out.shade = Clamp16(ConvertFloor(v.shade * VOXEL_SHADE_SCALE + 0.5f), v.shade, 's');
         memcpy(&dst[i], &out, sizeof(out));
         if (bounds != NULL)
-            GrowBounds(bounds, &out);
+            VoxelPack_GrowBounds(bounds, &out);
     }
     FpscrRestore(fpscr);
 }
@@ -595,9 +638,9 @@ static void PackSelfTest(void)
         if (memcmp(&a, &b, sizeof(a)) != 0)
             ++mismatches;
     }
-    sPackErrors = 0;
-    sPackWorst = 0.0f;
-    sPackAxis = 0;
+    sPackStats.errors = 0;
+    sPackStats.worst = 0.0f;
+    sPackStats.axis = 0;
     sFastPack = mismatches == 0;
     CtrLog_Write(mismatches == 0 ? CTR_LOG_VIDEO : CTR_LOG_ERROR,
                  "VOXEL pack self-test: %u of %u vertices differ; %s packing", mismatches, tested,
@@ -606,7 +649,7 @@ static void PackSelfTest(void)
 #endif
 
 /* Packs [first, first + count) of the scratch in place, growing `bounds`. */
-static void PackRange(VoxelVertex *vertices, unsigned first, unsigned count, PackBounds *bounds)
+static void PackRange(VoxelVertex *vertices, unsigned first, unsigned count, VoxelPackBounds *bounds)
 {
     VoxelGpuVertex *packed = (VoxelGpuVertex *)(void *)vertices;
 
@@ -625,7 +668,7 @@ static void PackRange(VoxelVertex *vertices, unsigned first, unsigned count, Pac
         memcpy(&v, &vertices[i], sizeof(v));
         Pack(&v, 1, &out);
         memcpy(&packed[i], &out, sizeof(out));
-        GrowBounds(bounds, &out);
+        VoxelPack_GrowBounds(bounds, &out);
     }
 }
 
@@ -651,6 +694,8 @@ static void PackRange(VoxelVertex *vertices, unsigned first, unsigned count, Pac
  */
 #define VOXEL_CHUNK 8
 #define VOXEL_CHUNK_SLOTS 128u
+/* A bit for every atlas id (a chunk's UV key). */
+#define VOXEL_UV_WORDS ((VOXEL_METATILE_IDS + 31u) / 32u)
 /*
  * The meshes' own block of VRAM, claimed whole at start-up and cut by
  * voxel_arena.c: taken piece by piece from the console's allocator, a few
@@ -659,6 +704,81 @@ static void PackRange(VoxelVertex *vertices, unsigned first, unsigned count, Pac
  * the prefetch ring around it has to fit as well.
  */
 #define VOXEL_CHUNK_VRAM_BUDGET (1536u * 1024u)
+
+/* A chunk build's crown cards, for its trees' shadows (TreeShadowCards). */
+#define VOXEL_JOB_CARDS 768u
+static VoxelTreeCard sJobCards[VOXEL_JOB_CARDS];
+
+static unsigned TreeShadowCards(VoxelBuilder *builder);
+
+/* HIGH notes the crowns (VoxelTree_NoteCards): the room for them, else 0. */
+static unsigned TreeCardsWanted(void)
+{
+#if CTR_VOXEL_LIGHTING
+    return VoxelLighting_Quality() == VOXEL_SHADOWS_HIGH && sBuilder.lighting ? VOXEL_JOB_CARDS : 0u;
+#else
+    return 0u;
+#endif
+}
+
+static void TreeCrowns(void);
+
+/*
+ * A chunk's ground in four parts, a quarter of its square each, by where a
+ * triangle's middle stands: north-west, north-east, south-east, south-west,
+ * in that order within every atlas page, so that the two a screen edge
+ * leaves in sight are one run of vertices (but for the west pair). A chunk
+ * is on the draw list with a corner in the picture, and on an Old 3DS the
+ * ground's vertices are most of what the GPU works on (4 of its 9 ms a
+ * picture on Route 112, three quarters of them out of the picture): only the
+ * parts whose own box meets the frustum are drawn (Draw, ChunkPartsSeen).
+ * `end` is where each of the first three ends, in vertices from the chunk's
+ * start; `box` is each part's, over every page, in tiles from the chunk's
+ * corner and heights in the world (x0 y0 w0 x1 y1 w1; x0 > x1: empty).
+ *
+ * w is z - y, the row a point stands on: the relief sets what is lifted as
+ * far south as it is high, so a hillside is a slab leaning south, a part is
+ * told by its rows and not by its z, and a box of x, y and z round it would
+ * be mostly air (on Route 112 it kept 37k of 50k vertices where this keeps
+ * far fewer). The frustum's planes are linear in x, y and w all the same
+ * (SlabVisible).
+ *
+ * The trees and the buildings standing in the chunk are cut the same way,
+ * each with boxes of its own (a house's would be air over the ground's): on
+ * a town's edge they are more vertices than its ground, and a chunk with a
+ * corner in the picture drew every one of them. So the vertices are in
+ * ranges - the ground's pages, the trees, HIGH's crowns, the buildings -
+ * each in its four parts, and the boxes are by kind: ground, trees (crowns
+ * among them), buildings. The turned crowns only the shadow map draws
+ * (treeShadow) are in no range.
+ */
+#define VOXEL_PARTS 4u
+#define VOXEL_PARTS_MASK ((1u << VOXEL_PARTS) - 1u)
+enum { VOXEL_KIND_GROUND, VOXEL_KIND_TREES, VOXEL_KIND_BUILDINGS, VOXEL_KINDS };
+#define VOXEL_RANGE_TREES VOXEL_ATLAS_PAGES
+#define VOXEL_RANGE_CROWNS (VOXEL_ATLAS_PAGES + 1u)
+#define VOXEL_RANGE_BUILDINGS (VOXEL_ATLAS_PAGES + 2u)
+#define VOXEL_RANGES (VOXEL_ATLAS_PAGES + 3u)
+#define VOXEL_PARTS_ALL ((1u << VOXEL_PARTS * VOXEL_KINDS) - 1u)
+
+typedef struct
+{
+    bool on; /* cut in parts (a draft is not: drawn whole) */
+    uint16_t end[VOXEL_RANGES][VOXEL_PARTS - 1u];
+    float box[VOXEL_KINDS][VOXEL_PARTS][6];
+} VoxelChunkParts;
+
+static unsigned RangeKind(unsigned range)
+{
+    return range < VOXEL_ATLAS_PAGES ? VOXEL_KIND_GROUND
+         : range < VOXEL_RANGE_BUILDINGS ? VOXEL_KIND_TREES : VOXEL_KIND_BUILDINGS;
+}
+
+/* The parts of one kind among a draw's (VoxelChunkDraw.parts). */
+static unsigned KindParts(unsigned seen, unsigned kind)
+{
+    return seen >> kind * VOXEL_PARTS & VOXEL_PARTS_MASK;
+}
 
 typedef struct
 {
@@ -681,7 +801,14 @@ typedef struct
     VoxelGpuVertex *vram;
     unsigned bytes, count, terrainCount;
     unsigned terrainFirst[VOXEL_ATLAS_PAGES + 1u];
+    VoxelChunkParts parts;
     unsigned buildingFirst; /* trees are [terrainCount, buildingFirst) */
+    /* the last of the trees' vertices: their crowns turned to the sun, drawn
+     * only into HIGH's shadow map (TreeShadowCards) */
+    unsigned treeShadow;
+    /* ... and before those, HIGH's crowns, after their grounds: drawn out of
+     * the map's reach (VoxelTree_NoteCards) */
+    unsigned treeCrowns;
     int buildingPage;       /* texture page of [buildingFirst, count) */
     uint32_t stamp;         /* last frame the view or the prefetch ring saw it */
     uint32_t viewStamp;     /* last frame it was on screen */
@@ -695,6 +822,15 @@ typedef struct
     /* Built with ids its atlas lacked, against this extension of it. */
     bool uncovered;
     uint32_t atlasExtension;
+    /* A rebuild of it that met ids its atlas lacked, thrown away while this
+     * mesh stands (JobHoldForAtlas): the square is not asked for again until
+     * the atlas has grown, or its round has passed (DeferWaiting) - built
+     * against `deferExtension`, waiting for round `deferRound` from frame
+     * `deferFrame`. `deferSpent`: a wait that brought nothing new; the next
+     * build is published as it comes, holes and all. Both cleared by a build
+     * published into it (JobFinish). */
+    bool deferred, deferSpent;
+    uint32_t deferExtension, deferRound, deferFrame;
     /* Only the draft of the square (DraftChunk): its ground laid flat, drawn
      * until the real build replaces it. Always asked for again. */
     bool draft;
@@ -702,6 +838,34 @@ typedef struct
      * meshes, each at its spot in the chunk's frame (DrawStatics). */
     VoxelStaticDraw statics[VOXEL_CHUNK_STATICS];
     unsigned staticCount;
+    /*
+     * Its UV key (UvKeyOf): the slots of the ids its build read, over the
+     * ids in `uvIds`. A new atlas of its pair whose slots for those ids are
+     * the same draws it as it is (ChunkAdopt) instead of its being built
+     * again. uvKnown false: no key to keep it by - built with ids its atlas
+     * lacked, or with the table changing under the build, or a draft.
+     */
+    bool uvKnown;
+    uint32_t uvKey[2];
+    uint32_t uvIds[VOXEL_UV_WORDS];
+    /* The atlas, as of its generation, its key was last found not to fit:
+     * not worked out again until either changes. */
+    const VoxelAtlasSlot *uvTried;
+    uint32_t uvTriedGeneration;
+    /* What else its vertices were made with, for its cold mesh's key
+     * (ColdMesh): its map's base, south ease and whether buildings stood,
+     * and where in the world its square lay - the current map is the
+     * origin, and the lighting works in world coordinates: built from
+     * another map, a shade may round a step apart. */
+    float builtBase, builtStretch[3];
+    bool builtBuildings;
+    int builtX, builtY;
+    uint32_t sum;           /* its packed vertices' checksum (SumVertices) */
+    /* An audit owed (AuditWanted): built again while drawn as it is, the new
+     * mesh's checksum compared with `auditSum` when built from the same
+     * world (`auditHash`) and the same slots (`auditKey`). */
+    uint8_t audit;
+    uint32_t auditSum, auditHash, auditKey[2];
 } VoxelChunk;
 
 static VoxelChunk sChunks[VOXEL_CHUNK_SLOTS];
@@ -728,10 +892,37 @@ typedef struct
 {
     const VoxelChunk *chunk;
     int worldX, worldZ; /* the chunk corner's place in the world this frame */
+    uint16_t parts;     /* which parts are in the picture, four bits a kind (VoxelChunkParts) */
 } VoxelChunkDraw;
 
 static VoxelChunkDraw sDraws[VOXEL_DRAW_MAX];
 static unsigned sDrawCount;
+
+/*
+ * HIGH's shadow-only casters: chunks off screen whose shadow falls on it. A
+ * house just past the top edge of the picture, or past the side the sun
+ * comes from, shades ground that is in it; drawn into the shadow map from
+ * the draw list alone, its shadow came in with the house itself, a step too
+ * late (2026-11-24). A chunk of the ring not in view joins this list when
+ * its box, swept along the sun from its top down to its ground, meets the
+ * frustum (ShadowSweepReaches): the strip of squares north of the picture
+ * and on the sun's side of it, a handful. Its own cap, the nearest to the
+ * camera's target kept (ShadowCaster). Only its casters go into the map -
+ * buildings, the crowns' turned cards, static models, and its ground only
+ * where its relief rises a level or more (`terrain`) - never into the
+ * picture.
+ */
+#define VOXEL_SHADOW_DRAWS_MAX 12u
+typedef struct
+{
+    const VoxelChunk *chunk;
+    int worldX, worldZ;
+    bool terrain;  /* its ground casts too: relief a level high or more */
+    float far;     /* squared tiles to the camera's target: the overflow's order */
+} VoxelShadowDraw;
+
+static VoxelShadowDraw sShadowDraws[VOXEL_SHADOW_DRAWS_MAX];
+static unsigned sShadowCount;
 
 /*
  * What the camera sees is worked out from the camera itself, every frame: the
@@ -1007,6 +1198,17 @@ static void UpdateFrustum(void)
         tallest = 6.0f;
     heights[0] = sCamera.ground - 2.0f;
     heights[1] = sCamera.ground + tallest;
+    /* Standing high over the map's own base (a summit, the League's
+     * plateau), the sea round it lies further down than that, and the top
+     * rays meet it further north: the rectangle reaches down to it there.
+     * Anywhere else the base is within the two levels and nothing changes. */
+    if (VoxelWorld_InstanceCount() > 0)
+    {
+        float base = VoxelRelief_Base(VoxelWorld_Instance(0)) - 0.5f;
+
+        if (base < heights[0])
+            heights[0] = base;
+    }
     /* The view's rows: right, up, and back towards the eye. */
     for (int sy = -1; sy <= 1; sy += 2)
         for (int sx = -1; sx <= 1; sx += 2)
@@ -1047,6 +1249,8 @@ static void UpdateFrustum(void)
     sViewRect[1] = (int)floorf(rect[1]) - VOXEL_WINDOW_SLACK;
     sViewRect[2] = (int)ceilf(rect[2]) + VOXEL_WINDOW_SLACK;
     sViewRect[3] = (int)ceilf(rect[3]) + VOXEL_WINDOW_SLACK;
+    sViewSquares = (unsigned)((sViewRect[2] - sViewRect[0] + VOXEL_CHUNK - 1) / VOXEL_CHUNK)
+                 * (unsigned)((sViewRect[3] - sViewRect[1] + VOXEL_CHUNK - 1) / VOXEL_CHUNK);
 }
 
 /* Does the box meet the frustum? Outside only if wholly behind one plane. */
@@ -1091,6 +1295,11 @@ static bool sOverflowReported;
 static float sLastBuildMs;
 
 static C3D_Tex sSpriteAtlas;
+/* SPRITE FILTER (OPTIONS, settings.txt voxel_sprite_filter, default off):
+ * the atlas sampled bilinearly, its slots decoded for it (voxel_entities.c,
+ * VoxelEntities_SetSmooth) and the cards' alpha test at a half. */
+static bool sSpriteSmooth;
+#define VOXEL_SPRITE_SMOOTH_ALPHA 127   /* GREATER: alpha >= 128 of 255 */
 static C3D_Tex sTreeAtlas;
 /* The modelled buildings' own art, ground made transparent. Empty when
  * buildings.bin is absent, and then the houses are their cells' flat drawing. */
@@ -1115,6 +1324,95 @@ static void LampsRelease(bool now);
 static uint32_t sLampSignature, sLampDigest;
 static int sLampX, sLampZ;             /* the lamps' own origin (drawn from it) */
 static int sLampView[4];               /* the rectangle they were built over */
+
+/*
+ * The sun's glitter on the water (UpdateGlitter, DrawGlitter): the sparkling
+ * path of reflected light HD-2D games lay over seas, lakes and rivers, running
+ * towards the sun and following it through the day; a faint cool one under
+ * the moon. Additive light over the water cells in the path's footprint, one
+ * draw: noise x a path mask, both textures, the mask's coordinates written per
+ * vertex (the path is an affine map of the ground, so a long quad carries the
+ * whole bell exactly), the noise drifting by the dapples' own uniform.
+ *
+ * What lives where: the cells (water, as the lamps' pools find theirs) and
+ * the quads on them are rebuilt when the maps, the sun's key or the camera's
+ * cell change; the vertices' mask coordinates are written again - in place,
+ * their positions kept - when the camera has moved an eighth of a cell; the
+ * noise's drift and the colour are uniforms and constants, every frame, free.
+ *
+ * Memory: heap 14.1 KiB (the builder's output) + 6.3 KiB (the water flags),
+ * kept while outdoors in light; linear 9.4 KiB (VOXEL_GLITTER_RESERVE vertices)
+ * + two 4 KiB textures, taken only while there is water in the path and given
+ * back VOXEL_GLITTER_RELEASE_MS after the last draw (as the lamps').
+ */
+#define VOXEL_GLITTER_RESERVE 600u     /* vertices: 100 quads, a run of water cells each */
+#define VOXEL_GLITTER_GRID 80          /* cells a side of the water flags' window */
+#define VOXEL_GLITTER_DIM 64           /* both textures, texels a side */
+#define VOXEL_GLITTER_RELEASE_MS 3000.0f
+#define VOXEL_GLITTER_MIN 0.03f        /* a gain under this draws nothing */
+/* The path, in the units of its mask: v runs along it from the viewer's side
+ * (0) to the sun's end (1), u across it, the middle at 0.5. Its half width is
+ * VOXEL_GLITTER_HW0 + VOXEL_GLITTER_HW1 v of the full width (it widens towards
+ * the sun), and it is brightest at VOXEL_GLITTER_PEAK_V. The hour scales the
+ * two axes (GlitterShapeFor), the texture stays as it is made. */
+#define VOXEL_GLITTER_PEAK_V 0.42f
+#define VOXEL_GLITTER_HW0 0.09f
+#define VOXEL_GLITTER_HW1 0.36f
+/* What of the noise the mask lets through at its brightest: the share of the
+ * water sparkling there (stage 0 adds them, stage 1 thresholds). */
+#define VOXEL_GLITTER_MASK 0.30f
+/* The footprint's slack, cells: a cell's half diagonal and the camera's travel
+ * inside its cell, then what a lifted lake's depth may move a cell by. */
+#define VOXEL_GLITTER_MARGIN 1.8f
+#define VOXEL_GLITTER_SHIFT_MARGIN 3.0f
+/* The noise's repeat in tiles (stretched along x: glints are dashes) and its
+ * drift in tiles a second. */
+#define VOXEL_GLITTER_PERIOD_X 9.0f
+#define VOXEL_GLITTER_PERIOD_Z 6.0f
+#define VOXEL_GLITTER_DRIFT_X 0.55f
+#define VOXEL_GLITTER_DRIFT_Z 0.30f
+/* Metatile behaviours that are open water (constants/metatile_behaviors.h,
+ * which this unit does not see: kept equal to it by hand): pond, deep,
+ * Sootopolis's, ocean, the shallows and the seaweed of the shores, the water
+ * no dive comes up through, and the four currents. Not waterfalls, puddles,
+ * hot springs or the water under a bridge. */
+#define VOXEL_MB_POND_WATER 16u
+#define VOXEL_MB_DEEP_WATER 18u
+#define VOXEL_MB_SOOTOPOLIS_DEEP_WATER 20u
+#define VOXEL_MB_OCEAN_WATER 21u
+#define VOXEL_MB_SHALLOW_WATER 23u
+#define VOXEL_MB_NO_SURFACING 25u
+#define VOXEL_MB_SEAWEED 34u
+#define VOXEL_MB_EASTWARD_CURRENT 80u
+#define VOXEL_MB_SOUTHWARD_CURRENT 83u
+
+typedef struct
+{
+    float sx, sz;        /* unit vector to the sun on the ground: screen right is +x, up -z */
+    float width, length; /* the path's full size in cells (v = 1 is `length` ahead) */
+    float invLength;
+    float back;          /* cells the viewer's end lies behind the camera's target */
+    bool moon;
+} GlitterShape;
+static float GlitterHour(const CtrDayNightLight *cycle, bool *moon);
+static float GlitterStrength(void);
+static void GlitterShapeFor(const CtrDayNightLight *cycle, GlitterShape *shape);
+static void GlitterRelease(bool now);
+static bool sMeasureGlitter = true;     /* settings.txt voxel_glitter */
+static bool sMeasureFireflies = true;   /* settings.txt voxel_fireflies */
+static VoxelVertex *sGlitScratch;      /* builder output, VOXEL_GLITTER_RESERVE (heap) */
+static uint8_t *sGlitWater;            /* water flags of a window of cells (heap) */
+static VoxelGpuVertex *sGlitGpu;       /* linear, VOXEL_GLITTER_RESERVE */
+static C3D_Tex sGlitMaskTex, sGlitNoiseTex;
+static unsigned sGlitVertices;
+static bool sGlitReady, sGlitNoRoomLogged, sGlitGridOk;
+static uint64_t sGlitDrawn;            /* tick of the last draw from sGlitGpu */
+static uint32_t sGlitRetry;            /* no buffers asked for before this frame */
+static uint32_t sGlitSignature, sGlitDigest, sGlitGridSignature, sGlitGridDigest, sGlitKey;
+static int sGlitX, sGlitZ;             /* the quads' own origin (drawn from it) */
+static int sGlitView[4], sGlitCell[2], sGlitQuant[2];
+static int sGlitGridX, sGlitGridZ;     /* the cell the window of water flags starts at */
+static GlitterShape sGlitShape;        /* what the vertices' mask coordinates were written for */
 /*
  * Built over the view and this many tiles more on each side, and built again
  * only once the view leaves that (or the maps or their cells change). Built
@@ -1158,9 +1456,9 @@ static int sDynamicX, sDynamicZ; /* the billboards' origin this frame */
 #define VOXEL_PAGE_VRAM_BUDGET (1088u * 1024u)
 /* Atlas pages that may borrow a gap of the pages' arena (AtlasPageBorrow). */
 #define VOXEL_ATLAS_BORROW_MAX 2u
-/* The arena's pieces: a page's texture and its window mask, and the
- * borrowed atlas pages. */
-#define VOXEL_PAGE_PIECES (VOXEL_BUILDING_PAGES * 2u + VOXEL_ATLAS_BORROW_MAX)
+/* The arena's pieces: a page's texture and its window mask, the borrowed
+ * atlas pages, and the gap lent to the battle. */
+#define VOXEL_PAGE_PIECES (VOXEL_BUILDING_PAGES * 2u + VOXEL_ATLAS_BORROW_MAX + 1u)
 /* A page that found no room is asked for again only after this long. */
 #define VOXEL_PAGE_RETRY_FRAMES 120u
 
@@ -1183,6 +1481,8 @@ typedef struct
     uint32_t glowRetry;   /* no piece asked for again before this frame */
     uint32_t glowDropped; /* frame it stopped being drawn from */
     bool glowDropping;    /* no longer drawn from: freed two frames on */
+    /* filled by the GPU since they were given this page (PieceWipe) */
+    bool wiped, glowWiped;
     uint64_t requested; /* tick it was asked for, for the log */
 } BuildingPageSlot;
 static BuildingPageSlot sPageSlots[VOXEL_BUILDING_PAGES];
@@ -1191,6 +1491,9 @@ extern uint8_t __C3D_Context[];
 #define C3DI_CONTEXT_TEX 0x118u
 #define C3DI_FLAG_TEX(unit) (1u << (23 + (unit)))
 static C3D_Tex *sGlowBound;
+/* settings.txt voxel_glow_shadows=0: a page with lit windows takes no shadow
+ * from the map, as before the combiner's buffer was used for it. */
+static bool sGlowShadows = true;
 
 enum { STREAM_IDLE, STREAM_READING, STREAM_DONE, STREAM_FAILED };
 
@@ -1207,6 +1510,7 @@ static struct
     uint16_t *buffer;   /* linear, VOXEL_PAGE_SLICE texels */
     bool glow;          /* the slice is of the page's window mask (bytes) */
     bool copyQueued;    /* the buffer is the source of this frame's copy */
+    bool flushed;       /* the worker put the slice out to memory (its cache) */
     bool systemCore;    /* the worker runs on the system core */
 } sStream;
 
@@ -1234,6 +1538,14 @@ static uint32_t sPageRetry[VOXEL_MAX_PAGES];
 static uint32_t sPageRingRetry[VOXEL_MAX_PAGES];
 static bool sPageNoRoomLogged[VOXEL_MAX_PAGES];
 static bool sGlowNoRoomLogged[VOXEL_MAX_PAGES];
+
+static void PageRetriesForget(void)
+{
+    memset(sPageRetry, 0, sizeof(sPageRetry));
+    memset(sPageRingRetry, 0, sizeof(sPageRingRetry));
+    memset(sPageNoRoomLogged, 0, sizeof(sPageNoRoomLogged));
+    memset(sGlowNoRoomLogged, 0, sizeof(sGlowNoRoomLogged));
+}
 /* Windows glow (DAY / NIGHT, outdoors, afternoon to dawn): the pages in
  * view want their masks. */
 static bool sGlowWanted;
@@ -1241,6 +1553,28 @@ static bool sGlowWanted;
  * measure_lamps (on unless set to 0): the night's lit windows and lamps
  * left out, to tell what each costs on the hardware. Read once a second. */
 static bool sMeasureGlow = true, sMeasureLamps = true;
+/* settings.txt voxel_plain_vs=0: the full vertex program always (A/B measure) */
+static bool sMeasurePlain = true;
+/* settings.txt voxel_fused_blur=1: the tilt-shift bands drawn by
+ * CtrVoxel_DioramaFused instead of blended in four passes over the picture.
+ * Off by default: on an Old 3DS (2026-11-10, Route 112) it took 0.2-0.4 ms
+ * off the GPU and put 0.2-0.4 ms on the CPU, and the GPU's queue drained at
+ * the same time (20.50 against 20.45 ms in stereo). */
+static bool sMeasureFusedBlur = false;
+/* settings.txt voxel_cut=N: what each part of the picture costs the GPU, told
+ * by leaving it out (CtrVoxel_Update). The bits of what is left out now. */
+static unsigned sMeasureCutEvery;
+static unsigned sMeasurePartsEvery;
+static unsigned sMeasureCut;
+/* settings.txt voxel_scissor=0: the world drawn over the whole surface, as it
+ * was (A/B measure) */
+static bool sMeasureScissor = true;
+/* The ground drawn by parts (VoxelChunkParts); `voxel_parts=0` draws every
+ * chunk whole, as before. */
+static bool sMeasureParts = true;
+/* settings.txt voxel_ab: frames per configuration of the A/B round, 0 for none */
+static unsigned sMeasureAb;
+#define VOXEL_SCISSOR_MARGIN 4u
 static uint32_t sMeasureRead;
 
 /* A page texture over a piece of the arena. Never C3D_TexDelete'd: that
@@ -1301,6 +1635,39 @@ static unsigned CountBorrowedAtlasPages(void)
     return count;
 }
 
+/* The gap lent to the battle (CtrVoxel_LendPagesGap), and whether the arena
+ * has asked for it back since. */
+static void *sPagesLent;
+static bool sPagesLentWanted;
+
+/*
+ * Something of the arena's found no room: the gap back, if that is what would
+ * make it. Asked only then - a voxel battle updates the world all through a
+ * move, and a piece that has room, or would have none anyway, is no reason to
+ * walk the move's layer tile by tile, or to make its texture again. Whether it
+ * was asked; the one asking looks again once the gap is back.
+ */
+static bool PagesLentAsk(uint32_t bytes)
+{
+    bool freed[VOXEL_PAGE_PIECES];
+    int piece;
+
+    if (sPagesLent == NULL || (piece = VoxelArena_PieceOf(&sPageArena, sPagesLent)) < 0)
+        return false;
+    memset(freed, 0, sizeof(freed));
+    freed[piece] = true;
+    if (!VoxelArena_FitsFreeing(&sPageArena, freed, bytes))
+        return false;
+    sPagesLentWanted = true;
+    return true;
+}
+
+/* The atlas page last asked for found no room but for the lent gap, now asked
+ * back (AtlasPageBorrow): a wait of a frame or two, as a page's or a mask's.
+ * Not a want of VRAM: its map is not drawn flat for it, the 3D surfaces are
+ * not sent away and the atlas cache is not capped. */
+static bool sAtlasWaitsForGap;
+
 static bool AtlasPageBorrow(C3D_Tex *tex)
 {
     const uint32_t bytes = VOXEL_ATLAS_PIXELS * sizeof(uint16_t);
@@ -1310,12 +1677,46 @@ static bool AtlasPageBorrow(C3D_Tex *tex)
         return false;
     block = VoxelArena_Alloc(&sPageArena, bytes, false);
     if (block == NULL)
+    {
+        sAtlasWaitsForGap = PagesLentAsk(bytes);
         return false;
+    }
     PageTexInit(tex, block, VOXEL_ATLAS_W, VOXEL_ATLAS_H);
     CtrLog_Write(CTR_LOG_VIDEO, "VOXEL: atlas page borrowed from the building pages' arena "
                  "(VRAM free=%lu, arena gap left %lu KiB)", (unsigned long)vramSpaceFree(),
                  (unsigned long)(VoxelArena_LargestGap(&sPageArena) >> 10));
     return true;
+}
+
+void *CtrVoxel_LendPagesGap(uint32_t bytes)
+{
+    void *block;
+
+    if (sPageBlock == NULL || sPagesLent != NULL || sParked)
+        return NULL;
+    block = VoxelArena_Alloc(&sPageArena, bytes, false);
+    if (block == NULL)
+        return NULL;
+    sPagesLent = block;
+    sPagesLentWanted = false;
+    CtrLog_Write(CTR_LOG_VIDEO, "VOXEL: %lu KiB of the building pages' arena lent to the battle "
+                 "(arena gap left %lu KiB)", (unsigned long)(bytes >> 10),
+                 (unsigned long)(VoxelArena_LargestGap(&sPageArena) >> 10));
+    return block;
+}
+
+bool CtrVoxel_PagesGapWanted(void)
+{
+    return sPagesLent != NULL && (sPagesLentWanted || sParked);
+}
+
+void CtrVoxel_ReturnPagesGap(void *block)
+{
+    if (block == NULL || block != sPagesLent)
+        return;
+    VoxelArena_Free(&sPageArena, block);
+    sPagesLent = NULL;
+    sPagesLentWanted = false;
 }
 
 /*
@@ -1348,6 +1749,7 @@ static void GlowFree(BuildingPageSlot *slot)
     memset(&slot->glow, 0, sizeof(slot->glow));
     slot->glowLoaded = 0;
     slot->glowDropping = false;
+    slot->glowWiped = false;
 }
 
 /* No longer drawn from; its piece goes once no queued draw can read it. */
@@ -1396,10 +1798,15 @@ static bool GlowDropOthers(const BuildingPageSlot *keep)
     return any;
 }
 
+/* A page or a mask the lent gap stands in the way of asks again this many
+ * frames on: the gap is back by the next frame's preparation. */
+#define VOXEL_PAGE_LENT_RETRY_FRAMES 2u
+
 /*
  * A piece for a page's mask, if it has one and windows glow: only from
  * the room there is - a mask never pushes anything out - and when there is
- * none, asked for again a while later. Its windows stay unlit meanwhile.
+ * none, asked for again a while later. Its windows stay unlit meanwhile. A
+ * gap lent to the battle is no reason for that: it comes back (PagesLentAsk).
  */
 static void GlowWant(BuildingPageSlot *slot)
 {
@@ -1417,6 +1824,11 @@ static void GlowWant(BuildingPageSlot *slot)
     /* as the page's texture: all the rows the GPU is told it has (PageBytes) */
     bytes = slot->w * slot->tex.height;
     block = VoxelArena_Alloc(&sPageArena, bytes, bytes < 256u * 1024u);
+    if (block == NULL && PagesLentAsk(bytes))
+    {
+        slot->glowRetry = sFrame + VOXEL_PAGE_LENT_RETRY_FRAMES;
+        return;
+    }
     if (block == NULL)
     {
         slot->glowRetry = sFrame + VOXEL_PAGE_RETRY_FRAMES;
@@ -1434,6 +1846,7 @@ static void GlowWant(BuildingPageSlot *slot)
     slot->glow.fmt = GPU_L8;
     slot->glow.size = bytes;
     slot->glowLoaded = 0;
+    slot->glowWiped = false;
     slot->glowUsed = sFrame;
     slot->glowDropping = false;
 }
@@ -1484,7 +1897,6 @@ static struct
     volatile int state;
     CtrAssetPrefetch request;
     void *result;
-    int32_t failed;     /* the last payload that would not read */
 } sAssetAhead;
 
 /* A slice of a page: `count` of its texels from texel `first`, or with
@@ -1510,9 +1922,9 @@ static void StreamWorker(void *arg)
 
             /* Written from this core's cache: out to memory for the GPU's
              * copy before the render thread is told. */
-            if (ok)
-                GSPGPU_FlushDataCache(sStream.buffer,
-                                      sStream.count * (sStream.glow ? 1u : sizeof(uint16_t)));
+            sStream.flushed = ok
+                && R_SUCCEEDED(GSPGPU_FlushDataCache(sStream.buffer,
+                                                     sStream.count * (sStream.glow ? 1u : sizeof(uint16_t))));
             __sync_synchronize();
             sStream.state = ok ? STREAM_DONE : STREAM_FAILED;
         }
@@ -1540,8 +1952,6 @@ static void ReadAssetsAhead(void)
     if (sAssetAhead.state == AHEAD_DONE)
     {
         __sync_synchronize();
-        if (sAssetAhead.result == NULL)
-            sAssetAhead.failed = sAssetAhead.request.index;
         CtrAssets_PrefetchAdopt(&sAssetAhead.request, sAssetAhead.result);
         sAssetAhead.result = NULL;
         sAssetAhead.state = AHEAD_IDLE;
@@ -1563,8 +1973,10 @@ static void ReadAssetsAhead(void)
     /* Bounded residency checks; a fully resident list costs no more lookups
      * until a map/graphics change or an asset eviction invalidates it. */
     for (unsigned checked = 0; cursor < count && checked < 8; ++checked)
-        if (CtrAssets_PrefetchFind(payloads[cursor++], &sAssetAhead.request)
-         && sAssetAhead.request.index != sAssetAhead.failed)
+        /* A payload found is reserved for the worker until it is handed
+         * back (CtrAssets_PrefetchAdopt): none may be skipped here. One whose
+         * read failed is never found again. */
+        if (CtrAssets_PrefetchFind(payloads[cursor++], &sAssetAhead.request))
         {
             __sync_synchronize();
             sAssetAhead.state = AHEAD_READING;
@@ -1579,14 +1991,17 @@ static void ReadAhead(void)
         ReadAssetsAhead();
 }
 
+static void BuildWorkerStart(void);
+static void BuildWorkerStop(void);
+
 static void StreamStart(void)
 {
     s32 priority = 0x30;
 
+    BuildWorkerStart();
     memset(&sStream, 0, sizeof(sStream));
     memset(sBadPages, 0, sizeof(sBadPages));
     memset(&sAssetAhead, 0, sizeof(sAssetAhead));
-    sAssetAhead.failed = -1;
     sStream.buffer = linearAlloc(VOXEL_PAGE_SLICE * sizeof(uint16_t));
     if (sStream.buffer == NULL)
     {
@@ -1625,6 +2040,7 @@ static void StreamStart(void)
 
 static void StreamStop(void)
 {
+    BuildWorkerStop();
     if (sStream.thread != NULL)
     {
         sStream.quit = true;
@@ -1632,10 +2048,12 @@ static void StreamStop(void)
         threadJoin(sStream.thread, U64_MAX);
         threadFree(sStream.thread);
     }
-    if (sAssetAhead.state == AHEAD_DONE)
+    /* Read or not - the worker may quit before it gets to a request it was
+     * signalled for - every request found is handed back, and its
+     * reservation with it. */
+    if (sAssetAhead.state != AHEAD_IDLE)
         CtrAssets_PrefetchAdopt(&sAssetAhead.request, sAssetAhead.result);
     memset(&sAssetAhead, 0, sizeof(sAssetAhead));
-    sAssetAhead.failed = -1;
     linearFree(sStream.buffer);
     memset(&sStream, 0, sizeof(sStream));
 }
@@ -1672,24 +2090,12 @@ static uint32_t FramesAgo(uint32_t age)
     return sFrame > age ? sFrame - age : 0u;
 }
 
-/*
- * Would freeing all that WantPage may free for a page leave a gap of `bytes`:
- * the victim's texture, the droppable pages, their masks and the masks not
- * drawn from in two frames - and with `masks` every other mask too? The arena
- * is first fit, as the chunks' (ChunkRoomPossible). Pages were freed one by
- * one until the new one fitted, and when it never did they had gone for
- * nothing, to stream straight back in: on Route 110 by Slateport the city's
- * 512 KiB page asked for room every other frame beside another of 512 KiB,
- * freed one of the two 16 KiB pages each time - the other was still streaming
- * back - and pages 16 and 46 were read some 300 times in ten seconds while
- * the city stood without its buildings (port.log 2026-10-21).
- */
-static bool PageRoomPossible(const BuildingPageSlot *victim, unsigned bytes, uint32_t keep, bool masks)
+/* What WantPage may free for a page: the victim's texture, the droppable
+ * pages, their masks and the masks not drawn from in two frames - and with
+ * `masks` every other mask too. */
+static void PageRoomFreed(bool *freed, const BuildingPageSlot *victim, uint32_t keep, bool masks)
 {
-    bool freed[VOXEL_PAGE_PIECES];
-    uint32_t align = sPageArena.align;
-
-    memset(freed, 0, sizeof(freed));
+    memset(freed, 0, VOXEL_PAGE_PIECES * sizeof(freed[0]));
     for (unsigned i = 0; i < VOXEL_BUILDING_PAGES; ++i)
     {
         const BuildingPageSlot *slot = &sPageSlots[i];
@@ -1703,7 +2109,24 @@ static bool PageRoomPossible(const BuildingPageSlot *victim, unsigned bytes, uin
          && (piece = VoxelArena_PieceOf(&sPageArena, slot->glow.data)) >= 0)
             freed[piece] = true;
     }
-    return VoxelArena_LargestGapFreeing(&sPageArena, freed) >= ((bytes + align - 1u) & ~(align - 1u));
+}
+
+/*
+ * Would freeing all that leave a gap of `bytes`? The arena is first fit, as
+ * the chunks' (ChunkRoomPossible). Pages were freed one by one until the new
+ * one fitted, and when it never did they had gone for nothing, to stream
+ * straight back in: on Route 110 by Slateport the city's
+ * 512 KiB page asked for room every other frame beside another of 512 KiB,
+ * freed one of the two 16 KiB pages each time - the other was still streaming
+ * back - and pages 16 and 46 were read some 300 times in ten seconds while
+ * the city stood without its buildings (port.log 2026-10-21).
+ */
+static bool PageRoomPossible(const BuildingPageSlot *victim, unsigned bytes, uint32_t keep, bool masks)
+{
+    bool freed[VOXEL_PAGE_PIECES];
+
+    PageRoomFreed(freed, victim, keep, masks);
+    return VoxelArena_FitsFreeing(&sPageArena, freed, bytes);
 }
 
 /* A page that found no room: asked for again later, and how soon. */
@@ -1735,6 +2158,309 @@ static void PageNoRoom(const BuildingPageSlot *victim, int page, unsigned w, uns
     }
 }
 
+/* The slot a new page goes to: an empty one, else the least recently needed
+ * of those that may be dropped (PageDroppable); NULL if none may. */
+static BuildingPageSlot *PageVictim(uint32_t keep)
+{
+    BuildingPageSlot *victim = NULL;
+
+    for (unsigned i = 0; i < VOXEL_BUILDING_PAGES; ++i)
+    {
+        BuildingPageSlot *slot = &sPageSlots[i];
+
+        if (slot->page < 0)
+            return slot;
+        if (!PageDroppable(slot, keep))
+            continue;
+        if (victim == NULL || slot->used < victim->used)
+            victim = slot;
+    }
+    return victim;
+}
+
+/*
+ * Room made by sliding what is in the way. On Route 110 by Slateport the
+ * arena held 568 KiB free in three gaps, the largest 280 KiB, and page 23
+ * (512 KiB) did not load (port.log 2026-10-28): a 256 KiB page had gone in
+ * at 280 KiB, between the room at the bottom and the room under the small
+ * pages at the top - pages come and go in orders no placement rule rules
+ * out. Pages are that large because a texture is a power of two tall, all
+ * the PICA200 samples: a page of 152 rows is a texture of 256, and its piece
+ * takes all 256 for an emulator's texture cache (PageBytes). So when a page
+ * in view finds no gap even after all WantPage may free, and sliding pieces
+ * along the arena would leave it one (VoxelArena_SlidePlan), they slide, one
+ * a frame: a GPU copy of what the piece holds, in parts no longer than the
+ * distance it moves, queued in an order where none reads what an earlier one
+ * wrote (VoxelArena_SlideSteps) - queued as the page slices are, so the GX
+ * queue runs them one after another, after every write queued to the piece
+ * before and before this frame's draws, which bind the texture at its new
+ * place. FrameBegin waited for the draws of the frames before, and whatever
+ * goes into the room left behind is written by copies queued after these.
+ * From the start of the stream's step (PageMovesStep), at most
+ * VOXEL_PAGE_MOVES_MAX slides every VOXEL_PAGE_RETRY_FRAMES frames.
+ *
+ * Only page texels and window masks slide, and not those the stream holds;
+ * a borrowed atlas page stays where it is. A piece slides whole: its texture
+ * keeps all its rows.
+ */
+#define VOXEL_PAGE_MOVES_MAX 8u
+/* The largest single copy: an atlas page's upload, which every map makes. */
+#define VOXEL_PAGE_MOVE_COPY (256u * 1024u)
+/* The copies one slide may take: room the GX queue has in any frame, even
+ * in stereo or a voxel battle (VOXEL_CHUNK_UPLOADS_MAX). */
+#define VOXEL_PAGE_SLIDE_COPIES 2u
+
+typedef struct
+{
+    BuildingPageSlot *slot; /* NULL: not a page's (a borrowed atlas page) */
+    bool glow;              /* the slot's window mask rather than its texels */
+    bool freed;             /* freed for the page anyway (PageRoomPossible) */
+    bool movable;
+} PagePiece;
+
+static struct
+{
+    bool wanted;            /* a slide asked for by WantPage, for the next step */
+    int page;               /* the page the room is made for */
+    unsigned bytes;
+    uint32_t keep, asked;
+    unsigned slides;        /* slides made for that page so far */
+    uint32_t since;         /* the frame the current count of slides began */
+    unsigned recent;        /* slides since then */
+} sPageMoves;
+
+/* What each live piece of the arena is, as PageRoomPossible sees it without
+ * the masks of pages in view. */
+static void PagePieces(PagePiece *pieces, const BuildingPageSlot *victim, uint32_t keep)
+{
+    memset(pieces, 0, sPageArena.count * sizeof(pieces[0]));
+    for (unsigned i = 0; i < VOXEL_BUILDING_PAGES; ++i)
+    {
+        BuildingPageSlot *slot = &sPageSlots[i];
+        uint32_t last = slot->glowDropping ? slot->glowDropped : slot->glowUsed;
+        bool page = slot == victim || PageDroppable(slot, keep);
+        bool held = StreamHolds(slot);
+        int piece;
+
+        if ((piece = VoxelArena_PieceOf(&sPageArena, slot->tex.data)) >= 0)
+        {
+            pieces[piece].slot = slot;
+            pieces[piece].freed = page;
+            pieces[piece].movable = !page && !held && slot->page >= 0;
+        }
+        if ((piece = VoxelArena_PieceOf(&sPageArena, slot->glow.data)) >= 0)
+        {
+            pieces[piece].slot = slot;
+            pieces[piece].glow = true;
+            pieces[piece].freed = page || (sFrame - last >= 2u && !held);
+            pieces[piece].movable = !pieces[piece].freed && !held && !slot->glowDropping;
+        }
+    }
+}
+
+/* What a live piece holds: the texels or mask bytes copied in so far. */
+static uint32_t PagePieceHeld(const PagePiece *piece)
+{
+    if (piece->slot == NULL)
+        return 0;
+    return piece->glow ? piece->slot->glowLoaded : piece->slot->loaded * (uint32_t)sizeof(uint16_t);
+}
+
+/* A way to a gap of `bytes` for the page by sliding pieces, as `pieces`
+ * (filled here) has them; its first slide in `slide` (may be NULL). With
+ * `gone` a piece taken as freed (the lent gap), or -1. */
+static bool PageSlidePlan(const BuildingPageSlot *victim, unsigned bytes, uint32_t keep,
+                          PagePiece *pieces, VoxelArenaSlide *slide, int gone)
+{
+    uint8_t kind[VOXEL_PAGE_PIECES];
+    uint32_t held[VOXEL_PAGE_PIECES];
+
+    if (sPageArena.base == NULL || sPageArena.count == 0)
+        return false;
+    PagePieces(pieces, victim, keep);
+    for (unsigned i = 0; i < sPageArena.count; ++i)
+    {
+        kind[i] = pieces[i].freed || (int)i == gone ? VOXEL_ARENA_FREED
+                : pieces[i].movable ? VOXEL_ARENA_SLIDES : VOXEL_ARENA_STAYS;
+        held[i] = PagePieceHeld(&pieces[i]);
+    }
+    return VoxelArena_SlidePlan(&sPageArena, kind, held, bytes, VOXEL_PAGE_MOVE_COPY,
+                                VOXEL_PAGE_SLIDE_COPIES, slide);
+}
+
+/*
+ * A page drawn from with no room: the lent gap back, if room for it, or a way
+ * to it by sliding, is there with the gap gone (PagesLentAsk). Before anything
+ * is slid or dropped, and before the wait and the error of a page with no room:
+ * the piece that stood in its way was only lent. With `masks`, the room there
+ * is with the gap gone and the masks in view dropped as well: WantPage's last
+ * step, for a page neither the gap nor the masks make room for alone. Sliding
+ * is not looked at then: WantPage never does both.
+ */
+static bool PageWaitsForLentGap(const BuildingPageSlot *victim, int page, unsigned bytes, uint32_t keep, bool masks)
+{
+    PagePiece pieces[VOXEL_PAGE_PIECES];
+    bool freed[VOXEL_PAGE_PIECES];
+    int lent;
+
+    if (sPagesLent == NULL || (lent = VoxelArena_PieceOf(&sPageArena, sPagesLent)) < 0)
+        return false;
+    PageRoomFreed(freed, victim, keep, masks);
+    freed[lent] = true;
+    if (!VoxelArena_FitsFreeing(&sPageArena, freed, bytes)
+     && (masks || !PageSlidePlan(victim, bytes, keep, pieces, NULL, lent)))
+        return false;
+    sPagesLentWanted = true;
+    sPageRetry[page] = sFrame + VOXEL_PAGE_LENT_RETRY_FRAMES;
+    return true;
+}
+
+/* A page in view with no room: whether sliding pieces would make it some,
+ * and if so the slides asked for (PageMovesStep, from the next frame). */
+static bool PageMovesWanted(const BuildingPageSlot *victim, int page, unsigned bytes, uint32_t keep)
+{
+    PagePiece pieces[VOXEL_PAGE_PIECES];
+
+    if (sFrame - sPageMoves.since >= VOXEL_PAGE_RETRY_FRAMES)
+    {
+        sPageMoves.since = sFrame;
+        sPageMoves.recent = 0;
+    }
+    /* One page at a time: another asked for this frame keeps its turn, and
+     * this one asks again next frame. */
+    if (sPageMoves.wanted && sPageMoves.asked == sFrame && sPageMoves.page != page)
+        return true;
+    if (sPageMoves.recent >= VOXEL_PAGE_MOVES_MAX
+     || !PageSlidePlan(victim, bytes, keep, pieces, NULL, -1))
+        return false;
+    if (sPageMoves.page != page)
+    {
+        sPageMoves.page = page;
+        sPageMoves.slides = 0;
+    }
+    sPageMoves.wanted = true;
+    sPageMoves.bytes = bytes;
+    sPageMoves.keep = keep;
+    sPageMoves.asked = sFrame;
+    return true;
+}
+
+/*
+ * The slide asked for, if it still makes sense: the page still missing and
+ * still short of room, the plan still there with the arena as it now is,
+ * room in the GX queue for all of its copies. Inside the frame, before its
+ * draws (StreamPages): never between FrameEnd and the next FrameBegin, while
+ * the GPU may still draw from the piece's old place.
+ */
+static void PageMovesStep(void)
+{
+    PagePiece pieces[VOXEL_PAGE_PIECES];
+    struct { BuildingPageSlot *slot; bool glow; } over[VOXEL_PAGE_PIECES];
+    VoxelArenaCopy steps[VOXEL_PAGE_SLIDE_COPIES];
+    VoxelArenaSlide slide;
+    BuildingPageSlot *slot, *victim;
+    uint32_t from, size, held, low, high, before;
+    unsigned copies, freeing = 0;
+    C3D_Tex *tex;
+    void *dest;
+    bool glow;
+
+    if (!sPageMoves.wanted)
+        return;
+    sPageMoves.wanted = false; /* asked for again while the page finds no room */
+    if (sFrame - sPageMoves.asked > 2u || FindPage(sPageMoves.page) != NULL
+     || (victim = PageVictim(sPageMoves.keep)) == NULL
+     || PageRoomPossible(victim, sPageMoves.bytes, sPageMoves.keep, false)
+     || !PageSlidePlan(victim, sPageMoves.bytes, sPageMoves.keep, pieces, &slide, -1)
+     || (slot = pieces[slide.piece].slot) == NULL)
+        return;
+    glow = pieces[slide.piece].glow;
+    tex = glow ? &slot->glow : &slot->tex;
+    from = sPageArena.pieces[slide.piece].offset;
+    size = sPageArena.pieces[slide.piece].size;
+    held = PagePieceHeld(&pieces[slide.piece]);
+    copies = VoxelArena_SlideSteps(from, slide.offset, held, VOXEL_PAGE_MOVE_COPY, steps,
+                                   VOXEL_PAGE_SLIDE_COPIES);
+    if (copies > VOXEL_PAGE_SLIDE_COPIES)
+        return; /* never: the plan counted them */
+    /* What it passes over: only pieces WantPage would free for the page. */
+    low = slide.offset < from ? slide.offset : from + size;
+    high = slide.offset < from ? from : slide.offset + size;
+    for (unsigned i = 0; i < sPageArena.count; ++i)
+    {
+        const VoxelArenaPiece *p = &sPageArena.pieces[i];
+
+        if ((int)i == slide.piece || p->offset >= high || p->offset + p->size <= low)
+            continue;
+        if (!pieces[i].freed || pieces[i].slot == NULL)
+            return; /* never: the plan passes over nothing else */
+        over[freeing].slot = pieces[i].slot;
+        over[freeing++].glow = pieces[i].glow;
+    }
+    /* The GX queue's room for every copy first: none goes without the rest. */
+    if (CtrVideo_VoxelUploadsLeft() < copies)
+    {
+        sPageMoves.wanted = true; /* the next frame, as asked */
+        return;
+    }
+    for (unsigned k = 0; k < copies; ++k)
+        if (!CtrVideo_TryVoxelUpload())
+        {
+            sPageMoves.wanted = true;
+            return;
+        }
+    before = VoxelArena_LargestGap(&sPageArena);
+    for (unsigned k = 0; k < freeing; ++k)
+    {
+        if (over[k].glow)
+            GlowFree(over[k].slot);
+        else
+            PageFree(over[k].slot);
+    }
+    dest = VoxelArena_Move(&sPageArena, tex->data, slide.offset);
+    if (dest == NULL)
+    {
+        ++sStats.errors;
+        CtrLog_Write(CTR_LOG_ERROR, "VOXEL: building page %d's %s would not slide to %lu KiB",
+                     slot->page, glow ? "window mask" : "texels", (unsigned long)(slide.offset >> 10));
+        return;
+    }
+    for (unsigned k = 0; k < copies; ++k)
+        C3D_SyncTextureCopy((u32 *)(void *)(sPageArena.base + steps[k].from), 0,
+                            (u32 *)(void *)(sPageArena.base + steps[k].to), 0, steps[k].size, 8);
+    tex->data = dest;
+    /* Nothing of it loaded yet: its fill was the old place's (PieceWipe). */
+    if (held == 0)
+    {
+        if (glow)
+            slot->glowWiped = false;
+        else
+            slot->wiped = false;
+    }
+    ++sPageMoves.slides;
+    ++sPageMoves.recent;
+    CtrLog_Write(CTR_LOG_VIDEO, "VOXEL: building page %d's %s slid from %lu to %lu KiB in the pages' "
+                 "arena (%lu KiB in %u copies, %u pieces freed) for page %d, slide %u: largest gap "
+                 "%lu -> %lu KiB", slot->page, glow ? "window mask" : "texels",
+                 (unsigned long)(from >> 10), (unsigned long)(slide.offset >> 10),
+                 (unsigned long)(held >> 10), copies, freeing, sPageMoves.page, sPageMoves.slides,
+                 (unsigned long)(before >> 10), (unsigned long)(VoxelArena_LargestGap(&sPageArena) >> 10));
+}
+
+/*
+ * A page in view waiting on slides: asked for this frame or the last
+ * (PageMovesWanted), and still missing. Its room is made a slide a frame,
+ * each freeing what lies in its path - prefetched ring pages among it - before
+ * the whole room is there: a ring page placed meanwhile would come straight
+ * back from the card, perhaps into the room being made, to be freed again by
+ * the next slide. WantPage places none until then.
+ */
+static bool PageMovesActive(void)
+{
+    return sPageMoves.asked != 0 && sFrame - sPageMoves.asked <= 1u
+        && FindPage(sPageMoves.page) == NULL;
+}
+
 static void WantPage(int page, uint32_t keep, bool quiet)
 {
     BuildingPageSlot *victim = NULL;
@@ -1758,31 +2484,27 @@ static void WantPage(int page, uint32_t keep, bool quiet)
     }
     if (quiet && sFrame < sPageRingRetry[page])
         return;
-    for (unsigned i = 0; i < VOXEL_BUILDING_PAGES; ++i)
-    {
-        BuildingPageSlot *slot = &sPageSlots[i];
-
-        if (slot->page < 0)
-        {
-            victim = slot;
-            break;
-        }
-        if (!PageDroppable(slot, keep))
-            continue;
-        if (victim == NULL || slot->used < victim->used)
-            victim = slot;
-    }
+    /* Not while slides make room for a page in view (PageMovesActive). */
+    if (ring && PageMovesActive())
+        return;
+    victim = PageVictim(keep);
     if (victim == NULL || !VoxelBuildings_PageSize((unsigned)page, &w, &h, &th))
         return;
     /* Nothing given up for a page that would not fit even then (see
-     * PageRoomPossible): the masks first, if dropping them would do. */
+     * PageRoomPossible). For a page in view, the pieces in the way are
+     * moved if that would do (PageMovesWanted), and only then are the
+     * masks dropped, if that would. */
     if ((victim->tex.data == NULL || victim->w != w || victim->h != h)
      && !PageRoomPossible(victim, PageBytes(w, th), keep, false))
     {
-        if (!quiet && PageRoomPossible(victim, PageBytes(w, th), keep, true)
+        if (!quiet && PageWaitsForLentGap(victim, page, PageBytes(w, th), keep, false))
+            return;
+        if (!quiet && PageMovesWanted(victim, page, PageBytes(w, th), keep))
+            sPageRetry[page] = sFrame + 1u;
+        else if (!quiet && PageRoomPossible(victim, PageBytes(w, th), keep, true)
          && GlowDropOthers(victim))
             sPageRetry[page] = sFrame + 3u;
-        else
+        else if (quiet || !PageWaitsForLentGap(victim, page, PageBytes(w, th), keep, true))
             PageNoRoom(victim, page, w, h, quiet);
         return;
     }
@@ -1840,6 +2562,7 @@ static void WantPage(int page, uint32_t keep, bool quiet)
     }
     victim->page = page;
     victim->loaded = 0;
+    victim->wiped = false;
     victim->used = ring ? FramesAgo(keep / 2u) : sFrame;
     victim->requested = svcGetSystemTick();
     victim->glowRetry = 0;
@@ -1889,9 +2612,13 @@ static unsigned SliceOf(const BuildingPageSlot *slot)
     return count > most ? most : count;
 }
 
-static void QueuePageCopy(BuildingPageSlot *slot, uint16_t *source, unsigned count)
+/* `flushed`: the thread that wrote the slice has put it out to memory
+ * (StreamWorker); the same 128 KiB is not gone over again from here, where
+ * nothing has written it. */
+static void QueuePageCopy(BuildingPageSlot *slot, uint16_t *source, unsigned count, bool flushed)
 {
-    GSPGPU_FlushDataCache(source, count * sizeof(uint16_t));
+    if (!flushed)
+        GSPGPU_FlushDataCache(source, count * sizeof(uint16_t));
     C3D_SyncTextureCopy((u32 *)source, 0,
                         (u32 *)((uint16_t *)slot->tex.data + slot->loaded), 0,
                         count * sizeof(uint16_t), 8);
@@ -1903,9 +2630,10 @@ static void QueuePageCopy(BuildingPageSlot *slot, uint16_t *source, unsigned cou
 
 /* A slice of the slot's mask, `count` bytes (whole 8x8 tiles: a page is
  * whole tiles), to its piece of VRAM. */
-static void QueueGlowCopy(BuildingPageSlot *slot, void *source, unsigned count)
+static void QueueGlowCopy(BuildingPageSlot *slot, void *source, unsigned count, bool flushed)
 {
-    GSPGPU_FlushDataCache(source, count);
+    if (!flushed)
+        GSPGPU_FlushDataCache(source, count);
     C3D_SyncTextureCopy((u32 *)source, 0, (u32 *)((uint8_t *)slot->glow.data + slot->glowLoaded), 0,
                         count, 8);
     slot->glowLoaded += count;
@@ -1923,13 +2651,47 @@ static void GlowBad(BuildingPageSlot *slot)
     slot->glowRetry = UINT32_MAX;
 }
 
+/*
+ * With PageBlockWipe (settings.txt voxel_page_fill=0 turns both off): a
+ * piece filled by the GPU before the first slice of a page given to it -
+ * also one kept for another page of the same size, and the rows past the
+ * page's own, which no slice ever writes. The Azahar emulator goes on
+ * drawing from what it remembers at an address; the fill at the arena's
+ * claim alone left the pieces used again as the towns change. True when the
+ * fill went this frame, in the slice's place in the GX queue: the slice
+ * waits for the next.
+ */
+static bool PageFillOn(void)
+{
+    static int sWipe = -1;
+
+    if (sWipe < 0)
+        sWipe = CtrSettings_GetInt("voxel_page_fill", 1) != 0;
+    return sWipe != 0;
+}
+
+static bool PieceWipe(BuildingPageSlot *slot, bool glow)
+{
+    C3D_Tex *tex = glow ? &slot->glow : &slot->tex;
+    bool *wiped = glow ? &slot->glowWiped : &slot->wiped;
+    unsigned bytes;
+
+    if (!PageFillOn() || *wiped || tex->data == NULL || (glow ? slot->glowLoaded : slot->loaded) != 0)
+        return false;
+    bytes = glow ? slot->w * slot->tex.height : PageBytes(slot->w, slot->tex.height);
+    C3D_SyncMemoryFill((u32 *)tex->data, 0, (u32 *)((u8 *)tex->data + (bytes & ~1u)),
+                       GX_FILL_16BIT_DEPTH | BIT(0), NULL, 0, NULL, 0);
+    *wiped = true;
+    return true;
+}
+
 /* A slice read for the slot, texels or mask: its copy queued. */
-static void QueueSlice(BuildingPageSlot *slot, bool glow, void *source, unsigned count)
+static void QueueSlice(BuildingPageSlot *slot, bool glow, void *source, unsigned count, bool flushed)
 {
     if (glow)
-        QueueGlowCopy(slot, source, count);
+        QueueGlowCopy(slot, source, count, flushed);
     else
-        QueuePageCopy(slot, source, count);
+        QueuePageCopy(slot, source, count, flushed);
 }
 
 /* One step of the page stream per frame: hand a finished slice to the GPU,
@@ -1942,6 +2704,9 @@ static void StreamPages(void)
     sStream.copyQueued = false;
     /* The masks dropped two frames ago are drawn from no more. */
     GlowRelease(false);
+    /* Room slid along the arena for a page in view that asked (WantPage),
+     * before any slice is queued to a piece this frame. */
+    PageMovesStep();
     if (sStream.buffer == NULL)
     {
         bool glow;
@@ -1953,6 +2718,8 @@ static void StreamPages(void)
          || (next = NextPageSlot()) == NULL || !CtrVideo_TryVoxelUpload())
             return;
         glow = SliceIsGlow(next);
+        if (PieceWipe(next, glow))
+            return;
         count = SliceOf(next);
         if (!ReadPageSlice(next->page, glow, glow ? next->glowLoaded : next->loaded, count,
                            sAtlasStaging))
@@ -1966,7 +2733,7 @@ static void StreamPages(void)
             }
             return;
         }
-        QueueSlice(next, glow, sAtlasStaging, count);
+        QueueSlice(next, glow, sAtlasStaging, count, false);
         sAtlasUploadPending = true;
         return;
     }
@@ -1997,7 +2764,9 @@ static void StreamPages(void)
         {
             if (!CtrVideo_TryVoxelUpload())
                 return;
-            QueueSlice(slot, sStream.glow, sStream.buffer, sStream.count);
+            if (PieceWipe(slot, sStream.glow))
+                return;
+            QueueSlice(slot, sStream.glow, sStream.buffer, sStream.count, sStream.flushed);
             sStream.copyQueued = true;
         }
         sStream.state = STREAM_IDLE;
@@ -2018,6 +2787,7 @@ static void StreamPages(void)
     else
     {
         /* Picked up at the top of the next frame, like the worker's result. */
+        sStream.flushed = false;    /* read here: out to memory with its copy */
         sStream.state = ReadPageSlice(sStream.page, sStream.glow, sStream.first, sStream.count,
                                       sStream.buffer)
                       ? STREAM_DONE : STREAM_FAILED;
@@ -2035,6 +2805,33 @@ static C3D_Tex *BuildingPage(int page)
     return &slot->tex;
 }
 
+/* The page as BuildingPage finds it, marked as nothing: what the shadow map's
+ * cache (ShadowCasterStamp) reads, so that it is drawn again when a page
+ * comes or goes. */
+static const C3D_Tex *PageResident(int page)
+{
+    const BuildingPageSlot *slot = page >= 0 ? FindPage(page) : NULL;
+
+    return slot == NULL || slot->loaded < slot->w * slot->h ? NULL : &slot->tex;
+}
+
+/*
+ * A shadow-only caster's page (sShadowDraws), loaded or not there. Drawn from
+ * this frame, so used as of the frame before: no build after FrameEnd may
+ * give it up while the GPU reads it (PageDroppable keeps two frames), yet a
+ * page on screen asking at the next update - the GPU done with it then - may.
+ */
+static C3D_Tex *ShadowOnlyPage(int page)
+{
+    BuildingPageSlot *slot = page >= 0 ? FindPage(page) : NULL;
+
+    if (slot == NULL || slot->loaded < slot->w * slot->h)
+        return NULL;
+    if (slot->used < FramesAgo(1u))
+        slot->used = FramesAgo(1u);
+    return &slot->tex;
+}
+
 /* â”€â”€ Chunk cache â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 
 /*
@@ -2045,10 +2842,15 @@ static C3D_Tex *BuildingPage(int page)
  * hardware. A chain per bucket, by the slot number plus one (0 ends it). A
  * slot is entered when a build gives it its square (JobFinish, DraftChunk) and
  * left when it is released; nothing else changes who a slot is.
+ *
+ * Counted each time a slot enters or leaves (sChunkIndexChanges): what every
+ * FindChunk would answer is the same while the count is, as the kept view
+ * walk (VisitReplay) relies on.
  */
 #define VOXEL_CHUNK_BUCKETS 128u
 static uint8_t sChunkHead[VOXEL_CHUNK_BUCKETS];
 static uint8_t sChunkNext[VOXEL_CHUNK_SLOTS];
+static uint32_t sChunkIndexChanges;
 
 static unsigned ChunkBucket(bool border, int a, int b, int cx, int cy)
 {
@@ -2072,6 +2874,7 @@ static void ChunkUnindex(const VoxelChunk *chunk)
     unsigned slot = (unsigned)(chunk - sChunks);
     uint8_t *link = &sChunkHead[ChunkBucketOf(chunk)];
 
+    ++sChunkIndexChanges;
     while (*link != 0)
     {
         if ((unsigned)*link - 1u == slot)
@@ -2089,15 +2892,36 @@ static void ChunkIndex(const VoxelChunk *chunk)
     unsigned slot = (unsigned)(chunk - sChunks);
     uint8_t *head = &sChunkHead[ChunkBucketOf(chunk)];
 
+    ++sChunkIndexChanges;
     sChunkNext[slot] = *head;
     *head = (uint8_t)(slot + 1u);
 }
 
+/*
+ * The smallest mesh a build ahead of time found no room for (BUILD_NO_VRAM)
+ * since the last one that did; 0 for none. No build ahead of time starts
+ * while the arena could not make room for one that large (AheadRoomNone).
+ * Every block given back to the arena forgets it: room may be there now.
+ */
+static unsigned sAheadNoRoomBytes;
+
+static void ChunkBlockFree(void *block)
+{
+    if (block == NULL)
+        return;
+    VoxelArena_Free(&sChunkArena, block);
+    sAheadNoRoomBytes = 0;
+}
+
 static void ReleaseChunk(VoxelChunk *chunk)
 {
+    /* Out of the shadow-only casters, whose slot it no longer is. */
+    for (unsigned i = 0; i < sShadowCount; ++i)
+        if (sShadowDraws[i].chunk == chunk)
+            sShadowDraws[i--] = sShadowDraws[--sShadowCount];
     if (chunk->used)
         ChunkUnindex(chunk);
-    VoxelArena_Free(&sChunkArena, chunk->vram);
+    ChunkBlockFree(chunk->vram);
     memset(chunk, 0, sizeof(*chunk));
 }
 
@@ -2106,6 +2930,7 @@ static void ReleaseAllChunks(void)
     for (unsigned i = 0; i < VOXEL_CHUNK_SLOTS; ++i)
         ReleaseChunk(&sChunks[i]);
     sDrawCount = 0;
+    sShadowCount = 0;
 }
 
 static VoxelChunk *FindChunk(bool border, int mapGroup, int mapNum, int cx, int cy)
@@ -2169,7 +2994,6 @@ static VoxelChunk *FreeChunkSlot(bool forView)
 static bool ChunkRoomPossible(unsigned bytes, bool forView)
 {
     bool freed[VOXEL_CHUNK_SLOTS + 1];
-    uint32_t align = sChunkArena.align;
 
     memset(freed, 0, sizeof(freed));
     for (unsigned i = 0; i < VOXEL_CHUNK_SLOTS; ++i)
@@ -2180,7 +3004,26 @@ static bool ChunkRoomPossible(unsigned bytes, bool forView)
             if (piece >= 0)
                 freed[piece] = true;
         }
-    return VoxelArena_LargestGapFreeing(&sChunkArena, freed) >= ((bytes + align - 1u) & ~(align - 1u));
+    return VoxelArena_FitsFreeing(&sChunkArena, freed, bytes);
+}
+
+/*
+ * The staging the caller of an eviction (EvictChunk) has still to fill this
+ * frame, in vertices, and the read-backs of evicted meshes at its top
+ * (ColdOffer): the room an upload has is what lies between. sCopyPromise is
+ * the GX copies that caller has still to reserve (CtrVideo_TryVoxelUpload):
+ * a read-back never takes those.
+ */
+static unsigned sStagingPromise, sStagingTop, sCopyPromise;
+#define STAGING_ROOM (VOXEL_STAGING_VERTICES - sStagingTop)
+
+static void ColdOffer(const VoxelChunk *victim);
+
+/* A chunk given up for room: its mesh offered to the cold cache first. */
+static void EvictChunk(VoxelChunk *victim)
+{
+    ColdOffer(victim);
+    ReleaseChunk(victim);
 }
 
 /* VRAM for one chunk, evicting the least recently needed until there is room
@@ -2197,7 +3040,7 @@ static VoxelGpuVertex *ChunkVram(unsigned bytes, bool forView)
 
         if (victim == NULL)
             return NULL;
-        ReleaseChunk(victim);
+        EvictChunk(victim);
         block = VoxelArena_Alloc(&sChunkArena, bytes, false);
         if (block != NULL)
             return block;
@@ -2217,7 +3060,9 @@ static void BrightenCrowns(uint16_t *texels)
     static const struct
     {
         unsigned x, y, w, h;
-    } crowns[] = {{0, 0, 32, 36}, {32, 32, 16, 32}, {64, 0, 16, 32}, {0, 64, 128, 32}};
+    } crowns[] = {{0, 0, 32, 36}, {32, 32, 16, 32}, {64, 0, 16, 32}, {0, 64, 128, 32},
+                   {0, 128, 32, 36}, {96, 128, 16, 32}, {0, 176, 48, 48}, {0, 224, 64, 32},
+                   {80, 192, 48, 48}};
 
     for (unsigned c = 0; c < sizeof(crowns) / sizeof(crowns[0]); ++c)
         for (unsigned y = crowns[c].y; y < crowns[c].y + crowns[c].h; ++y)
@@ -2226,10 +3071,64 @@ static void BrightenCrowns(uint16_t *texels)
                                     VOXEL_TREE_BRIGHTNESS);
 }
 
+static bool ColdYield(void);
+static void ColdDrop(bool global);
+
+/*
+ * The world's program without the shadow map (voxel_plain.v.pica), third in
+ * voxel.shbin. Not fatal: without it every Draw uses the full program, as
+ * before. Its uniforms must sit where the full program's do, since one set of
+ * uploads (sUni*) serves both.
+ */
+static void LoadPlainProgram(void)
+{
+    DVLE_s *plain;
+    const DVLE_s *full = &sDvlb->DVLE[0];
+    shaderInstance_s *vs;
+
+    if (sDvlb->numDVLE < 3)
+    {
+        CtrLog_Write(CTR_LOG_ERROR, "VOXEL: voxel.shbin has no plain program, the full one is used");
+        return;
+    }
+    plain = &sDvlb->DVLE[2];
+    shaderProgramInit(&sPlainProgram);
+    if (R_FAILED(shaderProgramSetVsh(&sPlainProgram, plain)))
+    {
+        CtrLog_Write(CTR_LOG_ERROR, "VOXEL: the plain program does not bind, the full one is used");
+        shaderProgramFree(&sPlainProgram);
+        return;
+    }
+    vs = sPlainProgram.vertexShader;
+    if (shaderInstanceGetUniformLocation(vs, "projection") != sUniProjection
+     || shaderInstanceGetUniformLocation(vs, "modelView") != sUniModelView
+     || shaderInstanceGetUniformLocation(vs, "origin") != sUniOrigin
+     || shaderInstanceGetUniformLocation(vs, "shadeTint") != sUniShadeTint
+     || shaderInstanceGetUniformLocation(vs, "tintDiff") != sUniTintDiff
+     || shaderInstanceGetUniformLocation(vs, "grade") != sUniGrade
+     || shaderInstanceGetUniformLocation(vs, "fog") != sUniFog
+     || shaderInstanceGetUniformLocation(vs, "dappleU") != sUniDappleU
+     || shaderInstanceGetUniformLocation(vs, "dappleV") != sUniDappleV
+     || shaderInstanceGetUniformLocation(vs, "edge") != sUniEdge
+     || shaderInstanceGetUniformLocation(vs, "edgeMul") != sUniEdgeMul
+     || shaderInstanceGetUniformLocation(vs, "edgeAdd") != sUniEdgeAdd)
+    {
+        CtrLog_Write(CTR_LOG_ERROR, "VOXEL: the plain program's uniforms do not match, the full one is used");
+        shaderProgramFree(&sPlainProgram);
+        return;
+    }
+    sHavePlainProgram = true;
+    CtrLog_Write(CTR_LOG_VIDEO, "VOXEL init: plain vertex program loaded, %u instructions (full: %u)",
+                 (unsigned)(plain->endmainOffset - plain->mainOffset),
+                 (unsigned)(full->endmainOffset - full->mainOffset));
+}
+
 bool CtrVoxel_Init(void)
 {
     sLampReady = false;
     sLampVertices = sLampGroundVertices = 0;
+    sGlitReady = false;
+    sGlitVertices = 0;
     const char *step = "open " VOXEL_SHADER_PATH;
     FILE *file = fopen(VOXEL_SHADER_PATH, "rb");
     long size;
@@ -2275,9 +3174,17 @@ bool CtrVoxel_Init(void)
     sUniFog = shaderInstanceGetUniformLocation(sProgram.vertexShader, "fog");
     sUniDappleU = shaderInstanceGetUniformLocation(sProgram.vertexShader, "dappleU");
     sUniDappleV = shaderInstanceGetUniformLocation(sProgram.vertexShader, "dappleV");
+    sUniShadowU = shaderInstanceGetUniformLocation(sProgram.vertexShader, "shadowU");
+    sUniShadowV = shaderInstanceGetUniformLocation(sProgram.vertexShader, "shadowV");
+    sUniShadowW = shaderInstanceGetUniformLocation(sProgram.vertexShader, "shadowW");
+    sUniShadowSel = shaderInstanceGetUniformLocation(sProgram.vertexShader, "shadowSel");
+    sUniEdge = shaderInstanceGetUniformLocation(sProgram.vertexShader, "edge");
+    sUniEdgeMul = shaderInstanceGetUniformLocation(sProgram.vertexShader, "edgeMul");
+    sUniEdgeAdd = shaderInstanceGetUniformLocation(sProgram.vertexShader, "edgeAdd");
     if (sUniProjection < 0 || sUniModelView < 0 || sUniOrigin < 0 || sUniShadeTint < 0
      || sUniTintDiff < 0 || sUniGrade < 0 || sUniFog < 0
-     || sUniDappleU < 0 || sUniDappleV < 0)
+     || sUniDappleU < 0 || sUniDappleV < 0
+     || sUniShadowU < 0 || sUniShadowV < 0 || sUniShadowW < 0 || sUniShadowSel < 0)
     {
         step = "locate shader uniforms";
         goto fail;
@@ -2285,24 +3192,28 @@ bool CtrVoxel_Init(void)
 #if CTR_VOXEL_LIGHTING
     LoadWeatherProgram();
 #endif
+    LoadPlainProgram();
 
-    /* First, while VRAM is still in one piece. */
-    step = "chunk mesh VRAM";
-    sChunkBlock = vramAlloc(VOXEL_CHUNK_VRAM_BUDGET);
-    if (sChunkBlock == NULL)
-        goto fail;
-    VoxelArena_Init(&sChunkArena, sChunkBlock, VOXEL_CHUNK_VRAM_BUDGET, 16,
-                    sChunkPieces, VOXEL_CHUNK_SLOTS + 1);
-    /* Not fatal: without it the buildings are not loaded, exactly as without
-     * buildings.bin (the houses stay their cells' flat drawing). */
-    sPageBlock = vramAlloc(VOXEL_PAGE_VRAM_BUDGET);
-    VoxelArena_Init(&sPageArena, sPageBlock, sPageBlock != NULL ? VOXEL_PAGE_VRAM_BUDGET : 0,
-                    128, sPagePieces, VOXEL_PAGE_PIECES);
-    memset(sPageRetry, 0, sizeof(sPageRetry));
-    memset(sPageRingRetry, 0, sizeof(sPageRingRetry));
-    memset(sPageNoRoomLogged, 0, sizeof(sPageNoRoomLogged));
-    memset(sGlowNoRoomLogged, 0, sizeof(sGlowNoRoomLogged));
+    /*
+     * The arenas are not claimed here. The world starts parked, as
+     * CtrVoxel_ParkVram leaves it, and claims them on the first frame it is
+     * wanted (CtrVoxel_UnparkVram, from 3ds_video.c's VoxelVramManage): the
+     * field, a battle or a transition reached with the option on. Claimed at
+     * start-up, they held 2.6 MiB through the intro, the title and the main
+     * menu for nothing (console log of 0b3b36d91), the VRAM those screens'
+     * layers and depth planes want. The claim is made from VRAM the screens
+     * before have given back, in one piece as here; failing, the field is the
+     * 2D one meanwhile, and the claim is tried again.
+     */
+    sChunkBlock = sPageBlock = NULL;
+    VoxelArena_Init(&sChunkArena, NULL, 0, 16, sChunkPieces, VOXEL_CHUNK_SLOTS + 1);
+    VoxelArena_Init(&sPageArena, NULL, 0, 128, sPagePieces, VOXEL_PAGE_PIECES);
+    sParked = true;
+    PageRetriesForget();
 
+    /* The cold meshes give the heap back to any allocation that would fail. */
+    ColdDrop(true);
+    CtrPlatform_SetHeapYield(ColdYield);
     step = "chunk build scratch";
     sScratch = malloc(VOXEL_CHUNK_SCRATCH * sizeof(VoxelVertex));
     if (sScratch == NULL)
@@ -2318,7 +3229,21 @@ bool CtrVoxel_Init(void)
     sDynamic = linearAlloc(VOXEL_DYNAMIC_VERTICES * sizeof(VoxelGpuVertex));
     if (sDynamic == NULL)
         goto fail;
+    step = "fill buffer in linear memory";
+    sFillGpu = linearAlloc(VOXEL_FILL_MAX * 6u * sizeof(VoxelGpuVertex));
+    if (sFillGpu == NULL)
+        goto fail;
     VoxelRegions_Init();
+    /* settings.txt voxel_face_lean (percent; VOXEL_RELIEF_LEAN_DEFAULT by default): the lean of the
+     * mountains' south faces (voxel_relief.h). Before the relief's tables are
+     * made and before any chunk is built: the geometry it leans is cached. */
+    {
+        int percent = CtrSettings_GetInt("voxel_face_lean", (int)(VOXEL_RELIEF_LEAN_DEFAULT * 100.0f + 0.5f));
+
+        VoxelRelief_SetLean((float)(percent < 0 ? 0 : percent > 100 ? 100 : percent) / 100.0f);
+        /* voxel_upright_caves=1: cave mouths and doors in a face upright, not leant with it */
+        VoxelRelief_SetUprightOpenings(CtrSettings_GetInt("voxel_upright_caves", 0) != 0);
+    }
     VoxelRelief_Init();
     VoxelSign_Init();
     VoxelCamera_Init(&sCamera);
@@ -2336,24 +3261,27 @@ bool CtrVoxel_Init(void)
     step = "sprite atlas in linear memory";
     if (!C3D_TexInit(&sSpriteAtlas, VOXEL_SPRITE_ATLAS_W, VOXEL_SPRITE_ATLAS_H, GPU_RGBA5551))
         goto fail;
-    C3D_TexSetFilter(&sSpriteAtlas, GPU_NEAREST, GPU_NEAREST);
+    /* As SPRITE FILTER last left it: the slots keep its layout (Reset
+     * below forgets their pictures, not the filter's). */
+    C3D_TexSetFilter(&sSpriteAtlas, sSpriteSmooth ? GPU_LINEAR : GPU_NEAREST,
+                     sSpriteSmooth ? GPU_LINEAR : GPU_NEAREST);
     C3D_TexSetWrap(&sSpriteAtlas, GPU_CLAMP_TO_EDGE, GPU_CLAMP_TO_EDGE);
     memset(sSpriteAtlas.data, 0, VOXEL_SPRITE_PIXELS * sizeof(uint16_t));
     VoxelEntities_Reset();
 
     step = "tree texture " VOXEL_TREE_TEXTURE_PATH;
-    if (!C3D_TexInit(&sTreeAtlas, VOXEL_TREE_TEXTURE_DIM, VOXEL_TREE_TEXTURE_DIM, GPU_RGBA5551))
+    if (!C3D_TexInit(&sTreeAtlas, VOXEL_TREE_TEXTURE_DIM, VOXEL_TREE_TEXTURE_HEIGHT, GPU_RGBA5551))
         goto fail;
     file = fopen(VOXEL_TREE_TEXTURE_PATH, "rb");
     if (file == NULL)
         goto fail;
     {
-        size_t bytes = VOXEL_TREE_TEXTURE_DIM * VOXEL_TREE_TEXTURE_DIM * sizeof(uint16_t);
+        size_t bytes = VOXEL_TREE_TEXTURE_DIM * VOXEL_TREE_TEXTURE_HEIGHT * sizeof(uint16_t);
         bool loaded = fread(sTreeAtlas.data, 1, bytes, file) == bytes;
         fclose(file);
         if (!loaded)
             goto fail;
-        VoxelGrade_Texels(sTreeAtlas.data, VOXEL_TREE_TEXTURE_DIM * VOXEL_TREE_TEXTURE_DIM);
+        VoxelGrade_Texels(sTreeAtlas.data, VOXEL_TREE_TEXTURE_DIM * VOXEL_TREE_TEXTURE_HEIGHT);
         BrightenCrowns(sTreeAtlas.data);
     }
     C3D_TexSetFilter(&sTreeAtlas, GPU_NEAREST, GPU_NEAREST);
@@ -2364,20 +3292,33 @@ bool CtrVoxel_Init(void)
     MakeMotes();
     MakeFog();
     MakeGloom();
+    MakeCaveVeil();
     MakeWeather();
 #endif
 
-    /* Not fatal: without models the houses stay their cells' flat drawing. */
+    /* Not fatal: without models the houses stay their cells' flat drawing.
+     * Loaded now, drawn once the claim brings the pages' arena, or unloaded
+     * by CtrVoxel_UnparkVram if it never finds the room for it - as for a
+     * world parked and brought back.
+     *
+     * The page stream starts here all the same, as it did with the arenas
+     * claimed here: its worker and its 128 KiB of linear memory are not
+     * VRAM, so the change stays to the VRAM alone - the linear heap laid out
+     * as before, and no thread made or system-core time asked for
+     * (APT_SetAppCpuTimeLimit) on the first frame of the field. Until the
+     * claim it has nothing to read: no page is asked for while the world is
+     * parked (sHaveBuildings). */
     for (unsigned i = 0; i < VOXEL_BUILDING_PAGES; ++i)
         sPageSlots[i].page = -1;
-    sBuildingsLoaded = sPageBlock != NULL && VoxelBuildings_Init();
-    sHaveBuildings = sBuildingsLoaded;
-    if (sHaveBuildings)
+    JobAwayHome(); /* (the worker reads the buildings\' tables) */
+    sBuildingsLoaded = VoxelBuildings_Init();
+    sHaveBuildings = false;
+    if (sBuildingsLoaded)
         StreamStart();
 
     /* Optional: animation only. Failure must not prevent the overworld from
      * loading when homebrew linear memory is tighter than on Azahar. */
-    if (sHaveBuildings && VoxelBuildings_AnimRunCount() != 0)
+    if (sBuildingsLoaded && VoxelBuildings_AnimRunCount() != 0)
     {
         sBuildingAnimOut = linearAlloc(VOXEL_BUILDING_ANIM_BYTES);
         if (sBuildingAnimOut == NULL)
@@ -2390,15 +3331,17 @@ bool CtrVoxel_Init(void)
                  CTR_VOXEL_LIGHTING ? "clock sun + cached shadows + cast sprite shadows" : "disabled");
     CtrLog_Write(CTR_LOG_VIDEO,
                  "VOXEL init: %u staging + %u billboard vertices (%lu KiB linear), up to %u VRAM "
-                 "atlases of %lu KiB (%ux%u, %u slots), page stream %s, linear free=%lu, VRAM free=%lu",
+                 "atlases of %lu KiB (%ux%u, %u slots), page stream %s, arenas (%lu+%lu KiB) claimed "
+                 "when the world is first wanted, linear free=%lu, VRAM free=%lu",
                  VOXEL_STAGING_VERTICES, VOXEL_DYNAMIC_VERTICES,
                  (unsigned long)((VOXEL_STAGING_VERTICES + VOXEL_DYNAMIC_VERTICES)
                                  * sizeof(VoxelGpuVertex) >> 10),
                  VOXEL_ATLAS_SLOTS,
                  (unsigned long)(VOXEL_ATLAS_PIXELS * sizeof(uint16_t) >> 10),
                  VOXEL_ATLAS_W, VOXEL_ATLAS_H, VOXEL_ATLAS_MAX_SLOTS,
-                 sStream.thread == NULL ? "inline"
+                 !sBuildingsLoaded ? "off (no buildings)" : sStream.thread == NULL ? "inline"
                  : sStream.systemCore ? "on the system core" : "threaded",
+                 (unsigned long)(VOXEL_CHUNK_VRAM_BUDGET >> 10), (unsigned long)(VOXEL_PAGE_VRAM_BUDGET >> 10),
                  (unsigned long)linearSpaceFree(), (unsigned long)vramSpaceFree());
     return true;
 
@@ -2413,9 +3356,12 @@ fail:
 void CtrVoxel_Shutdown(void)
 {
     LampsRelease(true);
+    GlitterRelease(true);
     StreamStop();
     AtlasJobCancel();
     ReleaseAllChunks();
+    CtrPlatform_SetHeapYield(NULL);
+    ColdDrop(true);
     VoxelRegions_Shutdown();
     VoxelSign_Shutdown();
     memset(sAnimDirty, 0, sizeof(sAnimDirty));
@@ -2423,8 +3369,7 @@ void CtrVoxel_Shutdown(void)
     sAnimWaitFrom = 0;
     linearFree(sBuildingAnimOut);
     sBuildingAnimOut = NULL;
-    memset(sBuildingAnimDirty, 0, sizeof(sBuildingAnimDirty));
-    sBuildingAnimPending = false;
+    BuildingAnimForget();
     linearFree(sAtlasStaging);
     sAtlasStaging = NULL;
     for (unsigned i = 0; i < VOXEL_ATLAS_SLOTS; ++i)
@@ -2451,8 +3396,16 @@ void CtrVoxel_Shutdown(void)
     linearFree(sRays);
     sRays = NULL;
     sRayCount = 0;
+    linearFree(sRayFan);
+    sRayFan = NULL;
+    sRayFanCount = 0;
+    linearFree(sNightVeil);
+    sNightVeil = NULL;
+    sNightVeilCount = 0;
     linearFree(sMotes);
     sMotes = NULL;
+    linearFree(sFireflies);
+    sFireflies = NULL;
     if (sFogTex.data != NULL)
     {
         C3D_TexDelete(&sFogTex);
@@ -2463,6 +3416,13 @@ void CtrVoxel_Shutdown(void)
         C3D_TexDelete(&sGloomTex);
         memset(&sGloomTex, 0, sizeof(sGloomTex));
     }
+    if (sCaveVeilTex.data != NULL)
+    {
+        C3D_TexDelete(&sCaveVeilTex);
+        memset(&sCaveVeilTex, 0, sizeof(sCaveVeilTex));
+    }
+    sHaveCaveVeil = sCaveAir = false;
+    sCaveVeilAmount = 0.0f;
     linearFree(sFogSheets);
     sFogSheets = NULL;
     sHaveFog = sHaveGloom = sOwnsFog = false;
@@ -2475,6 +3435,9 @@ void CtrVoxel_Shutdown(void)
         memset(&sPageSlots[i], 0, sizeof(sPageSlots[i]));
         sPageSlots[i].page = -1;
     }
+    /* A gap lent to the battle comes back before the arena goes. */
+    if (sPagesLent != NULL)
+        CtrVideo_PagesGapRevoke();
     memset(&sPageArena, 0, sizeof(sPageArena));
     memset(&sChunkArena, 0, sizeof(sChunkArena));
     if (sPageBlock != NULL)
@@ -2484,6 +3447,7 @@ void CtrVoxel_Shutdown(void)
     sPageBlock = sChunkBlock = NULL;
     sHaveBuildings = false;
     StaticMeshesFree();
+    JobAwayHome(); /* (the worker reads the buildings\' tables) */
     VoxelBuildings_Shutdown();
     VoxelRelief_Shutdown();
     free(sScratch);
@@ -2495,10 +3459,18 @@ void CtrVoxel_Shutdown(void)
     sStaging = NULL;
     linearFree(sDynamic);
     sDynamic = NULL;
+    linearFree(sFillGpu);
+    sFillGpu = NULL;
+    sFillCount = 0;
     if (sHaveWeatherProgram)
     {
         shaderProgramFree(&sWeatherProgram);
         sHaveWeatherProgram = false;
+    }
+    if (sHavePlainProgram)
+    {
+        shaderProgramFree(&sPlainProgram);
+        sHavePlainProgram = false;
     }
     if (sDvlb != NULL)
     {
@@ -2521,6 +3493,143 @@ bool CtrVoxel_IsAvailable(void)
 }
 
 const CtrVoxelStats *CtrVoxel_GetStats(void) { return &sStats; }
+
+/*
+ * Keys of the chunks' meshes.
+ *
+ * A chunk's vertices hold its ids' atlas slots as texture coordinates, so a
+ * chunk was drawable only under the atlas generation it was built in: an
+ * atlas evicted and made again - on an Old 3DS, with VRAM for one atlas at a
+ * time, every time the player went from one tileset pair to another and back
+ * - left every chunk of its pair to be built again, 10-30 ms each. Now:
+ *
+ * - The slots of a pair are given by its plan (voxel_atlas.h), the same in
+ *   every atlas of the pair while the plan is kept.
+ * - Each chunk keeps its UV key: the slot its build read for every id it read
+ *   (VoxelBuilder readIds), with the id's void bit (indoors, the black filler
+ *   is read off the drawing, VoxelAtlas_IsVoid), and indoors the ids of every
+ *   cell of its build window, which the classification reads. Under another
+ *   atlas of its pair whose slots for those ids are the same, the chunk is
+ *   drawn as it is (ChunkAdopt; counted uv-kept), else built again as before
+ *   (uv-changed).
+ * - A chunk evicted for room keeps its mesh in a cold cache in the heap
+ *   (ColdMesh), keyed by everything its vertices were made from; built again,
+ *   a square whose key matches is a copy instead of a build.
+ * - Audits (AuditWanted): one kept chunk or cold mesh in VOXEL_AUDIT_EVERY,
+ *   every one in the FRAME_DUMP builds, is built again while drawn as it is,
+ *   and the new mesh's checksum compared with the kept one's; a difference
+ *   is a CONTRACT line in the log - a key that was not complete.
+ *
+ * nocache.txt bit 32768 (FRAME_DUMP builds): none of this - the order of
+ * meeting for the slots, chunks by atlas generation, no cold meshes, as before.
+ * Bit 262144: the console's pressure in an emulator that has room to spare -
+ * one atlas holding VRAM at a time and the chunks' arena at a third - so that
+ * atlases are made again and chunks evicted as on an Old 3DS (both sides of a
+ * fidelity pair set it). Bit 524288: the keys and cold meshes kept, the slots
+ * in the order of meeting (a control of what the plan alone changes). Bit
+ * 1048576: every atlas dropped every 1200 updates outside a battle and made
+ * again, a test of fresh rebuilds (CtrVoxel_Update).
+ */
+static bool sKeysOn = true;
+#ifdef CTR_FRAME_DUMP
+static bool sPressure;
+#endif
+
+static void DumpBitsRead(void)
+{
+#ifdef CTR_FRAME_DUMP
+    static bool read;
+
+    if (read)
+        return;
+    read = true;
+    sKeysOn = !(CtrVideo_DumpOff() & 32768u);
+    sPressure = (CtrVideo_DumpOff() & 262144u) != 0;
+    /* 524288: the keys and cold meshes kept, the atlas slots laid out as
+     * before the plan (sequentially) - a control: the plan moves textures in
+     * the atlas, and nearest sampling may then round a texel edge apart. */
+    VoxelAtlas_SetStablePlan(sKeysOn && !(CtrVideo_DumpOff() & 524288u));
+    CtrLog_Write(CTR_LOG_VIDEO, "VOXEL dump bits: chunk keys and cold meshes %s, pressure %s, atlas plan %s",
+                 sKeysOn ? "on" : "off (bit 32768)", sPressure ? "on (bit 262144)" : "off",
+                 sKeysOn && !(CtrVideo_DumpOff() & 524288u) ? "on" : "off");
+#endif
+}
+
+/* What the keys did, logged every VOXEL_KEYS_LOG_FRAMES (KeysLog). */
+#define VOXEL_KEYS_LOG_FRAMES 600u
+static struct
+{
+    unsigned uvKept, uvChanged;
+    unsigned coldHits, coldMisses, coldStale, coldOrigin, coldStored, coldSame, coldSkipped, coldBad;
+    unsigned coldEvicted, coldYields, coldYieldedMeshes, coldReleases, coldNoHeap, epochGlobal;
+    unsigned audits, auditStale, auditVoid;
+    unsigned builds, missingFrames;
+    float buildMs, coldMs;
+} sKeyCounts;
+
+/* A checksum of packed vertices, carried on from `sum`. */
+typedef uint32_t __attribute__((may_alias)) AliasWord;
+
+static uint32_t SumVertices(uint32_t sum, const VoxelGpuVertex *vertices, unsigned count)
+{
+    const AliasWord *w = (const AliasWord *)(const void *)vertices;
+
+    _Static_assert(sizeof(VoxelGpuVertex) == 16, "four words a vertex");
+    for (unsigned i = 0; i < count; ++i, w += 4)
+    {
+        sum = (sum ^ (w[0] + ((w[1] << 7) | (w[1] >> 25)))) * 16777619u;
+        sum = (sum ^ (w[2] + ((w[3] << 13) | (w[3] >> 19)))) * 16777619u;
+    }
+    return sum;
+}
+
+/*
+ * The UV key of the ids in `ids` (a bit each): the pair, and for each id its
+ * slot - from `slots` (the build's own reads) or else the table `map` - and
+ * its void bit. Two independent 32-bit hashes.
+ */
+static void UvKeyOf(const uint32_t *ids, const uint16_t *slots, const VoxelAtlasMap *map,
+                    const void *primary, const void *secondary, uint32_t key[2])
+{
+    uint32_t a = 2166136261u ^ (uint32_t)(uintptr_t)primary;
+    uint32_t b = 0x9E3779B9u + (uint32_t)(uintptr_t)secondary * 0x85EBCA6Bu;
+
+    for (unsigned w = 0; w < VOXEL_UV_WORDS; ++w)
+    {
+        uint32_t bits = ids[w];
+
+        while (bits != 0)
+        {
+            unsigned id = w * 32u + (unsigned)__builtin_ctz(bits);
+            unsigned slot = slots != NULL ? slots[id] : map->slotOf[id];
+            uint32_t v = ((uint32_t)id << 17) ^ slot
+                       ^ (VoxelAtlas_VoidBit(primary, secondary, id) ? 0x10000u : 0u);
+
+            bits &= bits - 1u;
+            a = (a ^ v) * 16777619u;
+            b += v * 0xCC9E2D51u;
+            b = ((b << 15) | (b >> 17)) * 0x1B873593u;
+        }
+    }
+    key[0] = a ^ (a >> 16);
+    key[1] = b ^ (b >> 13);
+}
+
+/* One kept chunk or cold mesh in this many is audited (every one with
+ * FRAME_DUMP). */
+#define VOXEL_AUDIT_EVERY 16u
+
+static bool AuditWanted(void)
+{
+#ifdef CTR_FRAME_DUMP
+    return true;
+#else
+    static unsigned turn;
+
+    return ++turn % VOXEL_AUDIT_EVERY == 0;
+#endif
+}
+
 
 /* â”€â”€ Atlas cache â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 
@@ -2594,6 +3703,9 @@ static bool AtlasJobBusy(void)
 
 static void AtlasJobCancel(void)
 {
+    /* (an extension dropped settles its round: nothing waits for it) */
+    if (sAtlasJob.slot != NULL && sAtlasJob.job.extend)
+        ++sAtlasJob.slot->extendRounds;
     if (sAtlasJob.job.active)
         VoxelAtlas_JobCancel(&sAtlasJob.job);
     sAtlasJob.slot = NULL;
@@ -2615,14 +3727,24 @@ static void AtlasFailed(int mapGroup, int mapNum, const void *primary, const voi
  * false for a map that is only in the prefetch ring: it may take an empty
  * slot, never the atlas of something else - which could be a map on screen.
  */
-/* How many rows south of its cells a map is drawn: its base (a point stands
- * as far south as it is high in the world, VoxelBuilder_StretchZ). The view
- * (sViewRect) is where things are drawn; a map's chunks are its cells. */
+/* How many rows south of its cells level ground at `base` is drawn: a point
+ * stands as far south as it is high in the world, less the lean of the
+ * ground it stands on (VoxelBuilder_StretchZ, VoxelRelief_Lean). With no
+ * lean, the base itself. */
+static float DrawnBase(float base)
+{
+    return base - VoxelRelief_Lean() * base;
+}
+
+/* How many rows south of its cells a map is drawn: its base, leant. The view
+ * (sViewRect) is where things are drawn; a map's chunks are its cells. Read
+ * unleant, a map whose ground is drawn fewer rows south than its base would
+ * ask for cells too far north, and leave a strip of the view without chunks. */
 static int DrawnRows(const VoxelMapInstance *inst)
 {
     /* floorf without the library call: asked for every map a few times a
      * frame (atlases in view, the ring, the lamps, the near maps). */
-    float rows = VoxelRelief_Base(inst) + 0.5f;
+    float rows = DrawnBase(VoxelRelief_Base(inst)) + 0.5f;
     int i = (int)rows;
 
     return (float)i > rows ? i - 1 : i;
@@ -2649,9 +3771,26 @@ static bool AtlasInView(const VoxelAtlasSlot *slot)
  * off screen freed each other's for ever, each rebuilt in turn (Slateport
  * with Routes 109 and 110, twenty rebuilds in forty seconds).
  */
+/* nocache.txt bit 262144 (FRAME_DUMP): another atlas holds VRAM, and only one
+ * may - as on an Old 3DS whose VRAM held one ("atlas cache capped at 1"). */
+static bool AtlasPressed(const VoxelAtlasSlot *slot)
+{
+#ifdef CTR_FRAME_DUMP
+    if (sPressure)
+        for (unsigned i = 0; i < VOXEL_ATLAS_SLOTS; ++i)
+            if (&sAtlases[i] != slot && sAtlases[i].tex.data != NULL)
+                return true;
+#else
+    (void)slot;
+#endif
+    return false;
+}
+
 static bool AllocateAtlasPage(VoxelAtlasSlot *slot, unsigned page, bool mayEvict)
 {
     C3D_Tex *tex = AtlasTex(slot, page);
+
+    sAtlasWaitsForGap = false;
     if (tex->data != NULL)
         return true;
     for (;;)
@@ -2659,7 +3798,7 @@ static bool AllocateAtlasPage(VoxelAtlasSlot *slot, unsigned page, bool mayEvict
         /* Asked of the allocator only when it can answer yes: a map in the
          * prefetch ring asked every frame of a VRAM in pieces, and every
          * refusal is a GPUMEM line (769 in a port.log of 2026-10-26). */
-        if (CountAllocatedAtlases() < VOXEL_ATLAS_SLOTS
+        if (CountAllocatedAtlases() < VOXEL_ATLAS_SLOTS && !AtlasPressed(slot)
          && CtrGpuMem_LargestVram() >= VOXEL_ATLAS_PIXELS * sizeof(uint16_t)
          && C3D_TexInitVRAM(tex, VOXEL_ATLAS_W, VOXEL_ATLAS_H, GPU_RGBA5551))
         {
@@ -2733,6 +3872,20 @@ static void AtlasPagesReturn(void)
         }
 }
 
+/*
+ * Whether a pair of tilesets is the map the player stands in's. Only that
+ * map's missing atlas makes the frame the 2D picture: a neighbour in view
+ * without one is drawn as flat colour (VisitSite, AddFill) until its atlas
+ * finds VRAM - a patch of the view, not the world switched off.
+ */
+static bool PairIsCurrent(const void *primary, const void *secondary)
+{
+    const VoxelMapInstance *current = VoxelWorld_Instance(0);
+
+    return current == NULL
+        || (current->primaryTileset == primary && current->secondaryTileset == secondary);
+}
+
 static VoxelAtlasSlot *AcquireAtlas(const VoxelMapInstance *inst, bool mayEvict)
 {
     VoxelAtlasSlot *victim = &sAtlases[0];
@@ -2756,8 +3909,12 @@ static VoxelAtlasSlot *AcquireAtlas(const VoxelMapInstance *inst, bool mayEvict)
                 sAtlasJob.slot = hit;
                 sAtlasJob.forView = true; /* its chunks are missing tiles */
             }
-            else if (sAtlasJob.job.ok)
-                ++sAtlasExtensionsSkipped;
+            else
+            {
+                if (sAtlasJob.job.ok)
+                    ++sAtlasExtensionsSkipped;
+                ++hit->extendRounds; /* nothing to add, or no heap to add it */
+            }
         }
         return hit;
     }
@@ -2814,7 +3971,8 @@ static VoxelAtlasSlot *AcquireAtlas(const VoxelMapInstance *inst, bool mayEvict)
         victim = LeastRecentlyUsedAllocated();
         if (victim == NULL)
         {
-            sAtlasCapacityBlocked = mayEvict;
+            if (mayEvict && PairIsCurrent(inst->primaryTileset, inst->secondaryTileset))
+                sAtlasCapacityBlocked = true;
             return NULL;
         }
     }
@@ -2828,6 +3986,10 @@ static VoxelAtlasSlot *AcquireAtlas(const VoxelMapInstance *inst, bool mayEvict)
     if (victim->tex.data == NULL
      && !AllocateAtlasPage(victim, 0, mayEvict))
     {
+        /* The gap is on its way back: asked for again next frame, as a map
+         * whose atlas is being composed, with nothing given up meanwhile. */
+        if (sAtlasWaitsForGap)
+            return NULL;
         /* Still not a failure: the cache simply holds fewer atlases and
          * recycles the least recently used one. */
         if (!sAtlasCapped)
@@ -2849,7 +4011,8 @@ static VoxelAtlasSlot *AcquireAtlas(const VoxelMapInstance *inst, bool mayEvict)
              */
             static bool sReported;
 
-            sAtlasCapacityBlocked = true;
+            if (PairIsCurrent(inst->primaryTileset, inst->secondaryTileset))
+                sAtlasCapacityBlocked = true;
             CtrVideo_RequestPlaneRelease();
             if (!sReported)
             {
@@ -2878,7 +4041,9 @@ static VoxelAtlasSlot *AcquireAtlas(const VoxelMapInstance *inst, bool mayEvict)
             memset(tex, 0, sizeof(*tex));
         }
     }
-    /* Out of use from now on: what it held is being replaced. */
+    /* Out of use from now on: what it held is being replaced (and a job
+     * building from it, perhaps on the worker, is no longer the world's). */
+    JobAtlasGone(victim);
     victim->valid = false;
     AnimForget(victim);
     victim->primaryTileset = inst->primaryTileset;
@@ -2995,8 +4160,12 @@ static void RunAtlasJob(uint64_t started, float budget, bool inFrame)
             VoxelWorld_GetLocation(&sPrefetchBlockedGroup, &sPrefetchBlockedNum);
             return;
         }
-        sAtlasCapacityBlocked = true;
-        CtrVideo_RequestPlaneRelease();
+        if (!sAtlasWaitsForGap)
+        {
+            if (PairIsCurrent(job->primary, job->secondary))
+                sAtlasCapacityBlocked = true;
+            CtrVideo_RequestPlaneRelease();
+        }
         return; /* Keep the completed page: retry without recomposing it. */
     }
     if (!CtrVideo_TryVoxelUpload())
@@ -3019,6 +4188,8 @@ static void RunAtlasJob(uint64_t started, float budget, bool inFrame)
         return; /* Other pages still own the job; publish only when all landed. */
     sAtlasJob.slot = NULL;
     bool changed = memcmp(&slot->map, &job->map, sizeof(slot->map)) != 0;
+    /* (the build's worker reads the table: not while it is set down) */
+    JobAwayHome();
     slot->map = job->map;
     if (job->extend)
     {
@@ -3026,6 +4197,7 @@ static void RunAtlasJob(uint64_t started, float budget, bool inFrame)
          * that were waiting for this extension; existing UVs stay valid. */
         if (changed)
             ++slot->extension;
+        ++slot->extendRounds;
         CtrLog_Write(CTR_LOG_VIDEO, "VOXEL atlas for %d:%d extended to %u/%u slots%s",
                      job->mapGroup, job->mapNum, slot->map.used, VOXEL_ATLAS_MAX_SLOTS,
                      slot->map.overflowed ? " OVERFLOW" : "");
@@ -3081,13 +4253,22 @@ static unsigned OpenTiles(const ChunkSite *site);
 static uint32_t SiteHash(const ChunkSite *site)
 {
     /* which layout's models stand on the current map
-     * (VoxelBuildings_LiveSignature): 0 as it was entered */
+     * (VoxelBuildings_LiveSignature): 0 as it was entered. And whether any
+     * do: the signature is 0 as the map was entered with the buildings as
+     * without them, and a chunk built without them (the flat drawing of the
+     * houses' cells) is stale once their pages come back with the world up
+     * (CtrVoxel_ClaimPages). */
     uint32_t standing = sHaveBuildings && !site->border
-                      ? VoxelBuildings_LiveSignature(site->inst) * 2654435761u : 0u;
+                      ? VoxelBuildings_LiveSignature(site->inst) * 2654435761u ^ 0x5BD1E995u : 0u;
 
     /* the lift its map was placed at (the belt's: the current map's), all
      * of it that much higher (VoxelRelief_Base) */
     standing ^= (uint32_t)site->inst->lift * 0x9E3779B1u;
+    /* and the lean of the faces (VoxelRelief_Lean): a chunk, a cold mesh or a
+     * lighting sample made under another is another chunk. It is read at boot
+     * (CtrVoxel_Init) and does not move in a run, so this only keeps a mesh
+     * from one lean out of the other's slot; 0 xors nothing in. */
+    standing ^= (uint32_t)(VoxelRelief_Lean() * 1000.0f + 0.5f) * 0x7FEB352Du;
 
 #if CTR_VOXEL_LIGHTING
     if (!site->inst->indoor)
@@ -3144,9 +4325,14 @@ static struct
     int phase, row, col;
     unsigned waitIndex;
     bool overdue;
-    unsigned terrainCount, buildingFirst;
+    unsigned terrainCount, buildingFirst, treeShadow, treeCrowns;
     unsigned terrainFirst[VOXEL_ATLAS_PAGES + 1u];
-    unsigned sortPage, sortScan, sortWrite;
+    /* JobSort: a group's triangles told their buckets (even steps), then
+     * moved into their runs (odd) */
+    unsigned sortScan, sortWrite;
+    unsigned sortStep, sortNext[VOXEL_ATLAS_PAGES * VOXEL_PARTS], sortEnd[VOXEL_ATLAS_PAGES * VOXEL_PARTS];
+    bool sortOpen, boxOpen;
+    VoxelChunkParts parts;
     VoxelBuildingCursor models;
     unsigned staticIndex;   /* JOB_STATICS: the next of sJobStatics */
     bool lightWarm;         /* JOB_GROUND: its rays' casters read (VoxelLighting_Warm) */
@@ -3162,22 +4348,90 @@ static struct
     /* Measured by JOB_PACK, a slice of vertices at a time: the chunk's gx0..
      * and gy0.. (VoxelChunk). */
     unsigned packed;
-    PackBounds bounds;
+    VoxelPackBounds bounds;
     int gx0, gz0, gx1, gz1;
     float gy0, gy1;
+    /* Its packed vertices' checksum, slice by slice (SumVertices). */
+    uint32_t sum;
+    /* The ids whose slots it read (VoxelBuilder readIds; the slots in
+     * sJobReadSlots), for its UV key. */
+    uint32_t readIds[VOXEL_UV_WORDS];
+    /* A cold mesh put back (ColdTake): no geometry built, the mesh, its key
+     * and what it was made with as the cache kept them. */
+    bool cold, coldAudit;
+    uint32_t uvKey[2];
+    float builtBase, builtStretch[3];
+    bool builtBuildings;
+    int builtX, builtY;
 } sJob;
+static uint16_t sJobReadSlots[VOXEL_METATILE_IDS];
 
 static unsigned sJobStarts, sJobCancels;
 static float sCancelledBuildMs;
 
+/*
+ * ââ The job's slices on the second core ââââââââââââââââââââââââââââââââââââââ
+ *
+ * A build is 19-24 ms of an Old 3DS's one application core, taken from the
+ * frames in pieces; on the mach bike the squares come faster than that.
+ * The slices that read and write nothing but the job and its scratch - the
+ * sort and the packing, a fifth of a build - are run by a worker on the
+ * system core instead (BuildWorker), beside the frame rather than out of it.
+ * The job is away meanwhile: nothing on this thread steps it, and whatever
+ * drops it (JobCancel) calls it home first.
+ *
+ * settings.txt voxel_build_core=0: every slice on the render thread.
+ */
+enum { AWAY_HOME, AWAY_SENT, AWAY_RUNNING, AWAY_DONE };
+
+static struct
+{
+    Thread thread;
+    LightEvent wake;
+    volatile bool quit;
+    volatile int state;
+    volatile bool stop;     /* come home after the slice in hand */
+    uint64_t ticks;         /* the worker's, wall time */
+    unsigned jobs, recalls;
+    /* A dropped job the worker has not let go of yet (JobAwayDrop): the job,
+     * the builder and the scratch are still its own. */
+    volatile bool zombie;
+    /* The worker met the game's maps changed (VoxelWorld_WorkerMissed). */
+    volatile bool bad;
+    uint32_t epoch;         /* the world's as the job was sent */
+    unsigned who;           /* VOXEL_WHO as the worker reads it: 1 */
+    unsigned bads, drops;
+    unsigned steps, stepsSeen;
+    uint64_t homeTicks, homeWorst; /* this thread's waits for it (JobAwayHome) */
+} sAway;
+/* settings.txt voxel_build_core: 0 none of it, 1 the sort and the packing,
+ * 2 the geometry as well. */
+static int sBuildCore = 2;
+
+static bool JobAwayPhase(int phase);
+static void JobAwayHome(void);
+
+static void JobAwayDrop(void);
+static void WorkerFeed(void);
+
 static void JobCancel(void)
 {
+    /* (without waiting for the worker: what it has in hand it finishes for
+     * nothing, and no job starts till it has - JobZombie) */
+    JobAwayDrop();
     if (sJob.active)
     {
         ++sJobCancels;
         sCancelledBuildMs += TicksMs(sJob.ticks);
     }
     sJob.active = false;
+}
+
+/* The job building from atlas `slot`, dropped: the slot is another's now. */
+static void JobAtlasGone(const void *slot)
+{
+    if (sJob.active && (const void *)sJob.atlas == slot)
+        JobCancel();
 }
 
 static void JobStart(const ChunkSite *site, VoxelAtlasSlot *atlas, uint32_t hash,
@@ -3206,6 +4460,11 @@ static void JobStart(const ChunkSite *site, VoxelAtlasSlot *atlas, uint32_t hash
     sBuilder.statics = sJobStatics;
     sBuilder.staticCapacity = VOXEL_CHUNK_STATICS;
     VoxelBuilder_SetAtlas(&sBuilder, &atlas->map);
+    if (sKeysOn)
+    {
+        sBuilder.readIds = sJob.readIds;
+        sBuilder.readSlots = sJobReadSlots;
+    }
     VoxelBuilder_SetOrigin(&sBuilder, site->baseX, site->baseY);
     /* The whole map stands at its base (voxel_relief.h), the belt round the
      * world at the base of the map it rings. */
@@ -3256,32 +4515,202 @@ static bool JobValid(void)
 static int PackedFloor(int32_t q) { return q >> 9; }
 static int PackedCeil(int32_t q) { return -((-q) >> 9); }
 
-/* Partition triangles in bounded slices, without another vertex buffer.
- * U carries page*2 until packing; the gap avoids ambiguity at texture edges. */
+/* A triangle of the builder's, by its middle: in the chunk's south half (by
+ * the row it stands on, z - y), in its east half? (VoxelChunkParts; measured
+ * from the chunk's corner.) */
+static bool SortSouth(const VoxelVertex *v)
+{
+    return v[0].z - v[0].y + v[1].z - v[1].y + v[2].z - v[2].y >= 1.5f * VOXEL_CHUNK;
+}
+
+static bool SortEast(const VoxelVertex *v)
+{
+    return v[0].x + v[1].x + v[2].x >= 1.5f * VOXEL_CHUNK;
+}
+
+/* Where range `range` of the job's vertices begins and ends (VoxelChunkParts). */
+static void JobRange(unsigned range, unsigned *first, unsigned *end)
+{
+    unsigned grounds = sJob.buildingFirst - sJob.treeShadow - sJob.treeCrowns;
+
+    if (range < VOXEL_ATLAS_PAGES)
+    {
+        *first = sJob.terrainFirst[range];
+        *end = sJob.terrainFirst[range + 1u];
+    }
+    else if (range == VOXEL_RANGE_TREES)
+    {
+        *first = sJob.terrainCount;
+        *end = grounds;
+    }
+    else if (range == VOXEL_RANGE_CROWNS)
+    {
+        *first = grounds;
+        *end = grounds + sJob.treeCrowns;
+    }
+    else
+    {
+        *first = sJob.buildingFirst;
+        *end = sBuilder.count;
+    }
+}
+
+/* A triangle's part among its range's four (VoxelChunkParts). */
+static unsigned SortPart(const VoxelVertex *v)
+{
+    return SortSouth(v) ? (SortEast(v) ? 2u : 3u) : (SortEast(v) ? 1u : 0u);
+}
+
+/*
+ * The sort's groups: the ground, whose triangles go by page and then by part,
+ * and the three ranges after it, by part alone.
+ */
+#define VOXEL_SORT_GROUPS (VOXEL_RANGES - VOXEL_ATLAS_PAGES + 1u)
+#define VOXEL_SORT_BUCKETS (VOXEL_ATLAS_PAGES * VOXEL_PARTS)
+
+/* The bucket of each triangle of the group being sorted, by its place in the
+ * scratch. */
+static uint8_t sSortBuckets[VOXEL_CHUNK_SCRATCH / 3u];
+
+/* The parts' boxes before any triangle (VoxelChunkParts). */
+static void SortBoxesOpen(void)
+{
+    for (unsigned kind = 0; kind < VOXEL_KINDS; ++kind)
+        for (unsigned part = 0; part < VOXEL_PARTS; ++part)
+            for (int a = 0; a < 3; ++a)
+            {
+                sJob.parts.box[kind][part][a] = 1e9f;
+                sJob.parts.box[kind][part][3 + a] = -1e9f;
+            }
+}
+
+/* ... and widened by one. */
+static void SortBox(unsigned kind, unsigned part, const VoxelVertex *v)
+{
+    float *box = sJob.parts.box[kind][part];
+
+    for (int k = 0; k < 3; ++k)
+    {
+        float w = v[k].z - v[k].y;
+
+        if (v[k].x < box[0]) box[0] = v[k].x;
+        if (v[k].y < box[1]) box[1] = v[k].y;
+        if (w < box[2]) box[2] = w;
+        if (v[k].x > box[3]) box[3] = v[k].x;
+        if (v[k].y > box[4]) box[4] = v[k].y;
+        if (w > box[5]) box[5] = w;
+    }
+}
+
+/*
+ * The scratch's triangles into the order they are drawn in, in place and in
+ * bounded slices: the ground by page and each page by its four parts, then
+ * the trees, the crowns and the buildings by theirs. A group at a time: every
+ * triangle's bucket is told once, counted, and its part's box widened by it
+ * (even steps); then each triangle not in its bucket's run is swapped into
+ * it, where it stays (odd) - one read and at most one move a triangle. (The
+ * ground went through a partition a page first, each a read of what was left
+ * and a move of what was that page's, and then through its parts: three times
+ * the reads and twice the moves, 1-2 ms a chunk on hardware.)
+ * U carries page*2 until packing; the gap avoids ambiguity at texture edges.
+ */
 static bool JobSort(void)
 {
     unsigned budget = 128;
-    while (sJob.sortPage < VOXEL_ATLAS_PAGES && budget--)
+
+    if (!sJob.boxOpen)
     {
-        if (sJob.sortScan >= sJob.terrainCount)
-        {
-            sJob.terrainFirst[++sJob.sortPage] = sJob.sortWrite;
-            sJob.sortScan = sJob.sortWrite;
-            continue;
-        }
-        VoxelVertex *v = sScratch + sJob.sortScan;
-        unsigned page = (unsigned)(v[0].u * 0.5f);
-        if (page == sJob.sortPage)
-        {
-            VoxelVertex temp[3];
-            memcpy(temp, v, sizeof(temp));
-            memcpy(v, sScratch + sJob.sortWrite, sizeof(temp));
-            memcpy(sScratch + sJob.sortWrite, temp, sizeof(temp));
-            sJob.sortWrite += 3;
-        }
-        sJob.sortScan += 3;
+        SortBoxesOpen();
+        sJob.boxOpen = true;
     }
-    return sJob.sortPage == VOXEL_ATLAS_PAGES;
+    while (sJob.sortStep < VOXEL_SORT_GROUPS * 2u)
+    {
+        unsigned group = sJob.sortStep / 2u, range = VOXEL_ATLAS_PAGES + group - 1u;
+        unsigned buckets = group == 0 ? VOXEL_SORT_BUCKETS : VOXEL_PARTS, lo = 0, hi = sJob.terrainCount;
+
+        if (group != 0)
+            JobRange(range, &lo, &hi);
+        if (sJob.sortStep % 2u == 0)
+        {
+            /* the buckets told, counted and boxed */
+            if (!sJob.sortOpen)
+            {
+                sJob.sortScan = lo;
+                memset(sJob.sortNext, 0, sizeof(sJob.sortNext));
+                sJob.sortOpen = true;
+            }
+            for (; sJob.sortScan + 2u < hi; sJob.sortScan += 3)
+            {
+                const VoxelVertex *v = sScratch + sJob.sortScan;
+                unsigned part, bucket;
+
+                if (budget == 0)
+                    return false;
+                --budget;
+                bucket = part = SortPart(v);
+                if (group == 0)
+                {
+                    unsigned page = (unsigned)(v[0].u * 0.5f);
+
+                    if (page >= VOXEL_ATLAS_PAGES)
+                        page = VOXEL_ATLAS_PAGES - 1u;
+                    bucket += page * VOXEL_PARTS;
+                }
+                sSortBuckets[sJob.sortScan / 3u] = (uint8_t)bucket;
+                sJob.sortNext[bucket] += 3;
+                SortBox(group == 0 ? VOXEL_KIND_GROUND : RangeKind(range), part, v);
+            }
+            /* where each bucket's run begins, and ends */
+            for (unsigned bucket = 0, at = lo; bucket < buckets; ++bucket)
+            {
+                unsigned count = sJob.sortNext[bucket], part = bucket % VOXEL_PARTS;
+                unsigned of = group == 0 ? bucket / VOXEL_PARTS : range;
+
+                if (group == 0 && part == 0)
+                    sJob.terrainFirst[of] = at;
+                sJob.sortNext[bucket] = at;
+                at += count;
+                sJob.sortEnd[bucket] = at;
+                if (part < VOXEL_PARTS - 1u)
+                    sJob.parts.end[of][part] = (uint16_t)at;
+            }
+            if (group == 0)
+                sJob.terrainFirst[VOXEL_ATLAS_PAGES] = hi;
+            sJob.sortWrite = 0; /* the bucket whose run is being settled */
+            sJob.sortOpen = false;
+            ++sJob.sortStep;
+        }
+        while (sJob.sortWrite < buckets)
+        {
+            unsigned bucket = sJob.sortWrite, at = sJob.sortNext[bucket], own;
+
+            if (at >= sJob.sortEnd[bucket])
+            {
+                ++sJob.sortWrite;
+                continue;
+            }
+            if (budget == 0)
+                return false;
+            --budget;
+            own = sSortBuckets[at / 3u];
+            if (own != bucket)
+            {
+                /* into its own bucket's run, for good; what was there comes here */
+                unsigned to = sJob.sortNext[own];
+                VoxelVertex temp[3];
+
+                memcpy(temp, sScratch + at, sizeof(temp));
+                memcpy(sScratch + at, sScratch + to, sizeof(temp));
+                memcpy(sScratch + to, temp, sizeof(temp));
+                sSortBuckets[at / 3u] = sSortBuckets[to / 3u];
+                sSortBuckets[to / 3u] = (uint8_t)own;
+            }
+            sJob.sortNext[own] += 3;
+        }
+        ++sJob.sortStep;
+    }
+    sJob.parts.on = true;
+    return true;
 }
 
 /* A slice of the packing; true once the whole scratch is packed. */
@@ -3301,6 +4730,7 @@ static bool JobPack(void)
     for (unsigned i = first; i < first + count && i < sJob.terrainCount; ++i)
         sScratch[i].u -= 2.0f * (unsigned)(sScratch[i].u * 0.5f);
     PackRange(sScratch, first, count, &sJob.bounds);
+    sJob.sum = SumVertices(sJob.sum, (const VoxelGpuVertex *)(const void *)sScratch + first, count);
     sJob.packed += count;
     if (sJob.packed < sBuilder.count)
         return false;
@@ -3375,7 +4805,10 @@ static void JobStep(void)
     }
     case JOB_TREES:
         if (sJob.row == site->y0 && sJob.col == site->x0)
+        {
             sJob.terrainCount = sBuilder.count;
+            VoxelTree_NoteCards(sJobCards, TreeCardsWanted());
+        }
         VoxelTree_EmitInstance(&sBuilder, inst, sJob.col, sJob.row, sJob.col + 1, sJob.row + 1);
         if (++sJob.col < site->x1)
             return;
@@ -3383,6 +4816,7 @@ static void JobStep(void)
         if (++sJob.row < site->y1)
             return;
         sJob.row = site->y0;
+        TreeCrowns();
         sJob.buildingFirst = sBuilder.count;
         sJob.phase = sHaveBuildings ? JOB_MODELS : JOB_SORT;
         return;
@@ -3401,6 +4835,7 @@ static void JobStep(void)
             return;
         sJob.row = site->y0;
         sJob.terrainCount = sBuilder.count;
+        VoxelTree_NoteCards(sJobCards, TreeCardsWanted());
         sJob.phase = JOB_BORDER_TREES;
         return;
     case JOB_BORDER_TREES:
@@ -3412,6 +4847,7 @@ static void JobStep(void)
         if (++sJob.row < site->y1)
             return;
         sJob.row = site->y0;
+        TreeCrowns();
         sJob.buildingFirst = sBuilder.count;
         sJob.phase = JOB_SORT;
         return;
@@ -3425,12 +4861,13 @@ static void JobStep(void)
         return;
     case JOB_STATICS:
         /* Each model it places converted (or found cached) before the chunk
-         * is: it appears whole, and no draw converts one inside the frame. */
+         * is: it appears whole, and no draw converts one inside the frame.
+         * A stale mesh (another sun's) is converted again, drawn till then. */
         while (sJob.staticIndex < sBuilder.staticCount)
         {
             const VoxelStaticDraw *s = &sJobStatics[sJob.staticIndex];
 
-            bool cached = StaticMeshFind(s->pageModel, s->lit) != NULL;
+            bool cached = StaticMeshCurrent(s->pageModel, s->lit) != NULL;
 
             if (!StaticMeshPrepare(s->pageModel, s->lit, VOXEL_STATIC_SLICE_TRIANGLES))
                 return;
@@ -3452,10 +4889,252 @@ static void JobStep(void)
 }
 
 /*
+ * The slices the worker may run. The sort and the packing read and write
+ * nothing but the job and its scratch. The geometry's (voxel_build_core 2)
+ * read the world: the worker has its own copy of every cache and memo they
+ * fill on the way (voxel_who.h) and of the current map's grid
+ * (VoxelWorld_SnapshotLive), and is called home before anything else they
+ * read changes (JobAwayHome: the instances, the sun, the buildings' tables,
+ * the atlas's table). Not an indoor map's, whose void tiles are the atlas
+ * composer's to work out (voxel_atlas.c). The static models' meshes and the
+ * upload are the GPU's, and this thread's.
+ */
+static bool JobAwayPhase(int phase)
+{
+    if (phase == JOB_SORT || phase == JOB_PACK)
+        return true;
+    return sBuildCore >= 2 && phase < JOB_SORT && !sJob.site.inst->indoor;
+}
+
+uintptr_t gVoxelWorkerStack, gVoxelWorkerStackSize;
+#define VOXEL_WORKER_STACK (64u * 1024u)
+
+static void BuildWorker(void *arg)
+{
+    /* Its stack, for VOXEL_WHO: this frame is at its top, a few hundred
+     * bytes down at most; the block reaches VOXEL_WORKER_STACK below that. */
+    gVoxelWorkerStack = (uintptr_t)&arg + 1024u - VOXEL_WORKER_STACK;
+    __sync_synchronize();
+    gVoxelWorkerStackSize = VOXEL_WORKER_STACK;
+    __sync_synchronize();
+    sAway.who = VOXEL_WHO;
+    for (;;)
+    {
+        LightEvent_Wait(&sAway.wake);
+        if (sAway.quit)
+            break;
+        if (__sync_bool_compare_and_swap(&sAway.state, AWAY_SENT, AWAY_RUNNING))
+        {
+            uint64_t start = svcGetSystemTick();
+            unsigned slices = 0;
+            static uint32_t sEpochSeen;
+
+            /* its caches under the world as it stands; its own copies of
+             * what a changed world forgets, forgotten */
+            VoxelLighting_Latch();
+            if (sEpochSeen != sAway.epoch)
+            {
+                sEpochSeen = sAway.epoch;
+                VoxelBuildings_ForgetMine();
+            }
+            while (!sAway.stop && JobAwayPhase(sJob.phase))
+            {
+                if (VoxelWorld_WorkerMissed())
+                {
+                    sAway.bad = true;
+                    break;
+                }
+                /* what it resolved a few slices ago it resolves again: a
+                 * payload is retired after frames untouched (CtrAssets_Collect) */
+                if (slices++ % 16u == 0)
+                    VoxelWorld_BeginBatch();
+                JobStep();
+            }
+            if (VoxelWorld_WorkerMissed())
+                sAway.bad = true;
+            sAway.steps += slices;
+            sAway.ticks += svcGetSystemTick() - start;
+            __sync_synchronize();
+            sAway.state = AWAY_DONE;
+        }
+    }
+}
+
+/*
+ * The job back on this thread, between two slices: at once if the worker had
+ * not begun, else after the slice it is in (a sort or pack slice, well under
+ * a millisecond of its own time).
+ */
+/* The job dropped where it is, with no wait. */
+static void JobAwayDrop(void)
+{
+    if (sAway.state == AWAY_HOME
+     || __sync_bool_compare_and_swap(&sAway.state, AWAY_SENT, AWAY_HOME))
+        return;
+    ++sAway.drops;
+    sAway.stop = true;
+    __sync_synchronize();
+    sAway.zombie = true;
+}
+
+/* Does the worker still hold a job that was dropped? Let go of, it is home. */
+static bool JobZombie(void)
+{
+    if (!sAway.zombie)
+        return false;
+    if (sAway.state != AWAY_DONE)
+        return true;
+    sAway.stop = false;
+    sAway.bad = false;
+    sAway.zombie = false;
+    __sync_synchronize();
+    sAway.state = AWAY_HOME;
+    return false;
+}
+
+static void JobAwayHome(void)
+{
+    if (sAway.state == AWAY_HOME)
+        return;
+    if (!__sync_bool_compare_and_swap(&sAway.state, AWAY_SENT, AWAY_HOME))
+    {
+        uint64_t start = svcGetSystemTick(), waited;
+
+        sAway.stop = true;
+        __sync_synchronize();
+        while (sAway.state != AWAY_DONE)
+            svcSleepThread(50000);
+        waited = svcGetSystemTick() - start;
+        sAway.homeTicks += waited;
+        if (waited > sAway.homeWorst)
+            sAway.homeWorst = waited;
+        ++sAway.recalls;
+        sAway.stop = false;
+        if (sAway.zombie)
+            sAway.bad = false;
+        sAway.zombie = false;
+        __sync_synchronize();
+        sAway.state = AWAY_HOME;
+    }
+}
+
+/*
+ * Is the job with the worker? One it has finished with comes home here; one
+ * whose next slices are the worker's is sent.
+ */
+static bool JobAway(void)
+{
+    if (sAway.state == AWAY_DONE)
+    {
+        __sync_synchronize();
+        sAway.state = AWAY_HOME;
+        /* built from maps the game changed under it: not the world's */
+        if (sAway.bad)
+        {
+            sAway.bad = false;
+            ++sAway.bads;
+            JobCancel();
+            return true;
+        }
+    }
+    if (sAway.state != AWAY_HOME)
+        return true;
+    if (sAway.thread == NULL || sBuildCore == 0 || sJob.cold || !JobAwayPhase(sJob.phase))
+        return false;
+    /* the current map's grid as it stands, for the geometry (the game writes
+     * the live one while the worker reads) */
+    if (sJob.phase < JOB_SORT)
+        VoxelWorld_SnapshotLive();
+    sAway.epoch = sEpoch;
+    ++sAway.jobs;
+    __sync_synchronize();
+    sAway.state = AWAY_SENT;
+    LightEvent_Signal(&sAway.wake);
+    return true;
+}
+
+static void BuildWorkerStart(void)
+{
+    s32 priority = 0x30;
+    u32 limit = 0;
+
+    int share = CtrSettings_GetInt("voxel_core_share", 70);
+
+    /* Still up: the stream's own memory was not to be had the time before
+     * (StreamStart), and it is started again for it. A second worker over
+     * the first's state, its thread never joined, otherwise. */
+    if (sAway.thread != NULL)
+        return;
+    memset(&sAway, 0, sizeof(sAway));
+    sBuildCore = CtrSettings_GetInt("voxel_build_core", 2);
+    if (sBuildCore == 0)
+        return;
+    LightEvent_Init(&sAway.wake, RESET_ONESHOT);
+    svcGetThreadPriority(&priority, CUR_THREAD_HANDLE);
+    /* Only on the system core (StreamStart): on this one it would run in the
+     * waits the builds already use. */
+    if ((R_SUCCEEDED(APT_GetAppCpuTimeLimit(&limit)) && limit >= 30)
+        || R_SUCCEEDED(APT_SetAppCpuTimeLimit(30)))
+        sAway.thread = threadCreate(BuildWorker, NULL, VOXEL_WORKER_STACK, priority, 1, false);
+    /* settings.txt voxel_core_share: more of the system core for the
+     * application than the 30% the streams asked for (never less). */
+    if (sAway.thread != NULL && share > 30 && share <= 80 && (u32)share > limit
+     && R_SUCCEEDED(APT_SetAppCpuTimeLimit((u32)share)))
+        limit = (u32)share;
+    else if (limit == 0)
+        APT_GetAppCpuTimeLimit(&limit);
+    CtrLog_Write(CTR_LOG_VIDEO, "VOXEL build worker: %s (system core share %lu%%, mode %d)",
+                 sAway.thread != NULL ? "on the system core" : "none", (unsigned long)limit, sBuildCore);
+}
+
+static void BuildWorkerStop(void)
+{
+    JobAwayHome();
+    if (sAway.thread != NULL)
+    {
+        sAway.quit = true;
+        LightEvent_Signal(&sAway.wake);
+        threadJoin(sAway.thread, U64_MAX);
+        threadFree(sAway.thread);
+        CtrLog_Write(CTR_LOG_VIDEO, "VOXEL build worker: %u runs, %u slices, %.1f ms; "
+                     "called home %u times, waited %.1f ms (worst %.2f); dropped %u, missed maps %u; who %u/%u",
+                     sAway.jobs, sAway.steps, TicksMs(sAway.ticks), sAway.recalls,
+                     TicksMs(sAway.homeTicks), TicksMs(sAway.homeWorst), sAway.drops, sAway.bads,
+                     sAway.who, (unsigned)VOXEL_WHO);
+    }
+    memset(&sAway, 0, sizeof(sAway));
+}
+
+/*
  * Uploads a finished job into its chunk. On NO_STAGING or NO_VRAM nothing is
  * touched; on NO_STAGING the finished geometry waits for another frame, on
  * NO_VRAM RunJobs drops it.
  */
+static bool JobUvKey(const VoxelAtlasSlot *atlas);
+static bool IsChunkOf(const VoxelChunk *chunk, const ChunkSite *site);
+static void AuditBegin(VoxelChunk *chunk);
+static void AuditEnd(VoxelChunk *chunk, bool uvKnown);
+
+/*
+ * A belt square about to be built over in its own slot because the map the
+ * belt goes round has changed (a crossing: the belt is built on the current
+ * map, with its tiles): its mesh offered to the cold cache as an evicted
+ * chunk's is. Every square of the belt in sight is built again at every
+ * crossing - half of all the builds riding between Slateport and Route 110,
+ * 9-20 ms each on an Old 3DS - and crossing back finds them there
+ * (ColdTake). Before the copy that writes over its block, as ColdOffer asks;
+ * the build's own upload is still to be staged.
+ */
+static void ColdOfferReplaced(const VoxelChunk *chunk, const VoxelMapInstance *inst)
+{
+    if (!chunk->used || !chunk->border
+     || (chunk->mapGroup == inst->mapGroup && chunk->mapNum == inst->mapNum))
+        return;
+    sStagingPromise = sBuilder.count;
+    ColdOffer(chunk);
+    sStagingPromise = 0;
+}
+
 static BuildResult JobFinish(VoxelChunk *chunk)
 {
     const ChunkSite *site = &sJob.site;
@@ -3464,7 +5143,7 @@ static BuildResult JobFinish(VoxelChunk *chunk)
     unsigned bytes;
     VoxelGpuVertex *staging;
 
-    if (sStagingUsed + sBuilder.count > VOXEL_STAGING_VERTICES)
+    if (sStagingUsed + sBuilder.count > STAGING_ROOM)
         return BUILD_NO_STAGING; /* next frame, with the pool rewound */
     bytes = (sBuilder.count * sizeof(VoxelGpuVertex) + 15u) & ~15u;
     if (bytes != 0 && !CtrVideo_TryVoxelUpload())
@@ -3480,13 +5159,18 @@ static BuildResult JobFinish(VoxelChunk *chunk)
 
         if (chunk->used)
             chunk->stamp = chunk->viewStamp = sFrame;
+        sStagingPromise = sBuilder.count;
         block = ChunkVram(bytes, sJob.forView);
+        sStagingPromise = 0;
         if (block == NULL)
             return BUILD_NO_VRAM;
-        VoxelArena_Free(&sChunkArena, chunk->vram);
+        ColdOfferReplaced(chunk, inst);
+        ChunkBlockFree(chunk->vram);
         chunk->vram = block;
         chunk->bytes = bytes;
     }
+    else
+        ColdOfferReplaced(chunk, inst);
 
     if (sBuilder.dropped != 0 && sBuilder.dropped > sWorstDropped)
     {
@@ -3515,6 +5199,39 @@ static BuildResult JobFinish(VoxelChunk *chunk)
         ++sChunkUploads;
     }
 
+    {
+        /* Its UV key (a cold mesh brings its own), and an audit owed by the
+         * chunk this build replaces settled before its fields go. */
+        bool uvKnown = sJob.cold || JobUvKey(atlas);
+
+        if (chunk->used && chunk->audit != 0 && !sJob.cold && IsChunkOf(chunk, site))
+            AuditEnd(chunk, uvKnown);
+        chunk->uvKnown = uvKnown;
+    }
+    chunk->audit = 0;
+    chunk->uvKey[0] = sJob.uvKey[0];
+    chunk->uvKey[1] = sJob.uvKey[1];
+    memcpy(chunk->uvIds, sJob.readIds, sizeof(chunk->uvIds));
+    chunk->uvTried = NULL;
+    chunk->sum = sJob.sum;
+    if (sJob.cold)
+    {
+        chunk->builtBase = sJob.builtBase;
+        memcpy(chunk->builtStretch, sJob.builtStretch, sizeof(chunk->builtStretch));
+        chunk->builtBuildings = sJob.builtBuildings;
+        chunk->builtX = sJob.builtX;
+        chunk->builtY = sJob.builtY;
+    }
+    else
+    {
+        chunk->builtBase = sBuilder.base;
+        chunk->builtStretch[0] = sBuilder.stretchFrom;
+        chunk->builtStretch[1] = sBuilder.stretchTo;
+        chunk->builtStretch[2] = sBuilder.stretchAdd;
+        chunk->builtBuildings = sHaveBuildings;
+        chunk->builtX = site->baseX;
+        chunk->builtY = site->baseY;
+    }
     if (chunk->used)
         ChunkUnindex(chunk);
     chunk->used = true;
@@ -3542,10 +5259,14 @@ static BuildResult JobFinish(VoxelChunk *chunk)
     chunk->atlasGeneration = atlas->generation;
     chunk->atlasExtension = sJob.atlasExtension;
     chunk->uncovered = sBuilder.uncovered != 0;
+    chunk->deferred = chunk->deferSpent = false;
     chunk->count = sBuilder.count;
     chunk->terrainCount = sJob.terrainCount;
     chunk->buildingFirst = sJob.buildingFirst;
+    chunk->treeShadow = sJob.treeShadow;
+    chunk->treeCrowns = sJob.treeCrowns;
     memcpy(chunk->terrainFirst, sJob.terrainFirst, sizeof(chunk->terrainFirst));
+    chunk->parts = sJob.parts;
     chunk->gx0 = sJob.gx0;
     chunk->gz0 = sJob.gz0;
     chunk->gx1 = sJob.gx1;
@@ -3564,6 +5285,14 @@ static BuildResult JobFinish(VoxelChunk *chunk)
     /* Ids the atlas has never seen: it grows to take them (see AcquireAtlas). */
     if (sBuilder.uncovered != 0)
         atlas->extendPending = true;
+    if (sJob.cold)
+    {
+        /* Put back, not built (ColdTake). */
+        ++sKeyCounts.coldHits;
+        if (sJob.coldAudit)
+            AuditBegin(chunk);
+        return BUILD_OK;
+    }
     if (CTR_VOXEL_TRACE && sStats.meshRebuilds < 48)
         CtrLog_Write(CTR_LOG_VIDEO, "VOXEL chunk %d,%d of %d:%d%s tiles %d,%d..%d,%d -> %u verts",
                      site->cx, site->cy, inst->mapGroup, inst->mapNum,
@@ -3571,6 +5300,730 @@ static BuildResult JobFinish(VoxelChunk *chunk)
                      sBuilder.count);
     ++sStats.meshRebuilds;
     return BUILD_OK;
+}
+
+/*
+ * The cold meshes (see the keys above). A chunk evicted for room is read
+ * back from VRAM by the GPU into the top of the staging (ColdOffer), and once
+ * the GPU has written it - a frame later, after FrameEnd (ColdLand) - copied
+ * into a block of the heap, cut like the arenas (voxel_arena.c), the least
+ * recently used given up first. Built again, a square whose cold mesh's key
+ * matches has it copied into the build scratch instead (ColdTake), and is
+ * uploaded as a build is: a few tenths of a ms against 10-30 ms of build.
+ *
+ * Its key is everything its vertices were made from, as a chunk's own
+ * (VisitSite) and more, since a cold mesh outlives the world it was built in:
+ * - the square: map group and number, chunk coordinates; a belt square by
+ *   the map the belt went round and its place on the belt's grid (their grid
+ *   is new with every cut, but where it lay is in the key, below);
+ * - the layout and the tileset pair;
+ * - SiteHash: its tiles and the margins the build reads, the casters that
+ *   light it and the sun's key, the maps round it (layouts, tilesets, places),
+ *   the buildings standing on its map and whether any do, its map's lift;
+ * - the UV key against the atlas it would be drawn with (UvKeyOf);
+ * - its map's base and south ease as the builder took them, whether the
+ *   buildings were loaded and the page their models are drawn from;
+ * - where its square lay in the world: the current map is the world's
+ *   origin, the lighting works in world coordinates, and a mesh built while
+ *   a neighbour was the current map may have a shade rounded a step apart
+ *   (a chunk on the arena is kept through a crossing all the same, by its
+ *   SiteHash; a cold mesh is only put back where it was built);
+ * - and the format of a mesh, which is this build's.
+ * The world's epoch is not in it: a chunk on the arena is kept through a new
+ * epoch by its SiteHash too, and a cold one is checked the same way.
+ *
+ * Its memory is the heap's, never VRAM nor linear memory, and given back to
+ * anything that asks: the heap allocator calls ColdYield when an allocation
+ * would fail (3ds_platform.c), a battle releases it (none is kept through
+ * one: the battle's own allocations first), and parking the world drops it
+ * with the chunks. After any of these none is taken again for
+ * VOXEL_COLD_HOLD_FRAMES, nor while the heap has less than its size and
+ * VOXEL_COLD_HEAP_MARGIN to spare.
+ */
+/* Three megabytes, some hundred meshes: with 384 KiB it held ten, and riding
+ * a route there and back found three of sixty squares in it and built the
+ * rest again, 20 ms each on an Old 3DS, which leaves it 19 MiB of heap in
+ * the field (port.log, 2026-11-25). */
+#define VOXEL_COLD_BYTES (3072u * 1024u)
+#define VOXEL_COLD_MESHES 192u
+#define VOXEL_COLD_HOLD_FRAMES 600u
+#define VOXEL_COLD_HEAP_MARGIN (1024u * 1024u)
+/* Read back and not yet landed: at most these, in at most half the staging. */
+#define VOXEL_COLD_PENDING 4u
+#define VOXEL_COLD_TRANSIT_MAX (VOXEL_STAGING_VERTICES / 2u)
+/* The format of a mesh: bumped with any change to what a vertex holds. */
+#define VOXEL_COLD_FORMAT 3u
+
+typedef struct
+{
+    bool used;
+    bool border;        /* a square of the belt round map (mapGroup, mapNum) */
+    int mapGroup, mapNum, cx, cy;
+    const void *layout, *primary, *secondary;
+    uint32_t hash, uvKey[2], sum, format;
+    uint32_t uvIds[VOXEL_UV_WORDS];
+    float base, stretch[3];
+    bool buildings;
+    int buildingPage;
+    int x, y;           /* its square's place in the world as it was built */
+    unsigned count, terrainCount, buildingFirst, treeShadow, treeCrowns, staticCount;
+    unsigned terrainFirst[VOXEL_ATLAS_PAGES + 1u];
+    VoxelChunkParts parts;
+    int gx0, gz0, gx1, gz1;
+    float gy0, gy1;
+    uint32_t stamp;
+    uint8_t *data;      /* in the block: its packed vertices, then its statics */
+} ColdMesh;
+
+static ColdMesh sCold[VOXEL_COLD_MESHES];
+
+/*
+ * HIGH's tree shadows. A crown is a card leant back towards the camera, and
+ * seen from the sun it is a sliver: its shadow on the shadow map would be a
+ * line. Each card the trees emitted (VoxelTree_NoteCards) is copied, its art
+ * and its size kept, onto the plane across the sun through its middle - a
+ * sprite's shadow, the crown's own outline, laid along the sun - after the
+ * trees' vertices, where only the shadow map draws it (treeShadow). Shade 0:
+ * not pushed back as a lit caster is (voxel.v.pica). The baked rays cast no
+ * crown in HIGH any more (voxel_lighting.c): a crown's shadow is the map's,
+ * a pixel wide, where the rays' lattice left a lone corner shaded, a blob.
+ * The vertices it adds; 0 in LOW, with nothing cast (the quarters of an hour
+ * between the sun's shadows and the moon's), or with no lighting. At night
+ * the moon casts them (CtrDayNight_SunAt), faint.
+ */
+/* tiles the turned trees stand north of their feet (TreeShadowCards) */
+#define VOXEL_TREE_SHADOW_NORTH 0.4f
+
+static unsigned TreeShadowCards(VoxelBuilder *builder)
+{
+    unsigned noted = VoxelTree_CardsNoted(), first = builder->count;
+    const VoxelTreeCard *cards = VoxelTree_NotedCards();
+#if CTR_VOXEL_LIGHTING
+    float l[3] = {gVoxelSun.dx, -1.0f, gVoxelSun.dz};
+    float n = sqrtf(l[0] * l[0] + 1.0f + l[2] * l[2]);
+    float across[3], up[3];
+#endif
+
+#if CTR_VOXEL_LIGHTING
+    if (cards == NULL || VoxelLighting_Quality() != VOXEL_SHADOWS_HIGH || !builder->lighting || gVoxelSun.strength <= 0.0f)
+        return 0;
+    for (int i = 0; i < 3; ++i)
+        l[i] /= n;
+    /* across: level and square to the sun; up: square to it and to that */
+    {
+        float len = sqrtf(l[2] * l[2] + l[0] * l[0]);
+
+        if (len < 0.0001f)
+        {
+            across[0] = 1.0f; across[1] = across[2] = 0.0f;
+        }
+        else
+        {
+            across[0] = l[2] / len; across[1] = 0.0f; across[2] = -l[0] / len;
+        }
+        up[0] = l[1] * across[2] - l[2] * across[1];
+        up[1] = l[2] * across[0] - l[0] * across[2];
+        up[2] = l[0] * across[1] - l[1] * across[0];
+        if (up[1] < 0.0f)
+            for (int i = 0; i < 3; ++i)
+                up[i] = -up[i];
+    }
+    for (unsigned k = 0; k < noted && builder->count + 6u <= builder->capacity; ++k)
+    {
+        const VoxelTreeCard *card = &cards[k];
+        const VoxelVertex *c = card->corner, *foot = &card->foot;
+        float w[3] = {c[1].x - c[0].x, c[1].y - c[0].y, c[1].z - c[0].z};
+        float h[3] = {c[0].x - c[3].x, c[0].y - c[3].y, c[0].z - c[3].z};
+        float wl = sqrtf(w[0] * w[0] + w[1] * w[1] + w[2] * w[2]);
+        float hl = sqrtf(h[0] * h[0] + h[1] * h[1] + h[2] * h[2]);
+        float side = 1.0f;
+        VoxelVertex out[4];
+
+        if (wl < 0.0001f || hl < 0.0001f)
+            continue;
+        /* the art the way round it is drawn, as far as the sun allows */
+        if (across[0] * w[0] + across[2] * w[2] < 0.0f)
+            side = -1.0f;
+        /* each corner: as far across and up from the tree's foot as on its
+         * card, the whole tree turned at once about its foot */
+        for (int j = 0; j < 4; ++j)
+        {
+            float d[3] = {c[j].x - foot->x, c[j].y - foot->y, c[j].z - foot->z};
+            float a = (d[0] * w[0] + d[1] * w[1] + d[2] * w[2]) / wl * side;
+            float b = (d[0] * h[0] + d[1] * h[1] + d[2] * h[2]) / hl;
+
+            out[j] = c[j];
+            out[j].x = foot->x + across[0] * a + up[0] * b;
+            out[j].y = foot->y + across[1] * a + up[1] * b;
+            /* pivoted a little north of the foot, under the crown: the trunk
+             * is drawn flat on the ground, and a shadow begun at its foot
+             * let the sun through beside it */
+            out[j].z = foot->z - VOXEL_TREE_SHADOW_NORTH + across[2] * a + up[2] * b;
+            /* The map puts every vertex of a chunk back by the lean x its
+             * height (ShadowSunMtx), and a tree stands upright: it moved by
+             * its foot's alone. What is over the foot is taken off here. */
+            out[j].z -= VoxelRelief_Lean() * (out[j].y - foot->y);
+            out[j].shade = 0.0f;
+        }
+        builder->vertices[builder->count++] = out[0];
+        builder->vertices[builder->count++] = out[1];
+        builder->vertices[builder->count++] = out[2];
+        builder->vertices[builder->count++] = out[0];
+        builder->vertices[builder->count++] = out[2];
+        builder->vertices[builder->count++] = out[3];
+    }
+#else
+    (void)noted;
+    (void)cards;
+#endif
+    return builder->count - first;
+}
+
+/* The trees done: the crowns noted after their grounds, then their turned
+ * copies for the shadow map. */
+static void TreeCrowns(void)
+{
+    unsigned first;
+
+    VoxelTree_NoteCards(NULL, 0);
+    first = sBuilder.count;
+    VoxelTree_EmitNotedCards(&sBuilder);
+    sJob.treeCrowns = sBuilder.count - first;
+    sJob.treeShadow = TreeShadowCards(&sBuilder);
+}
+static void *sColdBlock;
+static VoxelArena sColdArena;
+static VoxelArenaPiece sColdPieces[VOXEL_COLD_MESHES + 1];
+static LightLock sColdLock = 1;
+static uint32_t sColdStamp;
+static volatile uint32_t sColdHoldUntil;
+static struct
+{
+    ColdMesh mesh;
+    VoxelStaticDraw statics[VOXEL_CHUNK_STATICS];
+    VoxelGpuVertex *transit;
+    uint32_t frame;
+} sColdPending[VOXEL_COLD_PENDING];
+static unsigned sColdPendingCount;
+
+static unsigned ColdBytes(const ColdMesh *m)
+{
+    return m->count * (unsigned)sizeof(VoxelGpuVertex) + m->staticCount * (unsigned)sizeof(VoxelStaticDraw);
+}
+
+static void ColdFreeLocked(ColdMesh *m)
+{
+    if (m->used && m->data != NULL)
+        VoxelArena_Free(&sColdArena, m->data);
+    memset(m, 0, sizeof(*m));
+}
+
+/* Every cold mesh and the block given back; how many meshes there were. */
+static unsigned ColdDropLocked(void)
+{
+    unsigned meshes = 0;
+
+    for (unsigned i = 0; i < VOXEL_COLD_MESHES; ++i)
+        meshes += sCold[i].used;
+    memset(sCold, 0, sizeof(sCold));
+    if (sColdBlock != NULL)
+        free(sColdBlock);
+    sColdBlock = NULL;
+    VoxelArena_Init(&sColdArena, NULL, 0, 16, sColdPieces, VOXEL_COLD_MESHES + 1);
+    return meshes;
+}
+
+/* From the heap allocator, on whichever thread an allocation failed. */
+static bool ColdYield(void)
+{
+    bool freed;
+
+    LightLock_Lock(&sColdLock);
+    freed = sColdBlock != NULL;
+    if (freed)
+    {
+        sKeyCounts.coldYieldedMeshes += ColdDropLocked();
+        ++sKeyCounts.coldYields;
+        sColdHoldUntil = sFrame + VOXEL_COLD_HOLD_FRAMES;
+    }
+    LightLock_Unlock(&sColdLock);
+    return freed;
+}
+
+/* Dropped with what is still being read back: `global` for the world's
+ * chunks going too (parked), else a release (a battle). The read-backs'
+ * staging stays reserved till the next update: the GPU may still write it. */
+static void ColdDrop(bool global)
+{
+    bool had;
+
+    LightLock_Lock(&sColdLock);
+    had = sColdBlock != NULL || sColdPendingCount != 0;
+    ColdDropLocked();
+    LightLock_Unlock(&sColdLock);
+    sColdPendingCount = 0;
+    if (!had)
+        return;
+    if (global)
+        ++sKeyCounts.epochGlobal;
+    else
+        ++sKeyCounts.coldReleases;
+    sColdHoldUntil = sFrame + VOXEL_COLD_HOLD_FRAMES;
+}
+
+void CtrVoxel_ColdRelease(void)
+{
+    if (sColdBlock != NULL || sColdPendingCount != 0)
+        ColdDrop(false);
+}
+
+static bool ColdWanted(void)
+{
+    return sKeysOn && !CtrVoxel_InBattle() && sFrame >= sColdHoldUntil;
+}
+
+/* The block, taken when a mesh lands and the heap has room for it. */
+static bool ColdEnsureBlock(void)
+{
+    void *block;
+
+    if (sColdBlock != NULL)
+        return true;
+    if (!ColdWanted())
+        return false;
+    if (CtrPlatform_HeapRoom() < VOXEL_COLD_BYTES + VOXEL_COLD_HEAP_MARGIN)
+    {
+        ++sKeyCounts.coldNoHeap;
+        sColdHoldUntil = sFrame + VOXEL_COLD_HOLD_FRAMES;
+        return false;
+    }
+    /* (a failure here finds no block to yield: no recursion) */
+    block = malloc(VOXEL_COLD_BYTES);
+    if (block == NULL)
+    {
+        ++sKeyCounts.coldNoHeap;
+        sColdHoldUntil = sFrame + VOXEL_COLD_HOLD_FRAMES;
+        return false;
+    }
+    LightLock_Lock(&sColdLock);
+    if (sColdBlock == NULL)
+    {
+        sColdBlock = block;
+        VoxelArena_Init(&sColdArena, block, VOXEL_COLD_BYTES, 16, sColdPieces, VOXEL_COLD_MESHES + 1);
+        block = NULL;
+    }
+    LightLock_Unlock(&sColdLock);
+    free(block);
+    return true;
+}
+
+/* The square's cold mesh built where it lay at (x, y) in the world: one is
+ * kept for each place it was built at, so a square seen from both sides of
+ * a crossing has a mesh for either map being the world's origin - riding
+ * there and back, each crossing found the other side's and built again. */
+static ColdMesh *ColdFindLocked(int mapGroup, int mapNum, int cx, int cy, bool border, int x, int y)
+{
+    for (unsigned i = 0; i < VOXEL_COLD_MESHES; ++i)
+    {
+        ColdMesh *m = &sCold[i];
+
+        if (m->used && m->cx == cx && m->cy == cy && m->mapNum == mapNum && m->mapGroup == mapGroup
+         && m->border == border && m->x == x && m->y == y)
+            return m;
+    }
+    return NULL;
+}
+
+/* A free entry and a place in the block for `bytes`, the least recently used
+ * meshes given up until there are. */
+static ColdMesh *ColdAllocLocked(unsigned bytes, uint8_t **data)
+{
+    if (sColdBlock == NULL || bytes > VOXEL_COLD_BYTES)
+        return NULL;
+    for (;;)
+    {
+        ColdMesh *slot = NULL, *oldest = NULL;
+
+        for (unsigned i = 0; i < VOXEL_COLD_MESHES; ++i)
+        {
+            if (!sCold[i].used)
+            {
+                if (slot == NULL)
+                    slot = &sCold[i];
+            }
+            else if (oldest == NULL || sCold[i].stamp < oldest->stamp)
+                oldest = &sCold[i];
+        }
+        if (slot != NULL && (*data = VoxelArena_Alloc(&sColdArena, bytes, false)) != NULL)
+            return slot;
+        if (oldest == NULL)
+            return NULL;
+        ColdFreeLocked(oldest);
+        ++sKeyCounts.coldEvicted;
+    }
+}
+
+/*
+ * A chunk about to be evicted (EvictChunk): its mesh read back by the GPU into
+ * the top of the staging, queued before the copy that reuses its block. Only
+ * inside the frame, with room in the queue and in the staging beyond what the
+ * evicting caller has still to stage (sStagingPromise), and in the GX queue
+ * beyond the copy it has still to reserve (sCopyPromise): an eviction never
+ * leaves its own upload without one. A later upload of the frame may wait a
+ * frame for the copy a read-back took; keeping one more spare left the cache
+ * empty in stereo (two copies a frame) and cost more builds and frames with
+ * holes than it saved (nocache bit 262144, slider up). One the cache holds
+ * as it is already (put back and not built since) is only marked used.
+ */
+static void ColdOffer(const VoxelChunk *c)
+{
+    unsigned bytes, vertices;
+    VoxelGpuVertex *transit;
+    ColdMesh *m;
+
+    if (!ColdWanted() || !c->used || c->draft || !c->uvKnown || c->count == 0 || c->vram == NULL)
+        return;
+    LightLock_Lock(&sColdLock);
+    m = ColdFindLocked(c->mapGroup, c->mapNum, c->cx, c->cy, c->border, c->builtX, c->builtY);
+    if (m != NULL && m->hash == c->hash && m->sum == c->sum && m->uvKey[0] == c->uvKey[0]
+     && m->uvKey[1] == c->uvKey[1] && m->layout == c->layout && m->count == c->count
+     && m->x == c->builtX && m->y == c->builtY)
+    {
+        m->stamp = ++sColdStamp;
+        LightLock_Unlock(&sColdLock);
+        ++sKeyCounts.coldSame;
+        return;
+    }
+    LightLock_Unlock(&sColdLock);
+    bytes = c->count * (unsigned)sizeof(VoxelGpuVertex);
+    /* in 64-byte steps: no cache line shared with the uploads below */
+    vertices = (c->count + 3u) & ~3u;
+    if (sColdPendingCount == VOXEL_COLD_PENDING
+     || bytes + c->staticCount * sizeof(VoxelStaticDraw) > VOXEL_COLD_BYTES / 3u
+     || sStagingTop + vertices > VOXEL_COLD_TRANSIT_MAX
+     || sStagingUsed + sStagingPromise + sStagingTop + vertices > VOXEL_STAGING_VERTICES
+     || CtrVideo_VoxelUploadsLeft() < sCopyPromise + 1u
+     || !CtrVideo_TryVoxelUpload())
+    {
+        ++sKeyCounts.coldSkipped;
+        return;
+    }
+    sStagingTop += vertices;
+    transit = sStaging + VOXEL_STAGING_VERTICES - sStagingTop;
+    /* No line of it dirty in the CPU's cache, to be written over the GPU's. */
+    GSPGPU_FlushDataCache(transit, vertices * sizeof(VoxelGpuVertex));
+    C3D_SyncTextureCopy((u32 *)(void *)c->vram, 0, (u32 *)(void *)transit, 0, bytes, 8);
+    {
+        ColdMesh *p = &sColdPending[sColdPendingCount].mesh;
+
+        memset(p, 0, sizeof(*p));
+        p->used = true;
+        p->border = c->border;
+        p->mapGroup = c->mapGroup;
+        p->mapNum = c->mapNum;
+        p->cx = c->cx;
+        p->cy = c->cy;
+        p->layout = c->layout;
+        p->primary = c->primary;
+        p->secondary = c->secondary;
+        p->hash = c->hash;
+        p->uvKey[0] = c->uvKey[0];
+        p->uvKey[1] = c->uvKey[1];
+        p->sum = c->sum;
+        p->format = VOXEL_COLD_FORMAT;
+        memcpy(p->uvIds, c->uvIds, sizeof(p->uvIds));
+        p->base = c->builtBase;
+        memcpy(p->stretch, c->builtStretch, sizeof(p->stretch));
+        p->buildings = c->builtBuildings;
+        p->buildingPage = c->buildingPage;
+        p->x = c->builtX;
+        p->y = c->builtY;
+        p->count = c->count;
+        p->terrainCount = c->terrainCount;
+        p->buildingFirst = c->buildingFirst;
+        p->treeShadow = c->treeShadow;
+        p->treeCrowns = c->treeCrowns;
+        p->staticCount = c->staticCount;
+        memcpy(p->terrainFirst, c->terrainFirst, sizeof(p->terrainFirst));
+        p->parts = c->parts;
+        p->gx0 = c->gx0;
+        p->gz0 = c->gz0;
+        p->gx1 = c->gx1;
+        p->gz1 = c->gz1;
+        p->gy0 = c->gy0;
+        p->gy1 = c->gy1;
+        memcpy(sColdPending[sColdPendingCount].statics, c->statics, c->staticCount * sizeof(VoxelStaticDraw));
+        sColdPending[sColdPendingCount].transit = transit;
+        sColdPending[sColdPendingCount].frame = sFrame;
+        ++sColdPendingCount;
+    }
+}
+
+/*
+ * The read-backs of an earlier frame - written by now: CtrVideo_Present waited
+ * for that frame's GPU before this frame's update - copied into the block.
+ * After FrameEnd as a rule (CtrVoxel_AfterSubmit), at the next update if that
+ * did not come. The staging they held is given back.
+ */
+static void ColdLand(void)
+{
+    unsigned kept = 0, top = 0;
+
+    for (unsigned i = 0; i < sColdPendingCount; ++i)
+    {
+        const ColdMesh *p = &sColdPending[i].mesh;
+        const VoxelGpuVertex *transit = sColdPending[i].transit;
+        unsigned bytes = p->count * (unsigned)sizeof(VoxelGpuVertex);
+        uint8_t *data = NULL;
+        ColdMesh *m;
+
+        if (sColdPending[i].frame >= sFrame)
+        {
+            unsigned extent = (unsigned)(sStaging + VOXEL_STAGING_VERTICES - transit);
+
+            if (extent > top)
+                top = extent;
+            if (kept != i)
+                sColdPending[kept] = sColdPending[i];
+            ++kept;
+            continue;
+        }
+        GSPGPU_InvalidateDataCache(transit, bytes);
+        /* Every read-back checked against the build's own checksum: a GPU
+         * copy into memory the CPU then reads is a hazard an emulator hides,
+         * and a sum costs far less than the build it would replace. */
+        if (SumVertices(0, transit, p->count) != p->sum)
+        {
+            ++sKeyCounts.coldBad;
+            CtrLog_Write(CTR_LOG_ERROR, "CONTRACT voxel cold mesh %d,%d of %d:%d read back unlike its build",
+                         p->cx, p->cy, p->mapGroup, p->mapNum);
+            continue;
+        }
+        if (!ColdEnsureBlock())
+        {
+            ++sKeyCounts.coldSkipped;
+            continue;
+        }
+        LightLock_Lock(&sColdLock);
+        if ((m = ColdFindLocked(p->mapGroup, p->mapNum, p->cx, p->cy, p->border, p->x, p->y)) != NULL)
+            ColdFreeLocked(m);
+        m = ColdAllocLocked(ColdBytes(p), &data);
+        if (m != NULL)
+        {
+            memcpy(data, transit, bytes);
+            memcpy(data + bytes, sColdPending[i].statics, p->staticCount * sizeof(VoxelStaticDraw));
+            *m = *p;
+            m->data = data;
+            m->stamp = ++sColdStamp;
+        }
+        LightLock_Unlock(&sColdLock);
+        if (m != NULL)
+            ++sKeyCounts.coldStored;
+        else
+            ++sKeyCounts.coldSkipped;
+    }
+    sColdPendingCount = kept;
+    sStagingTop = top;
+}
+
+/*
+ * The cold mesh of the square a job has just started for (StartNextJob), put
+ * back if its key matches: the vertices into the scratch and the statics into
+ * the job's, the job then past its geometry - its static models' meshes, if
+ * any, made ready as for a build (JOB_STATICS) - and uploaded as a build is
+ * (JobFinish). One whose key does not match is dropped.
+ */
+static bool ColdTake(const ChunkSite *site, uint32_t hash, const VoxelAtlasSlot *atlas)
+{
+    const VoxelMapInstance *inst = site->inst;
+    float stretch[3] = {0.0f, 0.0f, 0.0f}, base;
+    int page;
+    uint32_t key[2];
+    bool audit;
+    ColdMesh *m;
+
+    if (!ColdWanted() || sColdBlock == NULL)
+        return false;
+    base = VoxelRelief_Base(inst);
+    /* (as JobFinish gives a chunk its page) */
+    page = sHaveBuildings && !site->border ? VoxelBuildings_PageOf(inst) : -1;
+    /* (as VoxelBuilder_SetStretch takes it) */
+    if (!VoxelRelief_Stretch(inst, &stretch[0], &stretch[1], &stretch[2]))
+        stretch[2] = 0.0f;
+    LightLock_Lock(&sColdLock);
+    m = ColdFindLocked(inst->mapGroup, inst->mapNum, site->cx, site->cy, site->border, site->baseX, site->baseY);
+    if (m == NULL)
+    {
+        LightLock_Unlock(&sColdLock);
+        ++sKeyCounts.coldMisses;
+        return false;
+    }
+    if (m->format == VOXEL_COLD_FORMAT && m->layout == inst->layout
+     && m->primary == inst->primaryTileset && m->secondary == inst->secondaryTileset
+     && atlas->valid && atlas->primaryTileset == m->primary && atlas->secondaryTileset == m->secondary
+     && m->hash == hash && m->buildings == sHaveBuildings && m->buildingPage == page
+     && memcmp(&m->base, &base, sizeof(base)) == 0 && memcmp(m->stretch, stretch, sizeof(stretch)) == 0)
+        UvKeyOf(m->uvIds, NULL, &atlas->map, m->primary, m->secondary, key);
+    else
+    {
+        key[0] = ~m->uvKey[0];
+        key[1] = m->uvKey[1];
+    }
+    if (key[0] != m->uvKey[0] || key[1] != m->uvKey[1])
+    {
+        ColdFreeLocked(m);
+        LightLock_Unlock(&sColdLock);
+        ++sKeyCounts.coldStale;
+        return false;
+    }
+    memcpy(sScratch, m->data, m->count * sizeof(VoxelGpuVertex));
+    /* Every mesh summed again as it leaves the cache; one in
+     * VOXEL_AUDIT_EVERY also rebuilt and compared as it is drawn. */
+    if (SumVertices(0, (const VoxelGpuVertex *)(const void *)sScratch, m->count) != m->sum)
+    {
+        ColdFreeLocked(m);
+        LightLock_Unlock(&sColdLock);
+        ++sKeyCounts.coldBad;
+        CtrLog_Write(CTR_LOG_ERROR, "CONTRACT voxel cold mesh %d,%d of %d:%d changed in the cache",
+                     site->cx, site->cy, inst->mapGroup, inst->mapNum);
+        return false;
+    }
+    audit = AuditWanted();
+    memcpy(sJobStatics, m->data + m->count * sizeof(VoxelGpuVertex), m->staticCount * sizeof(VoxelStaticDraw));
+    sBuilder.count = sJob.packed = m->count;
+    sBuilder.staticCount = m->staticCount;
+    sJob.terrainCount = m->terrainCount;
+    sJob.buildingFirst = m->buildingFirst;
+    sJob.treeShadow = m->treeShadow;
+    sJob.treeCrowns = m->treeCrowns;
+    memcpy(sJob.terrainFirst, m->terrainFirst, sizeof(sJob.terrainFirst));
+    sJob.parts = m->parts;
+    sJob.gx0 = m->gx0;
+    sJob.gz0 = m->gz0;
+    sJob.gx1 = m->gx1;
+    sJob.gz1 = m->gz1;
+    sJob.gy0 = m->gy0;
+    sJob.gy1 = m->gy1;
+    sJob.sum = m->sum;
+    memcpy(sJob.readIds, m->uvIds, sizeof(sJob.readIds));
+    sJob.uvKey[0] = m->uvKey[0];
+    sJob.uvKey[1] = m->uvKey[1];
+    sJob.builtBase = m->base;
+    memcpy(sJob.builtStretch, m->stretch, sizeof(sJob.builtStretch));
+    sJob.builtBuildings = m->buildings;
+    sJob.builtX = m->x;
+    sJob.builtY = m->y;
+    m->stamp = ++sColdStamp;
+    LightLock_Unlock(&sColdLock);
+    sJob.cold = true;
+    sJob.coldAudit = audit;
+    sJob.phase = sBuilder.staticCount != 0 ? JOB_STATICS : JOB_DONE;
+    return true;
+}
+
+/*
+ * The UV key of the build just finished, into sJob.uvKey: the slots it read,
+ * and indoors the ids of its whole window - the black filler is read off the
+ * drawing by their void bits (VoxelWorld_ClassifyTile). False when it has
+ * none to be kept by: ids its atlas lacked, the table changed under it, or a
+ * window reaching another pair's cells indoors.
+ */
+static bool JobUvKey(const VoxelAtlasSlot *atlas)
+{
+    const ChunkSite *site = &sJob.site;
+    const VoxelMapInstance *inst = site->inst;
+
+    /* (a belt square too: its slots are the current map's atlas's, and its
+     * key is what the cold cache keeps it by, ColdOfferReplaced) */
+    if (!sKeysOn || sBuilder.uncovered != 0 || sBuilder.readMixed)
+        return false;
+    if (inst->indoor)
+        for (int y = site->y0 - VOXEL_CHUNK_MARGIN_NORTH; y < site->y1 + 1; ++y)
+            for (int x = site->x0 - 1; x < site->x1 + 1; ++x)
+            {
+                const VoxelMapInstance *at = VoxelWorld_GetInstanceAt(x, y);
+                unsigned id;
+
+                if (at == NULL)
+                    continue;
+                if (at->primaryTileset != inst->primaryTileset || at->secondaryTileset != inst->secondaryTileset)
+                    return false;
+                id = (unsigned)VoxelWorld_GetMetatileId(x, y);
+                if (id < VOXEL_METATILE_IDS && !(sJob.readIds[id >> 5] & (1u << (id & 31u))))
+                {
+                    sJob.readIds[id >> 5] |= 1u << (id & 31u);
+                    sJobReadSlots[id] = atlas->map.slotOf[id];
+                }
+            }
+    UvKeyOf(sJob.readIds, sJobReadSlots, NULL, inst->primaryTileset, inst->secondaryTileset, sJob.uvKey);
+    return true;
+}
+
+/* A chunk drawn as it is because its key matched: built again while drawn,
+ * the new mesh compared (AuditEnd). */
+static void AuditBegin(VoxelChunk *chunk)
+{
+    chunk->audit = 1;
+    chunk->auditSum = chunk->sum;
+    chunk->auditHash = chunk->hash;
+    chunk->auditKey[0] = chunk->uvKey[0];
+    chunk->auditKey[1] = chunk->uvKey[1];
+}
+
+/* The audited chunk built again (JobFinish, before its fields are replaced):
+ * from the same world and slots, the same mesh, or its key was not complete.
+ * Not compared when its square has moved in the world since it was built (a
+ * crossing): kept through one by its SiteHash, as every chunk is, its shades
+ * may round apart from a build made here (ColdMesh). */
+static void AuditEnd(VoxelChunk *chunk, bool uvKnown)
+{
+    chunk->audit = 0;
+    if (sJob.hash != chunk->auditHash || !uvKnown || sJob.uvKey[0] != chunk->auditKey[0]
+     || sJob.uvKey[1] != chunk->auditKey[1] || chunk->builtX != sJob.site.baseX
+     || chunk->builtY != sJob.site.baseY)
+    {
+        ++sKeyCounts.auditVoid;
+        return;
+    }
+    ++sKeyCounts.audits;
+    if (sJob.sum != chunk->auditSum)
+    {
+        ++sKeyCounts.auditStale;
+        CtrLog_Write(CTR_LOG_ERROR, "CONTRACT voxel chunk %d,%d of %d:%d kept unlike its build "
+                     "(%u verts kept, %u built)", chunk->cx, chunk->cy, chunk->mapGroup, chunk->mapNum,
+                     chunk->count, sBuilder.count);
+    }
+}
+
+/*
+ * A chunk in the view whose atlas is not the one it was built under (a new
+ * generation, or another slot of the cache with its pair): drawn as it is if
+ * its ids have the same slots there (uv-kept), else left to be built again
+ * (uv-changed), as every one was before. Tried once per atlas and generation.
+ */
+static bool ChunkAdopt(VoxelChunk *chunk, VoxelAtlasSlot *atlas)
+{
+    uint32_t key[2];
+
+    if (!sKeysOn || !chunk->uvKnown || chunk->draft || chunk->border || !atlas->valid
+     || chunk->primary != atlas->primaryTileset || chunk->secondary != atlas->secondaryTileset
+     || (chunk->uvTried == atlas && chunk->uvTriedGeneration == atlas->generation))
+        return false;
+    UvKeyOf(chunk->uvIds, NULL, &atlas->map, chunk->primary, chunk->secondary, key);
+    if (key[0] != chunk->uvKey[0] || key[1] != chunk->uvKey[1])
+    {
+        chunk->uvTried = atlas;
+        chunk->uvTriedGeneration = atlas->generation;
+        ++sKeyCounts.uvChanged;
+        return false;
+    }
+    chunk->atlas = atlas;
+    chunk->atlasGeneration = atlas->generation;
+    chunk->atlasExtension = atlas->extension;
+    ++sKeyCounts.uvKept;
+    if (AuditWanted())
+        AuditBegin(chunk);
+    return true;
 }
 
 /*
@@ -3595,6 +6048,174 @@ static BuildResult JobFinish(VoxelChunk *chunk)
 #define VOXEL_DRAFT_PER_FRAME 4u
 #define VOXEL_DRAFT_CELLS (VOXEL_CHUNK * VOXEL_CHUNK)
 
+/*
+ * ── The fill ────────────────────────────────────────────────────────────────
+ * A square of the view the frame has neither mesh nor draft for is drawn as
+ * one flat quad at its map's base, in the mean colour of its ground - green
+ * for grass, blue for the sea, sand for the desert - so that the wide view
+ * (see there) never shows the black of the backdrop. The colour comes from
+ * the metatiles, which are known before any build (VoxelAtlasMap.mean, read
+ * off the atlas's composition), and is kept per square in the wait table
+ * until the world changes. Six vertices a square, in a small linear buffer
+ * of their own, packed at the end of the update and drawn first
+ * (DrawFills), under everything.
+ */
+/* The quad lies this far under the ground's level: never level with a
+ * draft or a mesh that lands on the square the same frame. */
+#define VOXEL_FILL_UNDER (1.0f / 16.0f)
+/* Vertices are shorts of a 1/512 tile from the fill's origin: a square
+ * further out than this from it is clipped to it. */
+#define VOXEL_FILL_REACH 60.0f
+
+typedef struct
+{
+    int16_t x0, z0, x1, z1; /* world tiles */
+    float base;             /* the map's base: the quad's level, and rows south (VoxelBuilder_StretchZ) */
+    uint32_t colour;        /* 0xAABBGGRR */
+} FillSquare;
+
+static FillSquare sFills[VOXEL_FILL_MAX];
+static int sFillOriginX, sFillOriginZ;
+/* The current map's own colour: its border block's, 0 while unknown. The
+ * fill of a square whose map has no atlas yet, and the wide view's backdrop. */
+static uint32_t sMapFill;
+/* The map's edge colour as the last Draw cleared past its ground, 0 for a
+ * Draw without it (EdgeFadePlace, CtrVoxel_WideBackdrop). */
+static uint32_t sEdgeBackdrop;
+
+/* How far a square's centre stands from the camera's target, in tiles, the
+ * larger of the two axes: the wide view's rings. */
+static float SiteReach(const ChunkSite *site)
+{
+    float dx = fabsf((float)(site->x0 + site->x1) * 0.5f - sCamera.targetX);
+    float dz = fabsf((float)(site->y0 + site->y1) * 0.5f - sCamera.targetZ);
+
+    return dx > dz ? dx : dz;
+}
+
+/* The mean of RGBA5551 means (VoxelAtlasMap.mean) as 0xAABBGGRR; 0 for none. */
+static uint32_t MeanColour(unsigned r, unsigned g, unsigned b, unsigned n)
+{
+    if (n == 0)
+        return 0;
+    return 0xFF000000u | (uint32_t)((b * 255u + 15u * n) / (31u * n)) << 16
+         | (uint32_t)((g * 255u + 15u * n) / (31u * n)) << 8
+         | (uint32_t)((r * 255u + 15u * n) / (31u * n));
+}
+
+/* The colour of a square's ground: the mean of its cells' metatiles (of the
+ * belt, the border block that stands there), or 0 while the atlas has not
+ * composed them. 64 lookups: a few microseconds, and kept per square. */
+static uint32_t SquareColour(const ChunkSite *site, const VoxelAtlasSlot *atlas)
+{
+    unsigned r = 0, g = 0, b = 0, n = 0;
+
+    if (atlas == NULL || !atlas->valid)
+        return 0;
+    for (int y = site->y0; y < site->y1; ++y)
+        for (int x = site->x0; x < site->x1; ++x)
+        {
+            int m = site->border ? VoxelWorld_BorderMetatile(x, y) : VoxelWorld_GetMetatileId(x, y);
+            uint16_t t;
+
+            if (m < 0 || m >= (int)VOXEL_METATILE_IDS)
+                continue;
+            t = atlas->map.mean[m];
+            if ((t & 1u) == 0)
+                continue;
+            r += t >> 11;
+            g += (t >> 6) & 31u;
+            b += (t >> 1) & 31u;
+            ++n;
+        }
+    return MeanColour(r, g, b, n);
+}
+
+static void AddFill(const ChunkSite *site, uint32_t colour)
+{
+    FillSquare *f;
+
+    if (!sWideView || colour == 0 || sFillCount >= VOXEL_FILL_MAX)
+        return;
+    f = &sFills[sFillCount++];
+    f->x0 = (int16_t)site->x0;
+    f->z0 = (int16_t)site->y0;
+    f->x1 = (int16_t)site->x1;
+    f->z1 = (int16_t)site->y1;
+    f->base = VoxelRelief_Base(site->inst);
+    f->colour = colour;
+}
+
+/* The current map's colour (sMapFill): its border block's mean, as the atlas
+ * has it. Indoors there is no belt and the void is black: none. */
+static void UpdateMapFill(const VoxelMapInstance *current)
+{
+    const VoxelAtlasSlot *atlas;
+    int m;
+    uint16_t t;
+
+    sMapFill = 0;
+    if (current == NULL || current->indoor)
+        return;
+    atlas = FindAtlas(current);
+    if (atlas == NULL || !atlas->valid)
+        return;
+    m = VoxelWorld_BorderMetatile((int)floorf(sCamera.targetX), (int)floorf(sCamera.targetZ));
+    if (m < 0 || m >= (int)VOXEL_METATILE_IDS)
+        return;
+    t = atlas->map.mean[m];
+    if (t & 1u)
+        sMapFill = MeanColour(t >> 11, (t >> 6) & 31u, (t >> 1) & 31u, 1u);
+}
+
+static float Clamp(float value, float lo, float hi);
+
+/* The frame's fills as vertices, from the camera's tile (DrawFills). */
+static void PackFills(void)
+{
+    VoxelVertex quad[6];
+
+    sFillOriginX = (int)floorf(sCamera.targetX);
+    sFillOriginZ = (int)floorf(sCamera.targetZ);
+    if (sFillGpu == NULL)
+    {
+        sFillCount = 0;
+        return;
+    }
+    /* By colour, so that DrawFills sets the colour and draws once per run
+     * (the sea, a meadow: most of a wide view is a handful of colours). */
+    for (unsigned i = 1; i < sFillCount; ++i)
+    {
+        FillSquare f = sFills[i];
+        unsigned j = i;
+
+        for (; j > 0 && sFills[j - 1u].colour > f.colour; --j)
+            sFills[j] = sFills[j - 1u];
+        sFills[j] = f;
+    }
+    for (unsigned i = 0; i < sFillCount; ++i)
+    {
+        const FillSquare *f = &sFills[i];
+        float x0 = Clamp((float)(f->x0 - sFillOriginX), -VOXEL_FILL_REACH, VOXEL_FILL_REACH);
+        float x1 = Clamp((float)(f->x1 - sFillOriginX), -VOXEL_FILL_REACH, VOXEL_FILL_REACH);
+        /* (level ground at the base: its rows south are the leant ones) */
+        float rows = DrawnBase(f->base);
+        float z0 = Clamp((float)f->z0 + rows - (float)sFillOriginZ, -VOXEL_FILL_REACH, VOXEL_FILL_REACH);
+        float z1 = Clamp((float)f->z1 + rows - (float)sFillOriginZ, -VOXEL_FILL_REACH, VOXEL_FILL_REACH);
+        float y = f->base - VOXEL_FILL_UNDER;
+
+        quad[0] = (VoxelVertex){x0, y, z0, 0.0f, 0.0f, 1.0f};
+        quad[1] = (VoxelVertex){x1, y, z0, 0.0f, 0.0f, 1.0f};
+        quad[2] = (VoxelVertex){x1, y, z1, 0.0f, 0.0f, 1.0f};
+        quad[3] = quad[0];
+        quad[4] = quad[2];
+        quad[5] = (VoxelVertex){x0, y, z1, 0.0f, 0.0f, 1.0f};
+        Pack(quad, 6, sFillGpu + i * 6u);
+    }
+    if (sFillCount != 0)
+        GSPGPU_FlushDataCache(sFillGpu, sFillCount * 6u * sizeof(VoxelGpuVertex));
+}
+
 static unsigned sDrafts;
 static float sDraftMs;
 
@@ -3616,7 +6237,7 @@ static void PackDynamic(const VoxelVertex *src, unsigned count, VoxelGpuVertex *
 /* The draft's vertices a cell at a time, by the fast packing where the console
  * has proved it (PackSelfTest) and measuring them as it goes. */
 static void PackDraft(const VoxelVertex *src, unsigned count, VoxelGpuVertex *dst,
-                      PackBounds *bounds)
+                      VoxelPackBounds *bounds)
 {
 #ifdef VOXEL_HAVE_FAST_PACK
     if (sFastPack)
@@ -3627,7 +6248,7 @@ static void PackDraft(const VoxelVertex *src, unsigned count, VoxelGpuVertex *ds
 #endif
     Pack(src, count, dst);
     for (unsigned i = 0; i < count; ++i)
-        GrowBounds(bounds, &dst[i]);
+        VoxelPack_GrowBounds(bounds, &dst[i]);
 }
 
 static VoxelChunk *DraftChunk(const ChunkSite *site, VoxelAtlasSlot *atlas, VoxelChunk *chunk)
@@ -3639,7 +6260,7 @@ static VoxelChunk *DraftChunk(const ChunkSite *site, VoxelAtlasSlot *atlas, Voxe
     VoxelVertex quad[6];
     VoxelBuilder b;
     VoxelGpuVertex *staging;
-    PackBounds bounds;
+    VoxelPackBounds bounds;
 
     if (site->border)
         return NULL;
@@ -3659,17 +6280,21 @@ static VoxelChunk *DraftChunk(const ChunkSite *site, VoxelAtlasSlot *atlas, Voxe
             total += slot >= 0 ? 6u : 0u;
         }
     bytes = total * (unsigned)sizeof(VoxelGpuVertex);
-    if (sStagingUsed + total > VOXEL_STAGING_VERTICES || sChunkUploads >= VOXEL_CHUNK_UPLOADS_MAX)
+    if (sStagingUsed + total > STAGING_ROOM || sChunkUploads >= VOXEL_CHUNK_UPLOADS_MAX)
         return NULL;
     if (bytes != 0 && !CtrVideo_TryVoxelUpload())
         return NULL;
 
+    sStagingPromise = total;
     if (chunk == NULL)
     {
         chunk = FreeChunkSlot(true);
         if (chunk == NULL)
+        {
+            sStagingPromise = 0;
             return NULL;
-        ReleaseChunk(chunk);
+        }
+        EvictChunk(chunk);
     }
     if (bytes != 0 && (chunk->vram == NULL || chunk->bytes < bytes))
     {
@@ -3683,12 +6308,16 @@ static VoxelChunk *DraftChunk(const ChunkSite *site, VoxelAtlasSlot *atlas, Voxe
         if (block == NULL)
             block = ChunkVram(bytes, true);
         if (block == NULL)
+        {
+            sStagingPromise = 0;
             return NULL;
-        VoxelArena_Free(&sChunkArena, chunk->vram);
+        }
+        ChunkBlockFree(chunk->vram);
         chunk->vram = block;
         chunk->bytes = bytes;
     }
 
+    sStagingPromise = 0;
     VoxelBuilder_Init(&b, quad, 6);
     VoxelBuilder_SetAtlas(&b, &atlas->map);
     VoxelBuilder_SetOrigin(&b, site->baseX, site->baseY);
@@ -3755,7 +6384,9 @@ static VoxelChunk *DraftChunk(const ChunkSite *site, VoxelAtlasSlot *atlas, Voxe
     chunk->atlasExtension = atlas->extension;
     chunk->uncovered = uncovered != 0;
     chunk->count = chunk->terrainCount = chunk->buildingFirst = total;
+    chunk->treeShadow = chunk->treeCrowns = 0;
     memcpy(chunk->terrainFirst, terrainFirst, sizeof(chunk->terrainFirst));
+    chunk->parts.on = false;
     chunk->gx0 = chunk->gz0 = 0;
     chunk->gx1 = chunk->gz1 = VOXEL_CHUNK;
     chunk->gy0 = chunk->gy1 = 0.0f;
@@ -3774,6 +6405,8 @@ static VoxelChunk *DraftChunk(const ChunkSite *site, VoxelAtlasSlot *atlas, Voxe
     chunk->buildingPage = -1;
     chunk->staticCount = 0;
     chunk->buildMs = 0.0f;
+    chunk->uvKnown = false;
+    chunk->audit = 0;
     chunk->stamp = chunk->viewStamp = sFrame;
     /* Ids the atlas has never seen: it grows to take them (see AcquireAtlas). */
     if (uncovered != 0)
@@ -3795,6 +6428,8 @@ enum
 {
     NEED_HOLE,     /* in view, nothing to draw in its place */
     NEED_STALE,    /* in view, the old mesh stands meanwhile */
+    NEED_SHADOW,   /* in the ring, nothing yet to cast the shadow it puts in
+                    * view (ShadowSweepReaches); built ahead, before the rest */
     NEED_AHEAD,    /* in the prefetch ring */
     NEED_AHEAD_STALE
 };
@@ -3825,6 +6460,9 @@ static struct
     bool border, used;
     uint32_t seen, progress;
     uint32_t noRoomUntil; /* not built before this frame (RunJobs, BUILD_NO_VRAM) */
+    /* The square's fill colour (SquareColour), as of this epoch of the world
+     * and this extension of its atlas; 0 unknown. */
+    uint32_t fill, fillEpoch, fillExtension;
 } sRequestWait[VOXEL_REQUESTS_MAX];
 
 /* The wait table is looked up once per request, every frame: chained by hash
@@ -3894,6 +6532,7 @@ static unsigned RequestWait(const ChunkSite *site, int reuse)
     sRequestWait[oldest].cx = site->cx;
     sRequestWait[oldest].cy = site->cy;
     sRequestWait[oldest].border = site->border;
+    sRequestWait[oldest].fill = 0; /* another square's colour */
     sRequestWait[oldest].used = true;
     sRequestWait[oldest].seen = sRequestWait[oldest].progress = sFrame;
     sRequestWait[oldest].noRoomUntil = 0;
@@ -3941,7 +6580,7 @@ static bool Overlaps(int ax0, int ay0, int ax1, int ay1, int bx0, int by0, int b
  */
 static bool SiteVisible(const ChunkSite *site, const VoxelChunk *chunk)
 {
-    float base;
+    float base, rows;
 
     if (chunk != NULL && chunk->count != 0)
         return BoxVisible((float)(site->baseX + chunk->gx0), chunk->gy0 - 0.05f,
@@ -3949,9 +6588,158 @@ static bool SiteVisible(const ChunkSite *site, const VoxelChunk *chunk)
                           (float)(site->baseX + chunk->gx1), chunk->gy1 + 0.05f,
                           (float)(site->baseY + chunk->gz1));
     base = VoxelRelief_Base(site->inst);
-    /* (as high as its base, and as far south: VoxelBuilder_StretchZ) */
-    return BoxVisible((float)site->x0, base + VOXEL_UNBUILT_LOW, (float)site->y0 + base,
-                      (float)site->x1, base + VOXEL_UNBUILT_HIGH, (float)site->y1 + base);
+    rows = DrawnBase(base);
+    /* (as high as its base, and as far south as the lean leaves it:
+     * VoxelBuilder_StretchZ) */
+    return BoxVisible((float)site->x0, base + VOXEL_UNBUILT_LOW, (float)site->y0 + rows,
+                      (float)site->x1, base + VOXEL_UNBUILT_HIGH, (float)site->y1 + rows);
+}
+
+/* Does the slab meet the frustum? x and y between theirs and z - y between
+ * w0 and w1 (VoxelChunkParts), from (ox, oz). As BoxVisible: outside only if
+ * wholly behind one plane, whose furthest point forward is picked by the
+ * plane's own slopes - along y, its y's and its z's together. */
+static bool SlabVisible(float ox, float oz, float x0, float y0, float w0, float x1, float y1, float w1)
+{
+    if (!sFrustumValid)
+        return true;
+    for (int i = 0; i < 4; ++i)
+    {
+        const VoxelPlane *p = &sFrustum[i];
+        float rise = p->y + p->z;
+        float x = p->x > 0.0f ? x1 : x0, y = rise > 0.0f ? y1 : y0, w = p->z > 0.0f ? w1 : w0;
+
+        if (p->x * (ox + x) + rise * y + p->z * (oz + w) + p->w < 0.0f)
+            return false;
+    }
+    return true;
+}
+
+/* Which parts of the chunk meet the frustum (VoxelChunkParts), as bits, four
+ * a kind; all of them where it is not cut in parts or the switch is off. */
+static unsigned ChunkPartsSeen(const VoxelChunk *chunk, int worldX, int worldZ)
+{
+    unsigned seen = 0;
+
+    if (!chunk->parts.on || !sMeasureParts)
+        return VOXEL_PARTS_ALL;
+    for (unsigned kind = 0; kind < VOXEL_KINDS; ++kind)
+        for (unsigned part = 0; part < VOXEL_PARTS; ++part)
+        {
+            const float *box = chunk->parts.box[kind][part];
+
+            /* (the margins: a packed vertex is rounded to 1/512 of a tile) */
+            if (box[0] <= box[3]
+             && SlabVisible((float)worldX, (float)worldZ, box[0] - 0.01f, box[1] - 0.05f, box[2] - 0.06f,
+                            box[3] + 0.01f, box[4] + 0.05f, box[5] + 0.06f))
+                seen |= 1u << (kind * VOXEL_PARTS + part);
+        }
+    return seen;
+}
+
+/* Where range `range` of the chunk's vertices begins and ends (VoxelChunkParts). */
+static void ChunkRange(const VoxelChunk *chunk, unsigned range, unsigned *first, unsigned *end)
+{
+    unsigned grounds = chunk->buildingFirst - chunk->treeShadow - chunk->treeCrowns;
+
+    if (range < VOXEL_ATLAS_PAGES)
+    {
+        *first = chunk->terrainFirst[range];
+        *end = chunk->terrainFirst[range + 1u];
+    }
+    else if (range == VOXEL_RANGE_TREES)
+    {
+        *first = chunk->terrainCount;
+        *end = grounds;
+    }
+    else if (range == VOXEL_RANGE_CROWNS)
+    {
+        *first = grounds;
+        *end = grounds + chunk->treeCrowns;
+    }
+    else
+    {
+        *first = chunk->buildingFirst;
+        *end = chunk->count;
+    }
+}
+
+/* A range of the chunk: where part `part` begins (4: where the range ends). */
+static unsigned ChunkPartFirst(const VoxelChunk *chunk, unsigned range, unsigned part)
+{
+    unsigned first, end;
+
+    if (part != 0 && part < VOXEL_PARTS)
+        return chunk->parts.end[range][part - 1u];
+    ChunkRange(chunk, range, &first, &end);
+    return part == 0 ? first : end;
+}
+
+/* The vertices the parts not in `seen` hold. */
+static unsigned ChunkPartsLeftOut(const VoxelChunk *chunk, unsigned seen)
+{
+    unsigned out = 0;
+
+    if (seen == VOXEL_PARTS_ALL)
+        return 0;
+    for (unsigned range = 0; range < VOXEL_RANGES; ++range)
+        for (unsigned part = 0; part < VOXEL_PARTS; ++part)
+            if (!(KindParts(seen, RangeKind(range)) >> part & 1u))
+                out += ChunkPartFirst(chunk, range, part + 1u) - ChunkPartFirst(chunk, range, part);
+    return out;
+}
+
+static int BindChunkVertices(const VoxelChunk *chunk, unsigned first, unsigned count);
+
+/* A range of the chunk drawn: the parts of it in the picture, each run of
+ * them one draw. */
+static void DrawChunkRange(const VoxelChunk *chunk, unsigned range, unsigned seen)
+{
+    unsigned parts = KindParts(seen, RangeKind(range));
+
+    for (unsigned part = 0; part < VOXEL_PARTS;)
+    {
+        unsigned next = part + 1u, from, run;
+
+        if (!(parts >> part & 1u))
+        {
+            part = next;
+            continue;
+        }
+        while (next < VOXEL_PARTS && (parts >> next & 1u))
+            ++next;
+        from = ChunkPartFirst(chunk, range, part);
+        run = ChunkPartFirst(chunk, range, next) - from;
+        if (run != 0)
+            C3D_DrawArrays(GPU_TRIANGLES, BindChunkVertices(chunk, from, run), (int)run);
+        part = next;
+    }
+}
+
+/*
+ * Which parts of each chunk on the list are in the picture: told at the
+ * draw and not when the chunk went on the list, because a build finished
+ * later in the same update is adopted into the slot of the chunk it
+ * replaces, with parts of its own (the audit caught a part in sight left
+ * out that way). The frustum is still the update's. The vertices left out
+ * come off the update's count once, however many pictures are drawn of it.
+ */
+static void DrawParts(void)
+{
+    static uint32_t counted = ~0u;
+    bool count = counted != sFrame;
+
+    counted = sFrame;
+    for (unsigned i = 0; i < sDrawCount; ++i)
+    {
+        sDraws[i].parts = (uint16_t)ChunkPartsSeen(sDraws[i].chunk, sDraws[i].worldX, sDraws[i].worldZ);
+        if (count)
+        {
+            unsigned out = ChunkPartsLeftOut(sDraws[i].chunk, sDraws[i].parts);
+
+            sStats.vertices -= out < sStats.vertices ? out : sStats.vertices;
+        }
+    }
 }
 
 static void Draw(VoxelChunk *chunk, int worldX, int worldZ)
@@ -3977,9 +6765,385 @@ static void Draw(VoxelChunk *chunk, int worldX, int worldZ)
     sDraws[sDrawCount].chunk = chunk;
     sDraws[sDrawCount].worldX = worldX;
     sDraws[sDrawCount].worldZ = worldZ;
+    sDraws[sDrawCount].parts = VOXEL_PARTS_ALL; /* told at the draw (DrawParts) */
     ++sDrawCount;
     sStats.vertices += chunk->count;
     sStats.draftsVisible += chunk->draft;
+}
+
+/*
+ * The shadow-only casters' sweep for this update (ShadowSweepBegin): on only
+ * where the Draw makes the map - HIGH, outdoors, above ground, in sunlight,
+ * not the wide view - and the tiles a point's shadow moves, drawn, for each
+ * tile it falls: the sun's (dx, dz), and the lean along z (the map is drawn
+ * in the sun's world, ShadowSunMtx: z + lean y).
+ */
+static bool sShadowSweep;
+static float sShadowSweepX, sShadowSweepZ;
+/* Requests made NEED_SHADOW this update, at most VOXEL_SHADOW_DRAWS_MAX. */
+static unsigned sShadowNeeds;
+/* For the shadow map's log line: casters turned away by the cap, the most on
+ * the list, the frames the list was given up for room (ShadowCastersSeal). */
+static unsigned sShadowOverflow, sShadowPeak, sShadowYielded;
+/* A square not built yet may hold a house: its top assumed this high over its
+ * map's base, for its request's priority only (nothing of it is drawn). */
+#define VOXEL_SHADOW_UNBUILT_HIGH 4.5f
+/* What casts must rise this far over its own lowest point: a flat square
+ * shades nothing. And its shadow may fall this much lower than that point,
+ * onto ground below a ledge. */
+#define VOXEL_SHADOW_MIN_RISE 1.0f
+#define VOXEL_SHADOW_DROP 1.0f
+
+static void ShadowSweepBegin(void)
+{
+    const VoxelMapInstance *current = VoxelWorld_Instance(0);
+
+    sShadowCount = 0;
+    sShadowNeeds = 0;
+    sShadowSweep = false;
+    sShadowSweepX = sShadowSweepZ = 0.0f;
+#if CTR_VOXEL_LIGHTING
+    sShadowSweep = VoxelLighting_Quality() == VOXEL_SHADOWS_HIGH && gVoxelSun.strength > 0.0f
+                && current != NULL && !current->indoor && !VoxelWorld_Underground()
+                && !sWideView && sFrustumValid;
+    if (sShadowSweep)
+    {
+        sShadowSweepX = VOXEL_SUN_DX;
+        sShadowSweepZ = VOXEL_SUN_DZ + VoxelRelief_Lean();
+    }
+#else
+    (void)current;
+#endif
+}
+
+/* Does the shadow of what the box holds reach the frustum? The box swept
+ * along the sun from its top to VOXEL_SHADOW_DROP under its bottom, as one
+ * box round all of it: a little more than the shadow, never less. */
+static bool ShadowSweepReaches(float x0, float y0, float z0, float x1, float y1, float z1)
+{
+    float fall, sx, sz;
+
+    if (!sShadowSweep || y1 - y0 < VOXEL_SHADOW_MIN_RISE)
+        return false;
+    fall = y1 - y0 + VOXEL_SHADOW_DROP;
+    sx = sShadowSweepX * fall;
+    sz = sShadowSweepZ * fall;
+    return BoxVisible(x0 + (sx < 0.0f ? sx : 0.0f), y0 - VOXEL_SHADOW_DROP, z0 + (sz < 0.0f ? sz : 0.0f),
+                      x1 + (sx > 0.0f ? sx : 0.0f), y1, z1 + (sz > 0.0f ? sz : 0.0f));
+}
+
+/* The square's shadow on screen? By its built box (SiteVisible's), or not
+ * built - or only its flat draft - by its tiles up to a house's height. */
+static bool SiteShadowReaches(const ChunkSite *site, const VoxelChunk *chunk)
+{
+    float base, rows;
+
+    if (!sShadowSweep)
+        return false;
+    if (chunk != NULL && chunk->count != 0 && !chunk->draft)
+        return ShadowSweepReaches((float)(site->baseX + chunk->gx0), chunk->gy0,
+                                  (float)(site->baseY + chunk->gz0),
+                                  (float)(site->baseX + chunk->gx1), chunk->gy1,
+                                  (float)(site->baseY + chunk->gz1));
+    base = VoxelRelief_Base(site->inst);
+    rows = DrawnBase(base);
+    return ShadowSweepReaches((float)site->x0, base, (float)site->y0 + rows,
+                              (float)site->x1, base + VOXEL_SHADOW_UNBUILT_HIGH, (float)site->y1 + rows);
+}
+
+/* Does its ground cast onto the screen too? Its parts' boxes round the
+ * ground alone (VoxelChunkParts: w = z - y), swept as the chunk's was; a
+ * chunk not cut in parts by its whole box. */
+static bool ShadowTerrainReaches(const VoxelChunk *chunk, int worldX, int worldZ)
+{
+    float x0 = 1e9f, y0 = 1e9f, z0 = 1e9f, x1 = -1e9f, y1 = -1e9f, z1 = -1e9f;
+
+    if (!chunk->parts.on)
+        return ShadowSweepReaches((float)(worldX + chunk->gx0), chunk->gy0, (float)(worldZ + chunk->gz0),
+                                  (float)(worldX + chunk->gx1), chunk->gy1, (float)(worldZ + chunk->gz1));
+    for (unsigned part = 0; part < VOXEL_PARTS; ++part)
+    {
+        const float *box = chunk->parts.box[VOXEL_KIND_GROUND][part];
+
+        if (box[0] > box[3])
+            continue;
+        if (box[0] < x0) x0 = box[0];
+        if (box[3] > x1) x1 = box[3];
+        if (box[1] < y0) y0 = box[1];
+        if (box[4] > y1) y1 = box[4];
+        if (box[2] + box[1] < z0) z0 = box[2] + box[1];
+        if (box[5] + box[4] > z1) z1 = box[5] + box[4];
+    }
+    return x0 <= x1 && ShadowSweepReaches((float)worldX + x0, y0, (float)worldZ + z0,
+                                          (float)worldX + x1, y1, (float)worldZ + z1);
+}
+
+/* A chunk off screen whose shadow is on it (SiteShadowReaches), built and
+ * drawable: onto the list, or - full - in place of the farthest from the
+ * camera's target if nearer. */
+static void ShadowCaster(const VoxelChunk *chunk, int worldX, int worldZ)
+{
+    float cx = (float)worldX + (chunk->gx0 + chunk->gx1) * 0.5f - sCamera.targetX;
+    float cz = (float)worldZ + (chunk->gz0 + chunk->gz1) * 0.5f - sCamera.targetZ;
+    float far = cx * cx + cz * cz;
+    unsigned at = sShadowCount;
+
+    if (chunk->count == 0 || chunk->draft)
+        return;
+    if (at == VOXEL_SHADOW_DRAWS_MAX)
+    {
+        ++sShadowOverflow;
+        at = 0;
+        for (unsigned i = 1; i < sShadowCount; ++i)
+            if (sShadowDraws[i].far > sShadowDraws[at].far)
+                at = i;
+        if (sShadowDraws[at].far <= far)
+            return;
+    }
+    else
+        ++sShadowCount;
+    sShadowDraws[at].chunk = chunk;
+    sShadowDraws[at].worldX = worldX;
+    sShadowDraws[at].worldZ = worldZ;
+    sShadowDraws[at].terrain = ShadowTerrainReaches(chunk, worldX, worldZ);
+    sShadowDraws[at].far = far;
+}
+
+/*
+ * The list as the walk left it (made or kept), before anything of the update
+ * builds: each of its chunks is drawn from this frame, so no build - for the
+ * view either, after FrameEnd as well - may give up its slot or its block
+ * while the GPU may read them (Evictable), as Draw keeps the picture's. Not
+ * while the view has holes and the arena has no room even ahead of time: the
+ * picture's squares come first, and the list is given up for the frame
+ * (`yield`, UpdateView).
+ */
+static void ShadowCastersSeal(bool yield)
+{
+    if (yield)
+    {
+        sShadowCount = 0;
+        ++sShadowYielded;
+    }
+    for (unsigned i = 0; i < sShadowCount; ++i)
+        sChunks[sShadowDraws[i].chunk - sChunks].viewStamp = sFrame;
+    if (sShadowCount > sShadowPeak)
+        sShadowPeak = sShadowCount;
+}
+
+/*
+ * `voxel_view_audit=N` in settings.txt: every N frames, how much of the
+ * ground the chunks on the draw list hold is out of the picture, and how much
+ * of that a finer pick would leave out - by whole triangles (the most there
+ * is to gain), and by blocks of 4, 2 and 1 cells boxed as the chunks are.
+ * One line in the log. Reads the chunks' vertices back: a diagnostic.
+ */
+static void ViewAudit(void)
+{
+    static const int sizes[3] = {4, 2, 1};
+    unsigned total = 0, outTri = 0, outBlock[3] = {0, 0, 0}, chunks = 0, wrong = 0;
+
+    for (unsigned i = 0; i < sDrawCount; ++i)
+    {
+        const VoxelChunk *chunk = sDraws[i].chunk;
+        const VoxelGpuVertex *v = chunk->vram;
+        unsigned count = chunk->terrainCount;
+        float ox = (float)sDraws[i].worldX, oz = (float)sDraws[i].worldZ;
+
+        if (v == NULL || count == 0)
+            continue;
+        ++chunks;
+        total += count;
+        if (count != chunk->terrainFirst[VOXEL_ATLAS_PAGES])
+        {
+            CtrLog_Write(CTR_LOG_VIDEO, "VOXEL VIEW AUDIT odd: draw %u chunk %d,%d draft %d border %d parts %d terrain %u "
+                         "pages end %u count %u", i, chunk->cx, chunk->cy, chunk->draft, chunk->border, chunk->parts.on,
+                         count, chunk->terrainFirst[VOXEL_ATLAS_PAGES], chunk->count);
+            if (count > chunk->terrainFirst[VOXEL_ATLAS_PAGES])
+                count = chunk->terrainFirst[VOXEL_ATLAS_PAGES];
+        }
+        for (unsigned t = 0; t + 2 < count; t += 3)
+        {
+            bool out = false;
+
+            for (int p = 0; p < 4 && !out; ++p)
+            {
+                const VoxelPlane *pl = &sFrustum[p];
+                int behind = 0;
+
+                for (int k = 0; k < 3; ++k)
+                    behind += pl->x * (ox + v[t + k].x / 512.0f) + pl->y * (v[t + k].y / 512.0f)
+                            + pl->z * (oz + v[t + k].z / 512.0f) + pl->w < 0.0f;
+                out = behind == 3;
+            }
+            outTri += out ? 3u : 0u;
+            if (!out && KindParts(sDraws[i].parts, VOXEL_KIND_GROUND) != VOXEL_PARTS_MASK)
+            {
+                /* in the picture: its part must be drawn */
+                unsigned page = 0, part = 0;
+
+                while (t >= chunk->terrainFirst[page + 1u])
+                    ++page;
+                while (part < VOXEL_PARTS - 1u && t >= chunk->parts.end[page][part])
+                    ++part;
+                if (!(sDraws[i].parts >> part & 1u))
+                {
+                    const float *b = chunk->parts.box[VOXEL_KIND_GROUND][part];
+
+                    if (wrong == 0)
+                        CtrLog_Write(CTR_LOG_VIDEO, "VOXEL VIEW AUDIT wrong: draw %u at %d,%d chunk %d,%d draft %d border %d t %u "
+                                     "page %u part %u seen %x firsts %u %u ends %u %u %u count %u box %.2f %.2f %.2f .. %.2f "
+                                     "%.2f %.2f tri %d,%d,%d %d,%d,%d %d,%d,%d", i, sDraws[i].worldX, sDraws[i].worldZ,
+                                     chunk->cx, chunk->cy, chunk->draft, chunk->border, t, page, part, sDraws[i].parts,
+                                     chunk->terrainFirst[page], chunk->terrainFirst[page + 1u], chunk->parts.end[page][0],
+                                     chunk->parts.end[page][1], chunk->parts.end[page][2], chunk->terrainCount,
+                                     (double)b[0], (double)b[1], (double)b[2], (double)b[3], (double)b[4], (double)b[5],
+                                     v[t].x, v[t].y, v[t].z, v[t + 1].x, v[t + 1].y, v[t + 1].z,
+                                     v[t + 2].x, v[t + 2].y, v[t + 2].z);
+                    wrong += 3u;
+                }
+            }
+        }
+        for (int s = 0; s < 3; ++s)
+        {
+            /* cells by the triangle's middle on the ground plan, 24 a side
+             * with the margins a chunk's geometry may reach into */
+            enum { SIDE = 24 };
+            static float box[SIDE * SIDE][6];
+            static uint16_t held[SIDE * SIDE];
+            int size = sizes[s], side = SIDE / size;
+
+            memset(held, 0, sizeof(held));
+            for (unsigned t = 0; t + 2 < count; t += 3)
+            {
+                float mx = (v[t].x + v[t + 1].x + v[t + 2].x) / (3.0f * 512.0f);
+                float mz = (v[t].z + v[t + 1].z + v[t + 2].z) / (3.0f * 512.0f);
+                int cx = ((int)floorf(mx) + 8) / size, cz = ((int)floorf(mz) + 8) / size, at;
+
+                cx = cx < 0 ? 0 : cx >= side ? side - 1 : cx;
+                cz = cz < 0 ? 0 : cz >= side ? side - 1 : cz;
+                at = cz * side + cx;
+                for (int k = 0; k < 3; ++k)
+                {
+                    float x = ox + v[t + k].x / 512.0f, y = v[t + k].y / 512.0f, z = oz + v[t + k].z / 512.0f;
+
+                    if (held[at] == 0 && k == 0)
+                    {
+                        box[at][0] = box[at][3] = x;
+                        box[at][1] = box[at][4] = y;
+                        box[at][2] = box[at][5] = z;
+                    }
+                    if (x < box[at][0]) box[at][0] = x;
+                    if (y < box[at][1]) box[at][1] = y;
+                    if (z < box[at][2]) box[at][2] = z;
+                    if (x > box[at][3]) box[at][3] = x;
+                    if (y > box[at][4]) box[at][4] = y;
+                    if (z > box[at][5]) box[at][5] = z;
+                }
+                held[at] += 3;
+            }
+            for (int at = 0; at < side * side; ++at)
+                if (held[at] != 0 && !BoxVisible(box[at][0], box[at][1], box[at][2], box[at][3], box[at][4], box[at][5]))
+                    outBlock[s] += held[at];
+        }
+    }
+    {
+        unsigned outside = 0, wide = 0, partsOut = 0, hist[6] = {0};
+
+        for (unsigned i = 0; i < sDrawCount; ++i)
+        {
+            const VoxelChunk *chunk = sDraws[i].chunk;
+            const VoxelGpuVertex *v = chunk->vram;
+
+            if (v == NULL)
+                continue;
+            partsOut += ChunkPartsLeftOut(chunk, sDraws[i].parts);
+            for (unsigned t = 0; t + 2 < chunk->terrainCount; t += 3)
+            {
+                int lo[2] = {32767, 32767}, hi[2] = {-32768, -32768}, mx, mz, span;
+
+                for (int k = 0; k < 3; ++k)
+                {
+                    if (v[t + k].x < lo[0]) lo[0] = v[t + k].x;
+                    if (v[t + k].z < lo[1]) lo[1] = v[t + k].z;
+                    if (v[t + k].x > hi[0]) hi[0] = v[t + k].x;
+                    if (v[t + k].z > hi[1]) hi[1] = v[t + k].z;
+                }
+                mx = v[t].x + v[t + 1].x + v[t + 2].x;
+                mz = v[t].z + v[t + 1].z + v[t + 2].z;
+                outside += mx < 0 || mz < 0 || mx >= 3 * 8 * 512 || mz >= 3 * 8 * 512 ? 3u : 0u;
+                span = hi[0] - lo[0] > hi[1] - lo[1] ? hi[0] - lo[0] : hi[1] - lo[1];
+                wide += span > 2 * 512 ? 3u : 0u;
+                hist[span <= 512 ? 0 : span <= 1024 ? 1 : span <= 2048 ? 2 : span <= 4096 ? 3 : span <= 8192 ? 4 : 5] += 3u;
+            }
+        }
+        /* The trees and the buildings: how many of their vertices are out
+         * of the picture by triangle, and none in it may be in a part left
+         * out. */
+        {
+            unsigned kindTotal[VOXEL_KINDS] = {0}, kindOut[VOXEL_KINDS] = {0};
+
+            for (unsigned i = 0; i < sDrawCount; ++i)
+            {
+                const VoxelChunk *chunk = sDraws[i].chunk;
+                const VoxelGpuVertex *v = chunk->vram;
+                float ox = (float)sDraws[i].worldX, oz = (float)sDraws[i].worldZ;
+
+                if (v == NULL)
+                    continue;
+                for (unsigned range = VOXEL_RANGE_TREES; range < VOXEL_RANGES; ++range)
+                {
+                    unsigned kind = RangeKind(range), first, end;
+
+                    ChunkRange(chunk, range, &first, &end);
+                    kindTotal[kind] += end - first;
+                    for (unsigned t = first; t + 2 < end; t += 3)
+                    {
+                        bool out = false;
+                        unsigned part = 0;
+
+                        for (int p = 0; p < 4 && !out; ++p)
+                        {
+                            const VoxelPlane *pl = &sFrustum[p];
+                            int behind = 0;
+
+                            for (int k = 0; k < 3; ++k)
+                                behind += pl->x * (ox + v[t + k].x / 512.0f) + pl->y * (v[t + k].y / 512.0f)
+                                        + pl->z * (oz + v[t + k].z / 512.0f) + pl->w < 0.0f;
+                            out = behind == 3;
+                        }
+                        if (out)
+                        {
+                            kindOut[kind] += 3u;
+                            continue;
+                        }
+                        if (!chunk->parts.on)
+                            continue;
+                        while (part < VOXEL_PARTS - 1u && t >= chunk->parts.end[range][part])
+                            ++part;
+                        if (!(KindParts(sDraws[i].parts, kind) >> part & 1u))
+                        {
+                            if (wrong == 0)
+                                CtrLog_Write(CTR_LOG_VIDEO, "VOXEL VIEW AUDIT wrong: draw %u chunk %d,%d range %u part %u "
+                                             "seen %x t %u", i, chunk->cx, chunk->cy, range, part, sDraws[i].parts, t);
+                            wrong += 3u;
+                        }
+                    }
+                }
+            }
+            CtrLog_Write(CTR_LOG_VIDEO, "VOXEL VIEW AUDIT trees %u vertices, %u out of the picture by triangle; "
+                         "buildings %u, %u out", kindTotal[VOXEL_KIND_TREES], kindOut[VOXEL_KIND_TREES],
+                         kindTotal[VOXEL_KIND_BUILDINGS], kindOut[VOXEL_KIND_BUILDINGS]);
+        }
+        CtrLog_Write(CTR_LOG_VIDEO, "VOXEL VIEW AUDIT parts leave out %u, WRONGLY %u; middles outside the square %u; "
+                     "wider than 2 tiles %u; spans <=1 %u <=2 %u <=4 %u <=8 %u <=16 %u more %u", partsOut, wrong,
+                     outside, wide, hist[0], hist[1], hist[2], hist[3], hist[4], hist[5]);
+        if (wrong != 0)
+            ++sStats.errors;
+    }
+    CtrLog_Write(CTR_LOG_VIDEO, "VOXEL VIEW AUDIT frame %lu: %u chunks, ground %u vertices, out of the picture %u "
+                 "by triangle, %u by 4x4, %u by 2x2, %u by cell", (unsigned long)sFrame, chunks, total, outTri,
+                 outBlock[0], outBlock[1], outBlock[2]);
 }
 
 static void Request(const ChunkSite *site, VoxelAtlasSlot *atlas, VoxelChunk *chunk,
@@ -4063,6 +7227,38 @@ static bool BeltCoverSame(VoxelChunk *chunk, const ChunkSite *site)
 static unsigned sHashesLeft;
 
 /*
+ * The longest a square waits, its old mesh standing, for the extension a
+ * rebuild of it was held back for (JobHoldForAtlas). An extension lands in a
+ * few frames; one that never comes - no staging, the atlas jobs busy - must
+ * not keep a changed square unchanged on screen.
+ */
+#define VOXEL_DEFER_FRAMES 90u
+/* Squares of this walk waiting so: a walk that has any is not kept for the
+ * next frame (VisitView), since what ends a wait - frames, an extension's
+ * round settled with nothing new - is nothing the kept walk is keyed by. */
+static unsigned sVisitDeferred;
+
+/* Is the chunk's rebuild still held back for its atlas's extension? Once
+ * not, the square is asked for as any stale one is. */
+static bool DeferWaiting(VoxelChunk *chunk, const VoxelAtlasSlot *atlas)
+{
+    if (!chunk->deferred)
+        return false;
+    if (chunk->atlas == atlas && chunk->atlasGeneration == atlas->generation && atlas->valid
+     && !chunk->draft && !atlas->map.overflowed
+     && atlas->extension == chunk->deferExtension
+     && (int32_t)(atlas->extendRounds - chunk->deferRound) < 0
+     && sFrame - chunk->deferFrame < VOXEL_DEFER_FRAMES)
+        return true;
+    chunk->deferred = false;
+    /* Nothing new for it: the next build is published as it comes, so a
+     * square whose ids no extension will add waits once, not for ever. */
+    if (atlas->extension == chunk->deferExtension)
+        chunk->deferSpent = true;
+    return false;
+}
+
+/*
  * One square of the view or of the ring around it: drawn if it can be, asked
  * for if it has to be built.
  */
@@ -4075,12 +7271,27 @@ static void VisitSite(const ChunkSite *site, VoxelAtlasSlot *atlas,
     bool drawable, stale = false, hashKnown = false;
     uint32_t hash = 0;
     bool inView = SiteVisible(site, chunk);
+    /* Off screen, its shadow on it (HIGH): a shadow-only caster. */
+    bool shades = !inView && SiteShadowReaches(site, chunk);
+    /* ... and built ahead before the rest of the ring while it has nothing
+     * to cast (no chunk, its flat draft, or not drawable), a few a frame. */
+    unsigned ahead;
 
     if (chunk == NULL)
     {
         if (atlas != NULL)
-            Request(site, atlas, NULL, NULL, inView ? NEED_HOLE : NEED_AHEAD,
+        {
+            ahead = NEED_AHEAD;
+            if (shades && sShadowNeeds < VOXEL_SHADOW_DRAWS_MAX)
+            {
+                ahead = NEED_SHADOW;
+                ++sShadowNeeds;
+            }
+            Request(site, atlas, NULL, NULL, inView ? NEED_HOLE : ahead,
                     playerX, playerZ);
+        }
+        else if (inView)
+            AddFill(site, sMapFill); /* no atlas to read its own colour from */
         if (inView)
             ++*missing;
         return;
@@ -4099,16 +7310,29 @@ static void VisitSite(const ChunkSite *site, VoxelAtlasSlot *atlas,
         drawable = chunk->atlas->valid && chunk->atlasGeneration == chunk->atlas->generation
                 && BeltCoverSame(chunk, site);
     else
+    {
         drawable = atlas != NULL && chunk->atlas == atlas
                 && chunk->atlasGeneration == atlas->generation;
+        /* Another atlas of its pair: drawn as it is if its slots are the
+         * same there (the UV key). */
+        if (!drawable && atlas != NULL && chunk->layout == inst->layout)
+            drawable = ChunkAdopt(chunk, atlas);
+    }
     if (atlas == NULL)
     {
         if (!inView)
+        {
+            if (shades && drawable)
+                ShadowCaster(chunk, site->baseX, site->baseY);
             return;
+        }
         if (drawable)
             Draw(chunk, site->baseX, site->baseY);
         else
+        {
+            AddFill(site, sMapFill);
             ++*missing;
+        }
         return;
     }
     if (!drawable || chunk->layout != inst->layout
@@ -4120,6 +7344,8 @@ static void VisitSite(const ChunkSite *site, VoxelAtlasSlot *atlas,
         stale = true; /* only its draft stands (DraftChunk); drawable meanwhile */
     else if (chunk->uncovered && chunk->atlasExtension != atlas->extension)
         stale = true; /* the atlas grew the ids it was missing; still drawable */
+    else if (chunk->audit != 0)
+        stale = true; /* an audit owed (AuditBegin): built again, drawn meanwhile */
     else if (chunk->staleEpoch == sEpoch)
     {
         stale = hashKnown = true;
@@ -4144,13 +7370,34 @@ static void VisitSite(const ChunkSite *site, VoxelAtlasSlot *atlas,
             chunk->staleEpoch = sEpoch;
         }
     }
+    /* A rebuild held back for its atlas (JobHoldForAtlas): the old mesh
+     * stands, and the square waits for the extension rather than being
+     * built again, missing the same ids, every frame meanwhile. */
+    if (chunk->deferred && DeferWaiting(chunk, atlas))
+    {
+        ++sVisitDeferred;
+        if (drawable)
+            stale = false;
+    }
     if (stale)
+    {
+        ahead = drawable ? NEED_AHEAD_STALE : NEED_AHEAD;
+        if (shades && (!drawable || chunk->draft) && sShadowNeeds < VOXEL_SHADOW_DRAWS_MAX)
+        {
+            ahead = NEED_SHADOW;
+            ++sShadowNeeds;
+        }
         Request(site, atlas, chunk, hashKnown ? &hash : NULL,
-                inView ? (drawable ? NEED_STALE : NEED_HOLE)
-                       : (drawable ? NEED_AHEAD_STALE : NEED_AHEAD),
+                inView ? (drawable ? NEED_STALE : NEED_HOLE) : ahead,
                 playerX, playerZ);
+    }
     if (!inView)
+    {
+        /* (its old mesh casts meanwhile, as it would be drawn) */
+        if (shades && drawable)
+            ShadowCaster(chunk, site->baseX, site->baseY);
         return;
+    }
     if (drawable)
         Draw(chunk, site->baseX, site->baseY);
     else
@@ -4172,8 +7419,325 @@ static bool InsideOneMap(const ChunkSite *site)
     return false;
 }
 
-/* Walks every chunk of every map, and of the belt, that reaches into the ring. */
-static void VisitView(float playerX, float playerZ, unsigned *missing, bool atlasAhead)
+/*
+ * The walk of the view's squares, kept from one frame to the next while
+ * nothing it reads has moved. What it decides - the draws, the requests, the
+ * holes - is a function of the view (the frustum, its rectangle and the
+ * ring's), the instances, the epoch and the belt's grid, the atlas each map
+ * was given and the atlases' state, and the chunks' state; and of nothing
+ * else but the frame's number, which it stamps on the chunks it passes and on
+ * the requests' records (RequestWait), and the player's place, which only
+ * orders the requests (their keys). All of those the same as when the last
+ * walk ended, a frame after it, the walk would make the same draws and the
+ * same requests in the same order: they are put back as it made them, its
+ * stamps and records written as it writes them, the keys measured from where
+ * the player now is. A walk counted as 0.5-2.6 ms of an Old 3DS's frame
+ * (port.log, visit=, a line only frames with holes write).
+ *
+ * Kept only from a walk with the camera at rest - the frustum as the frame
+ * before had it, so a frame of a moving view never pays to keep one - that
+ * left no chunk unverified (no signature left that frame, VOXEL_HASHES_PER_
+ * FRAME) and did not fill the request list. Compared exactly, field by field:
+ * a chunk built, drafted, dropped or verified since, an atlas made or
+ * recycled, a new view, and the walk is made afresh.
+ *
+ * The comparison has to cost less than the walk it saves, and a walk with the
+ * camera still is cheap: that visit= has signatures, atlas work and requests
+ * in it. The view's whole update (mesh=) was 0.02 ms in a room of one square,
+ * 0.14 ms outside with twenty on screen (Azahar, T01, 2026-10-31). Every one
+ * of the 128 slots made into a key and compared by memcmp was some 450
+ * instructions a slot, 0.2 ms a frame: more than either walk, and the room's
+ * update took 0.22 ms. So only the chunks the walk found (VisitSite stamps
+ * them) are compared, field by field, some 130 instructions each: another
+ * could be found by the next walk only through the slot index, which counts
+ * its changes (sChunkIndexChanges). And a walk of fewer squares than
+ * VOXEL_VISIT_KEEP_SITES is neither keyed nor kept: the key, worked out and
+ * compared, is near a thousand instructions more, and a square some 300 to
+ * walk against some 150 to check and put back - about even at seven.
+ */
+#define VOXEL_VISIT_KEEP_SITES 8u
+
+typedef struct
+{
+    VoxelPlane frustum[4];
+    int frustumValid;
+    int view[4], ring[4];
+    int beltOriginX, beltOriginY;
+    uint32_t epoch, beltGrid, instanceBuilds;
+    unsigned instances;
+    VoxelAtlasSlot *atlases[MAX_VOXEL_MAP_INSTANCES], *belt;
+    uint8_t inRing[MAX_VOXEL_MAP_INSTANCES];
+    /* the shadow-only casters' sweep (ShadowSweepBegin): a new sun, a new walk */
+    uint8_t shadowSweep;
+    float shadowSweepX, shadowSweepZ;
+} VisitKey;
+
+/* What of a chunk the walk reads (VisitSite, SiteVisible, FindChunk). */
+typedef struct
+{
+    uint8_t used, border, openSame, uncovered, draft, audit;
+    int mapGroup, mapNum, cx, cy;
+    uint32_t beltGrid, openTiles, openEpoch, hash, epoch, staleHash, staleEpoch;
+    const void *primary, *secondary, *layout;
+    const VoxelAtlasSlot *atlas;
+    uint32_t atlasGeneration, atlasExtension;
+    unsigned count;
+    int gx0, gz0, gx1, gz1;
+    float gy0, gy1;
+} VisitChunkKey;
+
+/* ... and of an atlas. */
+typedef struct
+{
+    uint8_t valid;
+    uint32_t generation, extension;
+    const void *primaryTileset, *secondaryTileset;
+} VisitAtlasKey;
+
+static struct
+{
+    bool valid;
+    uint32_t frame;
+    VisitKey key;
+    /* The chunks the walk found, by slot, as it left them; whether on screen. */
+    unsigned foundCount;
+    uint8_t found[VOXEL_CHUNK_SLOTS], viewed[VOXEL_CHUNK_SLOTS];
+    VisitChunkKey chunks[VOXEL_CHUNK_SLOTS];
+    uint32_t indexChanges;
+    VisitAtlasKey atlases[VOXEL_ATLAS_SLOTS];
+    unsigned missing, requestCount, drawCount;
+    BuildRequest requests[VOXEL_REQUESTS_MAX];
+    VoxelChunkDraw draws[VOXEL_DRAW_MAX];
+    /* and the shadow-only casters it listed (ShadowCaster) */
+    unsigned shadowCount, shadowNeeds;
+    VoxelShadowDraw shadows[VOXEL_SHADOW_DRAWS_MAX];
+} sVisitMemo;
+/* The view of the last walk, kept or not: whether the camera has stood still. */
+static VisitKey sVisitLastKey;
+static uint32_t sVisitLastFrame;
+/* The squares of the last walk made: whether to key the next. */
+static unsigned sVisitLastSites;
+/* Walks put back, made and keyed, made too small to key; and the time each
+ * kind took (UpdateView), for the log. */
+enum
+{
+    VISIT_SMALL,
+    VISIT_MADE,
+    VISIT_KEPT,
+};
+static unsigned sVisitsKept, sVisitsMade, sVisitsSmall;
+static uint64_t sVisitTicks[VISIT_KEPT + 1];
+
+/* (no padding to clear: compared field by field, VisitChunkSame) */
+static void VisitChunkKeyOf(VisitChunkKey *key, const VoxelChunk *c)
+{
+    key->used = c->used;
+    key->border = c->border;
+    key->openSame = c->openSame;
+    key->uncovered = c->uncovered;
+    key->draft = c->draft;
+    key->audit = c->audit;
+    key->mapGroup = c->mapGroup;
+    key->mapNum = c->mapNum;
+    key->cx = c->cx;
+    key->cy = c->cy;
+    key->beltGrid = c->beltGrid;
+    key->openTiles = c->openTiles;
+    key->openEpoch = c->openEpoch;
+    key->hash = c->hash;
+    key->epoch = c->epoch;
+    key->staleHash = c->staleHash;
+    key->staleEpoch = c->staleEpoch;
+    key->primary = c->primary;
+    key->secondary = c->secondary;
+    key->layout = c->layout;
+    key->atlas = c->atlas;
+    key->atlasGeneration = c->atlasGeneration;
+    key->atlasExtension = c->atlasExtension;
+    key->count = c->count;
+    key->gx0 = c->gx0;
+    key->gz0 = c->gz0;
+    key->gx1 = c->gx1;
+    key->gz1 = c->gz1;
+    key->gy0 = c->gy0;
+    key->gy1 = c->gy1;
+}
+
+/* Every field VisitChunkKeyOf keeps, as it kept it? */
+static bool VisitChunkSame(const VisitChunkKey *k, const VoxelChunk *c)
+{
+    return k->used == c->used && k->border == c->border && k->openSame == c->openSame
+        && k->uncovered == c->uncovered && k->draft == c->draft && k->audit == c->audit
+        && k->mapGroup == c->mapGroup && k->mapNum == c->mapNum && k->cx == c->cx && k->cy == c->cy
+        && k->beltGrid == c->beltGrid && k->openTiles == c->openTiles && k->openEpoch == c->openEpoch
+        && k->hash == c->hash && k->epoch == c->epoch
+        && k->staleHash == c->staleHash && k->staleEpoch == c->staleEpoch
+        && k->primary == c->primary && k->secondary == c->secondary && k->layout == c->layout
+        && k->atlas == c->atlas && k->atlasGeneration == c->atlasGeneration
+        && k->atlasExtension == c->atlasExtension && k->count == c->count
+        && k->gx0 == c->gx0 && k->gz0 == c->gz0 && k->gx1 == c->gx1 && k->gz1 == c->gz1
+        && k->gy0 == c->gy0 && k->gy1 == c->gy1;
+}
+
+static void VisitAtlasKeyOf(VisitAtlasKey *key, const VoxelAtlasSlot *a)
+{
+    key->valid = a->valid;
+    key->generation = a->generation;
+    key->extension = a->extension;
+    key->primaryTileset = a->primaryTileset;
+    key->secondaryTileset = a->secondaryTileset;
+}
+
+static bool VisitAtlasSame(const VisitAtlasKey *k, const VoxelAtlasSlot *a)
+{
+    return k->valid == a->valid && k->generation == a->generation && k->extension == a->extension
+        && k->primaryTileset == a->primaryTileset && k->secondaryTileset == a->secondaryTileset;
+}
+
+/* The chunks and the atlases as the kept walk left them: the same slots in
+ * the index, the chunks it found as they were, every atlas as it was. */
+static bool VisitStateSame(void)
+{
+    if (sVisitMemo.indexChanges != sChunkIndexChanges)
+        return false;
+    for (unsigned i = 0; i < VOXEL_ATLAS_SLOTS; ++i)
+        if (!VisitAtlasSame(&sVisitMemo.atlases[i], &sAtlases[i]))
+            return false;
+    for (unsigned i = 0; i < sVisitMemo.foundCount; ++i)
+        if (!VisitChunkSame(&sVisitMemo.chunks[i], &sChunks[sVisitMemo.found[i]]))
+            return false;
+    return true;
+}
+
+/* The kept walk put back for this frame, if it is still the walk this frame
+ * would make: true if it was. */
+static bool VisitReplay(const VisitKey *key, float playerX, float playerZ, unsigned *missing)
+{
+    if (!sVisitMemo.valid || sVisitMemo.frame + 1u != sFrame
+     || memcmp(key, &sVisitMemo.key, sizeof(*key)) != 0 || !VisitStateSame())
+        return false;
+    /* The requests, in the walk's order, keyed as Request keys them. */
+    sRequestCount = sVisitMemo.requestCount;
+    memcpy(sRequests, sVisitMemo.requests, sRequestCount * sizeof(sRequests[0]));
+    for (unsigned i = 0; i < sRequestCount; ++i)
+    {
+        BuildRequest *r = &sRequests[i];
+        float dx = (r->site.x0 + r->site.x1) * 0.5f - playerX;
+        float dz = (r->site.y0 + r->site.y1) * 0.5f - playerZ;
+
+        r->key = r->need * 100000u + (unsigned)(dx * dx + dz * dz);
+        /* (RequestWait finding its record: nothing has taken one since) */
+        if (sRequestWait[r->waitIndex].seen + 1u < sFrame)
+            sRequestWait[r->waitIndex].progress = sFrame;
+        sRequestWait[r->waitIndex].seen = sFrame;
+    }
+    /* The stamps of what it passed (VisitSite), then its draws (Draw). */
+    for (unsigned i = 0; i < sVisitMemo.foundCount; ++i)
+    {
+        VoxelChunk *c = &sChunks[sVisitMemo.found[i]];
+
+        c->stamp = sFrame;
+        if (sVisitMemo.viewed[i])
+            c->viewStamp = sFrame;
+    }
+    for (unsigned i = 0; i < sVisitMemo.drawCount; ++i)
+        Draw(&sChunks[sVisitMemo.draws[i].chunk - sChunks], sVisitMemo.draws[i].worldX,
+             sVisitMemo.draws[i].worldZ);
+    /* (its chunks found, so stamped above; sealed by UpdateView) */
+    sShadowCount = sVisitMemo.shadowCount;
+    sShadowNeeds = sVisitMemo.shadowNeeds;
+    memcpy(sShadowDraws, sVisitMemo.shadows, sShadowCount * sizeof(sShadowDraws[0]));
+    *missing += sVisitMemo.missing;
+    sVisitMemo.frame = sVisitLastFrame = sFrame;
+    ++sVisitsKept;
+    return true;
+}
+
+/* The walk just made, kept if it may be (see above). `drawsBefore`: the draw
+ * list before it (none, as UpdateView calls it); `missing`: the holes it
+ * found. */
+static void VisitRemember(const VisitKey *key, unsigned drawsBefore, unsigned missing)
+{
+    bool still = sVisitLastFrame + 1u == sFrame && memcmp(key, &sVisitLastKey, sizeof(*key)) == 0;
+
+    ++sVisitsMade;
+    sVisitLastKey = *key;
+    sVisitLastFrame = sFrame;
+    sVisitMemo.valid = false;
+    if (!still || sHashesLeft == 0 || sRequestCount >= VOXEL_REQUESTS_MAX || drawsBefore != 0)
+        return;
+    sVisitMemo.foundCount = 0;
+    for (unsigned i = 0; i < VOXEL_CHUNK_SLOTS; ++i)
+    {
+        const VoxelChunk *c = &sChunks[i];
+
+        /* (nothing else stamps a chunk between the update's start and here,
+         * and what is on screen it found: a slot that is not is never kept) */
+        if (!c->used || (c->stamp != sFrame && c->viewStamp != sFrame))
+            continue;
+        if (c->stamp != sFrame)
+            return;
+        sVisitMemo.found[sVisitMemo.foundCount] = (uint8_t)i;
+        sVisitMemo.viewed[sVisitMemo.foundCount] = c->viewStamp == sFrame;
+        VisitChunkKeyOf(&sVisitMemo.chunks[sVisitMemo.foundCount++], c);
+    }
+    sVisitMemo.indexChanges = sChunkIndexChanges;
+    sVisitMemo.key = *key;
+    sVisitMemo.frame = sFrame;
+    sVisitMemo.missing = missing;
+    sVisitMemo.requestCount = sRequestCount;
+    memcpy(sVisitMemo.requests, sRequests, sRequestCount * sizeof(sRequests[0]));
+    sVisitMemo.drawCount = sDrawCount;
+    memcpy(sVisitMemo.draws, sDraws, sDrawCount * sizeof(sDraws[0]));
+    sVisitMemo.shadowCount = sShadowCount;
+    sVisitMemo.shadowNeeds = sShadowNeeds;
+    memcpy(sVisitMemo.shadows, sShadowDraws, sShadowCount * sizeof(sShadowDraws[0]));
+    for (unsigned i = 0; i < VOXEL_ATLAS_SLOTS; ++i)
+        VisitAtlasKeyOf(&sVisitMemo.atlases[i], &sAtlases[i]);
+    sVisitMemo.valid = true;
+}
+
+/* What the walk reads of the view, the instances and the atlases each map was
+ * given (VisitKey); cleared first, as it is compared whole. */
+static void VisitKeyOf(VisitKey *key, int px0, int py0, int px1, int py1, unsigned instances,
+                       VoxelAtlasSlot *const *atlases, const bool *inRing, VoxelAtlasSlot *belt)
+{
+    memset(key, 0, sizeof(*key));
+    memcpy(key->frustum, sFrustum, sizeof(key->frustum));
+    key->frustumValid = sFrustumValid;
+    memcpy(key->view, sViewRect, sizeof(key->view));
+    key->ring[0] = px0;
+    key->ring[1] = py0;
+    key->ring[2] = px1;
+    key->ring[3] = py1;
+    key->beltOriginX = sBeltOriginX;
+    key->beltOriginY = sBeltOriginY;
+    key->epoch = sEpoch;
+    key->beltGrid = sBeltGrid;
+    key->instanceBuilds = VoxelWorld_InstanceBuilds();
+    key->instances = instances;
+    for (unsigned i = 0; i < instances; ++i)
+    {
+        key->atlases[i] = atlases[i];
+        key->inRing[i] = inRing[i];
+    }
+    key->belt = belt;
+    key->shadowSweep = sShadowSweep;
+    key->shadowSweepX = sShadowSweepX;
+    key->shadowSweepZ = sShadowSweepZ;
+}
+
+static float VisitMeanMs(unsigned kind, unsigned walks)
+{
+    return walks != 0 ? TicksMs(sVisitTicks[kind]) / (float)walks : 0.0f;
+}
+
+/*
+ * Walks every chunk of every map, and of the belt, that reaches into the
+ * ring. VISIT_KEPT if the last frame's walk was put back instead (see
+ * above); VISIT_SMALL if the walk made was too small to key.
+ */
+static unsigned VisitView(float playerX, float playerZ, unsigned *missing, bool atlasAhead)
 {
     int vx0 = sViewRect[0], vy0 = sViewRect[1], vx1 = sViewRect[2], vy1 = sViewRect[3];
     /* A chunk all round, and as far again as the player is heading. */
@@ -4183,8 +7747,10 @@ static void VisitView(float playerX, float playerZ, unsigned *missing, bool atla
     int py1 = vy1 + VOXEL_PREFETCH + (sLeadZ > 0.0f ? (int)sLeadZ : 0);
     unsigned instances = VoxelWorld_InstanceCount();
     const VoxelMapInstance *current = VoxelWorld_Instance(0);
-    VoxelAtlasSlot *atlases[MAX_VOXEL_MAP_INSTANCES];
-    bool inRing[MAX_VOXEL_MAP_INSTANCES];
+    VoxelAtlasSlot *atlases[MAX_VOXEL_MAP_INSTANCES], *belt;
+    bool inRing[MAX_VOXEL_MAP_INSTANCES], keyed;
+    VisitKey key;
+    unsigned missingBefore = *missing, drawsBefore = sDrawCount, sites = 0;
 
     if (instances > MAX_VOXEL_MAP_INSTANCES)
         instances = MAX_VOXEL_MAP_INSTANCES;
@@ -4220,6 +7786,31 @@ static void VisitView(float playerX, float playerZ, unsigned *missing, bool atla
             }
         }
 
+    belt = current != NULL && !current->indoor ? FindAtlas(current) : NULL;
+    /* Each kind's mean as UpdateView times the call, the atlas pass above
+     * included: a walk kept should cost a fraction of one made. */
+    if (sVisitsKept + sVisitsMade + sVisitsSmall >= 1200u)
+    {
+        CtrLog_Write(CTR_LOG_VIDEO, "VOXEL view walks: %u of %u kept from the frame before "
+                     "(%.3fms each), %u made (%.3fms), %u under %u squares made unkeyed (%.3fms)",
+                     sVisitsKept, sVisitsKept + sVisitsMade + sVisitsSmall,
+                     VisitMeanMs(VISIT_KEPT, sVisitsKept), sVisitsMade,
+                     VisitMeanMs(VISIT_MADE, sVisitsMade), sVisitsSmall, VOXEL_VISIT_KEEP_SITES,
+                     VisitMeanMs(VISIT_SMALL, sVisitsSmall));
+        sVisitsKept = sVisitsMade = sVisitsSmall = 0;
+        memset(sVisitTicks, 0, sizeof(sVisitTicks));
+    }
+    /* The walk as the last frame made it, if nothing it reads has moved - and
+     * the last one made was large enough to be keyed at all. */
+    keyed = sVisitLastSites >= VOXEL_VISIT_KEEP_SITES;
+    if (keyed)
+    {
+        VisitKeyOf(&key, px0, py0, px1, py1, instances, atlases, inRing, belt);
+        if (drawsBefore == 0 && VisitReplay(&key, playerX, playerZ, missing))
+            return VISIT_KEPT;
+    }
+
+    sVisitDeferred = 0;
     for (unsigned i = 0; i < instances; ++i)
     {
         const VoxelMapInstance *inst = VoxelWorld_Instance(i);
@@ -4241,6 +7832,7 @@ static void VisitView(float playerX, float playerZ, unsigned *missing, bool atla
             {
                 ChunkSite site;
 
+                ++sites;
                 SiteOf(&site, inst, false, cx, cy);
                 VisitSite(&site, atlas,
                           playerX, playerZ, missing);
@@ -4249,10 +7841,9 @@ static void VisitView(float playerX, float playerZ, unsigned *missing, bool atla
 
     /* The belt, on the current map's grid: only squares some tile of which
      * belongs to no map at all. Indoors there is none; the clear is black. */
-    if (current == NULL || current->indoor)
-        return;
+    if (current != NULL && !current->indoor)
     {
-        VoxelAtlasSlot *atlas = FindAtlas(current);
+        VoxelAtlasSlot *atlas = belt;
         /* A belt laid as drawn stands its squares' blocks rows south of them
          * (VoxelMesh_EmitBorder): the squares that far north reach the ring. */
         int oy0 = py0 - (int)VoxelRelief_Belt(current) - DrawnRows(current) - sBeltOriginY;
@@ -4267,6 +7858,7 @@ static void VisitView(float playerX, float playerZ, unsigned *missing, bool atla
                 ChunkSite site;
                 bool open = false;
 
+                ++sites; /* (asked after, visited or not) */
                 SiteOf(&site, current, true, cx, cy);
                 if (InsideOneMap(&site))
                     continue;
@@ -4279,25 +7871,69 @@ static void VisitView(float playerX, float playerZ, unsigned *missing, bool atla
                           playerX, playerZ, missing);
             }
     }
+    sVisitLastSites = sites;
+    if (sites < VOXEL_VISIT_KEEP_SITES)
+    {
+        /* (and nothing kept to compare with while the walks stay this small) */
+        sVisitMemo.valid = false;
+        ++sVisitsSmall;
+        return VISIT_SMALL;
+    }
+    if (!keyed)
+        VisitKeyOf(&key, px0, py0, px1, py1, instances, atlases, inRing, belt);
+    VisitRemember(&key, drawsBefore, *missing - missingBefore);
+    if (sVisitDeferred != 0)
+        sVisitMemo.valid = false; /* (see sVisitDeferred) */
+    return VISIT_MADE;
 }
 
-static int CompareRequests(const void *a, const void *b)
+/*
+ * The requests in the order they are served: by need (a drawable stale mesh
+ * must not outrank a missing visible chunk merely because it waited four
+ * frames), then the overdue ones first, the longest without progress before
+ * the rest (age resolves fairness within a class), then by key. The order is
+ * told once a request, as a number, and the numbers are sorted: the library's qsort called the
+ * comparison of two requests four hundred times for some sixty requests, each reading both
+ * requests' waits again, and swapped the requests themselves byte by byte -
+ * 3% of the field's CPU, every frame. (An age past 2^27 frames, a month,
+ * counts as that.)
+ */
+static void SortRequests(void)
 {
-    const BuildRequest *ra = a, *rb = b;
-    /* A drawable stale mesh must not outrank a missing visible chunk merely
-     * because it waited four frames. Age resolves fairness within a class. */
-    if (ra->need != rb->need) return ra->need < rb->need ? -1 : 1;
-    bool oa = RequestOverdue(ra), ob = RequestOverdue(rb);
-    if (oa != ob) return oa ? -1 : 1;
-    if (oa)
-    {
-        uint32_t aa = sFrame - sRequestWait[ra->waitIndex].progress;
-        uint32_t ab = sFrame - sRequestWait[rb->waitIndex].progress;
-        if (aa != ab) return aa > ab ? -1 : 1;
-    }
-    unsigned ka = ra->key, kb = rb->key;
+    static BuildRequest sorted[VOXEL_REQUESTS_MAX];
+    uint64_t keys[VOXEL_REQUESTS_MAX];
+    uint8_t order[VOXEL_REQUESTS_MAX];
+    bool moved = false;
 
-    return ka < kb ? -1 : ka > kb;
+    _Static_assert(VOXEL_REQUESTS_MAX <= 256u, "a request's index in a byte");
+    for (unsigned i = 0; i < sRequestCount; ++i)
+    {
+        const BuildRequest *r = &sRequests[i];
+        uint64_t key = (uint64_t)r->need << 60 | r->key;
+        unsigned at = i;
+
+        if (RequestOverdue(r))
+        {
+            uint32_t age = sFrame - sRequestWait[r->waitIndex].progress;
+
+            key |= (uint64_t)(0x7FFFFFFu - (age < 0x7FFFFFFu ? age : 0x7FFFFFFu)) << 32;
+        }
+        else
+            key |= (uint64_t)1 << 59;
+        for (; at != 0 && keys[at - 1u] > key; --at)
+        {
+            keys[at] = keys[at - 1u];
+            order[at] = order[at - 1u];
+            moved = true;
+        }
+        keys[at] = key;
+        order[at] = (uint8_t)i;
+    }
+    if (!moved)
+        return;
+    for (unsigned i = 0; i < sRequestCount; ++i)
+        sorted[i] = sRequests[order[i]];
+    memcpy(sRequests, sorted, sRequestCount * sizeof(sRequests[0]));
 }
 
 /*
@@ -4364,6 +8000,8 @@ static bool sCrossingSoon;
 #define VOXEL_INFRAME_MAX_MS 4.0f
 /* What this module built inside the last frame (not the visit). */
 static float sInFrameBuildMs;
+/* settings.txt voxel_inframe_real=0: the budget by the drawing time, as before. */
+static bool sInFrameReal = true;
 #define VOXEL_AHEAD_BACKOFF_FRAMES 30u
 
 static uint32_t sAheadBackoff;
@@ -4403,6 +8041,13 @@ static float InFrameBudget(void)
         return 0.0f;
     if (fixed < 0.0f)
         fixed = 0.0f;
+    /* When the last frame's GPU work really ended, less what this module
+     * built inside that frame (which pushed its start back by as much). The
+     * drawing time alone only counts from FrameEnd, long after the GPU was
+     * set to work: by it the budget was 2-4 ms too generous, and every hole
+     * built inside a frame cost that frame. */
+    if (sInFrameReal && video->gpuDoneMs > 0.0f)
+        return Clamp(VOXEL_INFRAME_TARGET_MS - (video->gpuDoneMs - sInFrameBuildMs), 0.0f, VOXEL_INFRAME_MAX_MS);
     return Clamp(VOXEL_INFRAME_TARGET_MS - fixed - video->gpuMs, 0.0f, VOXEL_INFRAME_MAX_MS);
 }
 
@@ -4439,6 +8084,8 @@ static void NoteBuildCost(VoxelChunk *chunk, const ChunkSite *site, float ms, ui
     static float sMsAll;
 
     chunk->buildMs = ms;
+    ++sKeyCounts.builds;
+    sKeyCounts.buildMs += ms;
     /* Running totals, to compare two builds over one recorded walk. */
     ++sBuilds;
     sMsAll += ms;
@@ -4507,15 +8154,113 @@ static float PhaseCostInFrame(int phase)
     return cost > floor ? cost : floor;
 }
 
+/*
+ * The last few slices of each phase as measured, whole: the estimate above
+ * holds none over VOXEL_SLICE_CAP_MS, and ages towards nothing while its
+ * phase is idle - which is what lets prefetch past an outlier, but a view
+ * job's slice then went into what little was left of the window as if it
+ * cost nothing: 2-5.6 ms slices let in with 0.1-0.6 ms to go, the window
+ * overrun 10.0 against 6.4 (port.log 2026-10-28, "slice border-trees ...
+ * 5.57ms remaining=0.61"). A view job's slice that follows other work of the
+ * same call is never counted at less than the largest of these (JobSliceCost).
+ */
+#define VOXEL_PHASE_SAMPLES 4u
+static float sPhaseRecent[JOB_DONE + 1][VOXEL_PHASE_SAMPLES];
+static unsigned sPhaseRecentNext[JOB_DONE + 1];
+
 static void NotePhaseCost(int phase, float ms)
 {
     float *estimate = &sPhaseMs[phase];
     float previous = PhaseCost(phase);
 
+    sPhaseRecent[phase][sPhaseRecentNext[phase]] = ms;
+    sPhaseRecentNext[phase] = (sPhaseRecentNext[phase] + 1u) % VOXEL_PHASE_SAMPLES;
     if (ms > VOXEL_SLICE_CAP_MS)
         ms = VOXEL_SLICE_CAP_MS;
     *estimate = ms > previous ? ms : previous * 0.75f + ms * 0.25f;
     sPhaseFrame[phase] = sFrame;
+}
+
+/*
+ * The floor's own bound: a slice above it is a card read or the like, not
+ * the phase's cost.
+ */
+#define VOXEL_VIEW_FLOOR_MAX_MS 6.0f
+
+/*
+ * What the running job's next slice is counted at: the phase's estimate,
+ * aged (PhaseCost), or inside the frame never under half its last value
+ * (PhaseCostInFrame) - and for a view job, once this call has run a slice or
+ * uploaded a chunk (`afterWork`), never under the largest of the phase's last
+ * few slices either: that is the slice the aged estimate let into what was
+ * left of the window (a new phase's first, its estimate aged since the last
+ * job). The call's first slice keeps the estimate alone, as all did: a floor
+ * that does not fit then fits no better later in the same window, and one
+ * larger than the whole window - 2-5.6 ms ground slices with lighting
+ * against the ~2.4 ms an Old 3DS leaves after the frame - would hold the job,
+ * and every job behind it, since only one runs, for a window that may never
+ * come. Every call thus still offers a job its next slice on the old terms;
+ * only what it would chain after that is held to the floor. Ahead of time the
+ * aged estimate alone, so prefetch recovers from an outlier; behind the
+ * warm-up's fade the frames are the build's.
+ */
+static float JobSliceCost(int phase, bool inFrame, bool afterWork)
+{
+    float cost = inFrame ? PhaseCostInFrame(phase) : PhaseCost(phase), floor = 0.0f;
+
+    if (!sJob.forView || !afterWork || sFrame < sWarmupUntil)
+        return cost;
+    for (unsigned i = 0; i < VOXEL_PHASE_SAMPLES; ++i)
+        if (sPhaseRecent[phase][i] > floor)
+            floor = sPhaseRecent[phase][i];
+    if (floor > VOXEL_VIEW_FLOOR_MAX_MS)
+        floor = VOXEL_VIEW_FLOOR_MAX_MS;
+    return cost > floor ? cost : floor;
+}
+
+/*
+ * Starting a job - its square's signature if the visit did not work it out,
+ * and JobStart opening the builder's window - is work like a slice, let in
+ * only if it fits as well: it was let in on the time alone. Measured, risen
+ * to at once and eased down, and kept apart for the starts that work the
+ * signature out (the slow part: it reads layouts through the asset cache)
+ * and those whose visit had it: one is no measure of the other. Stored no
+ * higher than VOXEL_START_COST_MAX_MS, as a slice's floor is bounded, and
+ * aged as a phase's estimate is (PhaseCost). It changes only when a start is
+ * made: unaged, one slow start shut every window shorter than it to every
+ * start after it - after FrameEnd none is forced - and with no start made
+ * nothing measured it down again, so the starts in such windows stalled for
+ * good where they had gone ahead on the time alone. Aged, they go ahead
+ * again a few frames on. Aged by the frames the job slot has stood free
+ * since (StartNextJob asked with none made), not since the last start: the
+ * frames of the job that start opened refused nothing.
+ */
+#define VOXEL_START_COST_MAX_MS 1.5f
+static float sStartMs[2];          /* [hashKnown] */
+static uint32_t sStartFrame[2];    /* the frame of the last start of each */
+static bool sSlotFreeSeen;         /* StartNextJob asked since the last start, */
+static uint32_t sSlotFreeFrame;    /* first in this frame */
+
+static float StartCost(bool hashKnown)
+{
+    uint32_t since = sSlotFreeSeen && sSlotFreeFrame > sStartFrame[hashKnown] ? sSlotFreeFrame
+                   : sStartFrame[hashKnown];
+    uint32_t age = sFrame - since;
+    float cost = sStartMs[hashKnown];
+
+    if (age > VOXEL_STARVE_FRAMES)
+        cost *= (float)VOXEL_STARVE_FRAMES / (float)age;
+    return cost;
+}
+
+static void NoteStartCost(bool hashKnown, float ms)
+{
+    float previous = StartCost(hashKnown);
+
+    if (ms > VOXEL_START_COST_MAX_MS)
+        ms = VOXEL_START_COST_MAX_MS;
+    sStartMs[hashKnown] = ms > previous ? ms : previous * 0.75f + ms * 0.25f;
+    sStartFrame[hashKnown] = sFrame;
 }
 
 static bool SameSite(const ChunkSite *a, const ChunkSite *b)
@@ -4540,33 +8285,128 @@ static bool IsDrawn(const VoxelChunk *chunk)
  */
 static bool sHolesOnly;
 
-/* Takes the most urgent request the frame can afford as the next job. */
-static bool StartNextJob(float elapsed, float holeMs, float aheadMs)
+/*
+ * A build ahead of time whose mesh finds no room even with all the ring may
+ * give up gone (ChunkVram) is thrown away, and the ring waited
+ * VOXEL_AHEAD_BACKOFF_FRAMES only to build the next and throw it away too,
+ * for as long as the view held the arena full: in a battle over the world a
+ * whole chunk built after FrameEnd every 31 frames, 4.9-6.8 ms each, builds=
+ * and pending= the same across some 135 of them (Azahar, 2026-10-31). So the
+ * smallest mesh refused since the last that found room is kept
+ * (sAheadNoRoomBytes, AheadNoRoom), and while the arena could not make room
+ * for one that large either - the very question ChunkVram asks ahead of
+ * time, ChunkRoomPossible - no build ahead of time starts, but a chunk's
+ * rebuilt in the block it has. The backoff is kept, so it is asked at most
+ * once in each, and the answer once a frame. Any block given back
+ * (ChunkBlockFree), a mesh ahead that found room, a cut forget the size, and
+ * the ring builds as before. A new mesh smaller than the size kept waits as
+ * well: ahead of time only, the view building what it comes to need.
+ */
+static unsigned sAheadRoomBytes; /* the size the answer below is for, */
+static uint32_t sAheadRoomFrame; /* the frame it was asked in, */
+static bool sAheadRoomNone;      /* and whether no room could be made */
+/* In all: builds ahead of time thrown away for want of room (AheadNoRoom),
+ * and starts ahead of time skipped for it (StartNextJob). */
+static unsigned sAheadLost, sAheadSkipped;
+
+static bool AheadRoomNone(void)
 {
+    if (sAheadNoRoomBytes == 0)
+        return false;
+    if (sAheadRoomFrame != sFrame || sAheadRoomBytes != sAheadNoRoomBytes)
+    {
+        sAheadRoomFrame = sFrame;
+        sAheadRoomBytes = sAheadNoRoomBytes;
+        sAheadRoomNone = !ChunkRoomPossible(sAheadNoRoomBytes, false);
+    }
+    return sAheadRoomNone;
+}
+
+/* Takes the most urgent request the frame can afford as the next job: its
+ * start as well as its time so far inside the budget, unless `forced` (the
+ * slice a hole is owed, RunJobs). */
+static bool StartNextJob(float elapsed, float holeMs, float aheadMs, bool forced)
+{
+    bool roomless = false;
+
+    /* the job, the builder and the scratch are the worker's till it lets go
+     * of the one that was dropped */
+    if (JobZombie())
+        return false;
+    if (!sSlotFreeSeen)
+    {
+        sSlotFreeSeen = true;
+        sSlotFreeFrame = sFrame;
+    }
     for (unsigned i = 0; i < sRequestCount; ++i)
     {
         BuildRequest *r = &sRequests[i];
         const VoxelMapInstance *inst = r->site.inst;
         unsigned need = r->need;
         bool forView = need == NEED_HOLE || need == NEED_STALE;
+        bool hashKnown = r->hashKnown;
+        float limit = forView ? holeMs : aheadMs;
+        uint64_t startTick;
 
         if (r->done || sFrame < sRequestWait[r->waitIndex].noRoomUntil)
             continue;
+        /* The wide view: no build while a hole inside the draft ring still
+         * waits for its draft (it is the next frame's draft, and a build
+         * would take the frames the drafts need and the VRAM a view this
+         * size has not got), none past the full ring, none for the prefetch
+         * ring: the squares the camera shows when it settles are the ones
+         * worth 10-30 ms now. */
+        if (sWideView && (sWideHolesLeft != 0 || !forView || SiteReach(&r->site) > VOXEL_BAND_FULL))
+            continue;
+        /* The Fly cinematic's high camera: the drafts alone until the
+         * landing, not even a hole's build (a hole left is the next frame's
+         * draft): full builds under it failed for room and left the square
+         * black for VOXEL_NO_ROOM_FRAMES (Azahar). */
+        if (sWideView && sFly.active && sFly.lift > 0.05f)
+            continue;
         if (sHolesOnly && need != NEED_HOLE && !RequestOverdue(r))
             continue; /* sorted: holes come first */
-        if (elapsed >= (forView ? holeMs : aheadMs))
+        if (elapsed >= limit || (!forced && elapsed + StartCost(hashKnown) > limit))
             return false; /* sorted: nothing after it is more urgent */
+        /* No room ahead of time (see above), but for a chunk rebuilt in its
+         * own block: one that still fits there asks the arena for nothing.
+         * Not a draft's: its block is the flat draft's, a fraction of what
+         * its build takes, and the build was made and thrown away again
+         * after every backoff for as long as the arena stayed full. */
+        if (!forView && (r->chunk == NULL || r->chunk->vram == NULL || r->chunk->draft)
+         && AheadRoomNone())
+        {
+            roomless = true;
+            continue;
+        }
         /* The slot may have been recycled for another tileset this update. */
         if (!r->atlas->valid || r->atlas->primaryTileset != inst->primaryTileset
          || r->atlas->secondaryTileset != inst->secondaryTileset)
             continue;
-        if (!r->hashKnown)
+        startTick = svcGetSystemTick();
+        if (!hashKnown)
             r->hash = SiteHash(&r->site);
         r->done = true;
         JobStart(&r->site, r->atlas, r->hash, r->chunk, forView, need == NEED_HOLE);
         sJob.waitIndex = r->waitIndex;
         sJob.overdue = RequestOverdue(r);
+        NoteStartCost(hashKnown, TicksMs(svcGetSystemTick() - startTick));
+        /* Its cold mesh, if the cache holds one with its key - never for an
+         * audit, which is the build itself. */
+        if (r->chunk == NULL || r->chunk->audit == 0)
+        {
+            uint64_t coldStart = svcGetSystemTick();
+
+            if (ColdTake(&r->site, r->hash, r->atlas))
+                sJob.ticks += svcGetSystemTick() - coldStart;
+        }
+        sSlotFreeSeen = false;
         return true;
+    }
+    if (roomless)
+    {
+        ++sAheadSkipped;
+        sAheadBackoff = sFrame + VOXEL_AHEAD_BACKOFF_FRAMES;
     }
     return false;
 }
@@ -4599,12 +8439,103 @@ static void NoRoomForView(void)
 }
 
 /*
+ * A job ahead of time finished with no gap for its mesh, as above: the ring
+ * waits VOXEL_AHEAD_BACKOFF_FRAMES, and builds nothing more ahead of time
+ * while no room could be made for a mesh this large (AheadRoomNone).
+ * `before` is the size kept when its upload began: a slot given up for this
+ * job forgot it (ChunkBlockFree), and the smallest is the one kept.
+ */
+static void AheadNoRoom(unsigned before)
+{
+    static uint32_t sLostLogged;
+    /* (what JobFinish asked ChunkVram for) */
+    unsigned bytes = (unsigned)((sBuilder.count * sizeof(VoxelGpuVertex) + 15u) & ~15u);
+
+    sAheadBackoff = sFrame + VOXEL_AHEAD_BACKOFF_FRAMES;
+    if (before != 0 && (sAheadNoRoomBytes == 0 || before < sAheadNoRoomBytes))
+        sAheadNoRoomBytes = before;
+    if (bytes != 0 && (sAheadNoRoomBytes == 0 || bytes < sAheadNoRoomBytes))
+        sAheadNoRoomBytes = bytes;
+    if (sAheadLost++ == 0 || sFrame - sLostLogged >= 600u)
+    {
+        sLostLogged = sFrame;
+        CtrLog_Write(CTR_LOG_VIDEO, "VOXEL: no VRAM ahead for chunk %d,%d of %d:%d%s (%u bytes; arena used"
+                     " %lu KiB, largest gap %lu KiB): aheadLost=%u aheadSkipped=%u",
+                     sJob.site.cx, sJob.site.cy, sJob.site.inst->mapGroup, sJob.site.inst->mapNum,
+                     sJob.site.border ? " border" : "", bytes,
+                     (unsigned long)(sChunkArena.used >> 10),
+                     (unsigned long)(VoxelArena_LargestGap(&sChunkArena) >> 10), sAheadLost, sAheadSkipped);
+    }
+}
+
+/*
+ * Whether the running job's next slice may be its last, leaving it finished:
+ * the one that packs the rest with no static model to follow, or any of its
+ * static models' (one slice may find all that are left cached).
+ */
+static bool JobSliceMayFinish(void)
+{
+    if (sJob.phase == JOB_PACK)
+        return sBuilder.staticCount == 0 && sBuilder.count - sJob.packed <= VOXEL_PACK_SLICE;
+    return sJob.phase == JOB_STATICS;
+}
+
+/*
+ * A finished rebuild that met ids its atlas lacks - a metatile a script has
+ * just set (a wall dug open, a gym's floor switched), which has no slot until
+ * the atlas grows - would draw those cells as holes, the clear colour through
+ * them, for the frames until the extension lands and the square is built
+ * again. While the chunk's old mesh still stands it is kept instead: the
+ * build is thrown away before anything of it is uploaded, the extension asked
+ * for, and the square not asked for again until it lands (DeferWaiting).
+ * Published as before: a square with nothing of its own on screen (a hole, a
+ * draft), a cold mesh, an atlas that overflowed or is no longer the chunk's,
+ * and a chunk whose last wait brought nothing new (deferSpent).
+ */
+static unsigned sJobsHeld;
+
+static bool JobHoldForAtlas(void)
+{
+    VoxelChunk *chunk = sJob.chunk;
+    VoxelAtlasSlot *atlas = sJob.atlas;
+
+    if (sBuilder.uncovered == 0 || sJob.cold || chunk == NULL || !IsChunkOf(chunk, &sJob.site)
+     || chunk->draft || chunk->deferSpent || !atlas->valid || atlas->map.overflowed
+     || sJob.atlasGeneration != atlas->generation
+     || chunk->atlas != atlas || chunk->atlasGeneration != atlas->generation
+     || (sJob.site.border && !BeltCoverSame(chunk, &sJob.site)))
+        return false;
+    chunk->deferred = true;
+    chunk->deferExtension = sJob.atlasExtension;
+    /* the round after any extension already under way, which may have read
+     * the map before the ids this build met were set */
+    chunk->deferRound = atlas->extendRounds + 1u
+        + (AtlasJobBusy() && sAtlasJob.slot == atlas && sAtlasJob.job.extend ? 1u : 0u);
+    chunk->deferFrame = sFrame;
+    atlas->extendPending = true;
+    /* the kept walk asked for this square: not put back (see sVisitDeferred) */
+    sVisitMemo.valid = false;
+    ++sJobsHeld;
+    if (CTR_VOXEL_TRACE || sJobsHeld <= 16u)
+        CtrLog_Write(CTR_LOG_VIDEO, "VOXEL chunk %d,%d of %d:%d%s held for its atlas: "
+                     "%u cells missing ids (extension %lu, held %u)",
+                     sJob.site.cx, sJob.site.cy, sJob.site.inst->mapGroup, sJob.site.inst->mapNum,
+                     sJob.site.border ? " border" : "", sBuilder.uncovered,
+                     (unsigned long)sJob.atlasExtension, sJobsHeld);
+    return true;
+}
+
+/*
  * Slices of the running job and of the next ones, most urgent first, until
  * the budgets run out: `holeMs` for what the view is missing or has stale,
  * `aheadMs` for the prefetch ring. A finished job is uploaded only `inFrame`
  * (its GPU copy needs the open frame); after FrameEnd it waits, its geometry
- * in the scratch, for the next Update. With `forceHole` a hole on screen
- * gets one slice however the frame is going. Returns the chunks uploaded.
+ * in the scratch, for the next Update. The upload - a copy and a flush,
+ * milliseconds inside the frame - follows whatever the time, since until it
+ * is no other job can be built; so once one is made, the slice that may
+ * finish another counts its upload in. With `forceHole` a hole on screen
+ * gets one slice however the frame is going. Returns the chunks uploaded:
+ * the runtime test counts them (voxel_runtime_test.py).
  */
 static unsigned RunJobs(uint64_t started, float holeMs, float aheadMs, bool inFrame,
                         bool forceHole, unsigned *missing)
@@ -4615,8 +8546,12 @@ static unsigned RunJobs(uint64_t started, float holeMs, float aheadMs, bool inFr
     {
         float elapsed = MsSince(started);
         float budget;
+        bool forced = forceHole && slices == 0;
 
-        if (!sJob.active && !StartNextJob(forceHole && slices == 0 ? 0.0f : elapsed, holeMs, aheadMs))
+        if (!sJob.active && !StartNextJob(forced ? 0.0f : elapsed, holeMs, aheadMs, forced))
+            break;
+        /* its sort and packing are the worker's, beside the frame */
+        if (JobAway())
             break;
         budget = sHolesOnly && !sJob.hole && !sJob.overdue ? 0.0f : sJob.forView ? holeMs : aheadMs;
         if (sJob.phase != JOB_DONE)
@@ -4634,8 +8569,18 @@ static unsigned RunJobs(uint64_t started, float holeMs, float aheadMs, bool inFr
 
             /* The owed slice too, unless it is far over what a rescue may
              * spend and its square has not waited long enough to need it. */
-            float cost = inFrame ? PhaseCostInFrame(phase) : PhaseCost(phase);
+            float cost = JobSliceCost(phase, inFrame, slices != 0 || built != 0);
 
+            /*
+             * Inside the frame, once a chunk is uploaded, the slice that may
+             * finish a job only if the upload it leads to fits as well: the
+             * upload follows it whatever the time (below), and a job left
+             * finished would hold the only job slot through the window after
+             * FrameEnd, which cannot upload. Behind the warm-up's fade the
+             * frames are the build's, as for the slices.
+             */
+            if (inFrame && built != 0 && sFrame >= sWarmupUntil && JobSliceMayFinish())
+                cost += PhaseCostInFrame(JOB_DONE);
             owed = forceHole && sJob.forView && slices == 0 && budget > 0.0f
                 && (elapsed + cost <= budget + VOXEL_STARVE_MS
                  || sFrame - sRequestWait[sJob.waitIndex].progress >= VOXEL_STARVE_FRAMES * 4u);
@@ -4669,6 +8614,17 @@ static unsigned RunJobs(uint64_t started, float holeMs, float aheadMs, bool inFr
                              LightRays() - rays, (unsigned)(CtrAssets_GetStats()->misses - misses));
             }
             ++slices;
+            /* A static model converted with nowhere to go yet (StaticBuildFinish)
+             * holds the converter till the next update, and the job with it:
+             * its slices would find nothing to do for the rest of the budget. */
+            if (sJob.phase == JOB_STATICS && StaticBuildHeld())
+                break;
+            continue;
+        }
+        /* Finished, and missing ids its old mesh does not: kept back. */
+        if (JobHoldForAtlas())
+        {
+            sJob.active = false;
             continue;
         }
         if (!inFrame)
@@ -4678,9 +8634,13 @@ static unsigned RunJobs(uint64_t started, float holeMs, float aheadMs, bool inFr
         {
             VoxelChunk *chunk = sJob.chunk;
             BuildResult result;
+            /* (before a slot given up for it forgets it, ChunkBlockFree) */
+            unsigned noRoomBefore = sAheadNoRoomBytes;
 
-            if (VOXEL_STAGING_VERTICES - sStagingUsed < sBuilder.count
-             || sChunkUploads >= VOXEL_CHUNK_UPLOADS_MAX)
+            /* (and no slot given up for it with no copy left to fill it) */
+            if (STAGING_ROOM - sStagingUsed < sBuilder.count
+             || sChunkUploads >= VOXEL_CHUNK_UPLOADS_MAX
+             || (sBuilder.count != 0 && CtrVideo_VoxelUploadsLeft() == 0))
                 break; /* next frame, the geometry stays in the scratch */
             /* An earlier upload may have evicted the chunk this job was
              * rebuilding, and even handed its slot to another square. */
@@ -4698,7 +8658,11 @@ static unsigned RunJobs(uint64_t started, float holeMs, float aheadMs, bool inFr
                     sJob.active = false;
                     continue;
                 }
-                ReleaseChunk(chunk);
+                /* JobFinish reserves its copy after this eviction */
+                sStagingPromise = sBuilder.count;
+                sCopyPromise = sBuilder.count != 0 ? 1u : 0u;
+                EvictChunk(chunk);
+                sStagingPromise = sCopyPromise = 0;
             }
             {
                 uint64_t finishStart = svcGetSystemTick(), ticks;
@@ -4716,19 +8680,26 @@ static unsigned RunJobs(uint64_t started, float holeMs, float aheadMs, bool inFr
                 break;
             if (result == BUILD_NO_VRAM)
             {
-                /* Nothing more fits. Ahead of time, stop trying for a while:
-                 * the ring would otherwise build a chunk and discard it for as
-                 * long as the view holds the cache full. */
+                /* Nothing more fits. Ahead of time, stop trying for a while,
+                 * and until room could be made for a mesh this large: the
+                 * ring would otherwise build a chunk and discard it for as
+                 * long as the view holds the cache full (AheadNoRoom). */
                 if (!sJob.forView)
-                    sAheadBackoff = sFrame + VOXEL_AHEAD_BACKOFF_FRAMES;
+                    AheadNoRoom(noRoomBefore);
                 else
                     NoRoomForView();
                 sJob.active = false;
                 break;
             }
+            /* Room found ahead of time: the ring builds as before. */
+            if (!sJob.forView)
+                sAheadNoRoomBytes = 0;
             sJob.active = false;
             ++built;
-            NoteBuildCost(chunk, &sJob.site, TicksMs(sJob.ticks), sFrame - sJob.firstFrame + 1);
+            if (sJob.cold)
+                sKeyCounts.coldMs += TicksMs(sJob.ticks);
+            else
+                NoteBuildCost(chunk, &sJob.site, TicksMs(sJob.ticks), sFrame - sJob.firstFrame + 1);
             /* A stale chunk is already on the draw list, which points at its
              * slot; a hole joins it now, if it is on screen. */
             if (!IsDrawn(chunk) && SiteVisible(&sJob.site, chunk))
@@ -4786,6 +8757,10 @@ static bool DraftHoles(unsigned *missing)
 {
     uint64_t start = svcGetSystemTick();
     unsigned made = 0;
+    /* The wide view (see there): twice the drafts, inside its draft ring. */
+    unsigned perFrame = sWideView ? VOXEL_WIDE_DRAFT_PER_FRAME : VOXEL_DRAFT_PER_FRAME;
+    float budgetMs = sWideView ? VOXEL_WIDE_DRAFT_MS : VOXEL_DRAFT_MS;
+    bool room = true;
 
     for (unsigned i = 0; i < sRequestCount && sRequests[i].need == NEED_HOLE; ++i)
     {
@@ -4795,8 +8770,17 @@ static bool DraftHoles(unsigned *missing)
 
         if (r->done || r->site.border)
             continue;
-        if (made >= VOXEL_DRAFT_PER_FRAME || (made != 0 && MsSince(start) >= VOXEL_DRAFT_MS))
-            break;
+        if (sWideView && SiteReach(&r->site) > VOXEL_BAND_DRAFT)
+            continue; /* the fill's ring */
+        if (!room)
+            continue; /* no room this frame (below): filled flat */
+        if (made >= perFrame || (made != 0 && MsSince(start) >= budgetMs))
+        {
+            if (!sWideView)
+                break;
+            ++sWideHolesLeft; /* the next frame's draft; no build before it */
+            continue;
+        }
         /* The running job is for this square: let it finish. */
         if (sJob.active && SameSite(&r->site, &sJob.site))
             continue;
@@ -4805,7 +8789,16 @@ static bool DraftHoles(unsigned *missing)
             continue;
         chunk = DraftChunk(&r->site, r->atlas, r->chunk);
         if (chunk == NULL)
-            break; /* no room in the frame's uploads or in VRAM: next frame */
+        {
+            /* No room in the frame's uploads or in VRAM: next frame. Under the
+             * wide view the holes left are filled flat, and they do not hold
+             * the builds back: VRAM that will not take a draft would hold
+             * them for the whole flight. */
+            if (!sWideView)
+                break;
+            room = false;
+            continue;
+        }
         ++made;
         r->chunk = chunk;
         r->hashKnown = false;
@@ -4821,18 +8814,53 @@ static bool DraftHoles(unsigned *missing)
     return made != 0;
 }
 
-static void UpdateView(float playerX, float playerZ, bool crossed, bool cut)
+/*
+ * Every hole left in the view - undrafted this frame, the belt's (which has no
+ * draft), the running job's - is filled flat in its ground's colour (see the
+ * fill): read once per square from its metatiles, then kept in the wait table
+ * while the world and the atlas stay as they were.
+ */
+static void FillHoles(void)
+{
+    for (unsigned i = 0; i < sRequestCount; ++i)
+    {
+        BuildRequest *r = &sRequests[i];
+        uint32_t colour;
+
+        if (r->need != NEED_HOLE)
+            continue;
+        if (r->waitIndex < VOXEL_REQUESTS_MAX)
+        {
+            if (sRequestWait[r->waitIndex].fill == 0 || sRequestWait[r->waitIndex].fillEpoch != sEpoch
+             || sRequestWait[r->waitIndex].fillExtension != r->atlas->extension)
+            {
+                sRequestWait[r->waitIndex].fill = SquareColour(&r->site, r->atlas);
+                sRequestWait[r->waitIndex].fillEpoch = sEpoch;
+                sRequestWait[r->waitIndex].fillExtension = r->atlas->extension;
+            }
+            colour = sRequestWait[r->waitIndex].fill;
+        }
+        else
+            colour = SquareColour(&r->site, r->atlas);
+        AddFill(&r->site, colour != 0 ? colour : sMapFill);
+    }
+}
+
+static void UpdateView(float playerX, float playerZ, bool cut)
 {
     uint64_t started = svcGetSystemTick();
-    (void)crossed; /* a crossing is covered by the drafts like any other hole */
     float spare = SpareMs();
     float holeMs = 0.0f, aheadMs = 0.0f, visitMs = 0.0f;
-    unsigned missing = 0, built;
+    unsigned missing = 0;
     bool holes = false, starved = false;
     bool warmup;
 
     if (cut || sResumeWarmup)
         sWarmupUntil = sFrame + VOXEL_WARMUP_FRAMES;
+    /* A cut: the scene left behind is stamped no more, its chunks the ring's
+     * to give up (Evictable) - room to build ahead into again. */
+    if (cut)
+        sAheadNoRoomBytes = 0;
     sResumeWarmup = false;
     warmup = sFrame < sWarmupUntil;
     if (warmup)
@@ -4842,6 +8870,22 @@ static void UpdateView(float playerX, float playerZ, bool crossed, bool cut)
                 : Clamp(spare - VOXEL_AHEAD_MARGIN_MS, 0.0f, VOXEL_AHEAD_MAX_MS);
     }
     UpdateFrustum();
+    /* The wide view's verdict for this update (see there), never behind the
+     * warm-up's fade (that builds the whole view before it lifts) nor in a
+     * battle (its scenery has a curtain of its own). */
+    sWideView = !warmup && !CtrVoxel_InBattle() && CameraHigh();
+    sWideHolesLeft = 0;
+    sFillCount = 0;
+    /* (and on a map that fades at its sides, whose colour it may be:
+     * EdgeFadeColour) */
+    {
+        VoxelEdgeFade edge;
+
+        if (sWideView || VoxelWorld_EdgeFade(&edge))
+            UpdateMapFill(VoxelWorld_Instance(0));
+        else
+            sMapFill = 0;
+    }
     VoxelWorld_SetMaterialView(sViewRect, VOXEL_MATERIAL_MARGIN);
     /* The atlas: what was composed after the last FrameEnd is uploaded now;
      * composing inside the frame is for the warm-up alone. No chunk of its
@@ -4866,11 +8910,20 @@ static void UpdateView(float playerX, float playerZ, bool crossed, bool cut)
     /* Behind the warm-up's fade every signature is checked at once, as the
      * view is built in full anyway. */
     sHashesLeft = warmup ? UINT_MAX : VOXEL_HASHES_PER_FRAME;
-    VisitView(playerX + sLeadX, playerZ + sLeadZ, &missing,
-              warmup ? aheadMs > 0.0f : sFrame >= sAheadBackoff);
-    sStats.atlasMs = MsSince(started);
+    ShadowSweepBegin();
+    {
+        uint64_t visitStart = svcGetSystemTick(), visitEnd;
+        unsigned kind = VisitView(playerX + sLeadX, playerZ + sLeadZ, &missing,
+                                  warmup ? aheadMs > 0.0f : sFrame >= sAheadBackoff);
+
+        /* before any build of this update may evict (ShadowCastersSeal) */
+        ShadowCastersSeal(missing != 0 && sShadowCount != 0 && AheadRoomNone());
+        visitEnd = svcGetSystemTick();
+        sVisitTicks[kind] += visitEnd - visitStart; /* (for its log line) */
+        sStats.atlasMs = TicksMs(visitEnd - started);
+    }
     if (sRequestCount > 1)
-        qsort(sRequests, sRequestCount, sizeof(sRequests[0]), CompareRequests);
+        SortRequests();
     /*
      * Holes are covered at once with the draft of their square, except behind
      * the warm-up's fade, where the real thing is built before it lifts.
@@ -4881,7 +8934,7 @@ static void UpdateView(float playerX, float playerZ, bool crossed, bool cut)
         unsigned before = sDrafts;
 
         if (DraftHoles(&missing) && sRequestCount > 1)
-            qsort(sRequests, sRequestCount, sizeof(sRequests[0]), CompareRequests);
+            SortRequests();
         sStats.draftMs = MsSince(draftStart);
         sDraftMs += sStats.draftMs;
         static uint32_t lastDraftLog;
@@ -4889,8 +8942,26 @@ static void UpdateView(float playerX, float playerZ, bool crossed, bool cut)
         {
             lastDraftLog = sFrame;
             CtrLog_Write(CTR_LOG_VIDEO, "VOXEL drafts: %u this frame, %u in all, %.1fms in all, "
-                         "%u holes left, pending=%u", sDrafts - before, sDrafts, sDraftMs,
-                         missing, sRequestCount);
+                         "%u holes left, pending=%u, view=%u squares%s", sDrafts - before, sDrafts, sDraftMs,
+                         missing, sRequestCount, sViewSquares, sWideView ? " (wide)" : "");
+        }
+    }
+    /* What is still a hole after the drafts is filled flat (the fill): under
+     * the wide view only, the walking view's streaming is left as it was. */
+    if (sWideView)
+        FillHoles();
+    if (sWideView)
+    {
+        static uint32_t lastWideLog;
+
+        if (sFrame - lastWideLog >= 20u)
+        {
+            lastWideLog = sFrame;
+            CtrLog_Write(CTR_LOG_VIDEO, "VOXEL wide: view %dx%d tiles (%u squares) swoop=%.2f drawn=%u "
+                         "drafted=%u fills=%u holesLeft=%u missing=%u",
+                         sViewRect[2] - sViewRect[0], sViewRect[3] - sViewRect[1], sViewSquares,
+                         sSwoop, sDrawCount, sDrafts - (sStats.draftsMade), sFillCount,
+                         sWideHolesLeft, missing);
         }
     }
     for (unsigned i = 0; i < sRequestCount; ++i)
@@ -4942,11 +9013,14 @@ static void UpdateView(float playerX, float playerZ, bool crossed, bool cut)
     {
         uint64_t buildStart = svcGetSystemTick();
         visitMs = TicksMs(buildStart - started);
-        built = RunJobs(warmup ? started : buildStart, holeMs, aheadMs, true,
-                        warmup || starved, &missing);
+        RunJobs(warmup ? started : buildStart, holeMs, aheadMs, true, warmup || starved, &missing);
+        /* (the worker's next job at once, not after FrameEnd: it would wait
+         * half a frame for it) */
+        WorkerFeed();
         sInFrameBuildMs = MsSince(buildStart);
     }
     sHolesOnly = false;
+    PackFills();
 
     if (sWarmupUntil != 0 && missing == 0 && !AtlasJobBusy())
         sWarmupUntil = 0;
@@ -4955,20 +9029,23 @@ static void UpdateView(float playerX, float playerZ, bool crossed, bool cut)
     if (sStats.meshMs > sStats.meshPeakMs)
         sStats.meshPeakMs = sStats.meshMs;
     sStats.chunksMissing = missing;
+    if (missing != 0)
+        ++sKeyCounts.missingFrames;
     sStats.visibleChunks = sDrawCount;
-    sStats.frameBuilds = built;
     sStats.pendingBuilds = sRequestCount;
     sStats.draftsMade = sDrafts;
+    sStats.aheadLost = sAheadLost;
+    sStats.aheadSkipped = sAheadSkipped;
     static uint32_t lastMissingLog;
     if (missing != 0 && sFrame - lastMissingLog >= 120u)
     {
         lastMissingLog = sFrame;
-        CtrLog_Write(CTR_LOG_VIDEO, "VOXEL stream frame=%lu missing=%u pending=%u phase=%d age=%lu estimate=%.2fms starts=%u cancels=%u wasted=%.1fms mesh=%.2f/%.2f visit=%.2fms atlasSkip=%u drafts=%u",
+        CtrLog_Write(CTR_LOG_VIDEO, "VOXEL stream frame=%lu missing=%u pending=%u phase=%d age=%lu estimate=%.2fms starts=%u cancels=%u wasted=%.1fms mesh=%.2f/%.2f visit=%.2fms atlasSkip=%u drafts=%u held=%u",
                      (unsigned long)sFrame, missing, sRequestCount, sJob.active ? sJob.phase : -1,
                      (unsigned long)(sJob.active ? sFrame - sJob.firstFrame : 0),
                      sJob.active ? PhaseCost(sJob.phase) : 0.0f,
                      sJobStarts, sJobCancels, sCancelledBuildMs, sInFrameBuildMs, holeMs, visitMs,
-                     sAtlasExtensionsSkipped, sDrafts);
+                     sAtlasExtensionsSkipped, sDrafts, sJobsHeld);
     }
     sViewReady = true;
 }
@@ -4976,6 +9053,7 @@ static void UpdateView(float playerX, float playerZ, bool crossed, bool cut)
 void CtrVoxel_Idle(void)
 {
     LampsRelease(false);
+    GlitterRelease(false);
 }
 
 /*
@@ -4985,15 +9063,65 @@ void CtrVoxel_Idle(void)
  * against ~0.9 counted, the builds took the difference, and the CPU came
  * back to the VBlank at 17 ms - a dropped frame in every twenty (port.log,
  * 2026-10-15). Measured only across two consecutive voxel frames.
+ *
+ * And only a tail that fits in a frame: one longer spans more than the frame
+ * it follows - a held top screen (3ds_video.c returns from the present
+ * without a frame, on the VBlank), a resume from the HOME menu - and taken as
+ * the game's share it held the budget at VOXEL_OTHERS_CAP_MS, let go over a
+ * dozen frames, after every return. A game frame that long is in gameMs as
+ * well; the log keeps the tail as measured.
  */
 static uint64_t sAfterEndTick;
 static float sTailMs;
 
 void CtrVoxel_NoteFrameWait(uint64_t waitTick)
 {
-    sTailMs = sAfterEndTick && waitTick > sAfterEndTick ? TicksMs(waitTick - sAfterEndTick) : 0.0f;
-    sStats.tailMs = sTailMs;
+    float tail = sAfterEndTick && waitTick > sAfterEndTick ? TicksMs(waitTick - sAfterEndTick) : 0.0f;
+
+    sTailMs = tail <= VOXEL_FRAME_MS ? tail : 0.0f;
+    sStats.tailMs = tail;
     sAfterEndTick = 0;
+}
+
+/*
+ * The slice owed a model missing from the picture (StaticWantsRun), run
+ * first whatever the budget: the draw that found the model missing once
+ * converted it inside the frame. Work of the drawn path, then, not of the
+ * builds' elastic time: timed apart into afterOwedMs (0 when no slice ran),
+ * which afterMs counts as well.
+ */
+static void AfterOwedStatics(uint64_t started)
+{
+    uint64_t owedStart = svcGetSystemTick();
+
+    if (StaticWantsRun(started, 0.0f, true))
+        sStats.afterOwedMs = TicksMs(svcGetSystemTick() - owedStart);
+}
+
+/*
+ * A job for the worker's windows when this thread had no time to start one:
+ * the most wanted square whatever its kind, begun past the budget (its
+ * signature and, if the cache has it, its cold mesh: StartCost), so that the
+ * second core never waits for the first to have a moment.
+ */
+static void WorkerFeed(void)
+{
+    bool holesOnly = sHolesOnly;
+
+    /* the worker's slices are progress too (RequestOverdue) */
+    if (sAway.steps != sAway.stepsSeen)
+    {
+        sAway.stepsSeen = sAway.steps;
+        if (sJob.active && sJob.forView)
+            sRequestWait[sJob.waitIndex].progress = sFrame;
+    }
+    if (sJob.active || sAway.thread == NULL || sBuildCore < 2 || sFrame < sWarmupUntil)
+        return;
+    sHolesOnly = false;
+    /* ... and handed over now, not at the next update's slices */
+    if (StartNextJob(0.0f, 1e9f, sFrame < sAheadBackoff ? 0.0f : 1e9f, true))
+        JobAway();
+    sHolesOnly = holesOnly;
 }
 
 void CtrVoxel_AfterSubmit(uint64_t frameBeginTick)
@@ -5007,10 +9135,18 @@ void CtrVoxel_AfterSubmit(uint64_t frameBeginTick)
     float budget, aheadMs;
     uint64_t started;
 
-    sStats.afterMs = sStats.afterBudgetMs = 0.0f;
+    sStats.afterMs = sStats.afterBudgetMs = sStats.afterOwedMs = 0.0f;
     if (!sReady || !sViewReady)
         return;
     sViewReady = false;
+    /* The cold meshes read back in an earlier frame, written by now. */
+    if (sColdPendingCount != 0)
+    {
+        uint64_t landStart = svcGetSystemTick();
+
+        ColdLand();
+        sKeyCounts.coldMs += MsSince(landStart);
+    }
     /* The game's and the audio's share of the frame to come, read off the
      * last ones: taken at once when it rises, let go slowly. */
     if (others > VOXEL_OTHERS_CAP_MS)
@@ -5029,17 +9165,31 @@ void CtrVoxel_AfterSubmit(uint64_t frameBeginTick)
         sAfterStarvedFrames = 0;
     if (budget < 0.5f)
     {
-        sAfterEndTick = started;
+        /* (a model missing from the picture has its slice all the same) */
+        AfterOwedStatics(started);
+        if (sJob.active && !JobValid())
+            JobCancel();
+        WorkerFeed();
+        sStats.afterMs = MsSince(started);
+        sLastBuildMs += sStats.afterMs;
+        sAfterEndTick = svcGetSystemTick();
         return;
     }
     aheadMs = sFrame < sAheadBackoff ? 0.0f : budget;
     /* The asset payloads the builds resolve are the ones the frame's own
      * update resolved: nothing has run in between that retires one. */
     VoxelWorld_BeginBatch();
+    /* A model missing from the picture has its slice first, the chunks'
+     * jobs then counting it in; more of the missing ones, and the stale
+     * ones (drawn meanwhile), in what the chunks leave. */
+    AfterOwedStatics(started);
     RunAtlasJob(started, sAtlasJob.forView ? budget : aheadMs, false);
     if (sJob.active && !JobValid())
         JobCancel();
     RunJobs(started, budget, aheadMs, false, false, NULL);
+    WorkerFeed();
+    StaticWantsRun(started, budget, true);
+    StaticWantsRun(started, budget, false);
     sStats.afterMs = MsSince(started);
     sLastBuildMs += sStats.afterMs;
     sAfterEndTick = svcGetSystemTick();
@@ -5108,6 +9258,7 @@ static bool HandleMapChange(int mapGroup, int mapNum, float playerX, float playe
         sBeltOriginY -= sPreviousOrigins[i].originY;
         sLastX -= (float)sPreviousOrigins[i].originX;
         sLastZ -= (float)sPreviousOrigins[i].originY;
+        VoxelEntities_Crossed();
         CtrLog_Write(CTR_LOG_VIDEO, "VOXEL: crossed into %d:%d, camera shifted by %d,%d",
                      mapGroup, mapNum, -sPreviousOrigins[i].originX,
                      -sPreviousOrigins[i].originY);
@@ -5157,8 +9308,9 @@ static uint32_t InstanceSignature(void)
 /*
  * A battle's scenery is the world itself (3ds_video.c, RenderBattleWorld),
  * seen from a camera of its own: on the stage voxel_battle.c chooses near the
- * player, lower and closer than the field's (VOXEL_BATTLE_PITCH, _DISTANCE),
- * with nobody in it - the battle draws its own Pokemon and trainers, and the
+ * player, in the shot it chooses with it - lower and closer than the field's
+ * (VOXEL_BATTLE_PITCH, _DISTANCE), or closer still where a room is too small
+ * for that one - with nobody in it - the battle draws its own Pokemon and trainers, and the
  * sprites the billboards are decoded from are the battle's now. The camera
  * glides in from where the field left it while the intro slides its scenery
  * in, which is what that slide was on the GBA.
@@ -5187,8 +9339,13 @@ static uint32_t InstanceSignature(void)
 #define VOXEL_BATTLE_BARS_IN 18.0f
 /* An intro that never starts (a battle resumed without one): glide anyway. */
 #define VOXEL_BATTLE_INTRO_WAIT 150u
-/* The stage search's slice per frame (VoxelBattle_StepStage): 1023 cells,
- * then 169 spots. */
+/*
+ * The stage search's slice per frame (VoxelBattle_StepStage): the 1120 cells
+ * of the world it reads, then the spots it has to score whole - the ones a
+ * shot could really stand in. An open map's search comes out at three frames
+ * and the tightest room's at twenty (tests/voxel_stage_test.c), and no frame
+ * does more work than eight spots.
+ */
 #define VOXEL_BATTLE_STAGE_CELLS 32u
 #define VOXEL_BATTLE_STAGE_SPOTS 8u
 
@@ -5199,6 +9356,8 @@ static struct
     float searchMs, searchWorstMs;
     VoxelCamera field;
     float targetX, targetZ, ground;
+    /* The shot the stage search chose (VoxelBattle_StepStage). */
+    float pitch, distance;
     float shakeX, shakeY;
     CtrVoxelBattleIntro intro;
 } sBattle;
@@ -5215,6 +9374,10 @@ void CtrVoxel_BeginBattle(void)
     memset(&sBattle, 0, sizeof(sBattle));
     sBattle.on = true;
     sBattle.field = sCamera;
+    /* Until the stage is known the glide has not started, so these are not
+     * yet read; the battle's own shot is what they would be. */
+    sBattle.pitch = VOXEL_BATTLE_PITCH;
+    sBattle.distance = VOXEL_BATTLE_DISTANCE;
 }
 
 void CtrVoxel_EndBattle(void)
@@ -5283,8 +9446,8 @@ static void BattleCamera(void)
     x = from->targetX + (sBattle.targetX - from->targetX) * t;
     z = from->targetZ + (sBattle.targetZ - from->targetZ) * t;
     ground = from->ground + (sBattle.ground - from->ground) * t;
-    pitch = from->pitch + (VOXEL_BATTLE_PITCH - from->pitch) * t;
-    distance = from->distance + (VOXEL_BATTLE_DISTANCE - from->distance) * t;
+    pitch = from->pitch + (sBattle.pitch - from->pitch) * t;
+    distance = from->distance + (sBattle.distance - from->distance) * t;
     /* The crane: up over the world mid-flight, short of looking straight down. */
     pitch += VOXEL_BATTLE_CRANE * arc;
     if (pitch > VOXEL_BATTLE_CRANE_MAX && pitch > from->pitch)
@@ -5320,6 +9483,63 @@ static void BattleCamera(void)
     x += sBattle.shakeX * k;
     z += sBattle.shakeY * k / sinf(pitch * degrees);
     VoxelCamera_Frame(&sCamera, x, z, ground, pitch, distance);
+}
+
+/* ── The Fly cinematic ─────────────────────────────────────────────────────── */
+
+/*
+ * The camera's high pose over the world (voxel_fly.c, CtrVoxel_SetFly): on
+ * top of the player's pose this frame, the pitch steepened and the camera
+ * dollied out by `lift`, the view led towards the destination on the old map
+ * and trailing behind the player on the new one, and the eye lifted straight
+ * up into the cloud deck by `rise`. The lead goes through the camera's swoop
+ * shift, which the next follow step takes off again, so it never feeds the
+ * damping. The far plane (VOXEL_FAR, 200) and the view's reach
+ * (VOXEL_VIEW_REACH_MAX, 44 tiles) bound the pose: at the deck the eye is
+ * some 70 tiles up, and the far corner of the ground it sees is within both.
+ */
+#define VOXEL_FLY_PITCH 62.0f    /* degrees below the horizon, at the top */
+#define VOXEL_FLY_DISTANCE 24.0f /* tiles of ground from the target to the eye's foot */
+#define VOXEL_FLY_RISE 22.0f     /* tiles the eye goes on up into the deck */
+#define VOXEL_FLY_TRAVEL 14.0f   /* tiles the view goes along the way, ahead over the
+                                  * old map and in from behind over the new one */
+
+static void FlyCamera(void)
+{
+    float lift = Clamp(sFly.lift, 0.0f, 1.0f);
+    float pitch = sCamera.pitch + (VOXEL_FLY_PITCH - sCamera.pitch) * lift;
+    float distance = sCamera.distance + (VOXEL_FLY_DISTANCE - sCamera.distance) * lift;
+
+    /* Below the pose (the bird's dive): drawn in on the player, the pitch kept. */
+    if (sFly.lift < 0.0f)
+        distance = sCamera.distance * (1.0f + Clamp(sFly.lift, -1.0f, 0.0f));
+    /* Under way: the view travels towards the destination, so the whole
+     * flight - out over the old map, in over the new - moves one way. The
+     * share is scaled by the lift so the new map is built on the pose. */
+    float along = VOXEL_FLY_TRAVEL * Clamp(sFly.travel, -1.0f, 1.0f) * lift;
+    float dx = sFly.dirX * along, dz = sFly.dirZ * along;
+
+
+    VoxelCamera_Frame(&sCamera, sCamera.targetX + dx, sCamera.targetZ + dz, sCamera.ground,
+                      pitch, distance);
+    sCamera.swoopX += dx;
+    sCamera.swoopZ += dz;
+    sCamera.y += VOXEL_FLY_RISE * Clamp(sFly.rise, 0.0f, 1.0f);
+}
+
+void CtrVoxel_SetFly(const CtrVoxelFly *fly)
+{
+    if (fly == NULL || !fly->active)
+    {
+        sFly.active = false;
+        return;
+    }
+    sFly = *fly;
+}
+
+C3D_Tex *CtrVoxel_CloudTexture(void)
+{
+    return sHaveFog ? &sFogTex : NULL;
 }
 
 /* The lamps' buffers given back: at once (`now`: nothing queued draws from
@@ -5407,7 +9627,7 @@ static bool LampsTake(void)
 /* The lamps on screen and the light they cast, rebuilt when the view moves. */
 static void UpdateNightLamps(void)
 {
-    if (!sMeasureLamps || !CtrGame_IsOutdoor() || CtrDayNight_Get()->glow <= 0.0f)
+    if (!sMeasureLamps || !CtrGame_IsOutdoor() || CtrDayNight_Get()->glow < VOXEL_GLOW_MIN)
     {
         sLampReady = false;
         sLampVertices = sLampGroundVertices = 0;
@@ -5456,6 +9676,571 @@ static void UpdateNightLamps(void)
     sLampX = sDynamicX;
     sLampZ = sDynamicZ;
     sLampReady = true;
+}
+
+/* ── The sun's glitter on the water ─────────────────────────────────────── */
+
+/* The linear buffer and the textures given back: at once (`now`: nothing
+ * queued draws from them), or once nothing has been drawn from them for
+ * VOXEL_GLITTER_RELEASE_MS. */
+static void GlitterLinearRelease(bool now)
+{
+    if (sGlitGpu == NULL && sGlitMaskTex.data == NULL && sGlitNoiseTex.data == NULL)
+        return;
+    if (!now && TicksMs(svcGetSystemTick() - sGlitDrawn) < VOXEL_GLITTER_RELEASE_MS)
+        return;
+    linearFree(sGlitGpu);
+    sGlitGpu = NULL;
+    if (sGlitMaskTex.data != NULL)
+        C3D_TexDelete(&sGlitMaskTex);
+    if (sGlitNoiseTex.data != NULL)
+        C3D_TexDelete(&sGlitNoiseTex);
+    memset(&sGlitMaskTex, 0, sizeof(sGlitMaskTex));
+    memset(&sGlitNoiseTex, 0, sizeof(sGlitNoiseTex));
+    sGlitReady = false;
+    sGlitVertices = 0;
+}
+
+/* Everything given back; the heap too once the linear part is (it is kept
+ * while a draw may still read the buffer). */
+static void GlitterRelease(bool now)
+{
+    GlitterLinearRelease(now);
+    if (sGlitGpu != NULL)
+        return;
+    free(sGlitScratch);
+    free(sGlitWater);
+    sGlitScratch = NULL;
+    sGlitWater = NULL;
+    sGlitGridOk = false;
+    sGlitReady = false;
+    sGlitVertices = 0;
+}
+
+static float GlitterSmooth(float edge0, float edge1, float x)
+{
+    float t = Clamp((x - edge0) / (edge1 - edge0), 0.0f, 1.0f);
+
+    return t * t * (3.0f - 2.0f * t);
+}
+
+/* The path's half width across (in its full width) and its brightness along
+ * it, at v: what the mask texture holds and the footprint is cut by. */
+static float GlitterHalfWidth(float v)
+{
+    return VOXEL_GLITTER_HW0 + VOXEL_GLITTER_HW1 * Clamp(v, 0.0f, 1.0f);
+}
+
+static float GlitterAlong(float v)
+{
+    return v < VOXEL_GLITTER_PEAK_V ? GlitterSmooth(0.0f, VOXEL_GLITTER_PEAK_V, v)
+                                    : 1.0f - GlitterSmooth(VOXEL_GLITTER_PEAK_V, 1.0f, v);
+}
+
+/*
+ * The two textures, once for the session's use of them (4 KiB each, L8,
+ * filtered):
+ *
+ *   mask   the path: along its length a bell (GlitterAlong), across it
+ *          (1 - q^2)^2 for q the distance from its middle over its half width
+ *          there, so it is zero outside, scaled to VOXEL_GLITTER_MASK. Row 0 is
+ *          v = 1 (VoxelAtlas_SlotUV). Clamped: outside it is its edge's, zero.
+ *   noise  white noise averaged over 4 x 2 texels - the glints' dashes - and
+ *          then evened out to a flat histogram, so the share of the water that
+ *          sparkles is the number the mask and the threshold say, whatever the
+ *          noise. Repeats.
+ *
+ * About a millisecond, the first time. False without the memory.
+ */
+static bool MakeGlitterTextures(void)
+{
+    enum { DIM = VOXEL_GLITTER_DIM, N = DIM * DIM, KX = 4, KY = 2, SUMS = 255 * KX * KY + 1 };
+    uint8_t *white = malloc(N);
+    uint16_t *sums = malloc(N * sizeof(uint16_t)), *rank = calloc(SUMS, sizeof(uint16_t));
+    uint32_t seed = 0x2545F491u, before = 0;
+    bool ok = white != NULL && sums != NULL && rank != NULL
+           && C3D_TexInit(&sGlitNoiseTex, DIM, DIM, GPU_L8);
+
+    if (ok && !C3D_TexInit(&sGlitMaskTex, DIM, DIM, GPU_L8))
+    {
+        C3D_TexDelete(&sGlitNoiseTex);
+        memset(&sGlitNoiseTex, 0, sizeof(sGlitNoiseTex));
+        ok = false;
+    }
+    if (!ok)
+    {
+        free(white);
+        free(sums);
+        free(rank);
+        return false;
+    }
+    for (unsigned i = 0; i < N; ++i)
+    {
+        seed = seed * 1664525u + 1013904223u;
+        white[i] = (uint8_t)(seed >> 24);
+    }
+    for (unsigned y = 0; y < DIM; ++y)
+        for (unsigned x = 0; x < DIM; ++x)
+        {
+            unsigned sum = 0;
+
+            for (unsigned dy = 0; dy < KY; ++dy)
+                for (unsigned dx = 0; dx < KX; ++dx)
+                    sum += white[((y + dy) & (DIM - 1)) * DIM + ((x + dx) & (DIM - 1))];
+            sums[y * DIM + x] = (uint16_t)sum;
+            ++rank[sum];
+        }
+    /* each sum's place in the order of all of them (ties share their middle) */
+    for (unsigned s = 0; s < SUMS; ++s)
+    {
+        unsigned count = rank[s];
+
+        rank[s] = (uint16_t)(before + count / 2u);
+        before += count;
+    }
+    for (unsigned y = 0; y < DIM; ++y)
+        for (unsigned x = 0; x < DIM; ++x)
+        {
+            float u = ((float)x + 0.5f) / DIM, v = 1.0f - ((float)y + 0.5f) / DIM;
+            float q = fabsf(u - 0.5f) / GlitterHalfWidth(v), mask = 0.0f;
+
+            if (q < 1.0f)
+                mask = (1.0f - q * q) * (1.0f - q * q) * GlitterAlong(v) * VOXEL_GLITTER_MASK;
+            ((uint8_t *)sGlitNoiseTex.data)[CtrVideo_Texel(x, y, DIM)] =
+                (uint8_t)((rank[sums[y * DIM + x]] * 255u + (N - 1) / 2u) / (N - 1));
+            ((uint8_t *)sGlitMaskTex.data)[CtrVideo_Texel(x, y, DIM)] = (uint8_t)(mask * 255.0f + 0.5f);
+        }
+    free(white);
+    free(sums);
+    free(rank);
+    C3D_TexSetFilter(&sGlitNoiseTex, GPU_LINEAR, GPU_LINEAR);
+    C3D_TexSetWrap(&sGlitNoiseTex, GPU_REPEAT, GPU_REPEAT);
+    C3D_TexFlush(&sGlitNoiseTex);
+    C3D_TexSetFilter(&sGlitMaskTex, GPU_LINEAR, GPU_LINEAR);
+    C3D_TexSetWrap(&sGlitMaskTex, GPU_CLAMP_TO_EDGE, GPU_CLAMP_TO_EDGE);
+    C3D_TexFlush(&sGlitMaskTex);
+    return true;
+}
+
+/* The heap part: the builder's output and the water flags. Wanted whenever
+ * the glitter may show (outdoors, in light), whether or not there is water. */
+static bool GlitterTake(void)
+{
+    if (sGlitScratch != NULL)
+        return true;
+    if (sFrame < sGlitRetry)
+        return false;
+    sGlitScratch = malloc(VOXEL_GLITTER_RESERVE * sizeof(VoxelVertex));
+    sGlitWater = malloc((size_t)VOXEL_GLITTER_GRID * VOXEL_GLITTER_GRID);
+    if (sGlitScratch == NULL || sGlitWater == NULL)
+    {
+        free(sGlitScratch);
+        free(sGlitWater);
+        sGlitScratch = NULL;
+        sGlitWater = NULL;
+        sGlitRetry = sFrame + VOXEL_PAGE_RETRY_FRAMES;
+        return false;
+    }
+    sGlitGridOk = false;
+    sGlitReady = false;
+    return true;
+}
+
+/* The linear part, for the first water in the path. When there is no room the
+ * glitter stays off and is asked for again later. */
+static bool GlitterLinearTake(void)
+{
+    if (sGlitGpu != NULL)
+        return true;
+    if (sFrame < sGlitRetry)
+        return false;
+    sGlitGpu = linearAlloc(VOXEL_GLITTER_RESERVE * sizeof(VoxelGpuVertex));
+    if (sGlitGpu == NULL || !MakeGlitterTextures())
+    {
+        GlitterLinearRelease(true);
+        sGlitRetry = sFrame + VOXEL_PAGE_RETRY_FRAMES;
+        if (!sGlitNoRoomLogged)
+            CtrLog_Write(CTR_LOG_VIDEO, "VOXEL: no room for the water's glitter (%lu KiB linear, linear free=%lu): "
+                         "it stays off until there is",
+                         (unsigned long)((VOXEL_GLITTER_RESERVE * sizeof(VoxelGpuVertex)
+                                          + 2u * VOXEL_GLITTER_DIM * VOXEL_GLITTER_DIM) >> 10),
+                         (unsigned long)linearSpaceFree());
+        sGlitNoRoomLogged = true;
+        return false;
+    }
+    sGlitDrawn = svcGetSystemTick();
+    sGlitReady = false;
+    return true;
+}
+
+/* Open water: a cell whose role is water and whose behaviour is a sea's, lake's
+ * or river's (VOXEL_MB_*), not a waterfall's, a puddle's or a bridge's. */
+static bool GlitterRawWater(int x, int z)
+{
+    const VoxelMapInstance *inst = VoxelWorld_GetInstanceAt(x, z);
+    unsigned behaviour;
+
+    if (inst == NULL || inst->indoor
+     || VoxelRegions_RoleAt((unsigned)inst->layoutId, x - inst->originX, z - inst->originY) != VOXEL_ROLE_WATER)
+        return false;
+    behaviour = VoxelWorld_GetMetatileBehavior(x, z);
+    return behaviour == VOXEL_MB_POND_WATER || behaviour == VOXEL_MB_DEEP_WATER
+        || behaviour == VOXEL_MB_SOOTOPOLIS_DEEP_WATER || behaviour == VOXEL_MB_OCEAN_WATER
+        || behaviour == VOXEL_MB_SHALLOW_WATER || behaviour == VOXEL_MB_NO_SURFACING
+        || behaviour == VOXEL_MB_SEAWEED
+        || (behaviour >= VOXEL_MB_EASTWARD_CURRENT && behaviour <= VOXEL_MB_SOUTHWARD_CURRENT);
+}
+
+/* The same, kept in a window of cells round the camera, found when first asked
+ * (what the path's footprint reaches), so walking asks for a row of new cells. */
+static bool GlitterWaterAt(int x, int z)
+{
+    int gx = x - sGlitGridX, gz = z - sGlitGridZ;
+    uint8_t *flag;
+
+    if (gx < 0 || gz < 0 || gx >= VOXEL_GLITTER_GRID || gz >= VOXEL_GLITTER_GRID)
+        return GlitterRawWater(x, z);
+    flag = &sGlitWater[gz * VOXEL_GLITTER_GRID + gx];
+    if (*flag == 0)
+        *flag = GlitterRawWater(x, z) ? 1 : 2;
+    return *flag == 1;
+}
+
+/*
+ * The water's edge. The cells along a shore are water too and glitter as the
+ * rest - left out, the light stopped a tile short of every bank, a dull rim
+ * round each pond. But their drawing is part land: a strip of grass or sand
+ * along the side the bank is on. So a cell's quad is drawn in from each side
+ * where what stands beside it is no water at all (land, a bridge's deck, a
+ * tree in the pond), by the width of that strip, and reaches the cell's edge
+ * on every side where the water goes on.
+ */
+#define VOXEL_GLITTER_SHORE_INSET (6.0f / 16.0f)
+
+/* Not water of any kind: land, or no map. */
+static bool GlitterLandAt(int x, int z)
+{
+    const VoxelMapInstance *inst = VoxelWorld_GetInstanceAt(x, z);
+
+    return inst == NULL || inst->indoor
+        || VoxelRegions_RoleAt((unsigned)inst->layoutId, x - inst->originX, z - inst->originY) != VOXEL_ROLE_WATER;
+}
+
+/* Which sides of a water cell meet land: bit 0 west, 1 east, 2 north, 3 south. */
+static unsigned GlitterShores(int x, int z)
+{
+    return (GlitterLandAt(x - 1, z) ? 1u : 0u) | (GlitterLandAt(x + 1, z) ? 2u : 0u)
+         | (GlitterLandAt(x, z - 1) ? 4u : 0u) | (GlitterLandAt(x, z + 1) ? 8u : 0u);
+}
+
+/* Is the ground point (x, z) - as the camera sees it, in drawn coordinates -
+ * inside the path's footprint, `slack` cells to spare? `shrink` narrows the
+ * path (and cuts its ends) for when it has too many cells to draw. The
+ * footprint is where the mask is not zero. */
+static bool GlitterInPath(const GlitterShape *shape, float shrink, float x, float z, float slack)
+{
+    float rx = x - sCamera.targetX, rz = z - sCamera.targetZ;
+    float v = (rx * shape->sx + rz * shape->sz + shape->back) * shape->invLength;
+    float a = fabsf(rz * shape->sx - rx * shape->sz);
+    float slackV = slack * shape->invLength;
+    float low = VOXEL_GLITTER_PEAK_V * (1.0f - shrink);
+    float high = VOXEL_GLITTER_PEAK_V + (1.0f - VOXEL_GLITTER_PEAK_V) * shrink;
+
+    if (v < low - slackV || v > high + slackV)
+        return false;
+    return a <= GlitterHalfWidth(v) * shrink * shape->width + slack;
+}
+
+/* The rectangle of ground (drawn coordinates) the footprint lies in, slack
+ * included: its four corners' own. */
+static void GlitterBounds(const GlitterShape *shape, float shrink, float bounds[4])
+{
+    float low = VOXEL_GLITTER_PEAK_V * (1.0f - shrink);
+    float high = VOXEL_GLITTER_PEAK_V + (1.0f - VOXEL_GLITTER_PEAK_V) * shrink;
+    float slack = VOXEL_GLITTER_MARGIN + VOXEL_GLITTER_SHIFT_MARGIN;
+    float across = GlitterHalfWidth(high) * shrink * shape->width + slack;
+
+    bounds[0] = bounds[2] = sCamera.targetX;
+    bounds[1] = bounds[3] = sCamera.targetZ;
+    for (unsigned corner = 0; corner < 4; ++corner)
+    {
+        float along = ((corner & 1u ? high : low) + (corner & 1u ? 1.0f : -1.0f) * slack * shape->invLength)
+                    * shape->length - shape->back;
+        float side = corner & 2u ? across : -across;
+        float x = sCamera.targetX + shape->sx * along - shape->sz * side;
+        float z = sCamera.targetZ + shape->sz * along + shape->sx * side;
+
+        bounds[0] = x < bounds[0] ? x : bounds[0];
+        bounds[1] = z < bounds[1] ? z : bounds[1];
+        bounds[2] = x > bounds[2] ? x : bounds[2];
+        bounds[3] = z > bounds[3] ? z : bounds[3];
+    }
+}
+
+/*
+ * The quads of one build: every row of water cells in the footprint, of one
+ * level and one map, is one quad lying on the water at its level - as the
+ * lamps' pools lie, the builder's lift, shift, base and the map's eased rows
+ * placing it as the water itself is placed. Returns the vertices; `overflow`
+ * says the reserve was too small (no quad is cut in half).
+ */
+static unsigned GlitterEmit(const GlitterShape *shape, float shrink, unsigned *cells, bool *overflow)
+{
+    VoxelBuilder b;
+    float bounds[4];
+
+    *cells = 0;
+    GlitterBounds(shape, shrink, bounds);
+    VoxelBuilder_Init(&b, sGlitScratch, VOXEL_GLITTER_RESERVE);
+    VoxelBuilder_SetOrigin(&b, sDynamicX, sDynamicZ);
+    for (unsigned index = 0; index < VoxelWorld_InstanceCount(); ++index)
+    {
+        const VoxelMapInstance *inst = VoxelWorld_Instance(index);
+        int rows = DrawnRows(inst);
+        float drawn = DrawnBase(VoxelRelief_Base(inst));
+        /* the map's cells in the view and in the footprint's rectangle (a cell
+         * stands up to a lake's depth north of where it is drawn) */
+        int lowX = (int)floorf(bounds[0]), highX = (int)ceilf(bounds[2]) + 1;
+        int lowZ = (int)floorf(bounds[1] - drawn - VOXEL_GLITTER_SHIFT_MARGIN);
+        int highZ = (int)ceilf(bounds[3] - drawn + VOXEL_GLITTER_SHIFT_MARGIN) + 1;
+        int x0 = sGlitView[0] > inst->originX ? sGlitView[0] : inst->originX;
+        int x1 = sGlitView[2] < inst->originX + inst->width ? sGlitView[2] : inst->originX + inst->width;
+        int z0 = sGlitView[1] - rows > inst->originY ? sGlitView[1] - rows : inst->originY;
+        int z1 = sGlitView[3] - rows < inst->originY + inst->height ? sGlitView[3] - rows
+                                                                      : inst->originY + inst->height;
+
+        x0 = x0 > lowX ? x0 : lowX;
+        x1 = x1 < highX ? x1 : highX;
+        z0 = z0 > lowZ ? z0 : lowZ;
+        z1 = z1 < highZ ? z1 : highZ;
+        if (inst->indoor || x0 >= x1 || z0 >= z1)
+            continue;
+        b.base = VoxelRelief_Base(inst);
+        VoxelBuilder_SetStretch(&b, inst);
+        for (int z = z0; z < z1; ++z)
+        {
+            bool open = false;
+            int start = x0;
+            float runLift = 0.0f, runShift = 0.0f;
+            unsigned runShores = 0, lastShores = 0;
+
+            for (int x = x0; x <= x1; ++x)
+            {
+                bool take = false;
+                float lift = 0.0f, shift = 0.0f;
+                unsigned shores = 0;
+
+                /* the cheap test first, with room for a lifted lake's depth; then the
+                 * water, then the exact one with the cell's own place */
+                if (x < x1
+                 && GlitterInPath(shape, shrink, (float)x + 0.5f, (float)z + 0.5f + drawn,
+                                  VOXEL_GLITTER_MARGIN + VOXEL_GLITTER_SHIFT_MARGIN)
+                 && GlitterWaterAt(x, z) && VoxelWorld_GetInstanceAt(x, z) == inst)
+                {
+                    lift = VoxelRelief_CellLift(inst, x, z);
+                    shift = VoxelRelief_CellShift(inst, x, z);
+                    take = GlitterInPath(shape, shrink, (float)x + 0.5f,
+                                         (float)z + 0.5f + drawn + shift - VoxelRelief_Lean() * lift,
+                                         VOXEL_GLITTER_MARGIN);
+                    if (take)
+                        shores = GlitterShores(x, z);
+                }
+                /* a run is one level and one pair of banks north and south
+                 * (its quad is drawn in from them the whole way along) */
+                if (open && (!take || lift != runLift || shift != runShift
+                          || (shores & 12u) != (runShores & 12u)))
+                {
+                    /* in from the bank at each end, where there is one */
+                    float xa = (float)start + (runShores & 1u ? VOXEL_GLITTER_SHORE_INSET : 0.0f);
+                    float xb = (float)x - (lastShores & 2u ? VOXEL_GLITTER_SHORE_INSET : 0.0f);
+                    float za = (float)z + (runShores & 4u ? VOXEL_GLITTER_SHORE_INSET : 0.0f);
+                    float zb = (float)(z + 1) - (runShores & 8u ? VOXEL_GLITTER_SHORE_INSET : 0.0f);
+
+                    b.lift = runLift;
+                    b.shift = runShift;
+                    if (xb > xa && zb > za)
+                        VoxelBuilder_Quad(&b,
+                            &(VoxelVertex){xa, 0.0f, za, 0.0f, 0.0f, 1.0f},
+                            &(VoxelVertex){xb, 0.0f, za, 0.0f, 0.0f, 1.0f},
+                            &(VoxelVertex){xb, 0.0f, zb, 0.0f, 0.0f, 1.0f},
+                            &(VoxelVertex){xa, 0.0f, zb, 0.0f, 0.0f, 1.0f});
+                    *cells += (unsigned)(x - start);
+                    open = false;
+                }
+                if (take && !open)
+                {
+                    open = true;
+                    start = x;
+                    runLift = lift;
+                    runShift = shift;
+                    runShores = shores;
+                }
+                if (take)
+                    lastShores = shores;
+            }
+        }
+    }
+    *overflow = b.dropped != 0;
+    return b.count;
+}
+
+/* A path that fits the reserve: the whole footprint, and when it has too many
+ * cells for it the same narrower and shorter, the cells nearest its middle and
+ * peak kept (what is cut is its faint outer part). Tried from the size that
+ * fitted the last time - on a sea every step of the camera walked the whole
+ * footprint three times over to end at the same one - and one size up the
+ * next time when this one left room for it (each is half as much again, or
+ * more, of the one below). */
+static unsigned GlitterBuild(const GlitterShape *shape, unsigned *cells, float *shrinkUsed)
+{
+    static const float shrinks[] = {1.0f, 0.82f, 0.66f, 0.50f, 0.36f};
+    static unsigned sFirst;
+    unsigned count = 0, k = sFirst;
+
+    for (;; ++k)
+    {
+        bool overflow;
+
+        *shrinkUsed = shrinks[k];
+        count = GlitterEmit(shape, shrinks[k], cells, &overflow);
+        if (!overflow || k + 1u == sizeof(shrinks) / sizeof(shrinks[0]))
+            break;
+    }
+    sFirst = k > 0 && count * 5u < VOXEL_GLITTER_RESERVE * 3u ? k - 1u : k;
+    return count;
+}
+
+/*
+ * Every vertex's coordinates in the mask (u across the path from its middle,
+ * v along it from the viewer's end), from where the vertex stands now and the
+ * camera's target, whole eighths of a cell of it: the path is an affine map of
+ * the ground, so the texture's interpolation across a quad is exact. Written in
+ * place into the linear buffer; the positions stay.
+ */
+static void GlitterUV(const GlitterShape *shape, float targetX, float targetZ)
+{
+    float invWidth = 1.0f / shape->width, invLength = 1.0f / shape->length;
+
+    for (unsigned i = 0; i < sGlitVertices; ++i)
+    {
+        float rx = sGlitScratch[i].x + (float)sGlitX - targetX;
+        float rz = sGlitScratch[i].z + (float)sGlitZ - targetZ;
+
+        sGlitGpu[i].u = 0.5f + (rz * shape->sx - rx * shape->sz) * invWidth;
+        sGlitGpu[i].v = (rx * shape->sx + rz * shape->sz + shape->back) * invLength;
+    }
+}
+
+/* The glitter's cells and quads, kept up to date; one call a frame. */
+static void UpdateGlitter(void)
+{
+    const CtrDayNightLight *cycle = CtrDayNight_Get();
+    GlitterShape shape;
+    int cell[2], quant[2];
+    uint32_t key;
+    bool rebuild;
+
+    if (!sMeasureGlitter || sFly.active || !CtrGame_IsOutdoor() || GlitterStrength() < VOXEL_GLITTER_MIN)
+    {
+        sGlitVertices = 0;
+        sGlitReady = false;
+        GlitterRelease(false);
+        return;
+    }
+    if (!GlitterTake())
+    {
+        sGlitVertices = 0;
+        return;
+    }
+    GlitterShapeFor(cycle, &shape);
+    cell[0] = (int)floorf(sCamera.targetX);
+    cell[1] = (int)floorf(sCamera.targetZ);
+    quant[0] = (int)floorf(sCamera.targetX * 8.0f);
+    quant[1] = (int)floorf(sCamera.targetZ * 8.0f);
+    /* the sun's direction to 1.2 degrees, the path's size to half a cell and
+     * a quarter: a key moves a few times an hour of a fast day, not a frame */
+    key = (uint32_t)(lrintf(shape.sx * 48.0f) + 64) | (uint32_t)(lrintf(shape.sz * 48.0f) + 64) << 7
+        | (uint32_t)lrintf(shape.length * 2.0f) << 14 | (uint32_t)lrintf(shape.width * 4.0f) << 21
+        | (shape.moon ? 1u << 28 : 0u);
+    rebuild = !sGlitReady || sGlitSignature != sInstanceSignature || sGlitDigest != sLiveDigest
+           || sGlitKey != key || sGlitCell[0] != cell[0] || sGlitCell[1] != cell[1]
+           || sGlitView[0] > sViewRect[0] - 2 || sGlitView[1] > sViewRect[1] - 2
+           || sGlitView[2] < sViewRect[2] + 2 || sGlitView[3] < sViewRect[3] + 2;
+    if (rebuild)
+    {
+        static uint32_t lastLog;
+        static unsigned rebuilds;
+        uint64_t started = svcGetSystemTick();
+        unsigned cells = 0, count;
+        float shrink = 1.0f;
+
+        if (sGlitGpu == NULL && sFrame < sGlitRetry)
+        {
+            sGlitVertices = 0;
+            return;
+        }
+        sGlitView[0] = sViewRect[0] - 4;
+        sGlitView[1] = sViewRect[1] - 4;
+        sGlitView[2] = sViewRect[2] + 4;
+        sGlitView[3] = sViewRect[3] + 4;
+        sGlitX = sDynamicX;
+        sGlitZ = sDynamicZ;
+        /* the water flags are kept while the maps and the camera stay near */
+        if (!sGlitGridOk || sGlitGridSignature != sInstanceSignature || sGlitGridDigest != sLiveDigest
+         || abs(cell[0] - (sGlitGridX + VOXEL_GLITTER_GRID / 2)) > 10
+         || abs(cell[1] - (sGlitGridZ + VOXEL_GLITTER_GRID / 2)) > 10)
+        {
+            memset(sGlitWater, 0, (size_t)VOXEL_GLITTER_GRID * VOXEL_GLITTER_GRID);
+            sGlitGridX = cell[0] - VOXEL_GLITTER_GRID / 2;
+            sGlitGridZ = cell[1] - VOXEL_GLITTER_GRID / 2;
+            sGlitGridSignature = sInstanceSignature;
+            sGlitGridDigest = sLiveDigest;
+            sGlitGridOk = true;
+        }
+        count = GlitterBuild(&shape, &cells, &shrink);
+        if (count != 0 && !GlitterLinearTake())
+        {
+            sGlitVertices = 0;
+            sGlitReady = false;
+            return;
+        }
+        sGlitVertices = count;
+        if (count == 0)
+            GlitterLinearRelease(false);
+        else
+        {
+            PackDynamic(sGlitScratch, count, sGlitGpu);
+            sGlitShape = shape;
+            GlitterUV(&shape, (float)quant[0] * 0.125f, (float)quant[1] * 0.125f);
+        }
+        sGlitSignature = sInstanceSignature;
+        sGlitDigest = sLiveDigest;
+        sGlitKey = key;
+        sGlitCell[0] = cell[0];
+        sGlitCell[1] = cell[1];
+        sGlitQuant[0] = quant[0];
+        sGlitQuant[1] = quant[1];
+        sGlitReady = true;
+        ++rebuilds;
+        if (lastLog == 0 || sFrame - lastLog >= 120u)
+        {
+            CtrLog_Write(CTR_LOG_VIDEO, "VOXEL glitter: %u vertices (budget %u) %u cells, %u builds since the last line, "
+                         "last %.3f ms, footprint %.2f of the path, sun %.2f,%.2f%s, gain %.2f",
+                         count, VOXEL_GLITTER_RESERVE, cells, rebuilds,
+                         TicksMs(svcGetSystemTick() - started), shrink, shape.sx, shape.sz,
+                         shape.moon ? " (moon)" : "", GlitterStrength());
+            lastLog = sFrame;
+            rebuilds = 0;
+        }
+        return;
+    }
+    /* the camera moved an eighth of a cell inside its cell: the mask again */
+    if (sGlitVertices != 0 && (sGlitQuant[0] != quant[0] || sGlitQuant[1] != quant[1]))
+    {
+        GlitterUV(&sGlitShape, (float)quant[0] * 0.125f, (float)quant[1] * 0.125f);
+    }
+    sGlitQuant[0] = quant[0];
+    sGlitQuant[1] = quant[1];
 }
 
 /*
@@ -5708,7 +10493,14 @@ static void AnimateBuildings(const VoxelMapInstance *inst)
         sBuildingAnimPending = false;
         return;
     }
-    for (unsigned run = 0; run < VoxelBuildings_AnimRunCount(); ++run)
+    if (!sBuildingAnimPassing)
+    {
+        memcpy(sBuildingAnimPass, sBuildingAnimDirty, sizeof(sBuildingAnimPass));
+        memset(sBuildingAnimDirty, 0, sizeof(sBuildingAnimDirty));
+        sBuildingAnimNext = 0;
+        sBuildingAnimPassing = true;
+    }
+    for (unsigned run = sBuildingAnimNext; run < VoxelBuildings_AnimRunCount(); ++run)
     {
         unsigned page, offset, bytes;
         int layout;
@@ -5717,14 +10509,17 @@ static void AnimateBuildings(const VoxelMapInstance *inst)
 
         if (!VoxelBuildings_AnimRun(run, &page, &layout, &offset, &bytes)
          || layout != VoxelBuildings_LayoutOf(inst)
-         || !VoxelBuildings_AnimRunDirty(run, sBuildingAnimDirty))
+         || !VoxelBuildings_AnimRunDirty(run, sBuildingAnimPass))
             continue;
         slot = FindPage((int)page);
         if (slot == NULL || slot->loaded < slot->w * slot->h)
             continue;   /* not drawn now; redrawn at the next write once it is */
+        if (bytes > VOXEL_BUILDING_ANIM_BYTES)
+            continue;   /* never fits: the pass is not held at it for good */
         if (used + bytes > VOXEL_BUILDING_ANIM_BYTES || !CtrVideo_TryVoxelUpload())
         {
             left = true;    /* this frame is full: the rest at the next */
+            sBuildingAnimNext = run;
             break;
         }
         out = (uint16_t *)((uint8_t *)sBuildingAnimOut + used);
@@ -5736,8 +10531,11 @@ static void AnimateBuildings(const VoxelMapInstance *inst)
     }
     if (!left)
     {
-        memset(sBuildingAnimDirty, 0, sizeof(sBuildingAnimDirty));
+        /* The pass is whole; the tiles written during it are the next one's. */
+        sBuildingAnimPassing = false;
         sBuildingAnimPending = false;
+        for (unsigned i = 0; i < sizeof(sBuildingAnimDirty) && !sBuildingAnimPending; ++i)
+            sBuildingAnimPending = sBuildingAnimDirty[i] != 0;
     }
 }
 
@@ -5747,9 +10545,7 @@ static void DropTileAnimation(void)
         memset(sAnimDirty, 0, sizeof(sAnimDirty));
     sAnimPending = sAnimActive = sAnimFresh = false;
     sAnimWaitFrom = 0;
-    if (sBuildingAnimPending)
-        memset(sBuildingAnimDirty, 0, sizeof(sBuildingAnimDirty));
-    sBuildingAnimPending = false;
+    BuildingAnimForget();
 }
 
 /*
@@ -5789,6 +10585,272 @@ static void LogParts(void)
     sPartFrames = 0;
 }
 
+/*
+ * The billboards' share of the update (spritesMs), for the hardware log: the
+ * night lamps, the slots gathered from OBJ VRAM (voxel_entities.c: kept
+ * while their tiles did not change), the rest of the cards' emission and
+ * the packing. Mean and worst a frame, with the slots' counts, over the last
+ * VOXEL_PARTS_FRAMES frames that emitted them. Ticks are read only with the
+ * profiler on (Port_ProfTick): 0 without, and nothing is logged then anyway.
+ */
+static void BillboardsLog(float lampsMs, float emitMs)
+{
+    static float sum[5], worst[5];
+    static unsigned frames;
+    float parts[5] = { sStats.spritesMs, lampsMs, sStats.gatherMs, emitMs, sStats.packMs };
+    VoxelBillboardCounts c;
+
+    for (unsigned i = 0; i < 5; ++i)
+    {
+        sum[i] += parts[i];
+        if (parts[i] > worst[i]) worst[i] = parts[i];
+    }
+    if (++frames < VOXEL_PARTS_FRAMES)
+        return;
+    VoxelEntities_TakeCounts(&c);
+    CtrLog_Write(CTR_LOG_VIDEO, "VOXEL billboards in %u frames: slots %lu, gathered %lu (decoded %lu), "
+                 "kept %lu (colours alone %lu), audited %lu (stale %lu); ms mean/worst: all %.2f/%.2f "
+                 "lamps %.2f/%.2f gather %.2f/%.2f cards %.2f/%.2f pack %.2f/%.2f",
+                 frames, (unsigned long)c.refreshes, (unsigned long)c.raw, (unsigned long)c.regathered,
+                 (unsigned long)c.kept, (unsigned long)c.keptPalette, (unsigned long)c.audits,
+                 (unsigned long)c.auditStale, sum[0] / frames, worst[0], sum[1] / frames, worst[1],
+                 sum[2] / frames, worst[2], sum[3] / frames, worst[3], sum[4] / frames, worst[4]);
+    memset(sum, 0, sizeof(sum));
+    memset(worst, 0, sizeof(worst));
+    frames = 0;
+}
+
+/*
+ * CtrVoxel_Draw's own CPU time, measure only: in all, and its passes - the
+ * chunks' terrain, trees and buildings with their static models; the
+ * dynamic buffer's draws (night lamps, reflections, cast shadows, the
+ * player's silhouette, the cards); the light in the air (fog and sand banks,
+ * motes, rays); the weather's particles. Water is not a pass of its own: it
+ * is terrain, animated in the update (animMs), and its reflections are
+ * dynamic. Summed over the frame's Draws (both eyes) into sStats for the
+ * frame profiler, and logged as mean and worst a frame over the last
+ * VOXEL_PARTS_FRAMES frames that drew. Port_ProfTick: nothing without the
+ * profiler.
+ */
+enum { DRAW_ALL, DRAW_CHUNKS, DRAW_CARDS, DRAW_AIR, DRAW_WEATHER, DRAW_PARTS };
+static uint32_t sDrawTicks[DRAW_PARTS];
+
+/* At each update, before anything of its frame draws: the last frame's
+ * figures are in the record and the log, and this one's begin at 0. */
+static void DrawPartsFrame(void)
+{
+    static float sum[DRAW_PARTS], worst[DRAW_PARTS];
+    static unsigned frames;
+
+    if (sDrawTicks[DRAW_ALL] != 0)
+    {
+        for (unsigned i = 0; i < DRAW_PARTS; ++i)
+        {
+            float ms = TicksMs(sDrawTicks[i]);
+
+            sum[i] += ms;
+            if (ms > worst[i]) worst[i] = ms;
+        }
+        if (++frames == VOXEL_PARTS_FRAMES)
+        {
+            CtrLog_Write(CTR_LOG_VIDEO, "VOXEL draw cpu in %u frames (ms mean/worst a frame, eyes summed): "
+                         "all %.2f/%.2f chunks %.2f/%.2f cards %.2f/%.2f air %.2f/%.2f weather %.2f/%.2f",
+                         frames, sum[DRAW_ALL] / frames, worst[DRAW_ALL], sum[DRAW_CHUNKS] / frames,
+                         worst[DRAW_CHUNKS], sum[DRAW_CARDS] / frames, worst[DRAW_CARDS],
+                         sum[DRAW_AIR] / frames, worst[DRAW_AIR], sum[DRAW_WEATHER] / frames,
+                         worst[DRAW_WEATHER]);
+            memset(sum, 0, sizeof(sum));
+            memset(worst, 0, sizeof(worst));
+            frames = 0;
+        }
+    }
+    memset(sDrawTicks, 0, sizeof(sDrawTicks));
+    sStats.drawMs = sStats.drawChunksMs = sStats.drawCardsMs = 0.0f;
+    sStats.drawAirMs = sStats.drawWeatherMs = 0.0f;
+}
+
+/* At the end of each Draw: the frame's sums so far. */
+static void DrawPartsNote(void)
+{
+    sStats.drawMs = TicksMs(sDrawTicks[DRAW_ALL]);
+    sStats.drawChunksMs = TicksMs(sDrawTicks[DRAW_CHUNKS]);
+    sStats.drawCardsMs = TicksMs(sDrawTicks[DRAW_CARDS]);
+    sStats.drawAirMs = TicksMs(sDrawTicks[DRAW_AIR]);
+    sStats.drawWeatherMs = TicksMs(sDrawTicks[DRAW_WEATHER]);
+}
+
+/*
+ * The frame's billboards: the sprites' cards, their cast shadows and their
+ * reflections, made and packed. Apart from the rest of the update because it
+ * may run after the terrain's draws are recorded and the GPU is started on
+ * them (sBillboardsOwed): on an Old 3DS the cards are 1.0-1.4 ms of every
+ * field frame, the GPU is what the frame waits for (four late frames in
+ * five were late by the GPU alone, port.log 2026-11-24), and nothing the
+ * terrain's draws read is written here - the cards go to the dynamic
+ * buffer and the sprite atlas, which only the draws recorded after read.
+ */
+static void UpdateBillboards(uint32_t lampsTicks, int mapGroup, int mapNum)
+{
+    uint64_t spritesStart = svcGetSystemTick();
+    VoxelBuilder sprites, reflections;
+    VoxelBuilder *shadowBuilder = NULL;
+    VoxelVertex *dynamic = sDynamicScratch;
+#if CTR_VOXEL_LIGHTING
+    VoxelBuilder shadows;
+#endif
+
+    uint32_t emitStart, emitTicks, packStart, packTicks;
+
+    VoxelBuilder_Init(&sprites, dynamic, VOXEL_SPRITE_RESERVE);
+    VoxelBuilder_SetOrigin(&sprites, sDynamicX, sDynamicZ);
+    VoxelBuilder_Init(&reflections, dynamic + VOXEL_REFLECTION_FIRST,
+                      VOXEL_REFLECTION_RESERVE);
+    VoxelBuilder_SetOrigin(&reflections, sDynamicX, sDynamicZ);
+#if CTR_VOXEL_LIGHTING
+    VoxelBuilder_Init(&shadows, dynamic + VOXEL_SHADOW_FIRST, VOXEL_SHADOW_RESERVE);
+    VoxelBuilder_SetOrigin(&shadows, sDynamicX, sDynamicZ);
+    shadowBuilder = &shadows;
+#endif
+#ifdef CTR_FRAME_DUMP
+    /* nocache.txt bit 65536: every slot gathered, as before (A/B frames).
+     * Read here: voxel_entities.c is a game unit, built without the
+     * audit builds' defines. */
+    VoxelEntities_SetKeep(!(CtrVideo_DumpOff() & 65536));
+#endif
+    /* SPRITE FILTER, read every few frames as SHADOW QUALITY is: the
+     * atlas's filter and its slots' layout change together, before
+     * the cards are made, so this frame's cards and texels agree. */
+    {
+        static uint32_t sFilterRead;
+
+        if (sFrame >= sFilterRead || sFilterRead - sFrame > 8u)
+        {
+            bool smooth = CtrSettings_GetInt("voxel_sprite_filter", 0) != 0;
+
+            sFilterRead = sFrame + 8u;
+            if (smooth != sSpriteSmooth)
+            {
+                GPU_TEXTURE_FILTER_PARAM filter = smooth ? GPU_LINEAR : GPU_NEAREST;
+
+                sSpriteSmooth = smooth;
+                C3D_TexSetFilter(&sSpriteAtlas, filter, filter);
+                VoxelEntities_SetSmooth(smooth);
+                CtrLog_Write(CTR_LOG_VIDEO, "VOXEL: sprite filter %s", smooth ? "ON" : "OFF");
+            }
+        }
+    }
+    emitStart = Port_ProfTick();
+    VoxelEntities_Emit(&sprites, (uint16_t *)sSpriteAtlas.data, &sCamera, shadowBuilder, &reflections);
+    packStart = Port_ProfTick();
+    emitTicks = packStart - emitStart;
+    sReflectionVertices = reflections.count;
+    sStats.reflections = reflections.count / 6u;   /* quads (EmitReflection: a strip each) */
+    PackDynamic(dynamic + VOXEL_REFLECTION_FIRST, reflections.count,
+                sDynamic + VOXEL_REFLECTION_FIRST);
+    packTicks = Port_ProfTick() - packStart;
+    if (reflections.dropped != 0)
+    {
+        ++sStats.errors;
+        CtrLog_Write(CTR_LOG_ERROR, "VOXEL: reflection staging overflow");
+    }
+    sSpriteVertices = sprites.count;
+    packStart = Port_ProfTick();
+    PackDynamic(dynamic, sprites.count, sDynamic);
+#if CTR_VOXEL_LIGHTING
+    sShadowVertices = shadows.count;
+    PackDynamic(dynamic + VOXEL_SHADOW_FIRST, shadows.count, sDynamic + VOXEL_SHADOW_FIRST);
+#endif
+    packTicks += Port_ProfTick() - packStart;
+#if CTR_VOXEL_LIGHTING
+    if (shadows.dropped != 0)
+    {
+        ++sStats.errors;
+        CtrLog_Write(CTR_LOG_ERROR, "VOXEL: cast shadow staging overflow");
+    }
+#endif
+    if (sprites.dropped != 0 && !sOverflowReported)
+    {
+        sOverflowReported = true;
+        ++sStats.errors;
+        CtrLog_Write(CTR_LOG_ERROR, "VOXEL: no staging room for billboards");
+    }
+    sStats.spritesMs = (float)((svcGetSystemTick() - spritesStart) * 1000.0 / SYSCLOCK_ARM11);
+    sStats.gatherMs = TicksMs(VoxelEntities_TakeGatherTicks());
+    sStats.packMs = TicksMs(packTicks);
+    BillboardsLog(TicksMs(lampsTicks), TicksMs(emitTicks) - sStats.gatherMs);
+    ReportPackErrors("the billboards around", sDynamicX, sDynamicZ, mapGroup, mapNum);
+    sStats.vertices += sSpriteVertices + sReflectionVertices;
+#if CTR_VOXEL_LIGHTING
+    sStats.vertices += sShadowVertices;
+#endif
+}
+
+/* The billboards of this update are still to be made, at the draw
+ * (UpdateBillboards), with what the update would have passed it. */
+static bool sBillboardsOwed;
+static uint32_t sBillboardsLampsTicks;
+static int sBillboardsMapGroup, sBillboardsMapNum;
+/*
+ * The terrain is some 50 draws and 3 ms of recording on an Old 3DS, and the
+ * GPU - which the frame waits on in the field, 9 ms of a picture - stood idle
+ * through all of it. It is set to work every sKickVertices vertices listed
+ * instead (CtrVideo_VoxelTerrainPart: the first starts the frame's queue, the
+ * later ones are a split each), so it draws the first chunks while the rest
+ * are recorded. settings.txt voxel_kick_verts=N; 0: once, with the whole
+ * terrain recorded, as before. Only where the cards are made late
+ * (sBillboardsOwed): the same frames the GPU was started in after the
+ * terrain.
+ */
+static unsigned sKickVertices = 0u;
+/* settings.txt voxel_sprites_late=0: made in the update, as before. */
+static bool sMeasureSpritesLate = true;
+
+/* What the keys did (see the keys of the chunks' meshes), every
+ * VOXEL_KEYS_LOG_FRAMES updates. */
+static void KeysLog(void)
+{
+    static unsigned sAheadLostBefore;
+    VoxelAtlasPlanCounts plan;
+    unsigned meshes = 0;
+
+    unsigned yields, yieldedMeshes;
+    unsigned long coldKiB;
+
+    VoxelAtlas_TakePlanCounts(&plan);
+    /* The cold cache is given up from whichever thread ran out of heap
+     * (ColdYield), under its lock: what it counted is read, and zeroed,
+     * under it too, or a yield during the log was lost from it. */
+    LightLock_Lock(&sColdLock);
+    for (unsigned i = 0; i < VOXEL_COLD_MESHES; ++i)
+        meshes += sCold[i].used;
+    yields = sKeyCounts.coldYields;
+    yieldedMeshes = sKeyCounts.coldYieldedMeshes;
+    sKeyCounts.coldYields = sKeyCounts.coldYieldedMeshes = 0;
+    coldKiB = (unsigned long)(sColdArena.used >> 10);
+    LightLock_Unlock(&sColdLock);
+    CtrLog_Write(CTR_LOG_VIDEO, "VOXEL chunk keys in %u frames: builds %u (%.1f ms), missing frames %u, "
+                 "ahead lost %u; uv kept %u changed %u, plan kept %u relayouts %u reseeds %u moved %u; cold hits %u "
+                 "(%.1f ms) misses %u stale %u origin %u bad %u, stored %u same %u skipped %u evicted %u, yields %u "
+                 "(%u meshes) releases %u no-heap %u epoch-global %u, holds %u (%lu KiB); audits %u stale %u void %u",
+                 VOXEL_KEYS_LOG_FRAMES, sKeyCounts.builds, sKeyCounts.buildMs, sKeyCounts.missingFrames,
+                 sAheadLost - sAheadLostBefore, sKeyCounts.uvKept, sKeyCounts.uvChanged, plan.planned,
+                 plan.relayouts, plan.reseeds, plan.moved, sKeyCounts.coldHits, sKeyCounts.coldMs,
+                 sKeyCounts.coldMisses, sKeyCounts.coldStale, sKeyCounts.coldOrigin, sKeyCounts.coldBad,
+                 sKeyCounts.coldStored, sKeyCounts.coldSame, sKeyCounts.coldSkipped, sKeyCounts.coldEvicted,
+                 yields, yieldedMeshes,
+                 sKeyCounts.coldReleases, sKeyCounts.coldNoHeap, sKeyCounts.epochGlobal, meshes,
+                 coldKiB, sKeyCounts.audits, sKeyCounts.auditStale,
+                 sKeyCounts.auditVoid);
+    sAheadLostBefore = sAheadLost;
+    LightLock_Lock(&sColdLock);
+    yields = sKeyCounts.coldYields;     /* a yield since: kept for the next log */
+    yieldedMeshes = sKeyCounts.coldYieldedMeshes;
+    memset(&sKeyCounts, 0, sizeof(sKeyCounts));
+    sKeyCounts.coldYields = yields;
+    sKeyCounts.coldYieldedMeshes = yieldedMeshes;
+    LightLock_Unlock(&sColdLock);
+}
+
 bool CtrVoxel_Update(void)
 {
     const VoxelMapInstance *inst;
@@ -5798,6 +10860,8 @@ bool CtrVoxel_Update(void)
     bool mapChanged, cut = false;
     uint64_t started;
 
+    /* The last frame's Draws were reported (3ds_prof.c): this one's begin. */
+    DrawPartsFrame();
     if (!sReady || sParked)
         return false;
     /* The game has left the battle: the field is drawn again, as it was. */
@@ -5805,19 +10869,73 @@ bool CtrVoxel_Update(void)
         CtrVoxel_EndBattle();
     started = svcGetSystemTick();
     ++sFrame;
+    sOutdoorLit = false;
+    DumpBitsRead();
+    if (sFrame % VOXEL_KEYS_LOG_FRAMES == 0)
+        KeysLog();
 
     /* CtrVideo_Present has opened the frame and waited for the previous GPU
      * queue. Only now may the sources of last frame's uploads be reused. */
     sStagingUsed = 0;
     sChunkUploads = 0;
+    /* ... and the cold meshes read back then landed, if the time after the
+     * last FrameEnd did not do it - every one of an earlier update, written
+     * by that same wait, so their staging is this frame's again; none is kept
+     * through a battle. */
+    if (sBattle.on)
+        CtrVoxel_ColdRelease();
+    for (unsigned i = 0; i < sColdPendingCount; ++i)
+        if (sColdPending[i].frame < sFrame)
+        {
+            uint64_t landStart = svcGetSystemTick();
+
+            ColdLand();
+            sKeyCounts.coldMs += MsSince(landStart);
+            break;
+        }
+    if (sColdPendingCount == 0)
+        sStagingTop = 0;
+#ifdef CTR_FRAME_DUMP
+    /* 1048576: every 1200th update outside a battle, every atlas dropped as
+     * a release of atlases out of view drops one, and composed again - a
+     * test of the plan and the UV keys over fresh rebuilds. */
+    if ((CtrVideo_DumpOff() & 1048576u) && !sBattle.on && sFrame % 1200u == 600u && !AtlasJobBusy()
+     && !sAtlasUploadPending)
+    {
+        unsigned dropped = 0;
+
+        for (unsigned i = 0; i < VOXEL_ATLAS_SLOTS; ++i)
+            if (sAtlases[i].valid)
+            {
+                FreeAtlasTextures(&sAtlases[i]);
+                AnimForget(&sAtlases[i]);
+                memset(&sAtlases[i].tex, 0, sizeof(sAtlases[i].tex));
+                ++dropped;
+            }
+        sAtlasCapped = false;
+        CtrLog_Write(CTR_LOG_VIDEO, "VOXEL dump test: %u atlases dropped at update %lu", dropped,
+                     (unsigned long)sFrame);
+    }
+#endif
+    /* ... and the static meshes replaced while that frame drew them; a
+     * converted one that found no room beside the stale mesh that frame drew
+     * takes its place now, before anything of this frame draws either. */
+    StaticMeshesLateFree();
+    StaticBuildPlaceHeld();
     sAtlasUploadPending = false;
     sAtlasCapacityBlocked = false;
     sViewReady = false;
+    sBillboardsOwed = false; /* (an update whose draw never came) */
     /* Nothing retires an asset payload between here and the end of the
      * update, so resolved pointers may be reused throughout. */
     VoxelWorld_BeginBatch();
-    VoxelWorld_BuildInstances();
-    sStats.instances = VoxelWorld_InstanceCount();
+    /* (the build's worker reads the instances: home before they are set
+     * down again, JobAwayHome) */
+    if (!VoxelWorld_InstancesAreCurrent())
+        JobAwayHome();
+    /* Built again only once what the set is made from has changed: the map,
+     * its layout, the map version, a swap's answer (voxel_world.c). */
+    VoxelWorld_UpdateInstances();
     ReadAhead();
     inst = VoxelWorld_Instance(0);
     if (inst == NULL)
@@ -5855,6 +10973,9 @@ bool CtrVoxel_Update(void)
         }
         if (changed)
         {
+            /* (the build's worker is not waited for: it reads the grid as
+             * its job began, its caches are its own and told the world they
+             * were filled under, and its job is dropped with the epoch) */
             /* what stands on it is read off the grid again (voxel_building.h) */
             VoxelBuildings_WorldChanged();
             sMapVersion = version;
@@ -5863,6 +10984,8 @@ bool CtrVoxel_Update(void)
              * (settings.txt voxel_border_edge=0), read with each new map */
             VoxelMesh_SetBorderFollowsEdge(CtrSettings_GetInt("voxel_border_edge", 1) != 0);
             VoxelBuildings_MapChanged();
+            /* what the cards found of the world is found again */
+            VoxelEntities_WorldChanged();
             ++sEpoch;
 #if CTR_VOXEL_LIGHTING
             VoxelLighting_Reset();
@@ -5876,15 +10999,142 @@ bool CtrVoxel_Update(void)
     {
         sMeasureGlow = CtrSettings_GetInt("measure_glow", 1) != 0;
         sMeasureLamps = CtrSettings_GetInt("measure_lamps", 1) != 0;
+        /* settings.txt voxel_glitter=0: no sun glitter on the water. On for
+         * now; the cost of its rebuilds is still to be settled on the console. */
+        sMeasureGlitter = CtrSettings_GetInt("voxel_glitter", 1) != 0;
+        /* settings.txt voxel_fireflies=0: no fireflies at night (DrawFireflies). */
+        sMeasureFireflies = CtrSettings_GetInt("voxel_fireflies", 1) != 0;
+        sGlowShadows = CtrSettings_GetInt("voxel_glow_shadows", 1) != 0;
+        sMeasurePlain = CtrSettings_GetInt("voxel_plain_vs", 1) != 0;
+        sMeasureFusedBlur = CtrSettings_GetInt("voxel_fused_blur", 0) != 0;
+        sMeasureScissor = CtrSettings_GetInt("voxel_scissor", 1) != 0;
+        sMeasureParts = CtrSettings_GetInt("voxel_parts", 1) != 0;
+        sMeasureSpritesLate = CtrSettings_GetInt("voxel_sprites_late", 1) != 0;
+        sKickVertices = (unsigned)CtrSettings_GetInt("voxel_kick_verts", 0);
+        sInFrameReal = CtrSettings_GetInt("voxel_inframe_real", 1) != 0;
+        sBuildCore = CtrSettings_GetInt("voxel_build_core", 2);
+        sMeasureAb = (unsigned)CtrSettings_GetInt("voxel_ab", 0);
+        sMeasureCutEvery = (unsigned)CtrSettings_GetInt("voxel_cut", 0);
+        sMeasurePartsEvery = (unsigned)CtrSettings_GetInt("voxel_parts_ab", 0);
+        if (sMeasureAb == 0)
+            VoxelEntities_SetMemo(-1);
         sMeasureRead = sFrame + 64u;
     }
-    sGlowWanted = sMeasureGlow && CtrDayNight_Get()->glow > 0.0f;
+    /*
+     * settings.txt voxel_ab=N: the console tells what each of these is worth
+     * by itself. Every N frames the next of five configurations, each adding
+     * one to the last - none, the scissor, the plain program, the cards'
+     * memo, the fused blur - and a line in the log at each change, by which
+     * perf.bin's frames are told apart (the game's frame is its tick).
+     */
+    if (sMeasureAb != 0)
+    {
+        static unsigned sAbConfig = ~0u;
+        unsigned config = sFrame / sMeasureAb % 5u;
+
+        sMeasureScissor = config >= 1u;
+        sMeasurePlain = config >= 2u;
+        VoxelEntities_SetMemo(config >= 3u);
+        sMeasureFusedBlur = config >= 4u;
+        if (config != sAbConfig)
+        {
+            sAbConfig = config;
+            CtrLog_Write(CTR_LOG_VIDEO, "VOXEL A/B config %u (scissor %d plain %d memo %d fused %d) from game frame %lu",
+                         config, sMeasureScissor, sMeasurePlain, config >= 3u, sMeasureFusedBlur,
+                         (unsigned long)CtrPlatform_FrameCount());
+        }
+    }
+    /* settings.txt voxel_parts_ab=N: the ground whole and by parts in turns
+     * of N frames (VoxelChunkParts), told apart as voxel_ab's. */
+    if (sMeasurePartsEvery != 0)
+    {
+        static unsigned sPartsConfig = ~0u;
+        unsigned config = sFrame / sMeasurePartsEvery % 2u;
+
+        sMeasureParts = config != 0;
+        if (config != sPartsConfig)
+        {
+            sPartsConfig = config;
+            CtrVideo_GpuOpsFlush();
+            CtrLog_Write(CTR_LOG_VIDEO, "VOXEL PARTS config %u from game frame %lu", config,
+                         (unsigned long)CtrPlatform_FrameCount());
+        }
+    }
+    /*
+     * settings.txt voxel_cut=N: every N frames the next of nine pictures, each
+     * the whole one less one part - the ground, the trees, the buildings, the
+     * right half of the world's pixels (all its vertices still worked), the
+     * tilt-shift bands, the bloom, the game's layers over the world - and the
+     * last with none of them: what the frame costs with nothing in it. On the
+     * console the time the GPU's queue drains at tells each part's share.
+     */
+    sMeasureCut = 0;
+    if (sMeasureCutEvery != 0)
+    {
+        static const unsigned sCuts[] = {0, CTR_VOXEL_CUT_GROUND, CTR_VOXEL_CUT_TREES, CTR_VOXEL_CUT_BUILDINGS,
+            CTR_VOXEL_CUT_HALF, CTR_VOXEL_CUT_DIORAMA, CTR_VOXEL_CUT_BLOOM, CTR_VOXEL_CUT_OVERLAY,
+            CTR_VOXEL_CUT_GROUND | CTR_VOXEL_CUT_TREES | CTR_VOXEL_CUT_BUILDINGS | CTR_VOXEL_CUT_DIORAMA
+            | CTR_VOXEL_CUT_BLOOM | CTR_VOXEL_CUT_OVERLAY};
+        static unsigned sCutConfig = ~0u;
+        unsigned config = sFrame / sMeasureCutEvery % 9u;
+
+        sMeasureCut = sCuts[config];
+        if (config != sCutConfig)
+        {
+            sCutConfig = config;
+            CtrLog_Write(CTR_LOG_VIDEO, "VOXEL CUT config %u (bits %02x) from game frame %lu", config, sMeasureCut,
+                         (unsigned long)CtrPlatform_FrameCount());
+        }
+    }
+    sGlowWanted = sMeasureGlow && CtrDayNight_Get()->glow >= VOXEL_GLOW_MIN;
     NotePart(PART_CHECK, &partStart);
 
 #if CTR_VOXEL_LIGHTING
     {
         const CtrDayNightSun *sun = CtrDayNight_GetSun();
 
+        /*
+         * SHADOW QUALITY (OPTIONS), read every few frames: another quality is
+         * another signature for every chunk (VoxelLighting_Hash), so they are
+         * built again a few a frame as for a new sun, each drawn as it was
+         * until then; the job under way was cast the other way and goes.
+         */
+        static uint32_t sShadowsRead;
+        bool readShadows = sFrame >= sShadowsRead || sShadowsRead - sFrame > 8u;
+
+        if (readShadows)
+            sShadowsRead = sFrame + 8u;
+        {
+            /* settings.txt measure_shadows_high_at=N: SHADOW QUALITY goes to
+             * HIGH at the world's frame N, as from OPTIONS with the world up
+             * (a scenario cannot press its way there): the map is claimed
+             * then (CtrVoxel_ClaimShadowMap). Written to settings.txt as
+             * OPTIONS would: for a test's own card. */
+            static int sHighAt = -2;
+
+            if (sHighAt == -2)
+                sHighAt = CtrSettings_GetInt("measure_shadows_high_at", -1);
+            if (sHighAt >= 0 && sFrame == (uint32_t)sHighAt)
+            {
+                CtrSettings_SetInt("voxel_shadows", 2);
+                CtrLog_Write(CTR_LOG_VIDEO, "VOXEL: SHADOW QUALITY set to HIGH at frame %d (measure_shadows_high_at)", sHighAt);
+            }
+        }
+        /* The option's, and nothing else's: the quality never changes by
+         * itself. HIGH's map is claimed with the world's VRAM
+         * (CtrVoxel_UnparkVram, CtrVoxel_ClaimShadowMap). */
+        if (readShadows && (VoxelLighting_Quality() == VOXEL_SHADOWS_HIGH) != CtrSettings_VoxelShadowsHigh())
+            JobAwayHome();
+        if (!VoxelLighting_SunIs(sun->dx, sun->dz, sun->strength, sun->key))
+            JobAwayHome();
+        if (readShadows
+         && VoxelLighting_SetQuality(CtrSettings_VoxelShadowsHigh()
+                                     ? VOXEL_SHADOWS_HIGH : VOXEL_SHADOWS_LOW))
+        {
+            ++sEpoch;
+            CtrLog_Write(CTR_LOG_VIDEO, "VOXEL shadows %s",
+                         VoxelLighting_Quality() == VOXEL_SHADOWS_HIGH ? "HIGH" : "LOW");
+        }
         if (VoxelLighting_SetSun(sun->dx, sun->dz, sun->strength, sun->key))
         {
             StaticMeshesRelight();
@@ -5915,7 +11165,10 @@ bool CtrVoxel_Update(void)
     if (mapChanged)
     {
         for (unsigned a = 0; a < VOXEL_ATLAS_SLOTS; ++a)
+        {
             sAtlases[a].extendPending = false;
+            ++sAtlases[a].extendRounds; /* (and none is waited for) */
+        }
         cut = !HandleMapChange(mapGroup, mapNum, smoothX, smoothZ);
         /* A battle on a map the field never drew: the field's camera is the
          * one the cut just placed on the player. */
@@ -5930,6 +11183,19 @@ bool CtrVoxel_Update(void)
     /* The swoop to or from the 2D field, on top of the player's pose. */
     if (!sBattle.on)
         VoxelCamera_Swoop(&sCamera, sSwoop);
+    /* The Fly cinematic's high camera, on top of it too. */
+    if (!sBattle.on && sFly.active)
+        FlyCamera();
+    /* A script's shake of the field (SetCameraPanning: Sootopolis, the
+     * sealed chamber, Mirage Tower...), last and unsmoothed, so the world
+     * and its cards shake by as many pixels as the 2D picture does. */
+    if (!sBattle.on)
+    {
+        int panX, panY;
+
+        VoxelWorld_GetScriptPan(&panX, &panY);
+        VoxelCamera_Pan(&sCamera, (float)panX, (float)panY);
+    }
     if (sBattle.on)
     {
         if (!sBattle.chosen)
@@ -5941,7 +11207,8 @@ bool CtrVoxel_Update(void)
                 VoxelBattle_BeginStage();
             sBattle.begun = true;
             sBattle.chosen = VoxelBattle_StepStage(VOXEL_BATTLE_STAGE_CELLS, VOXEL_BATTLE_STAGE_SPOTS,
-                                                   &sBattle.targetX, &sBattle.targetZ, &sBattle.ground);
+                                                   &sBattle.targetX, &sBattle.targetZ, &sBattle.ground,
+                                                   &sBattle.pitch, &sBattle.distance);
             ms = MsSince(searchStart);
             ++sBattle.searchFrames;
             sBattle.searchMs += ms;
@@ -5992,15 +11259,21 @@ bool CtrVoxel_Update(void)
     }
     /* The view is visited around what is looked at: the stage, in a battle. */
     if (sBattle.on)
-        UpdateView(sCamera.targetX, sCamera.targetZ, false, cut);
+        UpdateView(sCamera.targetX, sCamera.targetZ, cut);
     else
-        UpdateView(playerX, playerZ, mapChanged && !cut, cut);
+        UpdateView(playerX, playerZ, cut);
     /* The pages drawn from first, then those of every map in view - built
      * or not yet - and last, if there is room, of the maps in the ring. */
     for (unsigned d = 0; d < sDrawCount; ++d)
         if (sDraws[d].chunk->count > sDraws[d].chunk->buildingFirst
          || sDraws[d].chunk->staticCount != 0)
             WantPage(sDraws[d].chunk->buildingPage, VOXEL_PAGE_KEEP_VIEW, false);
+    /* The shadow-only casters' as a ring map's: kept against the ring's
+     * pages, never in the way of one on screen (ShadowOnlyPage). */
+    for (unsigned d = 0; d < sShadowCount; ++d)
+        if (sShadowDraws[d].chunk->count > sShadowDraws[d].chunk->buildingFirst
+         || sShadowDraws[d].chunk->staticCount != 0)
+            WantPage(sShadowDraws[d].chunk->buildingPage, VOXEL_PAGE_KEEP_RING, true);
     if (sHaveBuildings)
         for (unsigned ring = 0; ring < 2; ++ring)
             for (unsigned i = 0; i < VoxelWorld_InstanceCount(); ++i)
@@ -6056,94 +11329,69 @@ bool CtrVoxel_Update(void)
         sLampVertices = sLampGroundVertices = 0;
         sLampReady = false;
         LampsRelease(false);
+        sGlitVertices = 0;
+        sGlitReady = false;
+        GlitterRelease(false);
         sStats.reflections = 0;
 #if CTR_VOXEL_LIGHTING
         sShadowVertices = 0;
 #endif
-        sStats.spritesMs = 0.0f;
+        sStats.spritesMs = sStats.gatherMs = sStats.packMs = 0.0f;
+        sBillboardsOwed = false;
     }
     else
     {
-        uint64_t spritesStart = svcGetSystemTick();
-        VoxelBuilder sprites, reflections;
-        VoxelBuilder *shadowBuilder = NULL;
-        VoxelVertex *dynamic = sDynamicScratch;
-#if CTR_VOXEL_LIGHTING
-        VoxelBuilder shadows;
-#endif
+        uint32_t lampsTicks;
 
         sDynamicX = (int)floorf(sCamera.targetX);
         sDynamicZ = (int)floorf(sCamera.targetZ);
 
+        lampsTicks = Port_ProfTick();
         UpdateNightLamps();
-        VoxelBuilder_Init(&sprites, dynamic, VOXEL_SPRITE_RESERVE);
-        VoxelBuilder_SetOrigin(&sprites, sDynamicX, sDynamicZ);
-        VoxelBuilder_Init(&reflections, dynamic + VOXEL_REFLECTION_FIRST,
-                          VOXEL_REFLECTION_RESERVE);
-        VoxelBuilder_SetOrigin(&reflections, sDynamicX, sDynamicZ);
+        lampsTicks = Port_ProfTick() - lampsTicks;
+        UpdateGlitter();
+        /* The cards after the terrain is drawn and the GPU started on it
+         * (CtrVoxel_Draw), but on HIGH, whose shadow map is drawn first of
+         * all with the sprites' own shadows merged into it afterwards. */
+        sBillboardsOwed = sMeasureSpritesLate
 #if CTR_VOXEL_LIGHTING
-        VoxelBuilder_Init(&shadows, dynamic + VOXEL_SHADOW_FIRST, VOXEL_SHADOW_RESERVE);
-        VoxelBuilder_SetOrigin(&shadows, sDynamicX, sDynamicZ);
-        shadowBuilder = &shadows;
+                       && VoxelLighting_Quality() != VOXEL_SHADOWS_HIGH
 #endif
-        sStats.spriteUpdates += VoxelEntities_Emit(&sprites, (uint16_t *)sSpriteAtlas.data,
-                                                   &sCamera, shadowBuilder, &reflections);
-        sReflectionVertices = reflections.count;
-        sStats.reflections = reflections.count / 6u;   /* quads (EmitReflection: a strip each) */
-        PackDynamic(dynamic + VOXEL_REFLECTION_FIRST, reflections.count,
-                    sDynamic + VOXEL_REFLECTION_FIRST);
-        if (reflections.dropped != 0)
-        {
-            ++sStats.errors;
-            CtrLog_Write(CTR_LOG_ERROR, "VOXEL: reflection staging overflow");
-        }
-        sSpriteVertices = sprites.count;
-        PackDynamic(dynamic, sprites.count, sDynamic);
-#if CTR_VOXEL_LIGHTING
-        sShadowVertices = shadows.count;
-        PackDynamic(dynamic + VOXEL_SHADOW_FIRST, shadows.count, sDynamic + VOXEL_SHADOW_FIRST);
-        if (shadows.dropped != 0)
-        {
-            ++sStats.errors;
-            CtrLog_Write(CTR_LOG_ERROR, "VOXEL: cast shadow staging overflow");
-        }
-#endif
-        if (sprites.dropped != 0 && !sOverflowReported)
-        {
-            sOverflowReported = true;
-            ++sStats.errors;
-            CtrLog_Write(CTR_LOG_ERROR, "VOXEL: no staging room for billboards");
-        }
-        sStats.spritesMs = (float)((svcGetSystemTick() - spritesStart) * 1000.0 / SYSCLOCK_ARM11);
+                       ;
+        sBillboardsLampsTicks = lampsTicks;
+        sBillboardsMapGroup = mapGroup;
+        sBillboardsMapNum = mapNum;
+        if (!sBillboardsOwed)
+            UpdateBillboards(lampsTicks, mapGroup, mapNum);
     }
-    ReportPackErrors("the billboards around", sDynamicX, sDynamicZ, mapGroup, mapNum);
 
 
     sStats.chunks = 0;
     for (unsigned i = 0; i < VOXEL_CHUNK_SLOTS; ++i)
         if (sChunks[i].used)
             ++sStats.chunks;
-    sStats.vertices += sSpriteVertices + sReflectionVertices + sLampVertices + sLampGroundVertices;
-#if CTR_VOXEL_LIGHTING
-    sStats.vertices += sShadowVertices;
-#endif
-    /* Each walks its allocator's list: for the stats, twice a second is plenty. */
-    if (sFrame % 30u == 0u)
-    {
-        sStats.linearFree = (unsigned long)linearSpaceFree();
-        sStats.vramFree = (unsigned long)vramSpaceFree();
-    }
+    sStats.vertices += sLampVertices + sLampGroundVertices + sGlitVertices;
     sStats.updateMs = (float)((svcGetSystemTick() - started) * 1000.0 / SYSCLOCK_ARM11);
     if (sStats.updateMs > sStats.updatePeakMs)
         sStats.updatePeakMs = sStats.updateMs;
-    /* A map on screen without its atlas: the frame is the 2D picture (or
-     * the battle's 2D scenery). Logged once the run of them is over, so a
-     * console log tells a flash of 2D from the world switched off. */
+    /* The map the player stands in without its atlas: the frame is the 2D
+     * picture (or the battle's 2D scenery). Logged at its start and once
+     * the run of them is over, so a console log tells a flash of 2D from
+     * the world switched off. */
     {
         static unsigned sBlockedRun;
 
         if (sAtlasCapacityBlocked)
-            ++sBlockedRun;
+        {
+            /* A run is logged when it ends; its start is too, for a run
+             * that is still going when a log is read. */
+            if (sBlockedRun++ == 0)
+                CtrLog_Write(CTR_LOG_VIDEO, "VOXEL: drawing flat for want of an atlas's VRAM from frame %lu "
+                             "(VRAM free=%lu largest=%lu, %u atlas pages held)%s",
+                             (unsigned long)sFrame, (unsigned long)vramSpaceFree(),
+                             (unsigned long)CtrGpuMem_LargestVram(), CountAllocatedAtlases(),
+                             sBattle.on ? " (battle)" : "");
+        }
         else if (sBlockedRun != 0)
         {
             CtrLog_Write(CTR_LOG_VIDEO, "VOXEL: %u frame%s drawn flat for want of an atlas's VRAM%s",
@@ -6155,6 +11403,23 @@ bool CtrVoxel_Update(void)
         && !(sWarmupUntil != 0 && sStats.chunksMissing != 0);
 }
 
+/* An atlas holding VRAM that nothing shows or builds: not the job's, not in
+ * view, not the pair of `current`. */
+static bool AtlasIdle(const VoxelAtlasSlot *slot, const VoxelMapInstance *current)
+{
+    return slot->tex.data != NULL && !(AtlasJobBusy() && slot == sAtlasJob.slot) && !AtlasInView(slot)
+        && !(current != NULL && slot->primaryTileset == current->primaryTileset
+             && slot->secondaryTileset == current->secondaryTileset);
+}
+
+static void AtlasDrop(VoxelAtlasSlot *slot)
+{
+    FreeAtlasTextures(slot);
+    AnimForget(slot);
+    memset(&slot->tex, 0, sizeof(slot->tex));
+    slot->valid = false;
+}
+
 /*
  * Called by the 2D compositor, on a frame the overworld is not drawing, when
  * it cannot find VRAM for its depth planes. The atlases of every tileset pair
@@ -6164,6 +11429,21 @@ bool CtrVoxel_Update(void)
 bool CtrVoxel_IsWarmingUp(void)
 {
     return sReady && sFrame < sWarmupUntil && !sAtlasCapacityBlocked;
+}
+
+bool CtrVoxel_WideBackdrop(uint32_t *rgba)
+{
+    /* A map fading at its sides: past its last ground, the colour it fades
+     * to (EdgeFadePlace), lit and faded as the haze is. */
+    if (sReady && sEdgeBackdrop != 0)
+    {
+        *rgba = sEdgeBackdrop;
+        return true;
+    }
+    if (!sReady || !sWideView || sMapFill == 0)
+        return false;
+    *rgba = sMapFill;
+    return true;
 }
 
 unsigned long CtrVoxel_ReleaseIdleVram(void)
@@ -6198,10 +11478,7 @@ unsigned long CtrVoxel_ReleaseIdleVram(void)
         unsigned pages = 0;
         for (unsigned p = 0; p < VOXEL_ATLAS_PAGES; ++p)
             pages += AtlasTex(slot, p)->data != NULL && !AtlasPageBorrowed(AtlasTex(slot, p));
-        FreeAtlasTextures(slot);
-        AnimForget(slot);
-        memset(&slot->tex, 0, sizeof(slot->tex));
-        slot->valid = false;
+        AtlasDrop(slot);
         freed += pages * VOXEL_ATLAS_PIXELS * sizeof(uint16_t);
     }
     if (freed != 0)
@@ -6243,9 +11520,7 @@ unsigned long CtrVoxel_ReleaseIdleVramFor(uint32_t bytes, bool inView)
             VoxelAtlasSlot *slot = &sAtlases[i];
             unsigned pages = 0;
 
-            if (slot->tex.data == NULL || (AtlasJobBusy() && slot == sAtlasJob.slot) || AtlasInView(slot)
-             || (current != NULL && slot->primaryTileset == current->primaryTileset
-                 && slot->secondaryTileset == current->secondaryTileset))
+            if (!AtlasIdle(slot, current))
                 continue;
             for (unsigned p = 0; p < VOXEL_ATLAS_PAGES; ++p)
                 pages += AtlasTex(slot, p)->data != NULL && !AtlasPageBorrowed(AtlasTex(slot, p));
@@ -6257,10 +11532,7 @@ unsigned long CtrVoxel_ReleaseIdleVramFor(uint32_t bytes, bool inView)
         }
         if (victim == NULL)
             break;
-        FreeAtlasTextures(victim);
-        AnimForget(victim);
-        memset(&victim->tex, 0, sizeof(victim->tex));
-        victim->valid = false;
+        AtlasDrop(victim);
         freed += victimPages * VOXEL_ATLAS_PIXELS * sizeof(uint16_t);
     }
     if (freed != 0)
@@ -6272,6 +11544,50 @@ unsigned long CtrVoxel_ReleaseIdleVramFor(uint32_t bytes, bool inView)
     if (!inView || CtrGpuMem_LargestVram() >= bytes)
         return freed;
     return freed + CtrVoxel_ReleaseIdleVram();
+}
+
+/*
+ * One block of `bytes` from one atlas out of view, and only if its going makes
+ * it (CtrGpuMem_LargestVramWithout): the oldest of those that do. Given the
+ * oldest atlas as CtrVoxel_ReleaseIdleVramFor does, the VRAM was left in
+ * pieces still and the atlas lost for nothing (a 2D battle's blending layer,
+ * 2026-10-28); on hardware the one atlas between two gaps would have made the
+ * 512 KiB (port.log 2026-11-01). Nothing goes when none makes it alone.
+ */
+unsigned long CtrVoxel_ReleaseAtlasMaking(uint32_t bytes)
+{
+    const VoxelMapInstance *current = VoxelWorld_Instance(0);
+    VoxelAtlasSlot *victim = NULL;
+    unsigned victimPages = 0;
+
+    if (!sReady || CtrGpuMem_LargestVram() >= bytes)
+        return 0;
+    for (unsigned i = 0; i < VOXEL_ATLAS_SLOTS; ++i)
+    {
+        VoxelAtlasSlot *slot = &sAtlases[i];
+        void *gone[VOXEL_ATLAS_PAGES];
+        unsigned pages = 0;
+
+        if (!AtlasIdle(slot, current))
+            continue;
+        /* A page borrowed from the pages' arena gives no VRAM back. */
+        for (unsigned p = 0; p < VOXEL_ATLAS_PAGES; ++p)
+            if (AtlasTex(slot, p)->data != NULL && !AtlasPageBorrowed(AtlasTex(slot, p)))
+                gone[pages++] = AtlasTex(slot, p)->data;
+        if (pages != 0 && (victim == NULL || slot->stamp < victim->stamp)
+            && CtrGpuMem_LargestVramWithout(gone, pages) >= bytes)
+        {
+            victim = slot;
+            victimPages = pages;
+        }
+    }
+    if (victim == NULL)
+        return 0;
+    AtlasDrop(victim);
+    sAtlasCapped = false;
+    CtrLog_Write(CTR_LOG_VIDEO, "VOXEL: an atlas out of view released, making a %lu KiB block (VRAM free=%lu)",
+                 (unsigned long)(bytes >> 10), (unsigned long)vramSpaceFree());
+    return victimPages * VOXEL_ATLAS_PIXELS * sizeof(uint16_t);
 }
 
 /*
@@ -6295,10 +11611,13 @@ void CtrVoxel_ParkVram(void)
     if (!sReady || sParked)
         return;
     LampsRelease(true);
+    GlitterRelease(true);
     StreamStop();
     AtlasJobCancel();
     JobCancel();
     ReleaseAllChunks();
+    /* (and their cold meshes: the world goes, and its memory with it) */
+    ColdDrop(true);
     /* Linear memory: converted again as the chunks place them (JOB_STATICS). */
     StaticMeshesFree();
     for (unsigned i = 0; i < VOXEL_BUILDING_PAGES; ++i)
@@ -6311,6 +11630,10 @@ void CtrVoxel_ParkVram(void)
         memset(&sAtlases[i].tex, 0, sizeof(sAtlases[i].tex));
     }
     sAtlasCapped = false;
+    /* A gap lent to the battle comes back before the arena goes (the
+     * borrower's target deleted first, after the GPU is done with it). */
+    if (sPagesLent != NULL)
+        CtrVideo_PagesGapRevoke();
     VoxelArena_Init(&sChunkArena, NULL, 0, 16, sChunkPieces, VOXEL_CHUNK_SLOTS + 1);
     VoxelArena_Init(&sPageArena, NULL, 0, 128, sPagePieces, VOXEL_PAGE_PIECES);
     if (sPageBlock != NULL)
@@ -6318,12 +11641,32 @@ void CtrVoxel_ParkVram(void)
     if (sChunkBlock != NULL)
         vramFree(sChunkBlock);
     sPageBlock = sChunkBlock = NULL;
+    ShadowMapFree();
     sHaveBuildings = false;
     /* Back as for a map never seen: HandleMapChange builds it again. */
     sMeshMapGroup = sMeshMapNum = -1;
     sParked = true;
     CtrLog_Write(CTR_LOG_VIDEO, "VOXEL: VRAM parked while the world is off (VRAM free=%lu)",
                  (unsigned long)vramSpaceFree());
+}
+
+/*
+ * The pages' block filled by the GPU as it is claimed (settings.txt
+ * voxel_page_fill=0: not). The Azahar emulator alone drew some towns'
+ * buildings with another texture, black or white, and which town changed
+ * with where this block lay: the VRAM under it
+ * was the 2D screens' targets a moment before, and the emulator may go on
+ * drawing from what it remembers of them. A fill makes it forget. Outside
+ * the frame, waited for.
+ */
+static void PageBlockWipe(void)
+{
+    if (sPageBlock == NULL || !PageFillOn())
+        return;
+    C3D_SyncMemoryFill((u32 *)sPageBlock, 0, (u32 *)((u8 *)sPageBlock + VOXEL_PAGE_VRAM_BUDGET),
+                       GX_FILL_32BIT_DEPTH | BIT(0), NULL, 0, NULL, 0);
+    CtrLog_Write(CTR_LOG_VIDEO, "VOXEL: building pages' block filled as claimed (%p, %u KiB)",
+                 sPageBlock, (unsigned)(VOXEL_PAGE_VRAM_BUDGET >> 10));
 }
 
 /* False if the chunk arena does not fit, or the pages' when the buildings
@@ -6334,56 +11677,154 @@ static unsigned sUnparkPageFails;
 
 bool CtrVoxel_UnparkVram(void)
 {
+    DumpBitsRead();
     if (!sReady || !sParked)
         return sReady;
     sChunkBlock = vramAlloc(VOXEL_CHUNK_VRAM_BUDGET);
     if (sChunkBlock == NULL)
         return false;
     sPageBlock = vramAlloc(VOXEL_PAGE_VRAM_BUDGET);
+    /* SHADOW QUALITY HIGH's map is part of the world as the chunks' arena
+     * is: claimed here, with the VRAM in one piece, before the atlases and
+     * the rest can take its room. Asked for at the first frame that wanted
+     * it, it found the VRAM taken by the world's own atlases (port.log
+     * 2026-11-11: 384000 the largest gap) and the option fell to LOW. After
+     * the two arenas, which stay where they have always been. With no room
+     * even so the world comes back all the same - a field left in 2D for a
+     * shadow would be the worse fault - and the map is asked for with the
+     * world up (CtrVoxel_ClaimShadowMap), the quality HIGH all the while. */
+    if (CtrSettings_VoxelShadowsHigh() && !ShadowMapMake())
+        CtrLog_Write(CTR_LOG_ERROR, "VOXEL: the world back without SHADOW QUALITY HIGH's map (largest=%lu); "
+                     "asked for again with the world up", (unsigned long)CtrGpuMem_LargestVram());
     /* Loaded, the buildings' cells are their models' (VoxelBuildings_CellAt):
      * without the pages to draw them the houses were left out, the ground
      * under them alone. The whole world waits for the room instead - for a
      * few tries (the caller's, VOXEL_UNPARK_RETRY_FRAMES apart); then it comes
      * back without the buildings, unloaded as without buildings.bin, so their
-     * cells are the flat drawing again. */
+     * cells are the flat drawing again. Not for good: while the world is up
+     * without them, the caller asks for the pages again (CtrVoxel_ClaimPages)
+     * and counts every frame without them as a denial of the world's VRAM -
+     * since the arenas are claimed on the first frame the world is wanted,
+     * this can be the very first claim of the session, not only one after a
+     * park, and with the option on nothing parks the world again. */
     if (sPageBlock == NULL && sBuildingsLoaded)
     {
         if (++sUnparkPageFails < VOXEL_UNPARK_PAGE_TRIES)
         {
+            /* (the map with it: still parked, nothing else would free it,
+             * and it would lie in the middle of the room the next try needs) */
+            ShadowMapFree();
             vramFree(sChunkBlock);
             sChunkBlock = NULL;
             return false;
         }
+        /* The stream started at start-up may be running (CtrVoxel_Init):
+         * stopped before the tables it reads pages by are freed. */
+        if (sStream.buffer != NULL)
+            StreamStop();
+        JobAwayHome(); /* (the worker reads the buildings\' tables) */
         VoxelBuildings_Shutdown();
         sBuildingsLoaded = false;
         sBuildingsDropped = sBuildingsChanged = true;
+        VoxelEntities_WorldChanged();
         CtrLog_Write(CTR_LOG_ERROR, "VOXEL: no VRAM for the building pages in %u tries (largest=%lu):"
                      " the world comes back without its buildings", sUnparkPageFails,
                      (unsigned long)CtrGpuMem_LargestVram());
     }
     else if (sPageBlock != NULL && sBuildingsDropped)
     {
+        JobAwayHome(); /* (the worker reads the buildings\' tables) */
         sBuildingsLoaded = VoxelBuildings_Init();
         sBuildingsDropped = !sBuildingsLoaded;
         sBuildingsChanged = true;
+        VoxelEntities_WorldChanged();
         CtrLog_Write(CTR_LOG_VIDEO, "VOXEL: building pages have room again, buildings %s",
                      sBuildingsLoaded ? "loaded" : "still unloaded");
     }
     sUnparkPageFails = 0;
-    VoxelArena_Init(&sChunkArena, sChunkBlock, VOXEL_CHUNK_VRAM_BUDGET, 16,
-                    sChunkPieces, VOXEL_CHUNK_SLOTS + 1);
+    {
+        uint32_t arena = VOXEL_CHUNK_VRAM_BUDGET;
+
+#ifdef CTR_FRAME_DUMP
+        /* (bit 262144: a third of it, for the chunks to be evicted as on a
+         * console's crowded routes - see the keys above) */
+        if (sPressure)
+            arena = VOXEL_CHUNK_VRAM_BUDGET / 3u;
+#endif
+        VoxelArena_Init(&sChunkArena, sChunkBlock, arena, 16, sChunkPieces, VOXEL_CHUNK_SLOTS + 1);
+    }
+    sAheadNoRoomBytes = 0; /* (an empty arena: room for anything) */
+    PageBlockWipe();
     VoxelArena_Init(&sPageArena, sPageBlock, sPageBlock != NULL ? VOXEL_PAGE_VRAM_BUDGET : 0,
                     128, sPagePieces, VOXEL_PAGE_PIECES);
-    memset(sPageRetry, 0, sizeof(sPageRetry));
-    memset(sPageRingRetry, 0, sizeof(sPageRingRetry));
-    memset(sPageNoRoomLogged, 0, sizeof(sPageNoRoomLogged));
-    memset(sGlowNoRoomLogged, 0, sizeof(sGlowNoRoomLogged));
+    PageRetriesForget();
     sHaveBuildings = sPageBlock != NULL && sBuildingsLoaded;
-    if (sHaveBuildings)
+    /* The first claim finds the stream started at start-up (CtrVoxel_Init);
+     * one after a park, stopped with the world (CtrVoxel_ParkVram). Without
+     * the pages there is nothing for it to read, as when it never started. */
+    if (sHaveBuildings && sStream.buffer == NULL)
         StreamStart();
+    else if (!sHaveBuildings && sStream.buffer != NULL)
+        StreamStop();
     sParked = false;
     CtrLog_Write(CTR_LOG_VIDEO, "VOXEL: VRAM back%s (VRAM free=%lu)",
                  sPageBlock != NULL ? "" : ", without the building pages", (unsigned long)vramSpaceFree());
+    return true;
+}
+
+/*
+ * The world up without the building pages it gave up on (CtrVoxel_UnparkVram,
+ * its last try): their arena is still wanted. Not while buildings.bin is
+ * absent, nor once the buildings failed to load again - nothing would draw
+ * from it.
+ */
+bool CtrVoxel_PagesMissing(void)
+{
+    return sReady && !sParked && sPageBlock == NULL && sBuildingsDropped;
+}
+
+/*
+ * The pages' arena claimed with the world up, outside the frame, and the
+ * buildings loaded again with it: the same as an unpark that finds the room,
+ * without parking the world for it. The chunks built meanwhile hold the
+ * houses' flat drawing; the buildings' presence is part of what a chunk is
+ * made from (SiteHash), and the change bumps the world's epoch
+ * (sBuildingsChanged), so they are found stale and built again a few a frame,
+ * drawn as they are until their turn - as for a map written to. The job in
+ * flight was started without the models' phase, and goes. True once nothing
+ * is missing any more (also when the buildings would not load again: then
+ * the world stays without them, as without buildings.bin, and the pages are
+ * not asked for again); false while there is no room.
+ */
+bool CtrVoxel_ClaimPages(void)
+{
+    if (!CtrVoxel_PagesMissing())
+        return true;
+    sPageBlock = vramAlloc(VOXEL_PAGE_VRAM_BUDGET);
+    if (sPageBlock == NULL)
+        return false;
+    JobAwayHome(); /* (the worker reads the buildings\' tables) */
+    sBuildingsLoaded = VoxelBuildings_Init();
+    sBuildingsDropped = false;
+    if (!sBuildingsLoaded)
+    {
+        vramFree(sPageBlock);
+        sPageBlock = NULL;
+        CtrLog_Write(CTR_LOG_ERROR, "VOXEL: room for the building pages again, but the buildings did not "
+                     "load; the world stays without them");
+        return true;
+    }
+    JobCancel();
+    PageBlockWipe();
+    VoxelArena_Init(&sPageArena, sPageBlock, VOXEL_PAGE_VRAM_BUDGET, 128, sPagePieces, VOXEL_PAGE_PIECES);
+    PageRetriesForget();
+    sHaveBuildings = true;
+    sBuildingsChanged = true;
+    VoxelEntities_WorldChanged();
+    if (sStream.buffer == NULL)
+        StreamStart();
+    CtrLog_Write(CTR_LOG_VIDEO, "VOXEL: building pages claimed with the world up, buildings back (VRAM free=%lu)",
+                 (unsigned long)vramSpaceFree());
     return true;
 }
 
@@ -6427,33 +11868,215 @@ static void FitToLogicalSurface(C3D_Mtx *mtx)
  * walking, a thin dark or light line across the ground.
  */
 static int sDrawAnchorX, sDrawAnchorZ;
+/* The Draw's view moved to the anchor: the model-view of every draw placed
+ * by `origin` (SetModelView), worked out once a Draw. */
+static C3D_Mtx sDrawModelView;
+
+/*
+ * Each draw's state, sent only where it differs from what is already set.
+ * Citro3D uploads a uniform before the next draw whenever it is written, even
+ * with the value it holds, and C3D_GetBufInfo has it send the whole vertex
+ * buffer table again (some forty command words). Every chunk draw wrote both:
+ * the same model-view each time, as only `origin` differs, and its own
+ * buffer. So a value is first compared with what citro3d holds for it - its
+ * uniform array, its buffer table - and written only if it differs: what
+ * citro3d holds it has sent, or sends before the next draw, so every draw
+ * sees exactly the values it saw before, from fewer commands. That holds only
+ * while nothing but those arrays reaches the registers, and binding a shader
+ * program loads its constants straight into theirs: the 2D compositor's
+ * programs may keep constants where these uniforms are. So the first write
+ * of each in a Draw is made regardless, and again after the weather's program
+ * has been bound (sDrawSet, CtrVoxel_Draw).
+ */
+enum
+{
+    DRAW_SET_MODELVIEW = 1u << 0,
+    DRAW_SET_ORIGIN = 1u << 1,
+    DRAW_SET_DAPPLE_U = 1u << 2,
+    DRAW_SET_DAPPLE_V = 1u << 3,
+    DRAW_SET_BUFFERS = 1u << 4,
+};
+static unsigned sDrawSet;
+static uint32_t sDrawSerial;         /* CtrVoxel_Draw calls, counted */
+static C3D_BufInfo *sDrawBuffers;    /* citro3d's own table, read only to compare */
+static C3D_BufInfo sBuffersFor;      /* the table BindVertices makes for: */
+static const void *sBuffersVertices;
+
+/* What the draws asked for and what was already set, for the log line
+ * (CtrVoxel_Draw): the commands each frame no longer sends. */
+typedef struct
+{
+    unsigned modelViews, origins, dapples, buffers, finds, pages;
+} DrawSetupCounts;
+static DrawSetupCounts sSetupAsked, sSetupKept;
+
+/*
+ * The plain program takes projection * modelView in `projection` (one matrix
+ * a vertex rather than two) and still reads modelView's third row for the
+ * haze, so both are uploaded together and every write of either goes through
+ * here, which remembers them: the folded matrix is made only when one of them
+ * is written, never per draw. With any other program bound the two are
+ * uploaded as they are.
+ */
+static C3D_Mtx sProjectionNow, sModelViewNow;
+static bool sPlainBound;  /* the plain program is the one bound */
+static bool sPlainDraw;   /* this Draw's program (BindWorldProgram) */
+
+static void FoldProjection(void)
+{
+    C3D_Mtx folded;
+
+    Mtx_Multiply(&folded, &sProjectionNow, &sModelViewNow);
+    C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, sUniProjection, &folded);
+}
+
+static void SetProjection(const C3D_Mtx *projection)
+{
+    sProjectionNow = *projection;
+    if (sPlainBound)
+        FoldProjection();
+    else
+        C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, sUniProjection, projection);
+}
+
+static void UploadModelView(const C3D_Mtx *model)
+{
+    sModelViewNow = *model;
+    C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, sUniModelView, model);
+    if (sPlainBound)
+        FoldProjection();
+}
+
+/*
+ * The world's program, the plain one where the Draw has no shadow map. Binding
+ * leaves the projection register as another program last had it, so a plain
+ * program's is folded again from what is remembered.
+ */
+static void BindWorldProgram(bool plain)
+{
+    sPlainDraw = sPlainBound = plain && sHavePlainProgram;
+    C3D_BindProgram(sPlainBound ? &sPlainProgram : &sProgram);
+    if (sPlainBound)
+        FoldProjection();
+}
+
+/* A vertex uniform of `count` registers, unless it already holds `value`. */
+static bool UniformKept(unsigned flag, int id, const C3D_FVec *value, int count)
+{
+    if ((sDrawSet & flag) && memcmp(&C3D_FVUnif[GPU_VERTEX_SHADER][id], value,
+                                    (size_t)count * sizeof(C3D_FVec)) == 0)
+        return true;
+    sDrawSet |= flag;
+    return false;
+}
+
+/* One register, as C3D_FVUnifSet sets it; whether it already held that. */
+static bool SetUniform(unsigned flag, int id, float x, float y, float z, float w)
+{
+    C3D_FVec value;
+
+    /* by name: a C3D_FVec lies in memory w first */
+    value.x = x;
+    value.y = y;
+    value.z = z;
+    value.w = w;
+    if (UniformKept(flag, id, &value, 1))
+        return true;
+    C3D_FVUnifSet(GPU_VERTEX_SHADER, id, x, y, z, w);
+    return false;
+}
 
 static void SetOrigin(float x, float z)
 {
-    C3D_FVUnifSet(GPU_VERTEX_SHADER, sUniOrigin, x, 0.0f, z, 0.0f);
+    ++sSetupAsked.origins;
+    if (SetUniform(DRAW_SET_ORIGIN, sUniOrigin, x, 0.0f, z, 0.0f))
+        ++sSetupKept.origins;
 }
 
-static void SetModelView(const C3D_Mtx *view, int worldX, int worldZ)
+static void SetModelViewMatrix(const C3D_Mtx *model)
 {
-    C3D_Mtx model;
+    ++sSetupAsked.modelViews;
+    if (UniformKept(DRAW_SET_MODELVIEW, sUniModelView, model->r, 4))
+        ++sSetupKept.modelViews;
+    else
+        UploadModelView(model);
+}
 
-    Mtx_Copy(&model, view);
-    Mtx_Translate(&model, (float)sDrawAnchorX, 0.0f, (float)sDrawAnchorZ, true);
-    C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, sUniModelView, &model);
+/* A draw measured from (worldX, worldZ), in whole tiles, from the Draw's view. */
+static void SetModelView(int worldX, int worldZ)
+{
+    SetModelViewMatrix(&sDrawModelView);
     SetOrigin((float)(worldX - sDrawAnchorX), (float)(worldZ - sDrawAnchorZ));
 }
 
 /*
- * Fetched again for every draw, not hoisted: C3D_GetBufInfo is what marks the
- * buffer configuration dirty, so writing through a pointer taken once leaves
- * every draw after the first reading the first buffer's vertices.
+ * Citro3D's table set only through C3D_GetBufInfo, which is what marks it to
+ * be sent: written through a pointer kept from an earlier call, it was never
+ * sent again and every draw after the first read the first buffer's
+ * vertices. The kept pointer is only ever read here, to compare.
  */
 static void BindVertices(const VoxelGpuVertex *vertices)
 {
-    C3D_BufInfo *buf = C3D_GetBufInfo();
+    if (vertices != sBuffersVertices)
+    {
+        BufInfo_Init(&sBuffersFor);
+        BufInfo_Add(&sBuffersFor, vertices, sizeof(VoxelGpuVertex), 2, 0x10);
+        sBuffersVertices = vertices;
+    }
+    ++sSetupAsked.buffers;
+    if ((sDrawSet & DRAW_SET_BUFFERS) && sDrawBuffers != NULL
+     && memcmp(sDrawBuffers, &sBuffersFor, sizeof(sBuffersFor)) == 0)
+    {
+        ++sSetupKept.buffers;
+        return;
+    }
+    sDrawBuffers = C3D_GetBufInfo();
+    if (sDrawBuffers == NULL)
+        return;
+    *sDrawBuffers = sBuffersFor;
+    sDrawSet |= DRAW_SET_BUFFERS;
+}
 
-    BufInfo_Init(buf);
-    BufInfo_Add(buf, vertices, sizeof(VoxelGpuVertex), 2, 0x10);
+/*
+ * The chunks' vertices all lie in their block of VRAM (sChunkBlock), so one
+ * table can serve every chunk: the draw's first vertex counted from a base in
+ * the block rather than from the chunk's own start. The base is a multiple of
+ * VOXEL_DRAW_STEP vertices and reaches VOXEL_DRAW_REACH of them - the 65536 a
+ * 16-bit index names, never more, whatever width the console counts vertices
+ * in (a chunk draws from 0 up to some 9000 otherwise). The one in use is
+ * kept while it reaches the chunk, so the table is sent again only where the
+ * draws cross from one base to the next. The first vertex to draw from.
+ */
+#define VOXEL_DRAW_REACH 65536u
+#define VOXEL_DRAW_STEP 32768u
+_Static_assert(VOXEL_CHUNK_SCRATCH <= VOXEL_DRAW_REACH - VOXEL_DRAW_STEP,
+               "a chunk starting anywhere in a step is reached from its base");
+static unsigned sDrawBase; /* in vertices from sChunkBlock */
+
+static int BindChunkVertices(const VoxelChunk *chunk, unsigned first, unsigned count)
+{
+    uintptr_t block = (uintptr_t)sChunkBlock, at = (uintptr_t)chunk->vram;
+    unsigned start;
+
+    if (sChunkBlock == NULL || at < block || at - block >= VOXEL_CHUNK_VRAM_BUDGET
+     || (at - block) % sizeof(VoxelGpuVertex) != 0)
+    {
+        BindVertices(chunk->vram);
+        return (int)first;
+    }
+    start = (unsigned)((at - block) / sizeof(VoxelGpuVertex));
+    if (sBuffersVertices != (const VoxelGpuVertex *)sChunkBlock + sDrawBase
+     || start < sDrawBase || start - sDrawBase + first + count > VOXEL_DRAW_REACH)
+        sDrawBase = start / VOXEL_DRAW_STEP * VOXEL_DRAW_STEP;
+    /* never, by the assertion above - but a chunk longer than its scratch
+     * is drawn as it used to be, from its own start */
+    if (start - sDrawBase + first + count > VOXEL_DRAW_REACH)
+    {
+        BindVertices(chunk->vram);
+        return (int)first;
+    }
+    BindVertices((const VoxelGpuVertex *)sChunkBlock + sDrawBase);
+    return (int)(start - sDrawBase + first);
 }
 
 /*
@@ -6509,6 +12132,12 @@ typedef struct
     float motes;                 /* the sunlit dust in the air, at its brightest */
     float hazeRgb[3];            /* what the distance fades to */
     float hazeStart, hazeRamp;   /* x the eye-to-player distance, see SetGrade */
+    float glitter;               /* the sun's (or moon's) glitter on the water: its gain,
+                                  * 1 = a clear day's, 0 = none (GlitterHour, DrawGlitter) */
+    float fireflies;             /* the night's fireflies, at their brightest: set by
+                                  * LightFor from the weather's motes and the hour */
+    float edge;                  /* the most the map's edge haze takes (EdgeFadePlace):
+                                  * 1 on a map that fades at its sides outdoors, else 0 */
 } VoxelLight;
 
 #if CTR_VOXEL_LIGHTING
@@ -6530,6 +12159,9 @@ static VoxelLight LightMix(const VoxelLight *a, const VoxelLight *b, float t)
     out.motes += (b->motes - a->motes) * t;
     out.hazeStart += (b->hazeStart - a->hazeStart) * t;
     out.hazeRamp += (b->hazeRamp - a->hazeRamp) * t;
+    out.glitter += (b->glitter - a->glitter) * t;
+    out.fireflies += (b->fireflies - a->fireflies) * t;
+    out.edge += (b->edge - a->edge) * t;
     return out;
 }
 
@@ -6558,6 +12190,7 @@ static VoxelLight FogLight(const VoxelLight *clear, bool cave)
         fog.rays = 0.0f;
         fog.bloom = 0.0f;
         fog.motes = 0.0f;
+        fog.glitter = 0.0f;
     }
     else
     {
@@ -6568,11 +12201,133 @@ static VoxelLight FogLight(const VoxelLight *clear, bool cave)
         fog.rays = 0.0f;
         fog.bloom = 0.18f;
         fog.motes = 0.0f;
+        fog.glitter = 0.0f;
         fog.hazeRgb[0] = 0.80f; fog.hazeRgb[1] = 0.83f; fog.hazeRgb[2] = 0.87f;
         fog.hazeStart = 0.80f;
         fog.hazeRamp = 0.65f;
     }
     return LightMix(clear, &fog, VoxelWorld_FogDensity());
+}
+
+/*
+ * The light under the ground (MAP_TYPE_UNDERGROUND, every cave by that rule):
+ * no sun, so no dapples, rays, sunlit dust, glitter or shadow map (CtrVoxel_Draw);
+ * a cool, nearly even light with little split between lit and shaded, and a
+ * distance that sinks into a dark blue-grey instead of the sky's haze, so
+ * depth reads as darkness. Near the player it is about four fifths of a clear
+ * day's (luminance: lit ~0.80 of 0.99, shaded ~0.73 of 0.97).
+ *
+ * Over it, in the compositor, the cave's veil (MakeCaveVeil, VoxelCaveVeil in
+ * video/voxel.inc): one textured quad centred on the player that dims the
+ * picture gently and ever more towards the edges, into a slate blue-black -
+ * a wide gradient with no flat middle and no ring, never a wall: at the
+ * screen's edges the picture keeps about two thirds of itself, at its far
+ * corners two fifths, about as the night's veil does (VOXEL_VEIL_MOST) - and
+ * adds a faint warm light round the player, breathing slowly, so the middle
+ * is lit rather than merely less dark. In the still air float a few pale
+ * specks of dust, brightest near the player (DrawMotes, sCaveAir), and the
+ * glow on the brightest things is a little stronger.
+ *
+ *   picture x (1 - a) + slate x a,  a = MOST x min(d / OUTER, 1)^CURVE
+ *   d: 0 at the player, 1 at the ellipse of radii VEIL_RX x VEIL_RY pixels
+ *
+ * With the haze at the top of the screen (about 1.6 x the eye-to-player
+ * distance at the field's pitch) the product of light, haze and veil there is
+ * still ~0.45 of a clear day's, at the top corners ~0.32.
+ *
+ * A cave with the game's fog mixes from this towards FogLight's cave light,
+ * whose values are its own, and the veil gives way to the fog's old ring as
+ * the fog comes in: at full fog it is exactly what it was. A cave that needs
+ * Flash already has the game's circle of dark and its own warm pool round
+ * the player (VoxelFlashLight, video/voxel.inc): there only
+ * VOXEL_CAVE_FLASH_SHARE of the dimming and haze is kept and no veil is laid,
+ * so the lit circle is neither darkened nor lit twice; the dust stays. A 3D
+ * battle keeps the light and the dust but has no veil (its view is not round
+ * the player, and the battlers stand towards the screen's sides).
+ * settings.txt voxel_cave_veil=0 leaves the veil and the dust out (the old
+ * gentle ring instead).
+ *
+ * Every number for the cave's look is here, to retune on request.
+ */
+#define VOXEL_CAVE_SUN {0.78f, 0.80f, 0.86f}        /* the lit side */
+#define VOXEL_CAVE_SHADE {0.69f, 0.73f, 0.83f}      /* the shaded side: little split */
+#define VOXEL_CAVE_HAZE 0.42f                       /* the most the distance darkens */
+#define VOXEL_CAVE_HAZE_RGB {0.11f, 0.12f, 0.16f}   /* what it darkens to */
+#define VOXEL_CAVE_HAZE_START 0.95f                 /* x the eye-to-player distance */
+#define VOXEL_CAVE_HAZE_RAMP 0.80f                  /* ...to the most this much further */
+#define VOXEL_CAVE_BLOOM 0.08f                      /* the glow on the brightest (a clear day's 0.11) */
+#define VOXEL_CAVE_GLOOM 0.25f                      /* the old dark ring's strength, veil off (the fog's: 0.62) */
+#define VOXEL_CAVE_FLASH_SHARE 0.35f                /* of the dimming and haze, under Flash's dark */
+/* The veil (MakeCaveVeil): its shape on the 400x240 picture, about 16 pixels a tile. */
+#define VOXEL_CAVE_VEIL_DIM 64                      /* texels across the quad */
+#define VOXEL_CAVE_VEIL_RX 215.0f                   /* pixels to d = 1 across... */
+#define VOXEL_CAVE_VEIL_RY 140.0f                   /* ...and up and down */
+#define VOXEL_CAVE_VEIL_OUTER 1.15f                 /* d at which it is darkest (past the corners) */
+#define VOXEL_CAVE_VEIL_CURVE 1.6f                  /* > 1: slow near the player, steady to the edges */
+#define VOXEL_CAVE_VEIL_MOST 0.78f                  /* the darkest; the night veil's is 0.62 */
+#define VOXEL_CAVE_VEIL_RGB {14, 16, 26}            /* slate blue-black it dims to (the night's: 4, 10, 36) */
+/* The warm light round the player, added: a wide soft pool, no peak. */
+#define VOXEL_CAVE_WARM_RGB {0.120f, 0.080f, 0.030f} /* at the player, of full white */
+#define VOXEL_CAVE_WARM_REACH 0.55f                 /* d at which it is gone (~7 tiles across, 4.5 up) */
+#define VOXEL_CAVE_WARM_FLICKER 0.07f               /* the most it dips: a flame's slow breathing */
+/* The still air's dust (DrawMotes, sCaveAir). */
+#define VOXEL_CAVE_DUST 0.80f                       /* the specks' brightness (sunlit dust: 1) */
+#define VOXEL_CAVE_DUST_COUNT 20u                   /* of the VOXEL_MOTES */
+#define VOXEL_CAVE_DUST_HALF_X 8.0f                 /* the box round the target, tiles */
+#define VOXEL_CAVE_DUST_HALF_Z 7.0f
+#define VOXEL_CAVE_DUST_REACH 7.0f                  /* tiles from the target at which a speck is gone */
+#define VOXEL_CAVE_DUST_DRIFT 0.05f                 /* tiles per second: hardly any air moving */
+#define VOXEL_CAVE_DUST_WANDER 0.40f                /* tiles each way on its own slow curve */
+#define VOXEL_CAVE_DUST_SIZE 0.12f                  /* tiles from the middle to a corner */
+/* 0xAABBGGRR: pale, a touch warm, as the player's light catches it. */
+#define VOXEL_CAVE_DUST_COLOUR 0xFFD8E8F2u
+
+static bool CaveVeilOn(void)
+{
+    static int sOn = -1;
+
+    if (sOn < 0)
+        sOn = CtrSettings_GetInt("voxel_cave_veil", 1) != 0;
+    return sOn != 0;
+}
+
+static VoxelLight CaveLight(const VoxelLight *clear)
+{
+    static const float sun[3] = VOXEL_CAVE_SUN, shade[3] = VOXEL_CAVE_SHADE;
+    static const float hazeRgb[3] = VOXEL_CAVE_HAZE_RGB;
+    float share = VoxelWorld_FlashDark() ? VOXEL_CAVE_FLASH_SHARE : 1.0f;
+    VoxelLight cave = *clear;
+
+    for (unsigned c = 0; c < 3; ++c)
+    {
+        cave.sun[c] = clear->sun[c] + (sun[c] - clear->sun[c]) * share;
+        cave.shade[c] = clear->shade[c] + (shade[c] - clear->shade[c]) * share;
+        cave.hazeRgb[c] = clear->hazeRgb[c] + (hazeRgb[c] - clear->hazeRgb[c]) * share;
+    }
+    cave.haze = clear->haze + (VOXEL_CAVE_HAZE - clear->haze) * share;
+    cave.hazeStart = VOXEL_CAVE_HAZE_START;
+    cave.hazeRamp = VOXEL_CAVE_HAZE_RAMP;
+    cave.dappleLow = cave.dappleHigh = 1.0f;
+    cave.rays = 0.0f;
+    cave.bloom = VOXEL_CAVE_BLOOM;
+    /* the still air's dust, not the sun's (sCaveAir) */
+    cave.motes = CaveVeilOn() ? VOXEL_CAVE_DUST : 0.0f;
+    cave.glitter = 0.0f;
+    cave.fireflies = 0.0f;
+    return cave;
+}
+
+/* The old gentle ring, for a cave without fog with the veil off: none under
+ * Flash's own dark. */
+static float CaveGloom(void)
+{
+    return VoxelWorld_FlashDark() || CaveVeilOn() ? 0.0f : VOXEL_CAVE_GLOOM;
+}
+
+/* The veil's strength for a cave without fog: none under Flash's own dark. */
+static float CaveVeil(void)
+{
+    return VoxelWorld_FlashDark() || !CaveVeilOn() ? 0.0f : 1.0f;
 }
 #endif
 
@@ -6583,9 +12338,25 @@ static VoxelLight BaseLightFor(bool indoor)
                         {(VOXEL_HAZE_COLOUR & 255) / 255.0f,
                          ((VOXEL_HAZE_COLOUR >> 8) & 255) / 255.0f,
                          ((VOXEL_HAZE_COLOUR >> 16) & 255) / 255.0f},
-                        VOXEL_HAZE_START, VOXEL_HAZE_RAMP};
+                        VOXEL_HAZE_START, VOXEL_HAZE_RAMP,
+                        /* the glitter's gain on a clear day: every weather's own
+                         * is set here, one knob each (see GlitterHour for the hour's) */
+                        1.00f,
+                        /* no fireflies but at night (LightFor) */
+                        0.0f,
+                        /* no edge haze but where the map has one (EdgeFadeLight) */
+                        0.0f};
 
 #if CTR_VOXEL_LIGHTING
+    if (!indoor && VoxelWorld_Underground())
+    {
+        /* Under the ground the weather has no sun to give (CaveLight); only
+         * its fog is kept, mixed in as it always was. */
+        light = CaveLight(&light);
+        if (VoxelWorld_Weather() == VOXEL_WEATHER_FOG)
+            light = FogLight(&light, true);
+        return light;
+    }
     if (!indoor)
     {
         switch (VoxelWorld_Weather())
@@ -6597,6 +12368,7 @@ static VoxelLight BaseLightFor(bool indoor)
             light.rays = 0.14f;
             light.bloom = 0.10f;
             light.motes = 1.00f;
+            light.glitter = 1.35f;
             break;
         case VOXEL_WEATHER_RAIN:
             /* Overcast: no sun to break into patches, rays or glinting dust. */
@@ -6607,6 +12379,7 @@ static VoxelLight BaseLightFor(bool indoor)
             light.rays = 0.0f;
             light.bloom = 0.08f;
             light.motes = 0.0f;
+            light.glitter = 0.0f;
             /* The air grey with rain: the distance goes sooner, colder. */
             light.hazeRgb[0] = 0.62f; light.hazeRgb[1] = 0.68f; light.hazeRgb[2] = 0.76f;
             light.haze = 0.30f + 0.18f * VoxelWorld_WeatherAmount();
@@ -6640,6 +12413,7 @@ static VoxelLight BaseLightFor(bool indoor)
             sand.rays = 0.0f;
             sand.bloom = 0.16f;
             sand.motes = 0.0f;
+            sand.glitter = 0.0f;
             light = LightMix(&light, &sand, VoxelWorld_WeatherAmount());
             break;
         }
@@ -6659,6 +12433,7 @@ static VoxelLight BaseLightFor(bool indoor)
             ash.rays = 0.0f;
             ash.bloom = 0.10f;
             ash.motes = 0.0f;
+            ash.glitter = 0.0f;
             light = LightMix(&light, &ash, VoxelWorld_WeatherAmount());
             break;
         }
@@ -6673,6 +12448,7 @@ static VoxelLight BaseLightFor(bool indoor)
             light.rays = 0.0f;
             light.bloom = 0.12f;
             light.motes = 0.0f;
+            light.glitter = 0.0f;
             break;
         case VOXEL_WEATHER_SHADE:
             light.sun[0] = 0.92f; light.sun[1] = 0.95f; light.sun[2] = 0.98f;
@@ -6681,6 +12457,7 @@ static VoxelLight BaseLightFor(bool indoor)
             light.rays = 0.0f;
             light.bloom = 0.12f;
             light.motes = 0.40f;
+            light.glitter = 0.25f;
             break;
         default:
             break;
@@ -6696,7 +12473,170 @@ static VoxelLight BaseLightFor(bool indoor)
     light.rays = 0.0f;
     light.bloom = 0.0f;
     light.motes = 0.0f;
+    light.glitter = 0.0f;
     return light;
+}
+
+/*
+ * The glitter's hour: the sun's own path, then the moon's. The gain on a clear
+ * day (1) scaled by this, from curves the cycle already has: the sun's by the
+ * rays' (zero before dawn and after dusk, so the glitter comes in with the
+ * light), lower the higher the sun, a low sun's the longest and strongest; the
+ * night's by the glow, as the moonlight is, faint. Where the two cross, both
+ * are zero, so the path swaps its direction with nothing showing. Untimed
+ * (DAY / NIGHT off, no clock) it is the legacy sun's: top left, subtle.
+ * `moon` says which of the two it is.
+ */
+#define VOXEL_GLITTER_FIXED 0.45f   /* untimed, the legacy sun's */
+#define VOXEL_GLITTER_NIGHT 0.35f   /* the night's raw gain, x glow squared */
+#define VOXEL_GLITTER_MOON 0.85f    /* ...and what of it the moon keeps */
+#define VOXEL_GLITTER_NOON 0.55f    /* the sun's, at its highest, of its lowest's */
+static float GlitterHour(const CtrDayNightLight *cycle, bool *moon)
+{
+    float sun, night;
+
+    *moon = false;
+    if (cycle->rayWidth <= 0.0f)
+        return VOXEL_GLITTER_FIXED;
+    sun = cycle->rays < 1.0f ? cycle->rays : 1.0f;
+    night = VOXEL_GLITTER_NIGHT * cycle->glow * cycle->glow;
+    if (sun >= night)
+        return (sun - night) * (VOXEL_GLITTER_NOON + (1.0f - VOXEL_GLITTER_NOON) * (1.0f - cycle->sunAlt));
+    *moon = true;
+    return (night - sun) * VOXEL_GLITTER_MOON;
+}
+
+/*
+ * ── The map's edge ──────────────────────────────────────────────────────────
+ * A map with nothing worth seeing past its sides (VoxelWorld_EdgeFade) fades
+ * into one colour towards them, from a few tiles inside its edge, so that the
+ * world's end - the last chunks, the backdrop - is never seen as a cut. It is
+ * the distance haze's own mix (voxel.v.pica): on such a map the haze takes the
+ * edge's colour, and each vertex takes the more of the two hazes. The colour
+ * is lit as the ground is: the hour's sun and shade, averaged, and at night
+ * the moon's haze, which the distance fades to then anyway. The backdrop is
+ * cleared to it too (CtrVoxel_WideBackdrop), so past the last ground there is
+ * the same colour. Off in a battle's world, indoors and under the ground, and
+ * it goes with the swoop to the 2D field and under the high camera (the Fly's),
+ * whose view is wider than the map.
+ */
+static VoxelEdgeFade sEdgeFade;
+static bool sEdgeFadeOn;      /* this frame's light has it (EdgeFadeLight) */
+static float sEdgeFadeAmount; /* this Draw's share of it, 0-1 (EdgeFadePlace) */
+static float sEdgeMul[4], sEdgeAdd[4];
+static C3D_FVec sEdgeRows[2];
+
+/* The edge's colour, or the map's own, its border block's (sMapFill), as
+ * 0-1, scaled by its brightness. */
+static bool EdgeFadeColour(float rgb[3])
+{
+    uint32_t colour = sEdgeFade.rgb != 0 ? sEdgeFade.rgb : sMapFill & 0xFFFFFFu;
+
+    if (colour == 0)
+        return false;
+    for (unsigned c = 0; c < 3; ++c)
+        rgb[c] = Clamp((float)((colour >> (c * 8u)) & 255u) / 255.0f * sEdgeFade.bright, 0.0f, 1.0f);
+    return true;
+}
+
+static void EdgeFadeLight(VoxelLight *light, const CtrDayNightBlend *moon)
+{
+    float rgb[3];
+
+    sEdgeFadeOn = sUniEdge >= 0 && sUniEdgeMul >= 0 && sUniEdgeAdd >= 0
+               && VoxelWorld_EdgeFade(&sEdgeFade) && EdgeFadeColour(rgb);
+#if CTR_VOXEL_LIGHTING
+    if (VoxelWorld_Underground())
+        sEdgeFadeOn = false;
+#endif
+    light->edge = 0.0f;
+    if (!sEdgeFadeOn)
+        return;
+    for (unsigned c = 0; c < 3; ++c)
+    {
+        float lit = 0.5f * (light->sun[c] + light->shade[c]);
+
+        light->hazeRgb[c] = Clamp(rgb[c] * lit + moon->rgb[c] * moon->amount, 0.0f, 1.0f);
+    }
+    light->edge = 1.0f;
+}
+
+/*
+ * This Draw's sides, from the current map's edges and the Draw's model-view
+ * (sDrawModelView, the anchor's): its inverse's rows take a view-space
+ * position back to the world's, from the anchor, and each side's line rises
+ * from 0 at `start` tiles in to 1 at `full`. A side not named stays below 0.
+ * North and south go by the map's row a point is drawn at, not its world z:
+ * a point y tiles up stands (1 - lean) y further south (VoxelBuilder_StretchZ,
+ * the relief's own lean), so a summit past the north edge, ten levels up,
+ * reached back over the fade's start in z and left lines of half-hazed wall
+ * across the colour. Row = z - (1 - lean) y.
+ */
+static void EdgeFadePlace(void)
+{
+    const VoxelMapInstance *map = VoxelWorld_Instance(0);
+    float lo[2], hi[2], span, rise;
+    C3D_Mtx inverse;
+
+    sEdgeFadeAmount = 0.0f;
+    if (!sEdgeFadeOn || map == NULL || sBattle.on || CameraHigh())
+        return;
+    sEdgeFadeAmount = 1.0f - CtrVoxel_SwoopNeutral();
+    if (sEdgeFadeAmount <= 0.0f)
+        return;
+    Mtx_Copy(&inverse, &sDrawModelView);
+    if (fabsf(Mtx_Inverse(&inverse)) < 1e-12f)
+    {
+        sEdgeFadeAmount = 0.0f;
+        return;
+    }
+    sEdgeRows[0] = inverse.r[0];
+    rise = 1.0f - VoxelRelief_Lean();
+    sEdgeRows[1].x = inverse.r[2].x - rise * inverse.r[1].x;
+    sEdgeRows[1].y = inverse.r[2].y - rise * inverse.r[1].y;
+    sEdgeRows[1].z = inverse.r[2].z - rise * inverse.r[1].z;
+    sEdgeRows[1].w = inverse.r[2].w - rise * inverse.r[1].w;
+    lo[0] = (float)(map->originX - sDrawAnchorX);
+    hi[0] = lo[0] + (float)map->width;
+    lo[1] = (float)(map->originY - sDrawAnchorZ);
+    hi[1] = lo[1] + (float)map->height;
+    span = sEdgeFade.start - sEdgeFade.full;
+    if (span < 0.25f)
+        span = 0.25f;
+    for (unsigned axis = 0; axis < 2; ++axis)
+    {
+        unsigned low = axis ? CTR_FIELD_EDGE_NORTH : CTR_FIELD_EDGE_WEST;
+        unsigned high = axis ? CTR_FIELD_EDGE_SOUTH : CTR_FIELD_EDGE_EAST;
+        /* west / north: (lo + start - p) / span; east / south: (p - hi + start) / span */
+        float *mul = &sEdgeMul[axis * 2], *add = &sEdgeAdd[axis * 2];
+
+        mul[0] = mul[1] = 0.0f;
+        add[0] = add[1] = -1.0f;
+        if (sEdgeFade.sides & low)
+        {
+            mul[0] = -1.0f / span;
+            add[0] = (lo[axis] + sEdgeFade.start) / span;
+        }
+        if (sEdgeFade.sides & high)
+        {
+            mul[1] = 1.0f / span;
+            add[1] = (sEdgeFade.start - hi[axis]) / span;
+        }
+    }
+}
+
+/* fog.w and the edge's uniforms for a grade (SetGrade). */
+static float EdgeFadeUniforms(const VoxelLight *light)
+{
+    float most = light->edge * sEdgeFadeAmount;
+
+    if (most <= 0.0f)
+        return 0.0f;
+    C3D_FVUnifSet(GPU_VERTEX_SHADER, sUniEdge, sEdgeRows[0].x, sEdgeRows[0].y, sEdgeRows[0].z, sEdgeRows[0].w);
+    C3D_FVUnifSet(GPU_VERTEX_SHADER, sUniEdge + 1, sEdgeRows[1].x, sEdgeRows[1].y, sEdgeRows[1].z, sEdgeRows[1].w);
+    C3D_FVUnifSet(GPU_VERTEX_SHADER, sUniEdgeMul, sEdgeMul[0], sEdgeMul[1], sEdgeMul[2], sEdgeMul[3]);
+    C3D_FVUnifSet(GPU_VERTEX_SHADER, sUniEdgeAdd, sEdgeAdd[0], sEdgeAdd[1], sEdgeAdd[2], sEdgeAdd[3]);
+    return most;
 }
 
 static float sMoonlight;
@@ -6714,26 +12654,114 @@ static uint32_t MoonlightColour(float fade)
 
 static VoxelLight LightFor(bool indoor)
 {
-    VoxelLight light = BaseLightFor(indoor);
+    static VoxelLight sOutdoorLight;
+    VoxelLight light;
 
+    if (!indoor && sOutdoorLit)
+        return sOutdoorLight;
+    light = BaseLightFor(indoor);
     if (!indoor)
     {
         const CtrDayNightLight *cycle = CtrDayNight_Get();
         CtrDayNightBlend moon = CtrDayNight_Moonlight(cycle, 0.0f, cycle->rgb);
 
+        /*
+         * The hour's split light (CtrDayNightLight): the sun's tint on what
+         * is lit, the sky's on what is not, the horizon's on the distance.
+         * Every one is a multiple of what the weather made, 1 without a cycle.
+         * All of it is the uniforms and texture-environment constants this
+         * already was: the model-specific knobs of the cycle end here.
+         */
         for (unsigned channel = 0; channel < 3; ++channel)
         {
-            light.sun[channel] *= cycle->rgb[channel] * (1.0f - moon.amount);
-            light.shade[channel] *= cycle->rgb[channel] * (1.0f - moon.amount);
-            light.hazeRgb[channel] *= cycle->rgb[channel];
+            light.sun[channel] *= cycle->sun[channel] * (1.0f - moon.amount);
+            light.shade[channel] *= cycle->shade[channel] * (1.0f - moon.amount);
+            light.hazeRgb[channel] *= cycle->haze[channel];
+            if (light.hazeRgb[channel] > 1.0f)
+                light.hazeRgb[channel] = 1.0f;
             light.hazeRgb[channel] += (moon.rgb[channel] - light.hazeRgb[channel]) * moon.amount;
         }
-        light.rays *= cycle->daylight;
-        light.motes *= cycle->daylight;
-        light.dappleLow = 1.0f + (light.dappleLow - 1.0f) * cycle->daylight;
+        light.haze = Clamp(light.haze * cycle->hazeAmount, 0.0f, 0.95f > light.haze ? 0.95f : light.haze);
+        light.bloom = Clamp(light.bloom * cycle->bloom, 0.0f, 0.6f > light.bloom ? 0.6f : light.bloom);
+        /* the sun's by day, the moon's faint ones at night: never both (3ds_daynight.c) */
+        light.rays = Clamp(light.rays * (cycle->rays + cycle->moonRays), 0.0f, 1.0f);
+        {
+            bool moonGlitter;
+            float hour = GlitterHour(cycle, &moonGlitter);
+
+            /* (to 1: it is a colour's gain, DrawGlitter) */
+            light.glitter = Clamp(light.glitter * hour, 0.0f, 1.0f);
+        }
+        /* The fireflies where the dust would be, as the dark comes: the
+         * weather's dust (up to 1) by the night's share of the hour, so
+         * they come in at dusk as the dust goes and go at dawn. With the
+         * cycle off, indoors or under the ground daylight is 1 and glow 0. */
+        light.fireflies = sMeasureFireflies
+                        ? Clamp(light.motes, 0.0f, 1.0f) * (1.0f - cycle->daylight) * cycle->glow : 0.0f;
+#if CTR_VOXEL_LIGHTING
+        /* Under the ground the hour is nothing to the air: its dust stays,
+         * and no fireflies come for it (CaveLight). */
+        if (VoxelWorld_Underground())
+            light.fireflies = 0.0f;
+        else
+#endif
+            light.motes *= cycle->daylight;
+        light.dappleLow = 1.0f +(light.dappleLow - 1.0f) * cycle->daylight;
         light.dappleHigh = 1.0f + (light.dappleHigh - 1.0f) * cycle->daylight;
+        EdgeFadeLight(&light, &moon);
+        sOutdoorLight = light;
+        sOutdoorLit = true;
     }
     return light;
+}
+
+/* The glitter's gain this frame, outdoors: the weather's and the hour's, and
+ * nothing while the camera swoops to the 2D field. */
+static float GlitterStrength(void)
+{
+    return LightFor(false).glitter * (1.0f - CtrVoxel_SwoopNeutral());
+}
+
+/*
+ * The path for the hour: towards the sun on the ground (the sun's own
+ * direction, gVoxelSun's: positive dx / dz is a sun towards -x / -z, and the
+ * camera looks north, so the morning's sun, dx < 0, is on the right of the
+ * screen and a noon sun straight up it), and how big. A low sun's is the
+ * longest (32 cells) and widest (16) and its brightest part furthest ahead; a
+ * high sun's a short, narrow patch near the top of the picture (12 by 7). The
+ * moon's is opposite the legacy sun's - up and to the right - thin and long.
+ */
+static void GlitterShapeFor(const CtrDayNightLight *cycle, GlitterShape *shape)
+{
+    bool moon;
+    float dx = cycle->sunDx, dz = cycle->sunDz, alt = cycle->sunAlt;
+    float len, low, peak;
+
+    GlitterHour(cycle, &moon);
+    if (moon)
+    {
+        /* the moon's one place: its shafts' and its shadows' too */
+        dx = CTR_DAYNIGHT_MOON_DX;
+        dz = CTR_DAYNIGHT_MOON_DZ;
+        alt = CTR_DAYNIGHT_MOON_ALT;
+    }
+    len = sqrtf(dx * dx + dz * dz);
+    if (len < 0.001f)
+    {
+        dx = 0.0f;
+        dz = 1.0f;
+        len = 1.0f;
+    }
+    low = 1.0f - Clamp(alt, 0.0f, 1.0f);
+    shape->sx = -dx / len;
+    shape->sz = -dz / len;
+    shape->moon = moon;
+    shape->length = moon ? 18.0f : 12.0f + 20.0f * low;
+    shape->width = moon ? 5.0f : 7.0f + 9.0f * low;
+    shape->invLength = 1.0f / shape->length;
+    /* the brightest part this far ahead of the camera's target */
+    peak = moon ? 4.0f : 4.0f + low;
+    shape->back = VOXEL_GLITTER_PEAK_V * shape->length - peak;
 }
 
 static void SetGrade(const VoxelLight *light)
@@ -6752,7 +12780,8 @@ static void SetGrade(const VoxelLight *light)
     C3D_FVUnifSet(GPU_VERTEX_SHADER, sUniGrade, 1.0f / (1.0f - VOXEL_GRADE_SHADE_LOW),
                   -VOXEL_GRADE_SHADE_LOW / (1.0f - VOXEL_GRADE_SHADE_LOW), 0.0f, 0.0f);
     /* haze = (-viewZ - start) * scale = viewZ * -scale - start * scale */
-    C3D_FVUnifSet(GPU_VERTEX_SHADER, sUniFog, -fogScale, -fogStart * fogScale, light->haze, 0.0f);
+    C3D_FVUnifSet(GPU_VERTEX_SHADER, sUniFog, -fogScale, -fogStart * fogScale, light->haze,
+                  EdgeFadeUniforms(light));
 }
 
 /*
@@ -6847,9 +12876,21 @@ static void MakeDapple(void)
     sHaveDapple = true;
 }
 
+/* The clock the light effects drift by (dapples, rays, motes, fog banks,
+ * weather). A FRAME_DUMP build runs it on the game's frames instead, so that
+ * two runs' pictures compare whatever each frame cost them. */
+static double EffectSeconds(void)
+{
+#ifdef CTR_FRAME_DUMP
+    return (double)CtrPlatform_FrameCount() / 60.0;
+#else
+    return (double)svcGetSystemTick() / SYSCLOCK_ARM11;
+#endif
+}
+
 static void DappleFrame(void)
 {
-    double seconds = (double)svcGetSystemTick() / SYSCLOCK_ARM11;
+    double seconds = EffectSeconds();
     float len = sqrtf(VOXEL_SUN_DX * VOXEL_SUN_DX + VOXEL_SUN_DZ * VOXEL_SUN_DZ);
     float c = VOXEL_SUN_DX / len, s = VOXEL_SUN_DZ / len;
     float su = 1.0f / VOXEL_DAPPLE_PERIOD;
@@ -6888,7 +12929,8 @@ static void ReleaseDappleUnit(void)
     uint32_t *flags = (uint32_t *)(void *)(__C3D_Context + C3DI_CONTEXT_FLAGS);
     C3D_Tex **bound = (C3D_Tex **)(void *)(__C3D_Context + C3DI_CONTEXT_TEX);
 
-    if (bound[1] != &sDappleTex)
+    /* (the water's glitter leaves its noise there when there are no dapples) */
+    if (bound[1] != &sDappleTex && bound[1] != &sGlitNoiseTex)
     {
         if (!warned)
             CtrLog_Write(CTR_LOG_ERROR, "VOXEL: unknown citro3d layout, texture unit 1 left on");
@@ -6919,8 +12961,49 @@ static void ReleaseDappleUnit(void)
 #define VOXEL_RAY_ACROSS 260.0f  /* pixels across the rays per pattern period */
 #define VOXEL_RAY_ALONG 4000.0f  /* ... and along them */
 #define VOXEL_RAY_DRIFT 0.012f   /* pattern periods per second, across */
+#define VOXEL_MOON_RAY_DRIFT 0.5f /* of that, for the moon's shafts (CtrDayNightLight.moonRays) */
+/*
+ * The moon's shafts (DrawRays, while moonRays > 0): the same pattern, but
+ * narrower - a pattern period every VOXEL_MOON_RAY_ACROSS fan pixels, under
+ * half the sun's - and only its shade patches kept: what is left of
+ * (1 - pattern) over VOXEL_MOON_RAY_CUT, x4. That stage saturates at 1 (the
+ * combiner clamps every stage, nothing overflows) where the pattern is under
+ * 0.37, a quarter of the texture, and falls off to 0 at 0.62, so a beam has
+ * a soft core and wide soft edges, and about six tenths of the pattern adds
+ * nothing. Then x the vertex's strength and x4 the hour's (13/255 on a clear
+ * night: 0.20): a few broad, diffuse cool beams, +12-23/255 of blue at their
+ * brightest on the ground under them (the night's veil taken), +0.8 / +1.2 /
+ * +1.6 of 255 (R, G, B) on average over the picture, light on about a sixth
+ * of it (simulated from the texture and the fan, 2026-11-25).
+ */
+#define VOXEL_MOON_RAY_ACROSS 220.0f /* (thin cut beams read as "a reflection on glass": broad and soft, as the sun's) */
+#define VOXEL_MOON_RAY_CUT 0.0f /* 0: no cut, the sun's own soft pattern (DrawRays) */
 /* 0xAABBGGRR: warm white, the sun's own colour rather than gold. */
 #define VOXEL_RAY_COLOUR 0xFFD0F0FFu
+
+/*
+ * The fan of a timed sun (DAY / NIGHT on, outdoors): the same shafts, but
+ * from a source that follows the sun along the top edge and at the angle the
+ * light travels (CtrDayNightLight.rayX, rayAngle). Still one static mesh, one
+ * draw and no rebuild: a polar fan around its source, its strength falling
+ * with the distance as above and with the angle off the light's axis, laid
+ * out in units of VOXEL_RAYFAN_UNIT pixels with the axis straight down. Each
+ * frame's model-view matrix turns it to the light, stretches it (wider at
+ * high sun, longer at low) and puts it on the edge, so the hour costs a
+ * matrix and nothing more; the pattern is made from the mesh's own coordinates,
+ * so it stays along the shafts whatever the angle. The sun's own colour tints
+ * the shafts. The reach and the half angle keep the blended area near the
+ * corner fan's (about 72k pixels an eye) at every hour.
+ *
+ * Everything new is here and in CtrDayNightLight: not reading its rayWidth
+ * (zero is the corner fan) is all a later restriction to one model takes.
+ */
+#define VOXEL_RAYFAN_SPOKES 10
+#define VOXEL_RAYFAN_RINGS 5
+#define VOXEL_RAYFAN_UNIT 100.0f       /* pixels a mesh unit stands for */
+#define VOXEL_RAYFAN_REACH 0.58f       /* of the screen's diagonal, from the source */
+#define VOXEL_RAYFAN_HALF_ANGLE 60.0f  /* degrees each side of the light's axis */
+#define VOXEL_RAYFAN_RISE 0.03f        /* the source, this far above the top edge */
 
 static float RayStrength(float x, float y)
 {
@@ -6932,6 +13015,9 @@ static float RayStrength(float x, float y)
     return s <= 0.0f ? 0.0f : s * s;
 }
 
+static void MakeRayFan(void);
+static void MakeNightVeil(void);
+
 static void RayVertex(VoxelGpuVertex *v, float x, float y)
 {
     v->u = v->v = 0.0f;
@@ -6941,12 +13027,72 @@ static void RayVertex(VoxelGpuVertex *v, float x, float y)
     v->shade = (int16_t)(RayStrength(x, y) * VOXEL_SHADE_SCALE + 0.5f);
 }
 
+static void RayFanVertex(VoxelGpuVertex *v, float radius, float phase, float reach, float half)
+{
+    float along = 1.0f - radius / reach, t = 1.0f - fabsf(phase) / half;
+    float strength = along <= 0.0f || t <= 0.0f ? 0.0f : along * along * (t * t * (3.0f - 2.0f * t));
+
+    v->u = v->v = 0.0f;
+    v->x = (int16_t)lrintf(radius * sinf(phase) * 512.0f);
+    v->y = (int16_t)lrintf(-radius * cosf(phase) * 512.0f);
+    v->z = -512;
+    v->shade = (int16_t)(strength * VOXEL_SHADE_SCALE + 0.5f);
+}
+
+/* Not fatal: without it a timed sun has no rays. */
+static void MakeRayFan(void)
+{
+    float diagonal = sqrtf((float)(CTR_GAME_WIDTH * CTR_GAME_WIDTH + CTR_GAME_HEIGHT * CTR_GAME_HEIGHT));
+    float reach = diagonal * VOXEL_RAYFAN_REACH / VOXEL_RAYFAN_UNIT;
+    float half = C3D_AngleFromDegrees(VOXEL_RAYFAN_HALF_ANGLE);
+    unsigned count = 0;
+
+    sRayFan = linearAlloc((VOXEL_RAYFAN_SPOKES + 2 * VOXEL_RAYFAN_SPOKES * (VOXEL_RAYFAN_RINGS - 1)) * 3
+                          * sizeof(VoxelGpuVertex));
+    if (sRayFan == NULL)
+    {
+        CtrLog_Write(CTR_LOG_ERROR, "VOXEL: no linear memory for the sun rays' fan");
+        return;
+    }
+    for (unsigned ring = 0; ring < VOXEL_RAYFAN_RINGS; ++ring)
+    {
+        float r0 = reach * ring / VOXEL_RAYFAN_RINGS, r1 = reach * (ring + 1) / VOXEL_RAYFAN_RINGS;
+
+        for (unsigned spoke = 0; spoke < VOXEL_RAYFAN_SPOKES; ++spoke)
+        {
+            float p0 = -half + 2.0f * half * spoke / VOXEL_RAYFAN_SPOKES;
+            float p1 = -half + 2.0f * half * (spoke + 1) / VOXEL_RAYFAN_SPOKES;
+
+            if (ring == 0)
+            {
+                /* The source itself: one point, a triangle to the first ring. */
+                RayFanVertex(&sRayFan[count++], 0.0f, 0.0f, reach, half);
+                RayFanVertex(&sRayFan[count++], r1, p0, reach, half);
+                RayFanVertex(&sRayFan[count++], r1, p1, reach, half);
+                continue;
+            }
+            RayFanVertex(&sRayFan[count++], r0, p0, reach, half);
+            RayFanVertex(&sRayFan[count++], r1, p0, reach, half);
+            RayFanVertex(&sRayFan[count++], r1, p1, reach, half);
+            RayFanVertex(&sRayFan[count++], r0, p0, reach, half);
+            RayFanVertex(&sRayFan[count++], r1, p1, reach, half);
+            RayFanVertex(&sRayFan[count++], r0, p1, reach, half);
+        }
+    }
+    GSPGPU_FlushDataCache(sRayFan, count * sizeof(VoxelGpuVertex));
+    sRayFanCount = count;
+}
+
 /* Not fatal: without it there are no rays. */
 static void MakeRays(void)
 {
     static const unsigned corner[6][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 0}, {1, 1}, {0, 1}};
     unsigned count = 0;
 
+    /* (each of the three on its own: the fan and the veil need nothing of
+     * the corner's mesh) */
+    MakeRayFan();
+    MakeNightVeil();
     sRays = linearAlloc(VOXEL_RAY_COLS * VOXEL_RAY_ROWS * 6 * sizeof(VoxelGpuVertex));
     if (sRays == NULL)
     {
@@ -6970,59 +13116,291 @@ static void MakeRays(void)
 }
 
 /*
- * Drawn last, with the dapple texture on unit 1. Colour is the constant gold;
- * alpha is (1 - pattern) x the vertex's strength x the light's, so the shafts
- * are the pattern's narrower shaded patches. Neither depth tested nor written:
- * light in the air lies over everything. The fade environment still applies,
- * so a fade to black takes the rays with it.
+ * The night's veil. A night lit evenly from edge to edge is a flat picture,
+ * a day with its colours turned blue. The dark gathers instead round the
+ * edges of the screen and over the distance at its top, and leaves the
+ * ground round the player as the moon lights it: the eye is held where the
+ * game is played, and the lamps and the lit windows stand out of the dark
+ * they are in. One mesh over the screen, its vertices' strength the dark
+ * (0 in the middle: those squares are left out), blended towards a deep
+ * blue - never black: the night's shadows keep their colour.
+ *
+ *   strength = 1 - (1 - edge)(1 - far)
+ *   edge: 0 inside an ellipse round the player's place, to 1 at the corners
+ *   far:  0 over the lower two thirds, rising to the top edge
+ *
+ * settings.txt voxel_night_veil=0 leaves it out.
  */
-static void DrawRays(const VoxelLight *light, const VoxelLight *unlit)
+#define VOXEL_VEIL_COLS 16u
+#define VOXEL_VEIL_ROWS 10u
+#define VOXEL_VEIL_COLOUR 0x00240A04u /* B G R: (4, 10, 36) */
+#define VOXEL_VEIL_MOST 0.62f          /* the dark at a corner, at full night */
+#define VOXEL_VEIL_CENTRE_Y 0.46f      /* a little under the middle: the player's feet */
+#define VOXEL_VEIL_INNER 0.42f         /* of the ellipse's radius: lit as it is up to here */
+#define VOXEL_VEIL_FAR 0.45f           /* the dark at the top edge, of the most */
+
+static float VeilSmooth(float t)
 {
-    float angle = C3D_AngleFromDegrees(VOXEL_RAY_ANGLE);
-    float along[2] = {sinf(angle), -cosf(angle)}, across[2] = {cosf(angle), sinf(angle)};
-    double seconds = (double)svcGetSystemTick() / SYSCLOCK_ARM11;
-    float drift = (float)fmod(seconds * VOXEL_RAY_DRIFT, 1.0);
-    unsigned strength = (unsigned)(light->rays * 255.0f + 0.5f);
+    if (t <= 0.0f) return 0.0f;
+    if (t >= 1.0f) return 1.0f;
+    return t * t * (3.0f - 2.0f * t);
+}
+
+/* x, y in 0..1, y up. */
+static float VeilStrength(float x, float y)
+{
+    float dx = (x - 0.5f) / 0.60f, dy = (y - VOXEL_VEIL_CENTRE_Y) / 0.64f;
+    float edge = VeilSmooth((sqrtf(dx * dx + dy * dy) - VOXEL_VEIL_INNER) / (1.0f - VOXEL_VEIL_INNER));
+    float far = VeilSmooth((y - 0.62f) / 0.38f) * VOXEL_VEIL_FAR;
+
+    return 1.0f - (1.0f - edge) * (1.0f - far);
+}
+
+static void VeilVertex(VoxelGpuVertex *v, float x, float y)
+{
+    v->u = v->v = 0.0f;
+    v->x = (int16_t)(x * 512.0f + 0.5f);
+    v->y = (int16_t)(y * 512.0f + 0.5f);
+    v->z = -512;
+    v->shade = (int16_t)(VeilStrength(x, y) * VOXEL_SHADE_SCALE + 0.5f);
+}
+
+/* Not fatal: without it the night is lit evenly. */
+static void MakeNightVeil(void)
+{
+    static const unsigned corner[6][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 0}, {1, 1}, {0, 1}};
+    unsigned count = 0;
+
+    sNightVeil = linearAlloc(VOXEL_VEIL_COLS * VOXEL_VEIL_ROWS * 6 * sizeof(VoxelGpuVertex));
+    if (sNightVeil == NULL)
+    {
+        CtrLog_Write(CTR_LOG_ERROR, "VOXEL: no linear memory for the night's veil");
+        return;
+    }
+    for (unsigned row = 0; row < VOXEL_VEIL_ROWS; ++row)
+        for (unsigned col = 0; col < VOXEL_VEIL_COLS; ++col)
+        {
+            float x0 = (float)col / VOXEL_VEIL_COLS, x1 = (float)(col + 1) / VOXEL_VEIL_COLS;
+            float y0 = (float)row / VOXEL_VEIL_ROWS, y1 = (float)(row + 1) / VOXEL_VEIL_ROWS;
+
+            if (VeilStrength(x0, y0) <= 0.0f && VeilStrength(x1, y0) <= 0.0f
+             && VeilStrength(x0, y1) <= 0.0f && VeilStrength(x1, y1) <= 0.0f)
+                continue;
+            for (unsigned k = 0; k < 6; ++k)
+                VeilVertex(&sNightVeil[count++], corner[k][0] ? x1 : x0, corner[k][1] ? y1 : y0);
+        }
+    GSPGPU_FlushDataCache(sNightVeil, count * sizeof(VoxelGpuVertex));
+    sNightVeilCount = count;
+}
+
+/* How much of the veil this hour draws: none by day or without a cycle. */
+static float NightVeilAmount(void)
+{
+    static int sOn = -1;
+
+    if (sOn < 0)
+        sOn = CtrSettings_GetInt("voxel_night_veil", 1) != 0;
+    if (!sOn || sNightVeil == NULL || sNightVeilCount == 0)
+        return 0.0f;
+    return Clamp(1.0f - CtrDayNight_Get()->daylight, 0.0f, 1.0f) * (1.0f - CtrVoxel_SwoopNeutral());
+}
+
+/*
+ * Over everything of the world, as the rays are: neither depth tested nor
+ * written. Colour is the constant blue; alpha the vertex's strength (the
+ * shader's colour is half of it, hence the scale) x the hour's. The fade
+ * still applies, so a fade to white takes the veil with it.
+ */
+static void DrawNightVeil(const VoxelLight *unlit, float amount)
+{
+    unsigned strength = (unsigned)(amount * VOXEL_VEIL_MOST * 255.0f + 0.5f);
     C3D_Mtx ortho, identity;
     C3D_TexEnv *env;
 
     Mtx_Ortho(&ortho, 0.0f, 1.0f, 0.0f, 1.0f, 0.1f, 10.0f, false);
     FitToLogicalSurface(&ortho);
     Mtx_Identity(&identity);
-    C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, sUniProjection, &ortho);
-    C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, sUniModelView, &identity);
+    SetProjection(&ortho);
     SetOrigin(0.0f, 0.0f);
-    /* The pattern in pixels, turned to the rays. */
-    C3D_FVUnifSet(GPU_VERTEX_SHADER, sUniDappleU,
-                  across[0] * CTR_GAME_WIDTH / VOXEL_RAY_ACROSS,
-                  across[1] * CTR_GAME_HEIGHT / VOXEL_RAY_ACROSS, 0.0f, drift);
-    C3D_FVUnifSet(GPU_VERTEX_SHADER, sUniDappleV,
-                  along[0] * CTR_GAME_WIDTH / VOXEL_RAY_ALONG,
-                  along[1] * CTR_GAME_HEIGHT / VOXEL_RAY_ALONG, 0.0f, 0.0f);
+    UploadModelView(&identity);
     SetGrade(unlit);
 
     env = C3D_GetTexEnv(0);
     C3D_TexEnvInit(env);
     C3D_TexEnvSrc(env, C3D_RGB, GPU_CONSTANT, GPU_CONSTANT, GPU_CONSTANT);
     C3D_TexEnvFunc(env, C3D_RGB, GPU_REPLACE);
-    C3D_TexEnvSrc(env, C3D_Alpha, GPU_TEXTURE1, GPU_PRIMARY_COLOR, GPU_PRIMARY_COLOR);
-    C3D_TexEnvOpAlpha(env, GPU_TEVOP_A_ONE_MINUS_SRC_R, GPU_TEVOP_A_SRC_R, GPU_TEVOP_A_SRC_ALPHA);
+    C3D_TexEnvSrc(env, C3D_Alpha, GPU_PRIMARY_COLOR, GPU_CONSTANT, GPU_CONSTANT);
+    C3D_TexEnvOpAlpha(env, GPU_TEVOP_A_SRC_R, GPU_TEVOP_A_SRC_ALPHA, GPU_TEVOP_A_SRC_ALPHA);
     C3D_TexEnvFunc(env, C3D_Alpha, GPU_MODULATE);
     C3D_TexEnvScale(env, C3D_Alpha, GPU_TEVSCALE_2);
-    C3D_TexEnvColor(env, VOXEL_RAY_COLOUR);
-    env = C3D_GetTexEnv(1);
-    C3D_TexEnvInit(env);
-    C3D_TexEnvSrc(env, C3D_Alpha, GPU_PREVIOUS, GPU_CONSTANT, GPU_CONSTANT);
-    C3D_TexEnvFunc(env, C3D_Alpha, GPU_MODULATE);
-    C3D_TexEnvColor(env, strength << 24);
+    C3D_TexEnvColor(env, VOXEL_VEIL_COLOUR | strength << 24);
+    C3D_TexEnvInit(C3D_GetTexEnv(1));
     C3D_TexEnvInit(C3D_GetTexEnv(2));
     FadeFor(false);
 
     C3D_AlphaTest(false, GPU_ALWAYS, 0);
     C3D_DepthTest(false, GPU_ALWAYS, GPU_WRITE_COLOR);
+    C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD,
+                   GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA, GPU_ZERO, GPU_ONE);
+    BindVertices(sNightVeil);
+    C3D_DrawArrays(GPU_TRIANGLES, 0, (int)sNightVeilCount);
+    C3D_DepthTest(true, GPU_GREATER, GPU_WRITE_ALL);
+}
+
+/*
+ * Drawn last, with the dapple texture on unit 1. Colour is the constant gold;
+ * alpha is (1 - pattern) x the vertex's strength x the light's, so the shafts
+ * are the pattern's narrower shaded patches. Neither depth tested nor written:
+ * light in the air lies over everything. The fade environment still applies,
+ * so a fade to black takes the rays with it.
+ */
+/* The corner fan, or the timed sun's: the mesh this hour's rays are drawn
+ * with (NULL: none to draw) and how many vertices it has. */
+static const VoxelGpuVertex *RayMesh(unsigned *count)
+{
+    bool timed = CtrDayNight_Get()->rayWidth > 0.0f;
+
+    *count = timed ? sRayFanCount : sRayCount;
+    return timed ? sRayFan : sRays;
+}
+
+static void DrawRays(const VoxelLight *light, const VoxelLight *unlit)
+{
+    const CtrDayNightLight *cycle = CtrDayNight_Get();
+    bool timed = cycle->rayWidth > 0.0f;
+    float angle = C3D_AngleFromDegrees(VOXEL_RAY_ANGLE);
+    float along[2] = {sinf(angle), -cosf(angle)}, across[2] = {cosf(angle), sinf(angle)};
+    double seconds = EffectSeconds();
+    /* The moon's beams (VOXEL_MOON_RAY_ACROSS): only on the timed fan, and
+     * only while the sun's are none (3ds_daynight.c), so no jump is seen. */
+    bool moon = timed && cycle->moonRays > 0.0f;
+    /* (the moon's drift slower) */
+    float drift = (float)fmod(seconds * VOXEL_RAY_DRIFT * (cycle->moonRays > 0.0f ? VOXEL_MOON_RAY_DRIFT : 1.0f),
+                              1.0);
+    unsigned strength = (unsigned)(light->rays * 255.0f + 0.5f);
+    uint32_t colour = VOXEL_RAY_COLOUR;
+    unsigned meshCount;
+    const VoxelGpuVertex *mesh = RayMesh(&meshCount);
+    C3D_Mtx ortho, identity, model;
+    C3D_TexEnv *env;
+
+    Mtx_Ortho(&ortho, 0.0f, 1.0f, 0.0f, 1.0f, 0.1f, 10.0f, false);
+    FitToLogicalSurface(&ortho);
+    Mtx_Identity(&identity);
+    SetProjection(&ortho);
+    SetOrigin(0.0f, 0.0f);
+    if (timed)
+    {
+        /*
+         * The fan's own matrix: its axis (down) turned to the light, which
+         * travels at rayAngle off the vertical (positive to the right: the
+         * source is at the left), scaled across and along, in pixels so the
+         * turn keeps the screen's proportions, and put on the top edge at
+         * rayX. A fan from a source off the top-right corner leans left.
+         */
+        float turn = C3D_AngleFromDegrees(cycle->rayAngle), c = cosf(turn), s = sinf(turn);
+        float unitX = VOXEL_RAYFAN_UNIT / CTR_GAME_WIDTH, unitY = VOXEL_RAYFAN_UNIT / CTR_GAME_HEIGHT;
+
+        model = identity;
+        model.r[0].x = unitX * c * cycle->rayWidth;
+        model.r[0].y = -unitX * s * cycle->rayLength;
+        model.r[0].w = cycle->rayX;
+        model.r[1].x = unitY * s * cycle->rayWidth;
+        model.r[1].y = unitY * c * cycle->rayLength;
+        model.r[1].w = 1.0f + VOXEL_RAYFAN_RISE;
+        UploadModelView(&model);
+        /* The pattern from the mesh's own units: across the shafts is local
+         * x, along them local y (down, as the light goes). */
+        C3D_FVUnifSet(GPU_VERTEX_SHADER, sUniDappleU,
+                      VOXEL_RAYFAN_UNIT / (moon ? VOXEL_MOON_RAY_ACROSS : VOXEL_RAY_ACROSS), 0.0f, 0.0f, drift);
+        C3D_FVUnifSet(GPU_VERTEX_SHADER, sUniDappleV, 0.0f, -VOXEL_RAYFAN_UNIT / VOXEL_RAY_ALONG, 0.0f, 0.0f);
+        colour = 0xFF000000u;
+        for (unsigned channel = 0; channel < 3; ++channel)
+        {
+            float tint = Clamp(cycle->rayRgb[channel], 0.0f, 1.0f);
+
+            colour |= (uint32_t)((float)((VOXEL_RAY_COLOUR >> (channel * 8u)) & 255u) * tint + 0.5f)
+                   << (channel * 8u);
+        }
+    }
+    else
+    {
+        UploadModelView(&identity);
+        /* The pattern in pixels, turned to the rays. */
+        C3D_FVUnifSet(GPU_VERTEX_SHADER, sUniDappleU,
+                      across[0] * CTR_GAME_WIDTH / VOXEL_RAY_ACROSS,
+                      across[1] * CTR_GAME_HEIGHT / VOXEL_RAY_ACROSS, 0.0f, drift);
+        C3D_FVUnifSet(GPU_VERTEX_SHADER, sUniDappleV,
+                      along[0] * CTR_GAME_WIDTH / VOXEL_RAY_ALONG,
+                      along[1] * CTR_GAME_HEIGHT / VOXEL_RAY_ALONG, 0.0f, 0.0f);
+    }
+    SetGrade(unlit);
+
+    if (moon && VOXEL_MOON_RAY_CUT > 0.0f)
+    {
+        /* 0: alpha = ((1 - pattern) - CUT) x4, rgb the colour; 1: x the
+         * vertex's strength (half of it in the primary colour, so x2);
+         * 2: x the hour's, x4. */
+        env = C3D_GetTexEnv(0);
+        C3D_TexEnvInit(env);
+        C3D_TexEnvSrc(env, C3D_RGB, GPU_CONSTANT, GPU_CONSTANT, GPU_CONSTANT);
+        C3D_TexEnvFunc(env, C3D_RGB, GPU_REPLACE);
+        C3D_TexEnvSrc(env, C3D_Alpha, GPU_TEXTURE1, GPU_CONSTANT, GPU_CONSTANT);
+        C3D_TexEnvOpAlpha(env, GPU_TEVOP_A_ONE_MINUS_SRC_R, GPU_TEVOP_A_SRC_ALPHA, GPU_TEVOP_A_SRC_ALPHA);
+        C3D_TexEnvFunc(env, C3D_Alpha, GPU_SUBTRACT);
+        C3D_TexEnvScale(env, C3D_Alpha, GPU_TEVSCALE_4);
+        C3D_TexEnvColor(env, (colour & 0x00FFFFFFu)
+                             | (uint32_t)(VOXEL_MOON_RAY_CUT * 255.0f + 0.5f) << 24);
+        env = C3D_GetTexEnv(1);
+        C3D_TexEnvInit(env);
+        C3D_TexEnvSrc(env, C3D_Alpha, GPU_PREVIOUS, GPU_PRIMARY_COLOR, GPU_PRIMARY_COLOR);
+        C3D_TexEnvOpAlpha(env, GPU_TEVOP_A_SRC_ALPHA, GPU_TEVOP_A_SRC_R, GPU_TEVOP_A_SRC_ALPHA);
+        C3D_TexEnvFunc(env, C3D_Alpha, GPU_MODULATE);
+        C3D_TexEnvScale(env, C3D_Alpha, GPU_TEVSCALE_2);
+        env = C3D_GetTexEnv(2);
+        C3D_TexEnvInit(env);
+        C3D_TexEnvSrc(env, C3D_Alpha, GPU_PREVIOUS, GPU_CONSTANT, GPU_CONSTANT);
+        C3D_TexEnvFunc(env, C3D_Alpha, GPU_MODULATE);
+        C3D_TexEnvScale(env, C3D_Alpha, GPU_TEVSCALE_4);
+        C3D_TexEnvColor(env, strength << 24);
+    }
+    else
+    {
+        env = C3D_GetTexEnv(0);
+        C3D_TexEnvInit(env);
+        C3D_TexEnvSrc(env, C3D_RGB, GPU_CONSTANT, GPU_CONSTANT, GPU_CONSTANT);
+        C3D_TexEnvFunc(env, C3D_RGB, GPU_REPLACE);
+        C3D_TexEnvSrc(env, C3D_Alpha, GPU_TEXTURE1, GPU_PRIMARY_COLOR, GPU_PRIMARY_COLOR);
+        C3D_TexEnvOpAlpha(env, GPU_TEVOP_A_ONE_MINUS_SRC_R, GPU_TEVOP_A_SRC_R, GPU_TEVOP_A_SRC_ALPHA);
+        if (moon)
+        {
+            /* The moon's light has no pattern at all: any band of it, however
+             * soft, shows straight edges against the dark of the night ("a
+             * marked straight line", "a reflection on glass"). Only the
+             * fan's own fall-off, squared: a diffuse glow of blue from the
+             * moon's side, gone smoothly towards the fan's edges and end. */
+            C3D_TexEnvSrc(env, C3D_Alpha, GPU_PRIMARY_COLOR, GPU_PRIMARY_COLOR, GPU_PRIMARY_COLOR);
+            C3D_TexEnvOpAlpha(env, GPU_TEVOP_A_SRC_R, GPU_TEVOP_A_SRC_R, GPU_TEVOP_A_SRC_ALPHA);
+        }
+        C3D_TexEnvFunc(env, C3D_Alpha, GPU_MODULATE);
+        C3D_TexEnvScale(env, C3D_Alpha, GPU_TEVSCALE_2);
+        C3D_TexEnvColor(env, colour);
+        env = C3D_GetTexEnv(1);
+        C3D_TexEnvInit(env);
+        C3D_TexEnvSrc(env, C3D_Alpha, GPU_PREVIOUS, GPU_CONSTANT, GPU_CONSTANT);
+        C3D_TexEnvFunc(env, C3D_Alpha, GPU_MODULATE);
+        C3D_TexEnvColor(env, strength << 24);
+        C3D_TexEnvInit(C3D_GetTexEnv(2));
+    }
+    FadeFor(false);
+
+    C3D_AlphaTest(false, GPU_ALWAYS, 0);
+    C3D_DepthTest(false, GPU_ALWAYS, GPU_WRITE_COLOR);
     C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_SRC_ALPHA, GPU_ONE, GPU_ZERO, GPU_ONE);
-    BindVertices(sRays);
-    C3D_DrawArrays(GPU_TRIANGLES, 0, (int)sRayCount);
+    BindVertices((VoxelGpuVertex *)mesh);
+    C3D_DrawArrays(GPU_TRIANGLES, 0, (int)meshCount);
+    if (timed)
+        UploadModelView(&identity);
     C3D_DepthTest(true, GPU_GREATER, GPU_WRITE_ALL);
     C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD,
                    GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA, GPU_ZERO, GPU_ONE);
@@ -7057,6 +13435,8 @@ static void MakeMotes(void)
     sMotes = linearAlloc(VOXEL_MOTES * VOXEL_MOTE_VERTICES * sizeof(VoxelGpuVertex));
     if (sMotes == NULL)
         CtrLog_Write(CTR_LOG_ERROR, "VOXEL: no linear memory for the sunlit dust");
+    /* (on its own: without it there are only no fireflies) */
+    MakeFireflies();
 }
 
 /* A fixed pseudo-random number in 0..1 for mote i. */
@@ -7084,39 +13464,127 @@ static void MoteVertex(VoxelGpuVertex *v, float x, float y, float z, float stren
 }
 
 /*
+ * What the specks were laid out from, all but the clock. The right eye of a
+ * stereo pair draws the left eye's specks as they are (the two share the
+ * view, CameraMatrices): laid out again from a clock a few milliseconds on,
+ * they were written into the buffer the GPU may still have been drawing the
+ * left eye from - it starts on that eye while the right one is recorded
+ * (GpuStartEarly, 3ds_video.c).
+ */
+typedef struct
+{
+    int originX, originZ, anchorX, anchorZ, caveAir;
+    float targetY, sunX, sunZ, axes[6];
+} MotesKey;
+
+static struct
+{
+    bool reusable;      /* laid out for a left eye */
+    uint32_t draw;      /* by that Draw (sDrawSerial) */
+    MotesKey key;
+} sMotesBuilt;
+
+/* The key for a layout from the camera's target and the view (its first two
+ * rows, the camera's right and up in the world). */
+static void MotesKeyOf(MotesKey *key, int originX, int originZ, const C3D_Mtx *view)
+{
+    memset(key, 0, sizeof(*key));
+    key->originX = originX;
+    key->originZ = originZ;
+    key->anchorX = sDappleAnchorX;
+    key->anchorZ = sDappleAnchorZ;
+    key->caveAir = sCaveAir;
+    key->targetY = sCamera.targetY;
+    key->sunX = VOXEL_SUN_DX;
+    key->sunZ = VOXEL_SUN_DZ;
+    key->axes[0] = view->r[0].x;
+    key->axes[1] = view->r[0].y;
+    key->axes[2] = view->r[0].z;
+    key->axes[3] = view->r[1].x;
+    key->axes[4] = view->r[1].y;
+    key->axes[5] = view->r[1].z;
+}
+
+/*
  * Colour is the constant warm white; alpha is the vertex's strength (the
  * twinkle, gone at the corners) x the light's. Added over what is behind.
+ *
+ * Under the ground (sCaveAir) the same specks are the still air's dust: fewer,
+ * in a smaller box, pale, hardly drifting - each on its own slow curve instead
+ * of the wind - with a slower twinkle, and dimming with their distance from
+ * the camera's target (the player) until they are gone into the dark, as if
+ * only the player's light caught them (VOXEL_CAVE_DUST_*).
  */
 static void DrawMotes(const C3D_Mtx *view, const VoxelLight *light, const VoxelLight *unlit)
 {
     int originX = (int)floorf(sCamera.targetX), originZ = (int)floorf(sCamera.targetZ);
-    float seconds = (float)fmod((double)svcGetSystemTick() / SYSCLOCK_ARM11, 3600.0);
+    float seconds = (float)fmod(EffectSeconds(), 3600.0);
     float len = sqrtf(VOXEL_SUN_DX * VOXEL_SUN_DX + VOXEL_SUN_DZ * VOXEL_SUN_DZ);
-    float windX = VOXEL_SUN_DX / len * VOXEL_MOTE_WIND, windZ = VOXEL_SUN_DZ / len * VOXEL_MOTE_WIND;
+    bool air = sCaveAir;
+    float wind = air ? VOXEL_CAVE_DUST_DRIFT : VOXEL_MOTE_WIND;
+    float windX = VOXEL_SUN_DX / len * wind, windZ = VOXEL_SUN_DZ / len * wind;
+    float halfX = air ? VOXEL_CAVE_DUST_HALF_X : VOXEL_MOTE_HALF_X;
+    float halfZ = air ? VOXEL_CAVE_DUST_HALF_Z : VOXEL_MOTE_HALF_Z;
+    float size = air ? VOXEL_CAVE_DUST_SIZE : VOXEL_MOTE_SIZE;
+    unsigned count = air ? VOXEL_CAVE_DUST_COUNT : VOXEL_MOTES;
+    uint32_t colour = air ? VOXEL_CAVE_DUST_COLOUR : VOXEL_MOTE_COLOUR;
+    /* where the target is inside its tile: the dust dims from the target */
+    float fracX = sCamera.targetX - (float)originX, fracZ = sCamera.targetZ - (float)originZ;
     /* The camera's right and up in the world: the view's first two rows. */
-    float rx = view->r[0].x * VOXEL_MOTE_SIZE, ry = view->r[0].y * VOXEL_MOTE_SIZE;
-    float rz = view->r[0].z * VOXEL_MOTE_SIZE;
-    float ux = view->r[1].x * VOXEL_MOTE_SIZE, uy = view->r[1].y * VOXEL_MOTE_SIZE;
-    float uz = view->r[1].z * VOXEL_MOTE_SIZE;
-    unsigned strength = (unsigned)(light->motes * 255.0f + 0.5f);
+    float rx = view->r[0].x * size, ry = view->r[0].y * size;
+    float rz = view->r[0].z * size;
+    float ux = view->r[1].x * size, uy = view->r[1].y * size;
+    float uz = view->r[1].z * size;
+    unsigned strength = (unsigned)(Clamp(light->motes, 0.0f, 1.0f) * 255.0f + 0.5f);
     VoxelGpuVertex *v = sMotes;
     C3D_TexEnv *env;
+    MotesKey key;
 
-    for (unsigned i = 0; i < VOXEL_MOTES; ++i)
+    MotesKeyOf(&key, originX, originZ, view);
+    if (sDrawEye == 1 && sMotesBuilt.reusable && sMotesBuilt.draw + 1u == sDrawSerial
+     && memcmp(&sMotesBuilt.key, &key, sizeof(key)) == 0)
+        v = NULL; /* the left eye's, a Draw ago */
+    else
+    {
+        sMotesBuilt.reusable = sDrawEye == 0;
+        sMotesBuilt.draw = sDrawSerial;
+        sMotesBuilt.key = key;
+    }
+
+    for (unsigned i = 0; v != NULL && i < count; ++i)
     {
         float phase = MoteRandom(i, 1) * 6.2832f;
         /* Where it has drifted to in the anchored world, then brought into
          * the box around the target. */
         float wx = MoteRandom(i, 2) * 64.0f + seconds * windX * (0.6f + 0.8f * MoteRandom(i, 3));
         float wz = MoteRandom(i, 4) * 64.0f + seconds * windZ * (0.6f + 0.8f * MoteRandom(i, 3));
-        float x = Wrap(wx - (float)(originX + sDappleAnchorX) + VOXEL_MOTE_HALF_X,
-                       2.0f * VOXEL_MOTE_HALF_X) - VOXEL_MOTE_HALF_X;
-        float z = Wrap(wz - (float)(originZ + sDappleAnchorZ) + VOXEL_MOTE_HALF_Z,
-                       2.0f * VOXEL_MOTE_HALF_Z) - VOXEL_MOTE_HALF_Z;
-        float y = sCamera.targetY + VOXEL_MOTE_LOW
-                + (VOXEL_MOTE_HIGH - VOXEL_MOTE_LOW) * MoteRandom(i, 5)
-                + 0.15f * sinf(seconds * 0.7f + phase);
-        float glint = 0.55f + 0.45f * sinf(seconds * (1.1f + MoteRandom(i, 6)) + phase * 2.0f);
+        float x, z, y, glint;
+
+        if (air)
+        {
+            /* its own slow curve: periods of 40 to 90 seconds, dividing the
+             * hour the clock wraps at (MakeFireflies) */
+            static const float period[] = {40.0f, 45.0f, 48.0f, 60.0f, 72.0f, 75.0f, 80.0f, 90.0f};
+            float wanderX = 6.2832f / period[i % 8u], wanderZ = 6.2832f / period[(i * 3u + 5u) % 8u];
+
+            wx += VOXEL_CAVE_DUST_WANDER * sinf(seconds * wanderX + phase);
+            wz += VOXEL_CAVE_DUST_WANDER * sinf(seconds * wanderZ + phase * 1.7f);
+        }
+        x = Wrap(wx - (float)(originX + sDappleAnchorX) + halfX, 2.0f * halfX) - halfX;
+        z = Wrap(wz - (float)(originZ + sDappleAnchorZ) + halfZ, 2.0f * halfZ) - halfZ;
+        y = sCamera.targetY + VOXEL_MOTE_LOW
+          + (VOXEL_MOTE_HIGH - VOXEL_MOTE_LOW) * MoteRandom(i, 5)
+          + (air ? 0.10f * sinf(seconds * 0.2618f + phase) : 0.15f * sinf(seconds * 0.7f + phase));
+        if (air)
+        {
+            float reach = 1.0f - sqrtf((x - fracX) * (x - fracX) + (z - fracZ) * (z - fracZ))
+                                 / VOXEL_CAVE_DUST_REACH;
+
+            reach = reach <= 0.0f ? 0.0f : reach * reach * (3.0f - 2.0f * reach);
+            glint = (0.60f + 0.40f * sinf(seconds * (0.5f + 0.4f * MoteRandom(i, 6)) + phase * 2.0f)) * reach;
+        }
+        else
+            glint = 0.55f + 0.45f * sinf(seconds * (1.1f + MoteRandom(i, 6)) + phase * 2.0f);
 
         MoteVertex(&v[0], x, y, z, glint);
         MoteVertex(&v[1], x + ux, y + uy, z + uz, 0.0f);
@@ -7132,9 +13600,10 @@ static void DrawMotes(const C3D_Mtx *view, const VoxelLight *light, const VoxelL
         MoteVertex(&v[11], x + ux, y + uy, z + uz, 0.0f);
         v += VOXEL_MOTE_VERTICES;
     }
-    GSPGPU_FlushDataCache(sMotes, VOXEL_MOTES * VOXEL_MOTE_VERTICES * sizeof(VoxelGpuVertex));
+    if (v != NULL)
+        GSPGPU_FlushDataCache(sMotes, count * VOXEL_MOTE_VERTICES * sizeof(VoxelGpuVertex));
 
-    SetModelView(view, originX, originZ);
+    SetModelView(originX, originZ);
     SetGrade(unlit);
     env = C3D_GetTexEnv(0);
     C3D_TexEnvInit(env);
@@ -7144,7 +13613,7 @@ static void DrawMotes(const C3D_Mtx *view, const VoxelLight *light, const VoxelL
     C3D_TexEnvOpAlpha(env, GPU_TEVOP_A_SRC_R, GPU_TEVOP_A_SRC_ALPHA, GPU_TEVOP_A_SRC_ALPHA);
     C3D_TexEnvFunc(env, C3D_Alpha, GPU_MODULATE);
     C3D_TexEnvScale(env, C3D_Alpha, GPU_TEVSCALE_2);
-    C3D_TexEnvColor(env, (strength << 24) | (VOXEL_MOTE_COLOUR & 0xFFFFFFu));
+    C3D_TexEnvColor(env, (strength << 24) | (colour & 0xFFFFFFu));
     C3D_TexEnvInit(C3D_GetTexEnv(1));
     C3D_TexEnvInit(C3D_GetTexEnv(2));
     FadeFor(false);
@@ -7153,7 +13622,206 @@ static void DrawMotes(const C3D_Mtx *view, const VoxelLight *light, const VoxelL
     C3D_DepthTest(true, GPU_GREATER, GPU_WRITE_COLOR);
     C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_SRC_ALPHA, GPU_ONE, GPU_ZERO, GPU_ONE);
     BindVertices(sMotes);
-    C3D_DrawArrays(GPU_TRIANGLES, 0, VOXEL_MOTES * VOXEL_MOTE_VERTICES);
+    C3D_DrawArrays(GPU_TRIANGLES, 0, (int)(count * VOXEL_MOTE_VERTICES));
+    C3D_DepthTest(true, GPU_GREATER, GPU_WRITE_ALL);
+    C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD,
+                   GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA, GPU_ZERO, GPU_ONE);
+}
+
+/*
+ * Fireflies: the night's counterpart of the sunlit dust, where the dust would
+ * be (VoxelLight.fireflies). A few in the same box round the camera's target,
+ * low over the ground; each wanders on its own slow curve (two sine waves a
+ * way, not the wind) and glows for a moment - a slow swell and fade - then is
+ * dark for longer, so at any time only a handful are lit. A glow is a soft
+ * hexagon in their yellow-green with a small, brighter diamond in its middle,
+ * added over what is behind, depth tested and never written, as the dust is.
+ *
+ * Only the lit ones are laid out, each frame, into their own buffer, with the
+ * dust's discipline for the two eyes (MotesKey): the right eye draws what the
+ * left one laid out. Every period below divides the hour the clock wraps at,
+ * so nothing jumps when it does.
+ */
+#define VOXEL_FIREFLIES 12
+#define VOXEL_FIREFLY_VERTICES (18 + 12) /* the glow's six triangles, the core's four */
+#define VOXEL_FIREFLY_LOW 0.25f          /* tiles above the target's ground... */
+#define VOXEL_FIREFLY_HIGH 1.20f         /* ...up to */
+#define VOXEL_FIREFLY_REACH_MIN 0.8f     /* how far one wanders from its place, tiles */
+#define VOXEL_FIREFLY_REACH_MAX 1.6f
+#define VOXEL_FIREFLY_GLOW 0.14f         /* the glow's radius, tiles (a mote's is 0.10; 0.30 was "too big") */
+#define VOXEL_FIREFLY_CORE 0.045f        /* the core's */
+#define VOXEL_FIREFLY_GLOW_ALPHA 0.45f   /* the glow's middle, of the core's */
+#define VOXEL_FIREFLY_DUTY_MIN 0.28f     /* of its period, how long one is lit */
+#define VOXEL_FIREFLY_DUTY_MAX 0.45f
+#define VOXEL_FIREFLY_GAIN 1.0f          /* x VoxelLight.fireflies */
+/* 0xAABBGGRR: warm yellow-green. */
+#define VOXEL_FIREFLY_COLOUR 0xFF50FFF0u
+
+typedef struct
+{
+    float homeX, homeZ, height, reach;
+    float wander[4], phase[4]; /* x's two waves, z's two: radians a second, offsets */
+    float bob, bobPhase;
+    float pulse, pulseOffset, duty; /* periods a second, of a period, of a period */
+} FireflyPath;
+
+static FireflyPath sFireflyPaths[VOXEL_FIREFLIES];
+
+static struct
+{
+    bool reusable;
+    uint32_t draw;
+    unsigned count; /* vertices laid out */
+    MotesKey key;
+} sFirefliesBuilt;
+
+static void MakeFireflies(void)
+{
+    /* seconds, each dividing 3600 */
+    static const float wander[] = {24.0f, 30.0f, 36.0f, 40.0f, 45.0f, 48.0f, 60.0f, 72.0f, 75.0f, 80.0f, 90.0f};
+    static const float pulse[] = {5.0f, 6.0f, 8.0f, 9.0f, 10.0f, 12.0f};
+    static const float bob[] = {6.0f, 8.0f, 9.0f, 10.0f, 12.0f};
+    const unsigned wanders = sizeof(wander) / sizeof(wander[0]);
+
+    sFireflies = linearAlloc(VOXEL_FIREFLIES * VOXEL_FIREFLY_VERTICES * sizeof(VoxelGpuVertex));
+    if (sFireflies == NULL)
+    {
+        CtrLog_Write(CTR_LOG_ERROR, "VOXEL: no linear memory for the fireflies");
+        return;
+    }
+    for (unsigned i = 0; i < VOXEL_FIREFLIES; ++i)
+    {
+        FireflyPath *path = &sFireflyPaths[i];
+
+        path->homeX = MoteRandom(i, 21) * 64.0f;
+        path->homeZ = MoteRandom(i, 22) * 64.0f;
+        path->height = VOXEL_FIREFLY_LOW + (VOXEL_FIREFLY_HIGH - VOXEL_FIREFLY_LOW) * MoteRandom(i, 23);
+        path->reach = VOXEL_FIREFLY_REACH_MIN
+                    + (VOXEL_FIREFLY_REACH_MAX - VOXEL_FIREFLY_REACH_MIN) * MoteRandom(i, 24);
+        for (unsigned k = 0; k < 4; ++k)
+        {
+            unsigned pick = (unsigned)(MoteRandom(i, 25 + k) * (float)wanders);
+
+            path->wander[k] = 6.2832f / wander[pick < wanders ? pick : wanders - 1u];
+            path->phase[k] = MoteRandom(i, 30 + k) * 6.2832f;
+        }
+        path->bob = 6.2832f / bob[(i * 3u) % (sizeof(bob) / sizeof(bob[0]))];
+        path->bobPhase = MoteRandom(i, 35) * 6.2832f;
+        path->pulse = 1.0f / pulse[(unsigned)(MoteRandom(i, 36) * 5.999f)];
+        path->pulseOffset = MoteRandom(i, 37);
+        path->duty = VOXEL_FIREFLY_DUTY_MIN + (VOXEL_FIREFLY_DUTY_MAX - VOXEL_FIREFLY_DUTY_MIN) * MoteRandom(i, 38);
+    }
+}
+
+static VoxelGpuVertex *FireflyFan(VoxelGpuVertex *v, float x, float y, float z, const float (*rim)[3],
+                                  unsigned sides, float size, float centre)
+{
+    for (unsigned k = 0; k < sides; ++k)
+    {
+        const float *a = rim[k], *b = rim[(k + 1u) % sides];
+
+        MoteVertex(&v[0], x, y, z, centre);
+        MoteVertex(&v[1], x + a[0] * size, y + a[1] * size, z + a[2] * size, 0.0f);
+        MoteVertex(&v[2], x + b[0] * size, y + b[1] * size, z + b[2] * size, 0.0f);
+        v += 3;
+    }
+    return v;
+}
+
+static void DrawFireflies(const C3D_Mtx *view, const VoxelLight *light, const VoxelLight *unlit)
+{
+    int originX = (int)floorf(sCamera.targetX), originZ = (int)floorf(sCamera.targetZ);
+    float seconds = (float)fmod(EffectSeconds(), 3600.0);
+    float right[3] = {view->r[0].x, view->r[0].y, view->r[0].z};
+    float up[3] = {view->r[1].x, view->r[1].y, view->r[1].z};
+    float hexagon[6][3], diamond[4][3];
+    float gain = Clamp(light->fireflies * VOXEL_FIREFLY_GAIN, 0.0f, 1.0f);
+    unsigned strength = (unsigned)(gain * 255.0f + 0.5f);
+    VoxelGpuVertex *v = sFireflies;
+    C3D_TexEnv *env;
+    MotesKey key;
+
+    MotesKeyOf(&key, originX, originZ, view);
+    if (sDrawEye == 1 && sFirefliesBuilt.reusable && sFirefliesBuilt.draw + 1u == sDrawSerial
+     && memcmp(&sFirefliesBuilt.key, &key, sizeof(key)) == 0)
+        v = NULL; /* the left eye's, a Draw ago */
+    else
+    {
+        sFirefliesBuilt.reusable = sDrawEye == 0;
+        sFirefliesBuilt.draw = sDrawSerial;
+        sFirefliesBuilt.key = key;
+    }
+
+    if (v != NULL)
+    {
+        for (unsigned k = 0; k < 6; ++k)
+        {
+            float c = cosf(1.0472f * k), s = sinf(1.0472f * k);
+
+            for (unsigned a = 0; a < 3; ++a)
+                hexagon[k][a] = right[a] * c + up[a] * s;
+        }
+        for (unsigned a = 0; a < 3; ++a)
+        {
+            diamond[0][a] = up[a];
+            diamond[1][a] = right[a];
+            diamond[2][a] = -up[a];
+            diamond[3][a] = -right[a];
+        }
+        for (unsigned i = 0; i < VOXEL_FIREFLIES; ++i)
+        {
+            const FireflyPath *path = &sFireflyPaths[i];
+            float cycle = seconds * path->pulse + path->pulseOffset, glow;
+            float wx, wz, x, z, y;
+
+            /* lit for `duty` of its period: a slow swell and fade, then dark */
+            cycle -= floorf(cycle);
+            if (cycle >= path->duty)
+                continue;
+            glow = sinf(3.14159f * cycle / path->duty);
+            glow *= glow;
+            if (glow < 0.02f)
+                continue;
+            wx = path->homeX + path->reach * (0.65f * sinf(seconds * path->wander[0] + path->phase[0])
+                                            + 0.35f * sinf(seconds * path->wander[1] + path->phase[1]));
+            wz = path->homeZ + path->reach * (0.65f * sinf(seconds * path->wander[2] + path->phase[2])
+                                            + 0.35f * sinf(seconds * path->wander[3] + path->phase[3]));
+            x = Wrap(wx - (float)(originX + sDappleAnchorX) + VOXEL_MOTE_HALF_X,
+                     2.0f * VOXEL_MOTE_HALF_X) - VOXEL_MOTE_HALF_X;
+            z = Wrap(wz - (float)(originZ + sDappleAnchorZ) + VOXEL_MOTE_HALF_Z,
+                     2.0f * VOXEL_MOTE_HALF_Z) - VOXEL_MOTE_HALF_Z;
+            y = sCamera.targetY + path->height + 0.12f * sinf(seconds * path->bob + path->bobPhase);
+            v = FireflyFan(v, x, y, z, (const float (*)[3])hexagon, 6, VOXEL_FIREFLY_GLOW,
+                           glow * VOXEL_FIREFLY_GLOW_ALPHA);
+            v = FireflyFan(v, x, y, z, (const float (*)[3])diamond, 4, VOXEL_FIREFLY_CORE, glow);
+        }
+        sFirefliesBuilt.count = (unsigned)(v - sFireflies);
+        if (sFirefliesBuilt.count != 0)
+            GSPGPU_FlushDataCache(sFireflies, sFirefliesBuilt.count * sizeof(VoxelGpuVertex));
+    }
+    if (sFirefliesBuilt.count == 0)
+        return;
+
+    SetModelView(originX, originZ);
+    SetGrade(unlit);
+    env = C3D_GetTexEnv(0);
+    C3D_TexEnvInit(env);
+    C3D_TexEnvSrc(env, C3D_RGB, GPU_CONSTANT, GPU_CONSTANT, GPU_CONSTANT);
+    C3D_TexEnvFunc(env, C3D_RGB, GPU_REPLACE);
+    C3D_TexEnvSrc(env, C3D_Alpha, GPU_PRIMARY_COLOR, GPU_CONSTANT, GPU_CONSTANT);
+    C3D_TexEnvOpAlpha(env, GPU_TEVOP_A_SRC_R, GPU_TEVOP_A_SRC_ALPHA, GPU_TEVOP_A_SRC_ALPHA);
+    C3D_TexEnvFunc(env, C3D_Alpha, GPU_MODULATE);
+    C3D_TexEnvScale(env, C3D_Alpha, GPU_TEVSCALE_2);
+    C3D_TexEnvColor(env, (strength << 24) | (VOXEL_FIREFLY_COLOUR & 0xFFFFFFu));
+    C3D_TexEnvInit(C3D_GetTexEnv(1));
+    C3D_TexEnvInit(C3D_GetTexEnv(2));
+    FadeFor(false);
+
+    C3D_AlphaTest(false, GPU_ALWAYS, 0);
+    C3D_DepthTest(true, GPU_GREATER, GPU_WRITE_COLOR);
+    C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_SRC_ALPHA, GPU_ONE, GPU_ZERO, GPU_ONE);
+    BindVertices(sFireflies);
+    C3D_DrawArrays(GPU_TRIANGLES, 0, (int)sFirefliesBuilt.count);
     C3D_DepthTest(true, GPU_GREATER, GPU_WRITE_ALL);
     C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD,
                    GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA, GPU_ZERO, GPU_ONE);
@@ -7184,10 +13852,11 @@ static void DappleUniforms(int worldX, int worldZ, float lift)
         u0 += sDappleU[1] * lift;
         v0 += sDappleV[1] * lift;
     }
-    C3D_FVUnifSet(GPU_VERTEX_SHADER, sUniDappleU,
-                  sDappleU[0], sDappleU[1], sDappleU[2], u0 - floorf(u0));
-    C3D_FVUnifSet(GPU_VERTEX_SHADER, sUniDappleV,
-                  sDappleV[0], sDappleV[1], sDappleV[2], v0 - floorf(v0));
+    sSetupAsked.dapples += 2;
+    sSetupKept.dapples += SetUniform(DRAW_SET_DAPPLE_U, sUniDappleU,
+                                     sDappleU[0], sDappleU[1], sDappleU[2], u0 - floorf(u0));
+    sSetupKept.dapples += SetUniform(DRAW_SET_DAPPLE_V, sUniDappleV,
+                                     sDappleV[0], sDappleV[1], sDappleV[2], v0 - floorf(v0));
 }
 
 /*
@@ -7234,6 +13903,18 @@ static const FogBank sFogBanks[2] = {
 static const FogBank sSandBanks[2] = {
     {12.0f, 0.35f, -5.20f, 0.55f, 0.50f},
     {7.0f, 1.30f, -7.80f, 0.25f, 0.30f},
+};
+
+/*
+ * The Fly cinematic's cloud wisps on the same two sheets, high over the
+ * world under the hovering camera (VOXEL_FLY_PITCH and _DISTANCE put the
+ * eye some 45 tiles up): a thin one and a thicker one, streaming back along
+ * the way of travel (the drift is set as the flight begins, DrawCloudWisps).
+ */
+#define VOXEL_FLY_WISP_SPEED 9.0f /* tiles per second, back along the way */
+static FogBank sCloudBanks[2] = {
+    {12.0f, 24.0f, 0.0f, 0.0f, 0.55f},
+    {7.0f, 33.0f, 0.0f, 0.0f, 0.75f},
 };
 
 /*
@@ -7353,6 +14034,51 @@ static void MakeGloom(void)
     C3D_TexFlush(&sGloomTex);
     sHaveGloom = true;
 }
+
+/*
+ * The cave's veil (CaveLight): an RGBA texture over the ellipse of radii
+ * VOXEL_CAVE_VEIL_RX x _RY round the player, premultiplied, so that the
+ * compositor lays it with (ONE, ONE - source alpha) in one pass: alpha the
+ * dark, colour the slate x that dark plus the warm light, which so adds where
+ * there is no dark. Past the quad it is darkest (the compositor fills there).
+ */
+static void MakeCaveVeil(void)
+{
+    static const uint8_t slate[3] = VOXEL_CAVE_VEIL_RGB;
+    static const float warm[3] = VOXEL_CAVE_WARM_RGB;
+    uint32_t *texels;
+
+    if (!C3D_TexInit(&sCaveVeilTex, VOXEL_CAVE_VEIL_DIM, VOXEL_CAVE_VEIL_DIM, GPU_RGBA8))
+    {
+        CtrLog_Write(CTR_LOG_ERROR, "VOXEL: no texture for the cave's veil");
+        return;
+    }
+    texels = sCaveVeilTex.data;
+    for (unsigned y = 0; y < VOXEL_CAVE_VEIL_DIM; ++y)
+        for (unsigned x = 0; x < VOXEL_CAVE_VEIL_DIM; ++x)
+        {
+            float dx = ((float)x + 0.5f) / (VOXEL_CAVE_VEIL_DIM * 0.5f) - 1.0f;
+            float dy = ((float)y + 0.5f) / (VOXEL_CAVE_VEIL_DIM * 0.5f) - 1.0f;
+            float d = sqrtf(dx * dx + dy * dy);
+            float t = d / VOXEL_CAVE_VEIL_OUTER;
+            float dark = VOXEL_CAVE_VEIL_MOST * powf(t > 1.0f ? 1.0f : t, VOXEL_CAVE_VEIL_CURVE);
+            float pool = 1.0f - d / VOXEL_CAVE_WARM_REACH;
+            uint32_t texel = 0;
+
+            pool = pool <= 0.0f ? 0.0f : pool * pool * (3.0f - 2.0f * pool);
+            for (unsigned c = 0; c < 3; ++c)
+            {
+                float v = (float)slate[c] * dark + warm[c] * pool * 255.0f + 0.5f;
+
+                texel |= (uint32_t)(v > 255.0f ? 255.0f : v) << (24u - 8u * c);
+            }
+            texels[CtrVideo_Texel(x, y, VOXEL_CAVE_VEIL_DIM)] = texel | (uint32_t)(dark * 255.0f + 0.5f);
+        }
+    C3D_TexSetFilter(&sCaveVeilTex, GPU_LINEAR, GPU_LINEAR);
+    C3D_TexSetWrap(&sCaveVeilTex, GPU_CLAMP_TO_EDGE, GPU_CLAMP_TO_EDGE);
+    C3D_TexFlush(&sCaveVeilTex);
+    sHaveCaveVeil = true;
+}
 #endif
 
 static bool DapplesOn(const VoxelLight *light)
@@ -7386,10 +14112,726 @@ static uint32_t DappleConstant(const VoxelLight *light)
  * Environment 3 is the haze and 4 the screen fade (FadeFor); one stage later
  * under the windows' glow with the dapples (BuildingGlowEnv).
  */
+/*
+ * Shadow map (SHADOW QUALITY HIGH).
+ *
+ * The sun's view of the world around the camera, drawn once a frame with the
+ * PICA200's shadow mode (ShadowMapRender): every pixel keeps the depth along
+ * the sun of the nearest surface. The world's passes then compare their own
+ * depth with it on texture unit 0, the only unit that reads a shadow map, and
+ * the hardware filters the comparison over 2x2 texels: a shadow's outline is
+ * the caster's own, wherever it falls, on the ground, a wall or a roof, with
+ * a soft edge. The chunks bake no cast shadow then (voxel_lighting.c), only
+ * how each face turns to the sun, so there is no edge to cut and nothing a
+ * ray could miss between two vertices.
+ *
+ * A crown's transparent texels must not cast: shadow mode skips the alpha
+ * test, so they go out as a "soft" write of full light, which the hardware
+ * keeps as the least of what it held (255: no change). Opaque texels write
+ * the depth.
+ *
+ * Off on LOW, indoors and without sun: nothing of it is drawn then, and the
+ * shader's uniforms leave the texture coordinates as they were.
+ */
+#define SHADOW_DEBUG 0
+#define VOXEL_SHADOW_MAP_DIM 256
+/* Tiles from its centre to an edge, across the sun: as much as the view's
+ * ground needs (ShadowMapFit), within these. A caster stands on the sun's
+ * line through what it shades, at the same place in the map, so only what is
+ * seen needs the map, however tall what shades it - but the caster itself
+ * may be off screen, and is drawn into it all the same (sShadowDraws). */
+#define VOXEL_SHADOW_MAP_HALF 20.0f   /* the swoop's, and the most */
+#define VOXEL_SHADOW_MAP_HALF_MIN 6.0f
+#define VOXEL_SHADOW_MAP_DEPTH 64.0f  /* tiles of depth along the sun */
+/* Tiles: what a shaded point must be past what the sun meets first. The lit
+ * surfaces' own margin is put on them as they are drawn into the map
+ * (sShadowBias); the ones the sun does not reach need none, and so the
+ * ground at their foot shades from right there. */
+#define VOXEL_SHADOW_MAP_SAMPLE_BIAS 0.03f
+/* The soft edge (ShadowMapRender): rings of copies of the casters, this far
+ * across the sun (tiles) for the outermost, this much further from it for
+ * the unlit ones. 0 rings: the filter's one texel alone. */
+#define VOXEL_SHADOW_SOFT_RINGS 0u
+#define VOXEL_SHADOW_SOFT_REACH 0.4f
+#define VOXEL_SHADOW_SOFT_BACK 0.05f
+static C3D_Tex sShadowTex;
+static C3D_RenderTarget *sShadowTarget;
+/* The world's passes sample it (set by CtrVoxel_Draw around them). */
+static bool sShadowOn;
+/* This frame's map was drawn, from this matrix: anchored world to (u, v,
+ * depth) - the rows the shader is given, times the eye's inverse view. */
+static bool sShadowReady;
+static C3D_Mtx sShadowTexMtx;
+static uint32_t sShadowColour;   /* the shadow's tint, stage 0's constant */
+/* The green of a sunlit level vertex (the shader's colour, halved), which
+ * the blur divides the darkening it reads by (ShadowBlurPass). */
+static float sShadowLitGreen = 0.5f;
+/* This frame's extent across the sun (tiles from the centre to an edge) and
+ * the depth, in tiles, by which a surface does not shadow itself. */
+static float sShadowHalfU = VOXEL_SHADOW_MAP_HALF, sShadowHalfV = VOXEL_SHADOW_MAP_HALF;
+static float sShadowBias = 0.25f;
+/* The atlas is on this unit while the map is on unit 0. */
+static C3D_Tex *sShadowAtlasBound;
+
+/* Made outside the frame, with the world's VRAM (CtrVoxel_UnparkVram) or
+ * when the option asks for it with the world up (CtrVoxel_ClaimShadowMap);
+ * kept until the world parks. VRAM only: the GPU fills and renders it
+ * there. */
+static bool ShadowMapMake(void)
+{
+    if (sShadowTarget != NULL)
+        return true;
+    if (!C3D_TexInitShadow(&sShadowTex, VOXEL_SHADOW_MAP_DIM, VOXEL_SHADOW_MAP_DIM))
+    {
+        CtrLog_Write(CTR_LOG_ERROR, "VOXEL shadow map: no VRAM (%lu largest)",
+                     (unsigned long)CtrGpuMem_LargestVram());
+        return false;
+    }
+    C3D_TexSetFilter(&sShadowTex, GPU_LINEAR, GPU_LINEAR);
+    C3D_TexSetWrap(&sShadowTex, GPU_CLAMP_TO_BORDER, GPU_CLAMP_TO_BORDER);
+    sShadowTex.border = 0xFFFFFFFFu;
+    sShadowTarget = C3D_RenderTargetCreateFromTex(&sShadowTex, GPU_TEXFACE_2D, 0, -1);
+    if (sShadowTarget == NULL)
+    {
+        C3D_TexDelete(&sShadowTex);
+        CtrLog_Write(CTR_LOG_ERROR, "VOXEL shadow map: no render target");
+        return false;
+    }
+    CtrLog_Write(CTR_LOG_VIDEO, "VOXEL shadow map: %dx%d made", VOXEL_SHADOW_MAP_DIM, VOXEL_SHADOW_MAP_DIM);
+    return true;
+}
+
+/* With the world's VRAM (CtrVoxel_ParkVram): nothing queued reads it. */
+static void ShadowMapFree(void)
+{
+    if (sShadowTarget == NULL)
+        return;
+    C3D_RenderTargetDelete(sShadowTarget);
+    C3D_TexDelete(&sShadowTex);
+    sShadowTarget = NULL;
+    sShadowReady = false;
+    sShadowOn = false;
+}
+
+/*
+ * SHADOW QUALITY set to HIGH with the world up: its map is still to be made
+ * (the world was claimed in LOW, or found no room for it then). Asked for
+ * outside the frame. `hard`, the first time: the atlases out of view go for
+ * it, then whatever idle the world holds - they come back on demand. After
+ * that only an atlas whose going makes the room by itself: asked again every
+ * couple of seconds, the rest would be dropped and built again each time for
+ * nothing. The quality stays HIGH meanwhile, whatever happens.
+ */
+bool CtrVoxel_ShadowMapMissing(void)
+{
+    return sReady && !sParked && CtrSettings_VoxelShadowsHigh() && sShadowTarget == NULL;
+}
+
+bool CtrVoxel_ClaimShadowMap(bool hard)
+{
+    uint32_t bytes = 4u * VOXEL_SHADOW_MAP_DIM * VOXEL_SHADOW_MAP_DIM;
+
+    if (!CtrVoxel_ShadowMapMissing())
+        return true;
+    if (CtrGpuMem_LargestVram() < bytes)
+    {
+        if (hard)
+            CtrVoxel_ReleaseIdleVramFor(bytes, true);
+        else
+            CtrVoxel_ReleaseAtlasMaking(bytes);
+    }
+    return ShadowMapMake();
+}
+
+/* SHADOW QUALITY back to LOW with the world up: the map's VRAM given back,
+ * a quarter of a mebibyte nothing else would free while the option stays on.
+ * The caller's to say that nothing queued reads it (the world not drawn for
+ * two frames: the OPTIONS screen the change is made on). */
+void CtrVoxel_DropShadowMap(void)
+{
+    if (!sReady || sShadowTarget == NULL || CtrSettings_VoxelShadowsHigh())
+        return;
+    ShadowMapFree();
+    CtrLog_Write(CTR_LOG_VIDEO, "VOXEL shadow map: given back, SHADOW QUALITY is LOW (VRAM free=%lu)",
+                 (unsigned long)vramSpaceFree());
+}
+
+/*
+ * A 2D stage in 3D (the contest hall) without the room for its layers beside
+ * its depth planes: the world is not drawn while it lasts, so its shadow map
+ * and every atlas - the current map's too - give their VRAM back. Both come
+ * back on their own once the world is drawn again: the map claimed anew
+ * (VoxelShadowManage), the atlas composed over frames and its chunks warmed
+ * up again (sResumeWarmup), a short hitch after the stage. The arenas stay:
+ * a park would be the world built again whole. The caller's to say nothing
+ * queued reads them (the world not drawn for two frames). The bytes freed.
+ */
+unsigned long CtrVoxel_ReleaseForStage(void)
+{
+    unsigned long before = vramSpaceFree(), freed;
+    bool atlas = false;
+
+    if (!sReady || sParked)
+        return 0;
+    ShadowMapFree();
+    AtlasJobCancel();
+    for (unsigned i = 0; i < VOXEL_ATLAS_SLOTS; ++i)
+        if (sAtlases[i].tex.data != NULL)
+        {
+            AtlasDrop(&sAtlases[i]);
+            atlas = true;
+        }
+    if (atlas)
+    {
+        sAtlasCapped = false;
+        sResumeWarmup = true;
+    }
+    freed = vramSpaceFree() > before ? vramSpaceFree() - before : 0;
+    if (freed != 0)
+        CtrLog_Write(CTR_LOG_VIDEO, "VOXEL: shadow map and atlases given to a 2D stage in 3D: %lu KiB (VRAM free=%lu)",
+                     freed >> 10, (unsigned long)vramSpaceFree());
+    return freed;
+}
+
+/*
+ * The sun's world. The mountains' south faces are drawn leant
+ * (VoxelRelief_Lean), further than the sun's rays lean: as drawn they are
+ * slopes in full sun with no shadow at their feet. The world is lit with its
+ * faces upright instead, as they stood before they leant (VoxelBuilder_SunZ
+ * for the baked light), and so is the map: a point of the relief is put back
+ * as far south as the lean moved it north, lean x its height, when it is
+ * drawn into the map and when it reads it. What stands upright on the ground
+ * (a static model) moved north whole, by the lean x the height of its foot,
+ * and goes back by that (ShadowUprightAt, DrawStatics).
+ */
+static void ShadowSunMtx(C3D_Mtx *sun)
+{
+    Mtx_Identity(sun);
+    sun->r[2].y = VoxelRelief_Lean();
+}
+
+/* The map's rows from a view-space point with no lean undone: ShadowUniforms
+ * keeps them for the models that stand upright. */
+static C3D_Mtx sShadowUprightRows;
+
+/* The shadow uniforms for a model standing upright on ground at `height`. */
+static void ShadowUprightAt(float height)
+{
+    float back = VoxelRelief_Lean() * height;
+    const C3D_Mtx *r = &sShadowUprightRows, *t = &sShadowTexMtx;
+
+    C3D_FVUnifSet(GPU_VERTEX_SHADER, sUniShadowU, r->r[0].x, r->r[0].y, r->r[0].z, r->r[0].w + back * t->r[0].z);
+    C3D_FVUnifSet(GPU_VERTEX_SHADER, sUniShadowV, r->r[1].x, r->r[1].y, r->r[1].z, r->r[1].w + back * t->r[1].z);
+    C3D_FVUnifSet(GPU_VERTEX_SHADER, sUniShadowW, r->r[2].x, r->r[2].y, r->r[2].z, r->r[2].w + back * t->r[2].z);
+}
+
+/* The shader's shadow uniforms: off (the texture coordinates as they were),
+ * or the map's rows through the inverse of `modelView` (a view-space point
+ * to the map). */
+static void ShadowUniforms(const C3D_Mtx *modelView)
+{
+    if (modelView == NULL)
+    {
+        C3D_FVUnifSet(GPU_VERTEX_SHADER, sUniShadowU, 0.0f, 0.0f, 0.0f, 0.0f);
+        C3D_FVUnifSet(GPU_VERTEX_SHADER, sUniShadowV, 0.0f, 0.0f, 0.0f, 0.0f);
+        C3D_FVUnifSet(GPU_VERTEX_SHADER, sUniShadowW, 0.0f, 0.0f, 0.0f, 0.0f);
+        C3D_FVUnifSet(GPU_VERTEX_SHADER, sUniShadowSel, 1.0f, 0.0f, 0.0f, 0.0f);
+        return;
+    }
+    {
+        C3D_Mtx inverse, rows, sun, leant;
+
+        Mtx_Copy(&inverse, modelView);
+        Mtx_Inverse(&inverse);
+        /* what stands upright on its ground (ShadowUprightAt) */
+        Mtx_Multiply(&sShadowUprightRows, &sShadowTexMtx, &inverse);
+        /* the relief: each point where the sun finds it (ShadowSunMtx) */
+        ShadowSunMtx(&sun);
+        Mtx_Multiply(&leant, &sShadowTexMtx, &sun);
+        Mtx_Multiply(&rows, &leant, &inverse);
+        C3D_FVUnifSet(GPU_VERTEX_SHADER, sUniShadowU, rows.r[0].x, rows.r[0].y, rows.r[0].z, rows.r[0].w);
+        C3D_FVUnifSet(GPU_VERTEX_SHADER, sUniShadowV, rows.r[1].x, rows.r[1].y, rows.r[1].z, rows.r[1].w);
+        C3D_FVUnifSet(GPU_VERTEX_SHADER, sUniShadowW, rows.r[2].x, rows.r[2].y, rows.r[2].z, rows.r[2].w);
+        C3D_FVUnifSet(GPU_VERTEX_SHADER, sUniShadowSel, 0.0f, 1.0f, 0.0f, 0.0f);
+        /* the dapples' coordinates are added to the atlas' on texcoord1 */
+        C3D_FVUnifSet(GPU_VERTEX_SHADER, sUniDappleU, 0.0f, 0.0f, 0.0f, 0.0f);
+        C3D_FVUnifSet(GPU_VERTEX_SHADER, sUniDappleV, 0.0f, 0.0f, 0.0f, 0.0f);
+        sDrawSet &= ~(DRAW_SET_DAPPLE_U | DRAW_SET_DAPPLE_V);
+    }
+}
+
+/* The shadow's colour: what the shader makes of a vertex at the ambient light
+ * (VoxelLighting_Ambient, HIGH's), graded as voxel.v.pica grades it and
+ * halved as its colour is. A face the sun does not reach is baked at that
+ * light already, so the map, which never darkens below it, leaves it be. */
+static uint32_t ShadowColour(const VoxelLight *light)
+{
+    float ambient = VoxelLighting_Ambient();
+    float t = (ambient - VOXEL_GRADE_SHADE_LOW) / (1.0f - VOXEL_GRADE_SHADE_LOW);
+    uint32_t colour = 0xFF000000u;
+
+    if (t < 0.0f) t = 0.0f;
+    if (t > 1.0f) t = 1.0f;
+    sShadowLitGreen = light->sun[1] * 0.5f;
+    for (unsigned c = 0; c < 3; ++c)
+    {
+        float k = ambient * (light->shade[c] + (light->sun[c] - light->shade[c]) * t) * 0.5f;
+
+        if (k > 1.0f) k = 1.0f;
+        if (k < 0.0f) k = 0.0f;
+        colour |= (uint32_t)(k * 255.0f + 0.5f) << (c * 8u);
+    }
+    return colour;
+}
+
+/*
+ * The world's environment with the map. The colour is drawn in full sun, as
+ * without the map (the texel, texture1, x the graded colour, doubled, with
+ * the moonlight); the shadow goes to the picture's alpha, for
+ * ShadowBlurPass to soften and take away once the world is drawn. The map
+ * takes away only the sun's own part, never below the shadow's colour A
+ * (ShadowColour), so what was baked at the ambient light already (a face
+ * turned from the sun, a crown's shadow) is the same lit or not:
+ *   alpha = texel alpha x (1 - (1 - s) max(C - A, 0))   (green alone)
+ * with s the filtered comparison: stage 0 is C - A (a subtraction clamps at
+ * 0, A in the constant's alpha), stage 1 x (1 - s), stage 2 the rest. An
+ * opaque texel stays at or above a half and the alpha test still drops
+ * only the clear ones. The haze and the fade stay on 3 and 4; a page with
+ * lit windows has its own stages after these three (BuildingGlowShadowEnv).
+ */
+static void ShadowTexEnv(void)
+{
+    C3D_TexEnv *env = C3D_GetTexEnv(0);
+
+    C3D_TexEnvInit(env);
+    C3D_TexEnvSrc(env, C3D_RGB, GPU_TEXTURE1, GPU_PRIMARY_COLOR, GPU_CONSTANT);
+    C3D_TexEnvFunc(env, C3D_RGB, sMoonlight > 0.0f ? GPU_MULTIPLY_ADD : GPU_MODULATE);
+    C3D_TexEnvScale(env, C3D_RGB, GPU_TEVSCALE_2);
+    C3D_TexEnvSrc(env, C3D_Alpha, GPU_PRIMARY_COLOR, GPU_CONSTANT, GPU_CONSTANT);
+    C3D_TexEnvOpAlpha(env, GPU_TEVOP_A_SRC_G, GPU_TEVOP_A_SRC_ALPHA, GPU_TEVOP_A_SRC_ALPHA);
+    C3D_TexEnvFunc(env, C3D_Alpha, GPU_SUBTRACT);
+    C3D_TexEnvColor(env, (sMoonlightColour & 0x00FFFFFFu) | (sShadowColour & 0x0000FF00u) << 16);
+
+    env = C3D_GetTexEnv(1);
+    C3D_TexEnvInit(env);
+    C3D_TexEnvSrc(env, C3D_RGB, GPU_PREVIOUS, GPU_PREVIOUS, GPU_PREVIOUS);
+    C3D_TexEnvFunc(env, C3D_RGB, GPU_REPLACE);
+    C3D_TexEnvSrc(env, C3D_Alpha, GPU_TEXTURE0, GPU_PREVIOUS, GPU_PREVIOUS);
+    C3D_TexEnvOpAlpha(env, GPU_TEVOP_A_ONE_MINUS_SRC_R, GPU_TEVOP_A_SRC_ALPHA, GPU_TEVOP_A_SRC_ALPHA);
+    C3D_TexEnvFunc(env, C3D_Alpha, GPU_MODULATE);
+
+    env = C3D_GetTexEnv(2);
+    C3D_TexEnvInit(env);
+    C3D_TexEnvSrc(env, C3D_RGB, GPU_PREVIOUS, GPU_PREVIOUS, GPU_PREVIOUS);
+    C3D_TexEnvFunc(env, C3D_RGB, GPU_REPLACE);
+    C3D_TexEnvSrc(env, C3D_Alpha, GPU_TEXTURE1, GPU_PREVIOUS, GPU_PREVIOUS);
+    C3D_TexEnvOpAlpha(env, GPU_TEVOP_A_SRC_ALPHA, GPU_TEVOP_A_ONE_MINUS_SRC_ALPHA, GPU_TEVOP_A_SRC_ALPHA);
+    C3D_TexEnvFunc(env, C3D_Alpha, GPU_MODULATE);
+}
+
+/* Whether what is drawn next takes the map's shadow (ShadowTexEnv's stage
+ * 0): off, its constant's alpha is full and C - A never above 0. */
+static void ShadowReceive(bool on)
+{
+    C3D_TexEnvColor(C3D_GetTexEnv(0), (sMoonlightColour & 0x00FFFFFFu)
+                    | (on ? (sShadowColour & 0x0000FF00u) << 16 : 0xFF000000u));
+}
+
+/* The logical surface the world is drawn into (3ds_video.c). */
+C3D_Tex *CtrVideo_LogicalTexture(void);
+
+/*
+ * The shadow softened on the picture: once the world is drawn, its alpha
+ * holds each pixel's shadow (ShadowTexEnv). A quad over the whole surface
+ * reads it back three times round each pixel, filtered (two taps
+ * VOXEL_SHADOW_BLUR pixels off, across each other, and the centre), and
+ * multiplies the colour by 1 - their mean over the sunlit green: the shadow,
+ * soft at its edge over a few pixels, the map's texels no longer showing.
+ * Only the colour is written, so the alpha it reads stays as it was; a
+ * second quad then puts the alpha back to full, as the world without the
+ * map leaves it (the picture is laid on the screen with it). Two quads of
+ * the picture, no more geometry.
+ */
+#define VOXEL_SHADOW_BLUR 1.25f
+static float WorldFadeAmount(void);
+static void ShadowBlurPass(void)
+{
+    C3D_Tex *surface = CtrVideo_LogicalTexture();
+    uint32_t *flags = (uint32_t *)(void *)(__C3D_Context + C3DI_CONTEXT_FLAGS);
+    C3D_Tex **bound = (C3D_Tex **)(void *)(__C3D_Context + C3DI_CONTEXT_TEX);
+    C3D_Mtx one;
+    float du = VOXEL_SHADOW_BLUR / VOXEL_SURFACE_W, dv = VOXEL_SHADOW_BLUR / VOXEL_SURFACE_H;
+    /* the darkening read, (1 - alpha), over the sunlit green: x 4 below */
+    float k = sShadowLitGreen > 0.0625f ? 0.25f / sShadowLitGreen : 1.0f;
+    C3D_TexEnv *env;
+
+    /* The world's screen fade (FadeTexEnv, stage 4) is already in the colour
+     * this multiplies: the shadow goes as the fade comes, so a fade to white
+     * (a door, a cave, a flash) does not leave the shadows printed grey on
+     * the white, nor a fade to a colour its darker copy where they fall. */
+    {
+        float fade = WorldFadeAmount();
+
+        if (fade > 0.0f)
+            k *= fade < 1.0f ? 1.0f - fade : 0.0f;
+    }
+
+    /* corners in clip space (x 512: the shader's position scale), the
+     * texture's coordinates the same corners in 0..1; a buffer of its own,
+     * as every draw of the world is (no immediate mode in its state) */
+    static VoxelGpuVertex *quadVertices;
+
+    if (surface == NULL || surface->data == NULL)
+        return;
+    if (quadVertices == NULL)
+    {
+        static const VoxelGpuVertex corners[4] = {
+            {0.0f, 0.0f, -512, -512, -256, 8192}, {1.0f, 0.0f, 512, -512, -256, 8192},
+            {0.0f, 1.0f, -512, 512, -256, 8192}, {1.0f, 1.0f, 512, 512, -256, 8192},
+        };
+
+        quadVertices = linearAlloc(sizeof(corners));
+        if (quadVertices == NULL)
+            return;
+        memcpy(quadVertices, corners, sizeof(corners));
+        GSPGPU_FlushDataCache(quadVertices, sizeof(corners));
+    }
+    /* the world's alpha to memory before it is read */
+    C3D_FrameSplit(0);
+    Mtx_Identity(&one);
+    SetProjection(&one);
+    UploadModelView(&one);
+    C3D_FVUnifSet(GPU_VERTEX_SHADER, sUniOrigin, 0.0f, 0.0f, 0.0f, 0.0f);
+    /* texcoord0, texcoord1: the corner's own, moved by these; texcoord2 the
+     * corner's own (voxel.v.pica: shadowSel 1, 1 adds them up) */
+    C3D_FVUnifSet(GPU_VERTEX_SHADER, sUniShadowU, 0.0f, 0.0f, 0.0f, du);
+    C3D_FVUnifSet(GPU_VERTEX_SHADER, sUniShadowV, 0.0f, 0.0f, 0.0f, -0.5f * dv);
+    C3D_FVUnifSet(GPU_VERTEX_SHADER, sUniShadowW, 0.0f, 0.0f, 0.0f, 0.0f);
+    C3D_FVUnifSet(GPU_VERTEX_SHADER, sUniDappleU, 0.0f, 0.0f, 0.0f, -0.5f * du);
+    C3D_FVUnifSet(GPU_VERTEX_SHADER, sUniDappleV, 0.0f, 0.0f, 0.0f, dv);
+    C3D_FVUnifSet(GPU_VERTEX_SHADER, sUniShadowSel, 1.0f, 1.0f, 0.0f, 0.0f);
+    sDrawSet = 0;
+
+    C3D_TexSetFilter(surface, GPU_LINEAR, GPU_LINEAR);
+    C3D_TexBind(0, surface);
+    C3D_TexBind(1, surface);
+    C3D_TexBind(2, surface);
+
+    /* the three taps' mean (in alpha), then the colour: 1 - 4k (1 - mean) */
+    env = C3D_GetTexEnv(0);
+    C3D_TexEnvInit(env);
+    C3D_TexEnvSrc(env, C3D_Both, GPU_TEXTURE0, GPU_TEXTURE1, GPU_CONSTANT);
+    C3D_TexEnvFunc(env, C3D_Both, GPU_INTERPOLATE);
+    C3D_TexEnvColor(env, 0x80808080u);
+    env = C3D_GetTexEnv(1);
+    C3D_TexEnvInit(env);
+    C3D_TexEnvSrc(env, C3D_Both, GPU_PREVIOUS, GPU_TEXTURE2, GPU_CONSTANT);
+    C3D_TexEnvFunc(env, C3D_Both, GPU_INTERPOLATE);
+    C3D_TexEnvColor(env, 0xAAAAAAAAu);
+    /* never lighter than the pixel's own shadow: min(own, mean) =
+     * own - max(own - mean, 0), two clamped subtractions. A face turned
+     * from the sun reads "no shadow" (baked dark already); averaged into the
+     * shadowed ground at its foot it would leave a light rim there. The
+     * edge still softens outwards, over what is lit. */
+    env = C3D_GetTexEnv(2);
+    C3D_TexEnvInit(env);
+    C3D_TexEnvSrc(env, C3D_RGB, GPU_PREVIOUS, GPU_PREVIOUS, GPU_PREVIOUS);
+    C3D_TexEnvFunc(env, C3D_RGB, GPU_REPLACE);
+    C3D_TexEnvSrc(env, C3D_Alpha, GPU_TEXTURE2, GPU_PREVIOUS, GPU_PREVIOUS);
+    C3D_TexEnvFunc(env, C3D_Alpha, GPU_SUBTRACT);
+    env = C3D_GetTexEnv(3);
+    C3D_TexEnvInit(env);
+    C3D_TexEnvSrc(env, C3D_RGB, GPU_PREVIOUS, GPU_PREVIOUS, GPU_PREVIOUS);
+    C3D_TexEnvFunc(env, C3D_RGB, GPU_REPLACE);
+    C3D_TexEnvSrc(env, C3D_Alpha, GPU_TEXTURE2, GPU_PREVIOUS, GPU_PREVIOUS);
+    C3D_TexEnvFunc(env, C3D_Alpha, GPU_SUBTRACT);
+    env = C3D_GetTexEnv(4);
+    C3D_TexEnvInit(env);
+    C3D_TexEnvSrc(env, C3D_RGB, GPU_PREVIOUS, GPU_CONSTANT, GPU_CONSTANT);
+    C3D_TexEnvOpRgb(env, GPU_TEVOP_RGB_ONE_MINUS_SRC_ALPHA, GPU_TEVOP_RGB_SRC_COLOR, GPU_TEVOP_RGB_SRC_COLOR);
+    C3D_TexEnvFunc(env, C3D_RGB, GPU_MODULATE);
+    C3D_TexEnvScale(env, C3D_RGB, GPU_TEVSCALE_4);
+    {
+        uint32_t c = (uint32_t)(k * 255.0f + 0.5f);
+
+        C3D_TexEnvColor(env, 0xFF000000u | c * 0x010101u);
+    }
+    env = C3D_GetTexEnv(5);
+    C3D_TexEnvInit(env);
+    C3D_TexEnvSrc(env, C3D_RGB, GPU_PREVIOUS, GPU_PREVIOUS, GPU_PREVIOUS);
+    C3D_TexEnvOpRgb(env, GPU_TEVOP_RGB_ONE_MINUS_SRC_COLOR, GPU_TEVOP_RGB_SRC_COLOR, GPU_TEVOP_RGB_SRC_COLOR);
+    C3D_TexEnvFunc(env, C3D_RGB, GPU_REPLACE);
+
+    C3D_AlphaTest(false, GPU_ALWAYS, 0);
+    C3D_DepthTest(false, GPU_ALWAYS, (GPU_WRITEMASK)(GPU_WRITE_RED | GPU_WRITE_GREEN | GPU_WRITE_BLUE));
+    C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_ZERO, GPU_SRC_COLOR, GPU_ZERO, GPU_ONE);
+    for (int quad = 0; quad < 2; ++quad)
+    {
+        if (quad == 1)
+        {
+            /* the alpha back to full: the constant, alone */
+            env = C3D_GetTexEnv(0);
+            C3D_TexEnvInit(env);
+            C3D_TexEnvSrc(env, C3D_Both, GPU_CONSTANT, GPU_CONSTANT, GPU_CONSTANT);
+            C3D_TexEnvFunc(env, C3D_Both, GPU_REPLACE);
+            C3D_TexEnvColor(env, 0xFFFFFFFFu);
+            for (int i = 1; i < 6; ++i)
+                C3D_TexEnvInit(C3D_GetTexEnv(i));
+            C3D_DepthTest(false, GPU_ALWAYS, GPU_WRITE_ALPHA);
+            C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_ZERO, GPU_ONE, GPU_ONE, GPU_ZERO);
+        }
+        BindVertices(quadVertices);
+        C3D_DrawArrays(GPU_TRIANGLE_STRIP, 0, 4);
+    }
+
+    /* as the world's passes leave things: no blending, the surface nearest
+     * for the compositor, the tree atlas on unit 2, unit 1 free, the
+     * uniforms written again */
+    C3D_ColorLogicOp(GPU_LOGICOP_COPY);
+    C3D_DepthTest(true, GPU_GREATER, GPU_WRITE_ALL);
+    C3D_AlphaTest(true, GPU_GREATER, 0);
+    C3D_TexSetFilter(surface, GPU_NEAREST, GPU_NEAREST);
+    C3D_TexBind(2, &sTreeAtlas);
+    if (bound[1] == surface)
+    {
+        bound[1] = NULL;
+        *flags |= C3DI_FLAG_TEX(1);
+    }
+    C3D_FVUnifSet(GPU_VERTEX_SHADER, sUniShadowSel, 1.0f, 0.0f, 0.0f, 0.0f);
+    C3D_FVUnifSet(GPU_VERTEX_SHADER, sUniShadowU, 0.0f, 0.0f, 0.0f, 0.0f);
+    C3D_FVUnifSet(GPU_VERTEX_SHADER, sUniShadowV, 0.0f, 0.0f, 0.0f, 0.0f);
+    C3D_FVUnifSet(GPU_VERTEX_SHADER, sUniDappleU, 0.0f, 0.0f, 0.0f, 0.0f);
+    C3D_FVUnifSet(GPU_VERTEX_SHADER, sUniDappleV, 0.0f, 0.0f, 0.0f, 0.0f);
+    sDrawSet = 0;
+}
+
+/* Whether the screen's tilt-shift bands are drawn by CtrVoxel_DioramaFused
+ * (settings voxel_fused_blur, off by default). */
+unsigned CtrVoxel_MeasureCut(void)
+{
+    return sMeasureCut;
+}
+
+bool CtrVoxel_FusedBlurOn(void)
+{
+    return sMeasureFusedBlur;
+}
+
+/* One band's quad: x from 1 to the picture's last column but one, y0..y1, the
+ * texture coordinates the picture's own pixels have on the surface (one texel
+ * a pixel, v counted from the bottom as citro2d does) and the gradient in
+ * `shade`: shade0 on the y0 corners, shade1 on the y1 ones. The shader scales
+ * positions by 1/512 and the pass multiplies them by 8 again (its model-view),
+ * so a pixel is 64 units: 399 pixels still fit a short. */
+static void FusedBandQuad(VoxelGpuVertex *quad, int y0, int y1, int16_t shade0, int16_t shade1)
+{
+    const int columns[2] = {1, CTR_GAME_WIDTH - 1};
+
+    for (int i = 0; i < 4; ++i)
+    {
+        int px = columns[i & 1], py = i < 2 ? y0 : y1;
+
+        quad[i].u = (float)px / VOXEL_SURFACE_W;
+        quad[i].v = 1.0f - (float)py / VOXEL_SURFACE_H;
+        quad[i].x = (int16_t)(px * 64);
+        quad[i].y = (int16_t)(py * 64);
+        quad[i].z = 0;
+        quad[i].shade = i < 2 ? shade0 : shade1;
+    }
+}
+
+/*
+ * The screen's tilt-shift bands in one pass. The compositor blended each band
+ * four times over the picture (two taps, each LINEAR half a texel off one way
+ * or the other, each over the base), so every band pixel was shaded three
+ * times in all. Here each is shaded once, from three texture units that read
+ * the same surface:
+ *   unit 2: the picture's own texel (an alias of `surface`, NEAREST),
+ *   unit 0: the +0.5, +0.5 tap (an alias, LINEAR), unit 1: the -0.5, -0.5 tap
+ * and the texture environment makes lerp(lerp(base, tapB, a1), tapC, a2), what
+ * two src-alpha blends of the taps over the base come to. a1 and a2 come out
+ * of the vertex program as the primary colour's red and green: with grade 0
+ * (t = 0) and no tint difference, colour = shade * shadeTint, shade the
+ * band's gradient (1 at the screen's edge, 0 at its inner edge, linear across
+ * the quad as the compositor's vertex alphas are) and shadeTint (a1, a2) at
+ * full strength; no halving, as the environment does not double it here.
+ *
+ * Drawn into the render target already current (the screen's, 400x240 of
+ * pixels, tilted as citro2d's scene), over the rows the caller left undrawn,
+ * with the world's program and no blending. `topRows` and `bottomRows` are the
+ * bands' heights; `strength` the blur's, 0..1. False, with nothing drawn, if
+ * the pass cannot be made: the caller then composes the old way.
+ */
+bool CtrVoxel_DioramaFused(C3D_Tex *surface, float strength, int topRows, int bottomRows)
+{
+    /* each band's tap weights: the +0.5 tap's, then the -0.5 tap's */
+    static const float weights[2][2] = {{0.67f, 0.50f}, {0.60f, 0.45f}};
+    /* the surface under two filters: a C3D_Tex has one, and the taps are
+     * LINEAR where the picture itself stays NEAREST. Never deleted: they only
+     * point at the surface's memory. */
+    static C3D_Tex nearest, linear;
+    static VoxelGpuVertex *bands;
+    static int builtTop = -1, builtBottom = -1;
+    uint32_t *flags = (uint32_t *)(void *)(__C3D_Context + C3DI_CONTEXT_FLAGS);
+    C3D_Tex **bound = (C3D_Tex **)(void *)(__C3D_Context + C3DI_CONTEXT_TEX);
+    C3D_Mtx ortho, pixels;
+    C3D_TexEnv *env;
+    const float du = 0.5f / VOXEL_SURFACE_W, dv = 0.5f / VOXEL_SURFACE_H;
+
+    if (!sReady || surface == NULL || surface->data == NULL || topRows <= 0 || bottomRows <= 0
+     || topRows + bottomRows > CTR_GAME_HEIGHT
+     || sUniProjection < 0 || sUniModelView < 0 || sUniOrigin < 0 || sUniShadeTint < 0
+     || sUniTintDiff < 0 || sUniGrade < 0 || sUniDappleU < 0 || sUniDappleV < 0
+     || sUniShadowU < 0 || sUniShadowV < 0 || sUniShadowW < 0 || sUniShadowSel < 0)
+        return false;
+    if (bands == NULL)
+    {
+        bands = linearAlloc(8 * sizeof(VoxelGpuVertex));
+        if (bands == NULL)
+            return false;
+    }
+    if (builtTop != topRows || builtBottom != bottomRows)
+    {
+        /* top band: full at row 0, clear at its inner edge; the bottom one the
+         * other way round. Written once for the sizes it is asked for, so the
+         * second eye's pass reads what the first drew from. */
+        FusedBandQuad(bands, 0, topRows, 16384, 0);
+        FusedBandQuad(bands + 4, CTR_GAME_HEIGHT - bottomRows, CTR_GAME_HEIGHT, 0, 16384);
+        GSPGPU_FlushDataCache(bands, 8 * sizeof(VoxelGpuVertex));
+        builtTop = topRows;
+        builtBottom = bottomRows;
+    }
+    /* Copies of the surface, taken again each time: its memory and format are
+     * what they are now, and only the filter differs. */
+    nearest = *surface;
+    linear = *surface;
+    C3D_TexSetFilter(&nearest, GPU_NEAREST, GPU_NEAREST);
+    C3D_TexSetFilter(&linear, GPU_LINEAR, GPU_LINEAR);
+
+    BindWorldProgram(false);
+    {
+        C3D_AttrInfo *attr = C3D_GetAttrInfo();
+
+        /* VoxelGpuVertex: texcoord (2 floats), then position + shade (4 shorts) */
+        AttrInfo_Init(attr);
+        AttrInfo_AddLoader(attr, 1, GPU_FLOAT, 2);
+        AttrInfo_AddLoader(attr, 0, GPU_SHORT, 4);
+    }
+    sDrawSet = 0;
+
+    /* The target's own pixels: 400x240, x right, y down, tilted for the
+     * screen as citro2d's scene is. The model-view takes the shader's 1/512
+     * back to 1/64 of a unit, 64 to a pixel. */
+    Mtx_OrthoTilt(&ortho, 0.0f, (float)CTR_GAME_WIDTH, (float)CTR_GAME_HEIGHT, 0.0f, 1.0f, -1.0f, true);
+    Mtx_Identity(&pixels);
+    pixels.r[0].x = 8.0f;
+    pixels.r[1].y = 8.0f;
+    pixels.r[2].z = 8.0f;
+    SetProjection(&ortho);
+    UploadModelView(&pixels);
+    C3D_FVUnifSet(GPU_VERTEX_SHADER, sUniOrigin, 0.0f, 0.0f, 0.0f, 0.0f);
+    /* texcoord0 = the corner + (du, -dv): the +0.5, +0.5 tap, v running the
+     * other way to the rows; texcoord1 = the corner - (du, -dv); texcoord2 =
+     * the corner (voxel.v.pica: shadowSel 1, 1 adds the corner's own to each
+     * of the first two). The w of a row is its constant: the view's w is 1. */
+    C3D_FVUnifSet(GPU_VERTEX_SHADER, sUniShadowU, 0.0f, 0.0f, 0.0f, du);
+    C3D_FVUnifSet(GPU_VERTEX_SHADER, sUniShadowV, 0.0f, 0.0f, 0.0f, -dv);
+    C3D_FVUnifSet(GPU_VERTEX_SHADER, sUniShadowW, 0.0f, 0.0f, 0.0f, 0.0f);
+    C3D_FVUnifSet(GPU_VERTEX_SHADER, sUniDappleU, 0.0f, 0.0f, 0.0f, -du);
+    C3D_FVUnifSet(GPU_VERTEX_SHADER, sUniDappleV, 0.0f, 0.0f, 0.0f, dv);
+    C3D_FVUnifSet(GPU_VERTEX_SHADER, sUniShadowSel, 1.0f, 1.0f, 0.0f, 0.0f);
+    /* t = clamp(shade * 0 + 0) = 0 and no tint difference: colour.rgb =
+     * shade * shadeTint, which each band sets to its two weights below */
+    C3D_FVUnifSet(GPU_VERTEX_SHADER, sUniTintDiff, 0.0f, 0.0f, 0.0f, 0.0f);
+    C3D_FVUnifSet(GPU_VERTEX_SHADER, sUniGrade, 0.0f, 0.0f, 0.0f, 0.0f);
+
+    C3D_TexBind(0, &linear);
+    C3D_TexBind(1, &linear);
+    C3D_TexBind(2, &nearest);
+
+    /* tapB x a1 + base x (1 - a1), a1 the primary colour's red; the alpha
+     * full, the picture's alpha being what the screen does without */
+    env = C3D_GetTexEnv(0);
+    C3D_TexEnvInit(env);
+    C3D_TexEnvSrc(env, C3D_RGB, GPU_TEXTURE0, GPU_TEXTURE2, GPU_PRIMARY_COLOR);
+    C3D_TexEnvOpRgb(env, GPU_TEVOP_RGB_SRC_COLOR, GPU_TEVOP_RGB_SRC_COLOR, GPU_TEVOP_RGB_SRC_R);
+    C3D_TexEnvFunc(env, C3D_RGB, GPU_INTERPOLATE);
+    C3D_TexEnvSrc(env, C3D_Alpha, GPU_CONSTANT, GPU_CONSTANT, GPU_CONSTANT);
+    C3D_TexEnvFunc(env, C3D_Alpha, GPU_REPLACE);
+    C3D_TexEnvColor(env, 0xFFFFFFFFu);
+    /* tapC x a2 + that x (1 - a2), a2 the primary colour's green */
+    env = C3D_GetTexEnv(1);
+    C3D_TexEnvInit(env);
+    C3D_TexEnvSrc(env, C3D_RGB, GPU_TEXTURE1, GPU_PREVIOUS, GPU_PRIMARY_COLOR);
+    C3D_TexEnvOpRgb(env, GPU_TEVOP_RGB_SRC_COLOR, GPU_TEVOP_RGB_SRC_COLOR, GPU_TEVOP_RGB_SRC_G);
+    C3D_TexEnvFunc(env, C3D_RGB, GPU_INTERPOLATE);
+    C3D_TexEnvSrc(env, C3D_Alpha, GPU_PREVIOUS, GPU_PREVIOUS, GPU_PREVIOUS);
+    C3D_TexEnvFunc(env, C3D_Alpha, GPU_REPLACE);
+    for (int i = 2; i < 6; ++i)
+        C3D_TexEnvInit(C3D_GetTexEnv(i));
+
+    /* No blending, alpha test or depth: the colour replaces what the picture
+     * under the bands would have been (the caller left them undrawn) */
+    C3D_CullFace(GPU_CULL_NONE);
+    C3D_AlphaTest(false, GPU_ALWAYS, 0);
+    C3D_DepthTest(false, GPU_ALWAYS, GPU_WRITE_COLOR);
+    C3D_ColorLogicOp(GPU_LOGICOP_COPY);
+    for (int band = 0; band < 2; ++band)
+    {
+        C3D_FVUnifSet(GPU_VERTEX_SHADER, sUniShadeTint,
+                      weights[band][0] * strength, weights[band][1] * strength, 0.0f, 0.0f);
+        BindVertices(bands);
+        C3D_DrawArrays(GPU_TRIANGLE_STRIP, band * 4, 4);
+    }
+
+    /* As the world's passes leave things for the compositor: every stage
+     * plain (the first two are the pass's), the tree atlas on unit 2, unit 1
+     * free, the uniforms written again. */
+    for (int i = 0; i < 2; ++i)
+        C3D_TexEnvInit(C3D_GetTexEnv(i));
+    C3D_ColorLogicOp(GPU_LOGICOP_COPY);
+    if (sTreeAtlas.data != NULL)
+        C3D_TexBind(2, &sTreeAtlas);
+    else if (bound[2] == &nearest)
+    {
+        bound[2] = NULL;
+        *flags |= C3DI_FLAG_TEX(2);
+    }
+    if (bound[1] == &linear)
+    {
+        bound[1] = NULL;
+        *flags |= C3DI_FLAG_TEX(1);
+    }
+    C3D_FVUnifSet(GPU_VERTEX_SHADER, sUniShadowSel, 1.0f, 0.0f, 0.0f, 0.0f);
+    C3D_FVUnifSet(GPU_VERTEX_SHADER, sUniShadowU, 0.0f, 0.0f, 0.0f, 0.0f);
+    C3D_FVUnifSet(GPU_VERTEX_SHADER, sUniShadowV, 0.0f, 0.0f, 0.0f, 0.0f);
+    C3D_FVUnifSet(GPU_VERTEX_SHADER, sUniDappleU, 0.0f, 0.0f, 0.0f, 0.0f);
+    C3D_FVUnifSet(GPU_VERTEX_SHADER, sUniDappleV, 0.0f, 0.0f, 0.0f, 0.0f);
+    sDrawSet = 0;
+    return true;
+}
+
+/* The world's texel on the unit it is read from: 1 under the map. */
+static void BindAtlas(C3D_Tex *tex)
+{
+    if (sShadowOn)
+    {
+        C3D_TexBind(1, tex);
+        sShadowAtlasBound = tex;
+    }
+    else
+        C3D_TexBind(0, tex);
+}
+
 static void TerrainTexEnv(const VoxelLight *dapples)
 {
     C3D_TexEnv *env = C3D_GetTexEnv(0);
 
+    if (sShadowOn)
+    {
+        ShadowTexEnv();
+        return;
+    }
     C3D_TexEnvInit(env);
     if (dapples == NULL)
     {
@@ -7428,6 +14870,47 @@ static void TerrainTexEnv(const VoxelLight *dapples)
     C3D_TexEnvScale(env, C3D_RGB, GPU_TEVSCALE_2);
     C3D_TexEnvSrc(env, C3D_Alpha, GPU_PREVIOUS, GPU_PREVIOUS, GPU_PREVIOUS);
     C3D_TexEnvFunc(env, C3D_Alpha, GPU_REPLACE);
+}
+
+/* The fills' stage 0: the square's colour where the terrain has its texel,
+ * graded by the vertex colour as the terrain is; the haze and the fade
+ * (stages 3 and 4) stay as the terrain set them. */
+static void FillTexEnv(void)
+{
+    C3D_TexEnv *env = C3D_GetTexEnv(0);
+
+    C3D_TexEnvInit(env);
+    C3D_TexEnvSrc(env, C3D_RGB, GPU_CONSTANT, GPU_PRIMARY_COLOR, GPU_PRIMARY_COLOR);
+    C3D_TexEnvFunc(env, C3D_RGB, GPU_MODULATE);
+    C3D_TexEnvScale(env, C3D_RGB, GPU_TEVSCALE_2);
+    C3D_TexEnvSrc(env, C3D_Alpha, GPU_CONSTANT, GPU_CONSTANT, GPU_CONSTANT);
+    C3D_TexEnvFunc(env, C3D_Alpha, GPU_REPLACE);
+    C3D_TexEnvInit(C3D_GetTexEnv(1));
+    C3D_TexEnvInit(C3D_GetTexEnv(2));
+}
+
+/* The frame's fills (see the fill), under everything else: one quad each,
+ * its colour the stage's constant. Leaves the terrain's stages set. */
+static void DrawFills(const VoxelLight *dapples)
+{
+    if (sFillCount == 0 || sFillGpu == NULL)
+        return;
+    FillTexEnv();
+    C3D_AlphaTest(true, GPU_GREATER, 0);
+    SetModelView(sFillOriginX, sFillOriginZ);
+    BindVertices(sFillGpu);
+    /* sorted by colour (PackFills): one draw per run */
+    for (unsigned i = 0; i < sFillCount;)
+    {
+        unsigned end = i + 1u;
+
+        while (end < sFillCount && sFills[end].colour == sFills[i].colour)
+            ++end;
+        C3D_TexEnvColor(C3D_GetTexEnv(0), sFills[i].colour);
+        C3D_DrawArrays(GPU_TRIANGLES, (int)(i * 6u), (int)((end - i) * 6u));
+        i = end;
+    }
+    TerrainTexEnv(dapples);
 }
 
 static void ReleaseGlowUnit(void)
@@ -7511,6 +14994,12 @@ typedef struct
     float amount, rgb[3];
 } VoxelFade;
 static VoxelFade sWorldFade, sSpriteFade;
+
+/* How far the world's screen fade has gone (ShadowBlurPass). */
+static float WorldFadeAmount(void)
+{
+    return sWorldFade.amount;
+}
 static float sBrightBg, sBrightObj;
 static bool sBrightWhite;
 
@@ -7576,7 +15065,10 @@ static void PrepareFades(void)
     float target = sBrightWhite ? 1.0f : 0.0f;
 
     sWorldFade = none;
-    VoxelWorld_ScreenFade(&sWorldFade.amount, sWorldFade.rgb);
+    /* Under the Fly cinematic's cloud the new map fades in from black for
+     * the game's sake only: the world is to be seen coming down out of it. */
+    if (!(sFly.active && sFly.noFade))
+        VoxelWorld_ScreenFade(&sWorldFade.amount, sWorldFade.rgb);
     sWorldFade = FadeThen(sWorldFade, sBrightBg, target);
     sSpriteFade = FadeThen(none, sBrightObj, target);
 }
@@ -7611,12 +15103,136 @@ static void FadeTexEnv(const VoxelFade *fade, int stage)
     C3D_TexEnvColor(env, FadeColour(fade->amount, fade->rgb));
 }
 
+/*
+ * With the shadow map the world's alpha carries its shadow, which the blur
+ * pass takes off the picture after the world is drawn (ShadowTexEnv): over
+ * the haze too, so what the map's edge had faded to one colour still showed
+ * its walls' and its terraces' shadows through it. On a map with the edge
+ * haze, the haze takes the shadow away as it takes the colour:
+ *   alpha = a x (2 - (1 - haze)), clamped at 1
+ * an opaque texel's shadow (a from a half up) going as the haze comes and a
+ * clear texel (0) left for the alpha test to drop.
+ */
+static void HazeTakesShadow(int stage)
+{
+    C3D_TexEnv *env = C3D_GetTexEnv(stage);
+
+    C3D_TexEnvSrc(env, C3D_Alpha, GPU_PREVIOUS, GPU_PRIMARY_COLOR, GPU_PREVIOUS);
+    C3D_TexEnvOpAlpha(env, GPU_TEVOP_A_SRC_ALPHA, GPU_TEVOP_A_ONE_MINUS_SRC_ALPHA, GPU_TEVOP_A_SRC_ALPHA);
+    C3D_TexEnvFunc(env, C3D_Alpha, GPU_MULTIPLY_ADD);
+}
+
 /* Environments 3 and 4 for what is drawn next: the world's or a sprite's. */
 static void FadeFor(bool sprites)
 {
     HazeTexEnv(sprites ? SpriteHaze() : FadeColour(1.0f, sHazeRgb), 3);
+    if (!sprites && sShadowOn && sEdgeBackdrop != 0)
+        HazeTakesShadow(3);
     FadeTexEnv(sprites ? &sSpriteFade : &sWorldFade, 4);
 }
+
+/*
+ * The sun's glitter (UpdateGlitter): the quads on the water, one draw, added
+ * to what is there. Drawn over the lamps' pools and under the reflections,
+ * the cast shadows and every sprite: depth tested without writing, with the
+ * pools' polygon offset, so the water in front of terrain, a bridge, a tree
+ * or a walker hides it by the depth test, and a sprite, its shadow or the surf
+ * blob drawn after lies over it as over the water.
+ *
+ * Texture environment (texture 0 is the mask, written per vertex; texture 1
+ * the noise, the dapples' own coordinates, drifting by their uniform):
+ *
+ *   0  colour = constant (the sun's or the moon's colour x the gain)
+ *      alpha  = texture1.r + texture0.r - 0.5      (ADD_SIGNED)
+ *   1  alpha  = (previous - 1/2) x 4               (SUBTRACT, scale 4)
+ *   2  alpha  = previous x vertex alpha            (MODULATE: 1 - the haze)
+ *   3  the screen fade (FadeTexEnv), colour only; 4 and 5 pass through
+ *
+ * so a fragment sparkles where noise + mask exceed one: the share of the water
+ * a mask value m lets through is m, and a glint reaches full strength a
+ * quarter of the noise's range above that. The 1/2 is exact on purpose: with
+ * no mask (the footprint's slack, the quads' corners) noise + 0 - 1/2 never
+ * passes it, so nothing glints off the path whatever the gain; a lower one
+ * would haze every quad with sparkle. The blend adds colour x alpha: a fade
+ * to black takes the glitter with it (its colour goes to black), a fade to
+ * white leaves it where it sparkles, and the haze takes it from the far water
+ * as it takes the water's own colour. The gain is the colour's (and the glints'
+ * brightness, not their number), to 1.
+ */
+#if CTR_VOXEL_LIGHTING
+static void DrawGlitter(const VoxelLight *light, const CtrDayNightLight *cycle, bool dapples)
+{
+    static const float sunBase[3] = {1.00f, 0.99f, 0.95f}, moonBase[3] = {0.62f, 0.78f, 1.00f};
+    float gain = Clamp(light->glitter, 0.0f, 1.0f);
+    uint32_t colour = 0xFF000000u;
+    double seconds = EffectSeconds();
+    double driftU = ((double)sGlitX - (double)VOXEL_GLITTER_DRIFT_X * seconds) / VOXEL_GLITTER_PERIOD_X;
+    double driftV = ((double)sGlitZ - (double)VOXEL_GLITTER_DRIFT_Z * seconds) / VOXEL_GLITTER_PERIOD_Z;
+    C3D_TexEnv *env;
+
+    for (unsigned channel = 0; channel < 3; ++channel)
+    {
+        float c = sGlitShape.moon ? moonBase[channel] : sunBase[channel] * Clamp(cycle->rayRgb[channel], 0.0f, 1.0f);
+
+        colour |= (uint32_t)(Clamp(c * gain, 0.0f, 1.0f) * 255.0f + 0.5f) << (channel * 8u);
+    }
+    /* the noise's pattern stays on the ground: the origin's own place in it, wrapped */
+    driftU -= floor(driftU);
+    driftV -= floor(driftV);
+
+    SetGrade(light);
+    C3D_AlphaTest(false, GPU_ALWAYS, 0);
+    C3D_DepthTest(true, GPU_GREATER, GPU_WRITE_COLOR);
+    C3D_DepthMap(true, -1.0f, 3.0f / 65535.0f);
+    SetModelView(sGlitX, sGlitZ);
+    BindVertices(sGlitGpu);
+    C3D_FVUnifSet(GPU_VERTEX_SHADER, sUniDappleU, 1.0f / VOXEL_GLITTER_PERIOD_X, 0.0f, 0.0f, (float)driftU);
+    C3D_FVUnifSet(GPU_VERTEX_SHADER, sUniDappleV, 0.0f, 0.0f, 1.0f / VOXEL_GLITTER_PERIOD_Z, (float)driftV);
+    C3D_TexBind(0, &sGlitMaskTex);
+    C3D_TexBind(1, &sGlitNoiseTex);
+
+    env = C3D_GetTexEnv(0);
+    C3D_TexEnvInit(env);
+    C3D_TexEnvSrc(env, C3D_RGB, GPU_CONSTANT, GPU_CONSTANT, GPU_CONSTANT);
+    C3D_TexEnvFunc(env, C3D_RGB, GPU_REPLACE);
+    C3D_TexEnvSrc(env, C3D_Alpha, GPU_TEXTURE1, GPU_TEXTURE0, GPU_CONSTANT);
+    C3D_TexEnvOpAlpha(env, GPU_TEVOP_A_SRC_R, GPU_TEVOP_A_SRC_R, GPU_TEVOP_A_SRC_ALPHA);
+    C3D_TexEnvFunc(env, C3D_Alpha, GPU_ADD_SIGNED);
+    C3D_TexEnvColor(env, colour);
+    env = C3D_GetTexEnv(1);
+    C3D_TexEnvInit(env);
+    C3D_TexEnvSrc(env, C3D_Alpha, GPU_PREVIOUS, GPU_CONSTANT, GPU_CONSTANT);
+    C3D_TexEnvFunc(env, C3D_Alpha, GPU_SUBTRACT);
+    C3D_TexEnvScale(env, C3D_Alpha, GPU_TEVSCALE_4);
+    C3D_TexEnvColor(env, 0x80000000u);
+    env = C3D_GetTexEnv(2);
+    C3D_TexEnvInit(env);
+    C3D_TexEnvSrc(env, C3D_Alpha, GPU_PREVIOUS, GPU_PRIMARY_COLOR, GPU_PRIMARY_COLOR);
+    C3D_TexEnvFunc(env, C3D_Alpha, GPU_MODULATE);
+    FadeTexEnv(&sWorldFade, 3);
+    C3D_TexEnvInit(C3D_GetTexEnv(4));
+    C3D_TexEnvInit(C3D_GetTexEnv(5));
+    C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_SRC_ALPHA, GPU_ONE, GPU_ZERO, GPU_ONE);
+
+    C3D_DrawArrays(GPU_TRIANGLES, 0, (int)sGlitVertices);
+    sGlitDrawn = svcGetSystemTick();
+
+    /* what the passes after it expect (as after the lamps) */
+    if (dapples)
+        C3D_TexBind(1, &sDappleTex);
+    SetModelView(sDynamicX, sDynamicZ);
+    BindVertices(sDynamic);
+    C3D_DepthMap(true, -1.0f, 0.0f);
+    C3D_AlphaTest(true, GPU_GREATER, 0);
+    C3D_ColorLogicOp(GPU_LOGICOP_COPY);
+    C3D_DepthTest(true, GPU_GREATER, GPU_WRITE_ALL);
+    C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD,
+                   GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA, GPU_ZERO, GPU_ONE);
+    TerrainTexEnv(NULL);
+    FadeFor(false);
+    C3D_TexEnvInit(C3D_GetTexEnv(5));
+}
+#endif
 
 /*
  * The windows' glow over the lit texel: stage 1's alpha carries the mask x
@@ -7625,14 +15241,69 @@ static void FadeFor(bool sprites)
  * (NULL for none) stages 0-2 are theirs, so the glow is stage 3 and the haze
  * and the fade move on to 4 and 5; CtrVoxel_Draw puts them back after the
  * building pass.
+ *
+ * With the map (SHADOW QUALITY HIGH, at dawn and dusk: sun and lit windows
+ * together) the alpha is the shadow's all the way (ShadowTexEnv) and there
+ * is no room for the mask in it. The shadow, whole after stage 2, is kept in
+ * the combiner's buffer instead; stage 3 puts the mask x the strength in the
+ * alpha, stage 4 mixes the warm colour in by it and takes the shadow back
+ * from the buffer, and the haze is stage 5:
+ *   0-2  the map's (rgb the lit texel, alpha the shadow S)  -> buffer alpha
+ *   3    alpha = mask x strength
+ *   4    rgb = glow x alpha + previous x (1 - alpha); alpha = buffer (S)
+ *   5    haze
+ * That is all six, so not while the screen fades (its stage): the page then
+ * takes no shadow for those frames, its glow as ever (the plain way below).
  */
+static void BuildingGlowShadowEnv(C3D_Tex *mask, float strength)
+{
+    C3D_TexEnv *env;
+
+    TerrainTexEnv(NULL);
+    /* stage 2's alpha into the buffer: read two stages on, at 4 */
+    C3D_TexEnvBufUpdate(C3D_Alpha, GPU_TEV_BUFFER_WRITE_CONFIG(0, 0, 1, 0));
+    C3D_TexBind(2, mask);
+    sGlowBound = mask;
+
+    env = C3D_GetTexEnv(3);
+    C3D_TexEnvInit(env);
+    C3D_TexEnvSrc(env, C3D_RGB, GPU_PREVIOUS, GPU_PREVIOUS, GPU_PREVIOUS);
+    C3D_TexEnvFunc(env, C3D_RGB, GPU_REPLACE);
+    C3D_TexEnvSrc(env, C3D_Alpha, GPU_TEXTURE2, GPU_CONSTANT, GPU_CONSTANT);
+    C3D_TexEnvOpAlpha(env, GPU_TEVOP_A_SRC_R, GPU_TEVOP_A_SRC_ALPHA, GPU_TEVOP_A_SRC_ALPHA);
+    C3D_TexEnvFunc(env, C3D_Alpha, GPU_MODULATE);
+    C3D_TexEnvColor(env, (uint32_t)(strength * 255.0f + 0.5f) << 24);
+
+    env = C3D_GetTexEnv(4);
+    C3D_TexEnvInit(env);
+    C3D_TexEnvSrc(env, C3D_RGB, GPU_CONSTANT, GPU_PREVIOUS, GPU_PREVIOUS);
+    C3D_TexEnvOpRgb(env, GPU_TEVOP_RGB_SRC_COLOR, GPU_TEVOP_RGB_SRC_COLOR, GPU_TEVOP_RGB_SRC_ALPHA);
+    C3D_TexEnvFunc(env, C3D_RGB, GPU_INTERPOLATE);
+    C3D_TexEnvSrc(env, C3D_Alpha, GPU_PREVIOUS_BUFFER, GPU_PREVIOUS_BUFFER, GPU_PREVIOUS_BUFFER);
+    C3D_TexEnvFunc(env, C3D_Alpha, GPU_REPLACE);
+    C3D_TexEnvColor(env, VOXEL_WINDOW_GLOW_COLOUR);
+
+    HazeTexEnv(FadeColour(1.0f, sHazeRgb), 5);
+}
+
 static void BuildingGlowEnv(C3D_Tex *mask, float strength, const VoxelLight *dapples)
 {
     C3D_TexEnv *env;
     bool glow = mask != NULL && strength > 0.0f;
+    /* stages 0-2 taken (the dapples', or the map's), and the texel's unit */
+    bool three = dapples != NULL || sShadowOn;
+    GPU_TEVSRC texel = sShadowOn ? GPU_TEXTURE1 : GPU_TEXTURE0;
 
+    if (sShadowOn)
+        dapples = NULL;
+    C3D_TexEnvBufUpdate(C3D_Alpha, 0);
+    if (glow && sShadowOn && sWorldFade.amount <= 0.0f && sGlowShadows)
+    {
+        BuildingGlowShadowEnv(mask, strength);
+        return;
+    }
     TerrainTexEnv(dapples);
-    if (dapples != NULL)
+    if (three)
     {
         HazeTexEnv(FadeColour(1.0f, sHazeRgb), glow ? 4 : 3);
         FadeTexEnv(&sWorldFade, glow ? 5 : 4);
@@ -7651,16 +15322,28 @@ static void BuildingGlowEnv(C3D_Tex *mask, float strength, const VoxelLight *dap
     C3D_TexEnvOpAlpha(env, GPU_TEVOP_A_SRC_R, GPU_TEVOP_A_SRC_ALPHA, GPU_TEVOP_A_SRC_ALPHA);
     C3D_TexEnvFunc(env, C3D_Alpha, GPU_MODULATE);
     C3D_TexEnvColor(env, (uint32_t)(strength * 255.0f + 0.5f) << 24);
-    /* With the dapples stage 2 passes stage 1's alpha on (TerrainTexEnv). */
-    env = C3D_GetTexEnv(dapples != NULL ? 3 : 2);
-    if (dapples != NULL)
+    /* With the dapples stage 2 passes stage 1's alpha on (TerrainTexEnv).
+     * With the map it would turn it round (texel alpha x (1 - previous), the
+     * shadow's last step: ShadowTexEnv) and the glow would lie on every wall
+     * but the windows; it passes it on here too, and the page takes no shadow:
+     * only while the screen fades, or with voxel_glow_shadows=0 - otherwise
+     * BuildingGlowShadowEnv above has both. */
+    if (sShadowOn)
+    {
+        env = C3D_GetTexEnv(2);
+        C3D_TexEnvSrc(env, C3D_Alpha, GPU_PREVIOUS, GPU_PREVIOUS, GPU_PREVIOUS);
+        C3D_TexEnvOpAlpha(env, GPU_TEVOP_A_SRC_ALPHA, GPU_TEVOP_A_SRC_ALPHA, GPU_TEVOP_A_SRC_ALPHA);
+        C3D_TexEnvFunc(env, C3D_Alpha, GPU_REPLACE);
+    }
+    env = C3D_GetTexEnv(three ? 3 : 2);
+    if (three)
         C3D_TexEnvInit(env);
     C3D_TexEnvSrc(env, C3D_RGB, GPU_CONSTANT, GPU_PREVIOUS, GPU_PREVIOUS);
     C3D_TexEnvOpRgb(env, GPU_TEVOP_RGB_SRC_COLOR, GPU_TEVOP_RGB_SRC_COLOR, GPU_TEVOP_RGB_SRC_ALPHA);
     C3D_TexEnvFunc(env, C3D_RGB, GPU_INTERPOLATE);
-    C3D_TexEnvSrc(env, C3D_Alpha, GPU_TEXTURE0, GPU_TEXTURE0, GPU_TEXTURE0);
+    C3D_TexEnvSrc(env, C3D_Alpha, texel, texel, texel);
     C3D_TexEnvFunc(env, C3D_Alpha, GPU_REPLACE);
-    C3D_TexEnvColor(env, 0xFFA0D8FFu);
+    C3D_TexEnvColor(env, VOXEL_WINDOW_GLOW_COLOUR);
 }
 
 /* Outdoors and under the ground; a building keeps the game's own sprites. */
@@ -7677,6 +15360,30 @@ bool CtrVoxel_DrawsWeather(void)
 bool CtrVoxel_DrawsSand(void)
 {
     return sReady && sOwnsWeather && VoxelWorld_Weather() == VOXEL_WEATHER_SAND;
+}
+
+bool CtrVoxel_CaveVeil(CtrVoxelCaveVeil *veil)
+{
+#if CTR_VOXEL_LIGHTING
+    static const uint8_t slate[3] = VOXEL_CAVE_VEIL_RGB;
+
+    if (!sReady || !sHaveCaveVeil || sCaveVeilAmount <= 0.004f)
+        return false;
+    veil->tex = &sCaveVeilTex;
+    veil->x = sCaveVeilX;
+    veil->y = sCaveVeilY;
+    veil->halfW = VOXEL_CAVE_VEIL_RX;
+    veil->halfH = VOXEL_CAVE_VEIL_RY;
+    veil->amount = sCaveVeilAmount;
+    veil->light = sCaveVeilLight;
+    veil->rimAlpha = VOXEL_CAVE_VEIL_MOST;
+    for (unsigned c = 0; c < 3; ++c)
+        veil->rim[c] = (float)slate[c] / 255.0f * VOXEL_CAVE_VEIL_MOST;
+    return true;
+#else
+    (void)veil;
+    return false;
+#endif
 }
 
 const C3D_Tex *CtrVoxel_Gloom(float *x, float *y, float *size, float *amount)
@@ -7710,7 +15417,7 @@ const C3D_Tex *CtrVoxel_Gloom(float *x, float *y, float *size, float *amount)
 static void DrawBanks(const C3D_Mtx *view, const VoxelLight *light, const FogBank *banks, uint32_t colour,
                       float density)
 {
-    double seconds = (double)svcGetSystemTick() / SYSCLOCK_ARM11;
+    double seconds = EffectSeconds();
     VoxelLight graded = *light;
     C3D_TexEnv *env;
 
@@ -7736,7 +15443,7 @@ static void DrawBanks(const C3D_Mtx *view, const VoxelLight *light, const FogBan
         Mtx_Translate(&model, floorf(sCamera.targetX / period) * period + dx,
                       sCamera.ground + banks[bank].height,
                       floorf(sCamera.targetZ / period) * period + dz, true);
-        C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, sUniModelView, &model);
+        UploadModelView(&model);
         SetOrigin(0.0f, 0.0f);
 
         /* 0: the fog colour, coverage = texture x shade, doubled. */
@@ -7768,6 +15475,21 @@ static void DrawBanks(const C3D_Mtx *view, const VoxelLight *light, const FogBan
 static void DrawFogBanks(const C3D_Mtx *view, const VoxelLight *light, bool cave, float density)
 {
     DrawBanks(view, light, sFogBanks, cave ? 0xFFBFAB9Eu : 0xFFF2EBE6u, density); /* 0xAABBGGRR */
+}
+
+/* The Fly cinematic's wisps (sCloudBanks), white, streaming back along the
+ * way of travel: the drift is the direction's, so a change of direction
+ * between two flights steps the pattern, which nobody sees at no strength. */
+static void DrawCloudWisps(const C3D_Mtx *view, const VoxelLight *light, float strength)
+{
+    for (unsigned bank = 0; bank < 2; ++bank)
+    {
+        float speed = VOXEL_FLY_WISP_SPEED * (bank == 0 ? 0.7f : 1.0f);
+
+        sCloudBanks[bank].driftX = -sFly.dirX * speed;
+        sCloudBanks[bank].driftZ = -sFly.dirZ * speed;
+    }
+    DrawBanks(view, light, sCloudBanks, 0xFFFBF8F4u, strength);
 }
 
 /*
@@ -8027,11 +15749,12 @@ static void DrawWeather(const C3D_Mtx *projection, const C3D_Mtx *view, const Vo
     C3D_Mtx model;
 
     if (sDrawEye != 1)
-        seconds = fmod((double)svcGetSystemTick() / SYSCLOCK_ARM11, 86400.0);
+        seconds = fmod(EffectSeconds(), 86400.0);
     Normalise3(forward);
     if (flash > 0.0f)
         colour = 0xFFFFFFFFu;
     C3D_BindProgram(&sWeatherProgram);
+    sPlainBound = false;
     attr = C3D_GetAttrInfo();
     AttrInfo_Init(attr);
     AttrInfo_AddLoader(attr, 1, GPU_BYTE, 4);
@@ -8041,10 +15764,10 @@ static void DrawWeather(const C3D_Mtx *projection, const C3D_Mtx *view, const Vo
     BufInfo_Add(buf, vertices, sizeof(WeatherVertex), 2, 0x10);
 
     /* The rays left their own projection and model-view behind. */
-    C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, sUniProjection, projection);
+    SetProjection(projection);
     Mtx_Copy(&model, view);
     Mtx_Translate(&model, (float)sDrawAnchorX, 0.0f, (float)sDrawAnchorZ, true);
-    C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, sUniModelView, &model);
+    UploadModelView(&model);
     /* The haze as the world's, with no grade: only fog is read. */
     for (int c = 0; c < 3; ++c)
         graded.sun[c] = graded.shade[c] = 1.0f;
@@ -8127,7 +15850,7 @@ static void DrawWeather(const C3D_Mtx *projection, const C3D_Mtx *view, const Vo
 
     /* The world's program and vertices back, for what draws after. */
     C3D_DepthTest(true, GPU_GREATER, GPU_WRITE_ALL);
-    C3D_BindProgram(&sProgram);
+    BindWorldProgram(sPlainDraw);
     attr = C3D_GetAttrInfo();
     AttrInfo_Init(attr);
     AttrInfo_AddLoader(attr, 1, GPU_FLOAT, 2);
@@ -8149,6 +15872,26 @@ static void PlaceGloom(const C3D_Mtx *projection, const C3D_Mtx *view)
     {
         sGloomX = (clip.x / clip.w + 1.0f) * 0.5f * CTR_GAME_WIDTH;
         sGloomY = (1.0f - clip.y / clip.w) * 0.5f * CTR_GAME_HEIGHT;
+    }
+}
+
+/* Where the player stands on the logical surface, for the cave's veil: the
+ * middle of the body, half a tile up from the middle of its tile, as the
+ * Flash circle is placed (CtrVoxel_PlayerLightSpot). */
+static void PlaceCaveVeil(const C3D_Mtx *projection, const C3D_Mtx *view)
+{
+    float playerX, playerZ;
+    C3D_FVec eye, clip;
+
+    VoxelEntities_GetPlayerWorldPos(&playerX, &playerZ);
+    eye = Mtx_MultiplyFVec4(view, FVec4_New(playerX + 0.5f, sCamera.ground + 0.5f, playerZ + 0.5f, 1.0f));
+    clip = Mtx_MultiplyFVec4(projection, eye);
+    sCaveVeilX = CTR_GAME_WIDTH * 0.5f;
+    sCaveVeilY = CTR_GAME_HEIGHT * 0.5f;
+    if (clip.w > 0.0001f)
+    {
+        sCaveVeilX = (clip.x / clip.w + 1.0f) * 0.5f * CTR_GAME_WIDTH;
+        sCaveVeilY = (1.0f - clip.y / clip.w) * 0.5f * CTR_GAME_HEIGHT;
     }
 }
 #endif
@@ -8173,11 +15916,35 @@ typedef struct StaticMesh
     VoxelGpuVertex *vertices;   /* linear memory: the vertices, then the indices */
     uint16_t *indices;
     unsigned count;             /* indices */
+    unsigned bytes;             /* the size of `vertices`' block, as allocated */
     uint32_t stamp;
+    /* A lit one's sun: its direction and strength, all of it ModelShade
+     * reads. Under another the mesh is stale (StaticMeshFresh): drawn as it
+     * is until its replacement is converted, which then takes its slot - one
+     * slot a (page model, lit), stale or not. */
+    float sunDx, sunDz, sunStrength;
+    int sunQuality; /* SHADOW QUALITY: HIGH signs the faces turned away */
 } StaticMesh;
 
 static StaticMesh sStaticMeshes[VOXEL_STATIC_MESHES];
 static bool sStaticFailLogged;
+
+/*
+ * The linear memory of meshes replaced while a draw of this frame may still
+ * read them - a stale mesh drawn this frame, its replacement finished after
+ * FrameEnd - freed at the next update, once FrameBegin has waited for the GPU
+ * to finish the frame (StaticMeshesLateFree). A slot at most once a frame: it
+ * is replaced only from stale to current, and goes stale only in an update.
+ */
+static void *sStaticLate[VOXEL_STATIC_MESHES];
+static unsigned sStaticLateCount;
+
+static void StaticMeshesLateFree(void)
+{
+    for (unsigned i = 0; i < sStaticLateCount; ++i)
+        linearFree(sStaticLate[i]);
+    sStaticLateCount = 0;
+}
 
 static void StaticMeshFree(StaticMesh *mesh)
 {
@@ -8193,19 +15960,107 @@ static void StaticMeshesFree(void)
     StaticBuildEnd(false);
     for (unsigned i = 0; i < VOXEL_STATIC_MESHES; ++i)
         StaticMeshFree(&sStaticMeshes[i]);
+    StaticMeshesLateFree();
 }
 
-/* The cached mesh of (page model, lit), marked as drawn this frame. */
-static const struct StaticMesh *StaticMeshFind(unsigned pageModel, bool lit)
+/* Lit under the sun there is now, or not lit at all: what converting it
+ * again would make. */
+static bool StaticMeshFresh(const StaticMesh *mesh)
+{
+#if CTR_VOXEL_LIGHTING
+    return !mesh->lit || (mesh->sunDx == gVoxelSun.dx && mesh->sunDz == gVoxelSun.dz
+                          && mesh->sunStrength == gVoxelSun.strength
+                          && mesh->sunQuality == VoxelLighting_Quality());
+#else
+    (void)mesh;
+    return true;
+#endif
+}
+
+static StaticMesh *StaticMeshSlot(unsigned pageModel, bool lit)
 {
     for (unsigned i = 0; i < VOXEL_STATIC_MESHES; ++i)
         if (sStaticMeshes[i].used && sStaticMeshes[i].pageModel == pageModel
          && sStaticMeshes[i].lit == lit)
-        {
-            sStaticMeshes[i].stamp = sFrame;
             return &sStaticMeshes[i];
-        }
     return NULL;
+}
+
+/* The cached mesh of (page model, lit) as converting it now would make it,
+ * marked as used this frame; NULL if there is none, or only a stale one. */
+static const StaticMesh *StaticMeshCurrent(unsigned pageModel, bool lit)
+{
+    StaticMesh *mesh = StaticMeshSlot(pageModel, lit);
+
+    if (mesh == NULL || !StaticMeshFresh(mesh))
+        return NULL;
+    mesh->stamp = sFrame;
+    return mesh;
+}
+
+/*
+ * The static meshes the draws of this frame asked for: missing ones, which
+ * the cache gave up since their chunk was built, and stale ones, drawn lit
+ * under another sun. Converted after FrameEnd (StaticWantsRun), never inside
+ * the draw: a missing model a slice every frame whatever the budget, as the
+ * draw used to, and more while the budget lasts; a stale one, on screen as
+ * it is meanwhile, in what the chunks' jobs leave of the budget. A missing
+ * one takes the place of a stale one in a full list.
+ */
+#define VOXEL_STATIC_WANTS 16u
+
+static struct
+{
+    unsigned pageModel;
+    bool lit, missing;
+} sStaticWants[VOXEL_STATIC_WANTS];
+static unsigned sStaticWantCount;
+static uint32_t sStaticWantFrame = ~0u; /* the frame the list is for */
+
+static void StaticWant(unsigned pageModel, bool lit, bool missing)
+{
+    unsigned at = sStaticWantCount;
+
+    if (sStaticWantFrame != sFrame)
+    {
+        sStaticWantFrame = sFrame;
+        sStaticWantCount = at = 0;
+    }
+    for (unsigned i = 0; i < sStaticWantCount; ++i)
+        if (sStaticWants[i].pageModel == pageModel && sStaticWants[i].lit == lit)
+        {
+            sStaticWants[i].missing = sStaticWants[i].missing || missing;
+            return;
+        }
+    if (at == VOXEL_STATIC_WANTS)
+    {
+        if (!missing)
+            return; /* asked again next frame */
+        for (at = 0; at < VOXEL_STATIC_WANTS && sStaticWants[at].missing; ++at)
+            ;
+        if (at == VOXEL_STATIC_WANTS)
+            return;
+    }
+    else
+        ++sStaticWantCount;
+    sStaticWants[at].pageModel = pageModel;
+    sStaticWants[at].lit = lit;
+    sStaticWants[at].missing = missing;
+}
+
+/* The mesh to draw for (page model, lit), marked as drawn this frame: the
+ * current one, or the stale one until its replacement is converted - which
+ * is asked for then (StaticWant). NULL if there is neither. */
+static const struct StaticMesh *StaticMeshFind(unsigned pageModel, bool lit)
+{
+    StaticMesh *mesh = StaticMeshSlot(pageModel, lit);
+
+    if (mesh == NULL)
+        return NULL;
+    mesh->stamp = sFrame;
+    if (!StaticMeshFresh(mesh))
+        StaticWant(pageModel, lit, false);
+    return mesh;
 }
 
 /*
@@ -8223,9 +16078,11 @@ static struct
 {
     bool active, lit;
     unsigned pageModel;
-    const VoxelVertex *src;
+    uint32_t first; /* its first vertex (VoxelBuildings_Vertex) */
     unsigned count, done, unique, buckets;
     float ox, oy, su, sv;
+    float sunDx, sunDz, sunStrength; /* the sun it is lit under (StaticMesh) */
+    int sunQuality;
     VoxelGpuVertex *packed;
     uint16_t *index;
     int32_t *table;
@@ -8259,13 +16116,21 @@ static void StaticBuildEnd(bool bad)
 }
 
 #if CTR_VOXEL_LIGHTING
+/*
+ * A new sun: every lit mesh is stale (StaticMeshFresh), and drawn as it is
+ * until its replacement is converted - by the job of a chunk that places it
+ * (JOB_STATICS), or after FrameEnd for one on screen (StaticWantsRun) - as a
+ * stale chunk is. They used to be freed here: every model in view was gone
+ * until converted again, a slice a frame inside the draw, some thirty frames
+ * for one of two thousand triangles; and with DAY / NIGHT on every door is a
+ * new sun, there and back. Back under a sun a mesh was lit under, it is
+ * current again as it stands. Only the one being converted goes: what of it
+ * is converted is the old sun's.
+ */
 static void StaticMeshesRelight(void)
 {
     if (sStaticBuild.active && sStaticBuild.lit)
         StaticBuildEnd(false);
-    for (unsigned index = 0; index < VOXEL_STATIC_MESHES; ++index)
-        if (sStaticMeshes[index].used && sStaticMeshes[index].lit)
-            StaticMeshFree(&sStaticMeshes[index]);
 }
 #endif
 
@@ -8276,7 +16141,14 @@ static bool StaticBuildStart(unsigned pageModel, bool lit)
     memset(&sStaticBuild, 0, sizeof(sStaticBuild));
     sStaticBuild.pageModel = pageModel;
     sStaticBuild.lit = lit;
-    if (!VoxelBuildings_StaticModel(pageModel, &sStaticBuild.src, &count, &sStaticBuild.ox,
+#if CTR_VOXEL_LIGHTING
+    /* (a new sun ends the conversion: StaticMeshesRelight) */
+    sStaticBuild.sunDx = gVoxelSun.dx;
+    sStaticBuild.sunDz = gVoxelSun.dz;
+    sStaticBuild.sunStrength = gVoxelSun.strength;
+    sStaticBuild.sunQuality = VoxelLighting_Quality();
+#endif
+    if (!VoxelBuildings_StaticModel(pageModel, &sStaticBuild.first, &count, &sStaticBuild.ox,
                                     &sStaticBuild.oy, &sStaticBuild.su, &sStaticBuild.sv)
      || count < 3u || count > 0xFFFFu * 3u)
     {
@@ -8307,22 +16179,25 @@ static bool StaticBuildStart(unsigned pageModel, bool lit)
 /* Up to `triangles` more of the mesh; true once all are converted. */
 static bool StaticBuildSlice(unsigned triangles)
 {
-    const VoxelVertex *src = sStaticBuild.src;
     unsigned end = sStaticBuild.done + triangles * 3u, mask = sStaticBuild.buckets - 1u;
 
     if (end > sStaticBuild.count)
         end = sStaticBuild.count;
     for (unsigned k = sStaticBuild.done; k < end; k += 3)
     {
-        float shade = src[k].shade;
+        VoxelVertex src[3];
+        float shade;
 
+        for (unsigned jj = 0; jj < 3; ++jj)
+            VoxelBuildings_Vertex(sStaticBuild.first + k + jj, &src[jj]);
+        shade = src[0].shade;
 #if CTR_VOXEL_LIGHTING
         if (sStaticBuild.lit)
-            shade = VoxelLighting_ModelShade(&src[k], &src[k + 1], &src[k + 2], src[k].shade);
+            shade = VoxelLighting_ModelShade(&src[0], &src[1], &src[2], src[0].shade);
 #endif
         for (unsigned jj = 0; jj < 3; ++jj)
         {
-            const VoxelVertex *v = &src[k + jj];
+            const VoxelVertex *v = &src[jj];
             VoxelGpuVertex g;
             uint32_t words[sizeof(VoxelGpuVertex) / 4u];
             uint32_t h = 2166136261u;
@@ -8331,10 +16206,10 @@ static bool StaticBuildSlice(unsigned triangles)
             memset(&g, 0, sizeof(g));
             g.u = (sStaticBuild.ox + v->u) * sStaticBuild.su;
             g.v = 1.0f - (sStaticBuild.oy + v->v) * sStaticBuild.sv;
-            g.x = Quantise(v->x, VOXEL_POS_SCALE);
-            g.y = Quantise(v->y, VOXEL_POS_SCALE);
-            g.z = Quantise(v->z, VOXEL_POS_SCALE);
-            g.shade = Quantise(sStaticBuild.lit ? shade : v->shade, VOXEL_SHADE_SCALE);
+            g.x = VoxelPack_Quantise(v->x, VOXEL_POS_SCALE, &sPackStats);
+            g.y = VoxelPack_Quantise(v->y, VOXEL_POS_SCALE, &sPackStats);
+            g.z = VoxelPack_Quantise(v->z, VOXEL_POS_SCALE, &sPackStats);
+            g.shade = VoxelPack_Quantise(sStaticBuild.lit ? shade : v->shade, VOXEL_SHADE_SCALE, &sPackStats);
             memcpy(words, &g, sizeof(g));
             for (unsigned t = 0; t < sizeof(words) / 4u; ++t)
                 h = (h ^ words[t]) * 16777619u;
@@ -8360,34 +16235,89 @@ static bool StaticBuildSlice(unsigned triangles)
     return end == sStaticBuild.count;
 }
 
-/* The converted mesh into linear memory and a cache slot: a free one, else
- * the one drawn longest ago (never one drawn this frame). */
-static const StaticMesh *StaticBuildFinish(void)
+/*
+ * The converted mesh into linear memory and a cache slot: its stale
+ * predecessor's, else a free one, else the one drawn longest ago (never one
+ * drawn the last frame drawn). The predecessor, drawn until now, gives up its
+ * memory once the new mesh has its own - at once if no draw of this frame
+ * reads it, else at the next update (sStaticLate). With no room for both, the
+ * new mesh goes into the predecessor's own block if it fits there and no draw
+ * still to come reads it, or the predecessor goes first if it is off screen.
+ * One this frame drew stays as it is, the conversion held finished
+ * (StaticBuildHeld) for the next update to place, before that frame draws
+ * either (`update`: FrameBegin has waited for the GPU). There, one the last
+ * frame drew and too small for the new mesh is kept, and the model tried
+ * again later: drawn stale rather than not at all.
+ */
+static const StaticMesh *StaticBuildFinish(bool update)
 {
     unsigned slot = VOXEL_STATIC_MESHES, unique = sStaticBuild.unique, count = sStaticBuild.count;
     unsigned bytes = unique * sizeof(VoxelGpuVertex) + count * sizeof(uint16_t);
-    StaticMesh *mesh;
+    /* (linearAlloc's own alignment: the block is that large anyway, and so
+     * all of it is the mesh's, for the next one in its place) */
+    unsigned block = (bytes + 0x7Fu) & ~0x7Fu;
+    /* the last frame drawn: this one, or at an update the one before */
+    uint32_t shown = update ? sFrame - 1u : sFrame;
+    StaticMesh *mesh = StaticMeshSlot(sStaticBuild.pageModel, sStaticBuild.lit);
+    VoxelGpuVertex *vertices = NULL;
 
-    for (unsigned i = 0; i < VOXEL_STATIC_MESHES; ++i)
-        if (!sStaticMeshes[i].used)
+    if (mesh != NULL)
+    {
+        vertices = linearAlloc(block);
+        if (vertices == NULL && mesh->stamp != sFrame && bytes <= mesh->bytes)
         {
-            slot = i;
-            break;
+            /* in its own block: nothing of this frame draws it, and the GPU
+             * is done with the frames before (as for linearFree below) */
+            vertices = mesh->vertices;
+            block = mesh->bytes;
+            mesh->vertices = NULL;
         }
-    if (slot == VOXEL_STATIC_MESHES)
+        else if (vertices == NULL && mesh->stamp != sFrame && mesh->stamp != shown)
+        {
+            StaticMeshFree(mesh);
+            mesh = NULL; /* placed afresh below */
+        }
+        else if (vertices == NULL && !update)
+            return NULL; /* drawn this frame: held for the next update */
+        else if (vertices != NULL)
+        {
+            if (mesh->stamp != sFrame)
+                linearFree(mesh->vertices);
+            else if (sStaticLateCount < VOXEL_STATIC_MESHES)
+                sStaticLate[sStaticLateCount++] = mesh->vertices;
+            else
+            {
+                /* (never: see sStaticLate) kept converted, tried again */
+                linearFree(vertices);
+                return NULL;
+            }
+            mesh->vertices = NULL;
+        }
+    }
+    if (mesh == NULL)
     {
         for (unsigned i = 0; i < VOXEL_STATIC_MESHES; ++i)
-            if (sStaticMeshes[i].stamp != sFrame
-             && (slot == VOXEL_STATIC_MESHES || sStaticMeshes[i].stamp < sStaticMeshes[slot].stamp))
+            if (!sStaticMeshes[i].used)
+            {
                 slot = i;
+                break;
+            }
         if (slot == VOXEL_STATIC_MESHES)
-            return NULL; /* every one on screen: kept converted, tried again */
-        StaticMeshFree(&sStaticMeshes[slot]);
+        {
+            for (unsigned i = 0; i < VOXEL_STATIC_MESHES; ++i)
+                if (sStaticMeshes[i].stamp != sFrame && sStaticMeshes[i].stamp != shown
+                 && (slot == VOXEL_STATIC_MESHES || sStaticMeshes[i].stamp < sStaticMeshes[slot].stamp))
+                    slot = i;
+            if (slot == VOXEL_STATIC_MESHES)
+                return NULL; /* every one on screen: kept converted, tried again */
+            StaticMeshFree(&sStaticMeshes[slot]);
+        }
+        mesh = &sStaticMeshes[slot];
+        vertices = linearAlloc(block);
     }
-    mesh = &sStaticMeshes[slot];
-    mesh->vertices = linearAlloc(bytes);
-    if (mesh->vertices == NULL)
+    if (vertices == NULL)
     {
+        /* (a stale predecessor the last frame drew keeps its own: still drawn) */
         if (!sStaticFailLogged)
         {
             sStaticFailLogged = true;
@@ -8400,6 +16330,8 @@ static const StaticMesh *StaticBuildFinish(void)
         StaticBuildEnd(false);
         return NULL;
     }
+    mesh->vertices = vertices;
+    mesh->bytes = block;
     mesh->indices = (uint16_t *)(void *)(mesh->vertices + unique);
     memcpy(mesh->vertices, sStaticBuild.packed, unique * sizeof(VoxelGpuVertex));
     memcpy(mesh->indices, sStaticBuild.index, count * sizeof(uint16_t));
@@ -8409,10 +16341,30 @@ static const StaticMesh *StaticBuildFinish(void)
     mesh->pageModel = sStaticBuild.pageModel;
     mesh->count = count;
     mesh->stamp = sFrame;
+    mesh->sunDx = sStaticBuild.sunDx;
+    mesh->sunDz = sStaticBuild.sunDz;
+    mesh->sunStrength = sStaticBuild.sunStrength;
+    mesh->sunQuality = sStaticBuild.sunQuality;
     CtrLog_Write(CTR_LOG_VIDEO, "VOXEL static model %u: %u vertices, %u indices (%u KiB linear)",
                  mesh->pageModel, unique, count, bytes >> 10);
     StaticBuildEnd(false);
     return mesh;
+}
+
+/* A conversion finished that StaticBuildFinish found no place for yet: the
+ * converter holds it, and is busy with nothing else, till an update places
+ * it at the latest. */
+static bool StaticBuildHeld(void)
+{
+    return sStaticBuild.active && sStaticBuild.done == sStaticBuild.count;
+}
+
+/* At the update, before anything of the frame draws: the held conversion
+ * into its place, where the stale mesh the last frame drew may make way. */
+static void StaticBuildPlaceHeld(void)
+{
+    if (StaticBuildHeld())
+        StaticBuildFinish(true);
 }
 
 /*
@@ -8423,7 +16375,7 @@ static const StaticMesh *StaticBuildFinish(void)
  */
 static bool StaticMeshPrepare(unsigned pageModel, bool lit, unsigned triangles)
 {
-    if (StaticMeshFind(pageModel, lit) != NULL || StaticBad(pageModel))
+    if (StaticMeshCurrent(pageModel, lit) != NULL || StaticBad(pageModel))
         return true;
     if (!sStaticBuild.active && !StaticBuildStart(pageModel, lit))
         return StaticBad(pageModel);
@@ -8435,11 +16387,62 @@ static bool StaticMeshPrepare(unsigned pageModel, bool lit, unsigned triangles)
     {
         bool mine = sStaticBuild.pageModel == pageModel && sStaticBuild.lit == lit;
 
-        if (StaticBuildFinish() == NULL && sStaticBuild.active)
+        if (StaticBuildFinish(false) == NULL && sStaticBuild.active)
             return false;
-        return mine && (StaticMeshFind(pageModel, lit) != NULL || StaticBad(pageModel));
+        return mine && (StaticMeshCurrent(pageModel, lit) != NULL || StaticBad(pageModel));
     }
     return false;
+}
+
+/*
+ * After FrameEnd, the static meshes this frame's draws asked for
+ * (StaticWant): the `missing` ones - one slice owed every frame, as the draw
+ * used to convert one, then more within `budget` from `started` - or the
+ * stale ones, within it only. A slice is the converter's next, which may be
+ * another model's it is busy with (StaticMeshPrepare); one that moves it on
+ * not at all (no slot or memory to finish into) ends the frame's turn.
+ * Whether any slice ran.
+ */
+static float sStaticSliceMs = 0.7f; /* about 11 us a triangle on hardware */
+static uint32_t sStaticOwedFrame = ~0u; /* the last frame the owed slice ran */
+
+static bool StaticWantsRun(uint64_t started, float budget, bool missing)
+{
+    bool ran = false;
+
+    if (sStaticWantFrame != sFrame)
+        return false;
+    for (unsigned i = 0; i < sStaticWantCount; ++i)
+    {
+        unsigned pageModel = sStaticWants[i].pageModel;
+        bool lit = sStaticWants[i].lit;
+
+        if (sStaticWants[i].missing != missing)
+            continue;
+        while (StaticMeshCurrent(pageModel, lit) == NULL && !StaticBad(pageModel))
+        {
+            bool owed = missing && sStaticOwedFrame != sFrame;
+            /* (a slice is a fixed 64 triangles: above the cap, a fluke) */
+            float cost = sStaticSliceMs < VOXEL_SLICE_CAP_MS ? sStaticSliceMs : VOXEL_SLICE_CAP_MS;
+            bool active = sStaticBuild.active;
+            unsigned model = sStaticBuild.pageModel, done = sStaticBuild.done;
+            uint64_t sliceStart;
+            float ms;
+
+            if (!owed && MsSince(started) + cost > budget)
+                return ran;
+            sliceStart = svcGetSystemTick();
+            StaticMeshPrepare(pageModel, lit, VOXEL_STATIC_SLICE_TRIANGLES);
+            ms = TicksMs(svcGetSystemTick() - sliceStart);
+            sStaticSliceMs = ms > sStaticSliceMs ? ms : sStaticSliceMs * 0.75f + ms * 0.25f;
+            sStaticOwedFrame = sFrame;
+            ran = true;
+            if (active && sStaticBuild.active && sStaticBuild.pageModel == model
+             && sStaticBuild.done == done)
+                return true;
+        }
+    }
+    return ran;
 }
 
 static void SetModelViewAt(const C3D_Mtx *view, float x, float y, float z)
@@ -8448,52 +16451,128 @@ static void SetModelViewAt(const C3D_Mtx *view, float x, float y, float z)
 
     Mtx_Copy(&model, view);
     Mtx_Translate(&model, x, y, z, true);
-    C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, sUniModelView, &model);
+    SetModelViewMatrix(&model);
     SetOrigin(0.0f, 0.0f);
+}
+
+/*
+ * The meshes DrawStatics draws, each (page model, lit) looked up once a Draw
+ * rather than by StaticMeshFind's walk of the whole cache for every model
+ * placed: a street's lamps, a town's fences, the same few meshes many times
+ * over. Only a mesh found is kept: one missing is asked for at every model
+ * that places it, as before (StaticWant takes each once). What is kept stays
+ * that mesh for the rest of the Draw, as nothing converts, replaces or gives
+ * up a mesh while a Draw runs - the jobs and StaticWantsRun do, outside it -
+ * and the first lookup has stamped it with the frame, as every lookup did.
+ */
+#define VOXEL_STATIC_MEMO 64u
+static struct
+{
+    uint32_t draw;          /* the Draw it was found in (sDrawSerial) */
+    unsigned pageModel;
+    bool lit;
+    const StaticMesh *mesh;
+} sStaticMemo[VOXEL_STATIC_MEMO];
+
+static const StaticMesh *StaticMeshDrawn(unsigned pageModel, bool lit)
+{
+    unsigned at = ((pageModel * 2u + (lit ? 1u : 0u)) * 2654435761u) >> 26;
+    const StaticMesh *mesh;
+
+    _Static_assert(VOXEL_STATIC_MEMO == 64u, "the memo is indexed by the hash's top six bits");
+    ++sSetupAsked.finds;
+    if (sStaticMemo[at].draw == sDrawSerial && sStaticMemo[at].mesh != NULL
+     && sStaticMemo[at].pageModel == pageModel && sStaticMemo[at].lit == lit)
+    {
+        ++sSetupKept.finds;
+        return sStaticMemo[at].mesh;
+    }
+    mesh = StaticMeshFind(pageModel, lit);
+    if (mesh != NULL)
+    {
+        sStaticMemo[at].draw = sDrawSerial;
+        sStaticMemo[at].pageModel = pageModel;
+        sStaticMemo[at].lit = lit;
+        sStaticMemo[at].mesh = mesh;
+    }
+    return mesh;
 }
 
 /* The static models the chunks on screen place, in the building pass's
  * state (alpha tested, the terrain's TexEnv and grade). */
-static uint32_t sStaticDrawSliced = ~0u;
+/* Model draws left out because the model was not ready, in all. */
+static unsigned sModelsSkipped;
 
-static void DrawStatics(const C3D_Mtx *view, const VoxelLight *dapples, bool glowing)
+void CtrVoxel_FrameCounts(unsigned *modelsSkipped, unsigned *spritesLeftOut)
 {
-    for (unsigned i = 0; i < sDrawCount; ++i)
+    *modelsSkipped = sModelsSkipped;
+    *spritesLeftOut = VoxelEntities_SpritesLeftOut();
+}
+
+/* `casting`: into the shadow map, each where the sun finds it - the
+ * shadow-only casters' too (sShadowDraws), after the picture's. */
+static void DrawStatics(const C3D_Mtx *view, const VoxelLight *dapples, bool glowing, bool casting)
+{
+    const float lean = casting ? VoxelRelief_Lean() : 0.0f;
+    const C3D_Tex *bound = NULL;
+    unsigned total = sDrawCount + (casting ? sShadowCount : 0u);
+
+    for (unsigned i = 0; i < total; ++i)
     {
-        const VoxelChunk *chunk = sDraws[i].chunk;
+        bool only = i >= sDrawCount;
+        const VoxelChunk *chunk = only ? sShadowDraws[i - sDrawCount].chunk : sDraws[i].chunk;
+        int worldX = only ? sShadowDraws[i - sDrawCount].worldX : sDraws[i].worldX;
+        int worldZ = only ? sShadowDraws[i - sDrawCount].worldZ : sDraws[i].worldZ;
         C3D_Tex *tex;
 
         if (chunk->staticCount == 0 || chunk->draft)
             continue;
-        tex = BuildingPage(chunk->buildingPage);
+        tex = only ? ShadowOnlyPage(chunk->buildingPage) : BuildingPage(chunk->buildingPage);
         if (tex == NULL)
             continue;
-        C3D_TexBind(0, tex);
-        if (glowing)
+        /* A map's chunks share its page, and with it its windows' mask and
+         * environment: set again only for another page, as the passes do. */
+        ++sSetupAsked.pages;
+        if (tex == bound)
+            ++sSetupKept.pages;
+        else
         {
-            BuildingPageSlot *page = FindPage(chunk->buildingPage);
+            bound = tex;
+            BindAtlas(tex);
+            if (glowing)
+            {
+                BuildingPageSlot *page = FindPage(chunk->buildingPage);
 
-            BuildingGlowEnv(GlowTex(page),
-                            CtrDayNight_Get()->glow, dapples);
+                BuildingGlowEnv(GlowTex(page),
+                                CtrDayNight_Get()->glow, dapples);
+            }
         }
         for (unsigned k = 0; k < chunk->staticCount; ++k)
         {
             const VoxelStaticDraw *s = &chunk->statics[k];
-            const StaticMesh *mesh = StaticMeshFind(s->pageModel, s->lit);
-            float x = (float)sDraws[i].worldX + s->x, z = (float)sDraws[i].worldZ + s->z;
+            const StaticMesh *mesh = StaticMeshDrawn(s->pageModel, s->lit);
+            float x = (float)worldX + s->x, z = (float)worldZ + s->z;
 
             if (mesh == NULL)
             {
-                /* given up by the cache since its chunk was built: a slice
-                 * of it a frame until it is back */
-                if (sStaticDrawSliced != sFrame)
+                /* A shadow-only caster's asks only while the list has room
+                 * left for the picture's own (StaticWant). */
+                if (only)
                 {
-                    sStaticDrawSliced = sFrame;
-                    StaticMeshPrepare(s->pageModel, s->lit, VOXEL_STATIC_SLICE_TRIANGLES);
+                    if (sStaticWantFrame != sFrame || sStaticWantCount < VOXEL_STATIC_WANTS / 2u)
+                        StaticWant(s->pageModel, s->lit, true);
+                    continue;
                 }
+                /* left out of this picture: the frame profiler counts it */
+                ++sModelsSkipped;
+                /* given up by the cache since its chunk was built: converted
+                 * after FrameEnd, a slice a frame at least (StaticWantsRun) */
+                StaticWant(s->pageModel, s->lit, true);
                 continue;
             }
-            SetModelViewAt(view, x, s->y, z);
+            SetModelViewAt(view, x, s->y, z + lean * s->y);
+            if (sShadowOn && !casting)
+                ShadowUprightAt(s->y);
 #if CTR_VOXEL_LIGHTING
             /* The dapples are worked out from the model's own frame: whole
              * tiles of its spot (a model stands on a whole cell), slid along
@@ -8507,20 +16586,557 @@ static void DrawStatics(const C3D_Mtx *view, const VoxelLight *dapples, bool glo
     }
 }
 
+/*
+ * The shadow map for this frame (see "Shadow map"), from the sun, around the
+ * camera's target: the chunks to draw, their ranges and textures, as the
+ * world's passes have them, and the static models. Its own target with no
+ * depth buffer, cleared to the farthest depth and full light; the program
+ * and the vertex layout are the Draw's. Leaves the GPU in GL mode and the
+ * Draw's target to be put back.
+ */
+/*
+ * The map's extent: the middle camera's corner rays to the ground a little
+ * below and above the target (where they rise or reach past the far plane,
+ * as far as it), across the sun. Its half extents grow at once and shrink
+ * only by whole tiles past two, so that its texels keep their size - and
+ * the shadows' edges stand still - while the camera walks.
+ */
+#define VOXEL_SHADOW_FIT_BELOW 3.0f
+#define VOXEL_SHADOW_FIT_ABOVE 4.0f
+#define VOXEL_SHADOW_FIT_MARGIN 1.5f   /* the eyes see past the middle */
+#define VOXEL_SHADOW_FIT_REACH 60.0f
+/* for the log: the extent the rays asked for, and how far the window slid */
+static float sShadowFitWanted[2], sShadowFitSlid[2];
+static void ShadowMapFit(const float U[3], const float V[3], float *centreU, float *centreV)
+{
+    /* (every point across the sun is one of the sun's world, ShadowSunMtx:
+     * as far south again as the lean drew it north) */
+    const float lean = VoxelRelief_Lean();
+    const float targetSunZ = sCamera.targetZ + lean * sCamera.targetY;
+    float eye[3] = {sCamera.x, sCamera.y, sCamera.z};
+    float f[3] = {sCamera.targetX - eye[0], sCamera.targetY - eye[1], sCamera.targetZ - eye[2]};
+    float r[3], up[3], length = sqrtf(f[0] * f[0] + f[1] * f[1] + f[2] * f[2]);
+    float tanX = CameraTanX();
+    float tanY = tanX * (float)CTR_GAME_HEIGHT / (float)CTR_GAME_WIDTH;
+    float minU = 1e9f, maxU = -1e9f, minV = 1e9f, maxV = -1e9f;
+    /* what the bottom of the screen sees, and the target: kept in the map
+     * when the far rays need more than it holds */
+    float nearMin[2] = {1e9f, 1e9f}, nearMax[2] = {-1e9f, -1e9f};
+    float halves[2];
+
+    if (sSwoop > 0.0f || length < 0.001f)
+    {
+        sShadowHalfU = sShadowHalfV = VOXEL_SHADOW_MAP_HALF;
+        *centreU = U[0] * sCamera.targetX + U[1] * sCamera.targetY + U[2] * targetSunZ;
+        *centreV = V[0] * sCamera.targetX + V[1] * sCamera.targetY + V[2] * targetSunZ;
+        return;
+    }
+    for (int i = 0; i < 3; ++i)
+        f[i] /= length;
+    /* right = forward x up, the camera's up = right x forward */
+    r[0] = -f[2]; r[1] = 0.0f; r[2] = f[0];
+    length = sqrtf(r[0] * r[0] + r[2] * r[2]);
+    if (length < 0.001f)
+    {
+        r[0] = 1.0f; r[2] = 0.0f; length = 1.0f;
+    }
+    r[0] /= length; r[2] /= length;
+    up[0] = r[1] * f[2] - r[2] * f[1];
+    up[1] = r[2] * f[0] - r[0] * f[2];
+    up[2] = r[0] * f[1] - r[1] * f[0];
+    for (int corner = 0; corner < 4; ++corner)
+    {
+        float sx = (corner & 1) ? 1.0f : -1.0f, sy = (corner & 2) ? 1.0f : -1.0f;
+        float d[3];
+
+        for (int i = 0; i < 3; ++i)
+            d[i] = f[i] + sx * tanX * r[i] + sy * tanY * up[i];
+        for (int k = 0; k < 2; ++k)
+        {
+            float y = sCamera.targetY + (k ? VOXEL_SHADOW_FIT_ABOVE : -VOXEL_SHADOW_FIT_BELOW);
+            float s = VOXEL_SHADOW_FIT_REACH, p[3], u, v;
+
+            if (d[1] < -0.0001f && y < eye[1])
+            {
+                s = (y - eye[1]) / d[1];
+                if (s > VOXEL_SHADOW_FIT_REACH)
+                    s = VOXEL_SHADOW_FIT_REACH;
+            }
+            for (int i = 0; i < 3; ++i)
+                p[i] = eye[i] + d[i] * s;
+            p[2] += lean * p[1];
+            u = U[0] * p[0] + U[1] * p[1] + U[2] * p[2];
+            v = V[0] * p[0] + V[1] * p[1] + V[2] * p[2];
+            if (u < minU) minU = u;
+            if (u > maxU) maxU = u;
+            if (v < minV) minV = v;
+            if (v > maxV) maxV = v;
+            if (sy < 0.0f)
+            {
+                if (u < nearMin[0]) nearMin[0] = u;
+                if (u > nearMax[0]) nearMax[0] = u;
+                if (v < nearMin[1]) nearMin[1] = v;
+                if (v > nearMax[1]) nearMax[1] = v;
+            }
+        }
+    }
+    {
+        float tu = U[0] * sCamera.targetX + U[1] * sCamera.targetY + U[2] * targetSunZ;
+        float tv = V[0] * sCamera.targetX + V[1] * sCamera.targetY + V[2] * targetSunZ;
+
+        if (tu < nearMin[0]) nearMin[0] = tu;
+        if (tu > nearMax[0]) nearMax[0] = tu;
+        if (tv < nearMin[1]) nearMin[1] = tv;
+        if (tv > nearMax[1]) nearMax[1] = tv;
+    }
+    *centreU = (minU + maxU) * 0.5f;
+    *centreV = (minV + maxV) * 0.5f;
+    halves[0] = (maxU - minU) * 0.5f + VOXEL_SHADOW_FIT_MARGIN;
+    halves[1] = (maxV - minV) * 0.5f + VOXEL_SHADOW_FIT_MARGIN;
+    for (int a = 0; a < 2; ++a)
+    {
+        float *half = a ? &sShadowHalfV : &sShadowHalfU;
+        float need = ceilf(halves[a]);
+
+        if (need < VOXEL_SHADOW_MAP_HALF_MIN) need = VOXEL_SHADOW_MAP_HALF_MIN;
+        if (need > VOXEL_SHADOW_MAP_HALF) need = VOXEL_SHADOW_MAP_HALF;
+        if (need > *half || need < *half - 2.0f)
+            *half = need;
+    }
+    /*
+     * More than the map holds (the top of the screen reaching far): it was
+     * centred half way, and the ground nearest the camera - the bottom of
+     * the screen - fell out of it, its cliffs casting nothing. The window
+     * slides back over it: the near side and the target always in, the far
+     * side as much as is left.
+     */
+    for (int a = 0; a < 2; ++a)
+    {
+        float half = (a ? sShadowHalfV : sShadowHalfU) - VOXEL_SHADOW_FIT_MARGIN;
+        float *centre = a ? centreV : centreU;
+        float lo = nearMax[a] - half, hi = nearMin[a] + half;
+        float was = *centre;
+
+        sShadowFitWanted[a] = halves[a] * 2.0f;
+
+        if (lo > hi) /* the near side alone wider than the map: its middle */
+            *centre = (nearMin[a] + nearMax[a]) * 0.5f;
+        else if (*centre < lo)
+            *centre = lo;
+        else if (*centre > hi)
+            *centre = hi;
+        sShadowFitSlid[a] = *centre - was;
+    }
+}
+
+/* One chunk's part of a caster pass (ShadowMapCasters): `only`, one of the
+ * shadow-only casters (sShadowDraws), whose ground is drawn only where it
+ * rises (`terrain`). */
+static void ShadowPassChunk(const VoxelChunk *chunk, int worldX, int worldZ, unsigned pass,
+                            bool only, const C3D_Tex **boundTex)
+{
+    bool trees = pass == VOXEL_ATLAS_PAGES;
+    unsigned first = pass < VOXEL_ATLAS_PAGES ? chunk->terrainFirst[pass]
+                   : trees ? chunk->buildingFirst - chunk->treeShadow : chunk->buildingFirst;
+    unsigned count = pass < VOXEL_ATLAS_PAGES ? chunk->terrainFirst[pass + 1u] - first
+                   : trees ? chunk->treeShadow : chunk->count - first;
+    C3D_Tex *tex;
+
+    if (count == 0)
+        return;
+    tex = pass < VOXEL_ATLAS_PAGES ? AtlasTex(chunk->atlas, pass)
+        : trees ? &sTreeAtlas
+        : only ? ShadowOnlyPage(chunk->buildingPage) : BuildingPage(chunk->buildingPage);
+    if (tex == NULL)
+        return;
+    SetModelView(worldX, worldZ);
+    if (*boundTex != tex)
+    {
+        *boundTex = tex;
+        C3D_TexBind(0, tex);
+    }
+    C3D_DrawArrays(GPU_TRIANGLES, BindChunkVertices(chunk, first, count), (int)count);
+}
+
+/* Everything that shades into the map: the world's passes - of the tree
+ * material only the crowns turned to the sun (TreeShadowCards) - then the
+ * statics; the picture's chunks, then the shadow-only casters. */
+static void ShadowMapCasters(const C3D_Mtx *identity)
+{
+    for (unsigned pass = 0; pass < VOXEL_ATLAS_PAGES + 2u; ++pass)
+    {
+        const C3D_Tex *boundTex = NULL;
+        bool trees = pass == VOXEL_ATLAS_PAGES;
+
+        /* the crowns' turned cards only, their clear texels dropped: a
+         * card's corner writing full light over a roof's shadow */
+        C3D_AlphaTest(trees, GPU_GREATER, 0);
+        for (unsigned i = 0; i < sDrawCount; ++i)
+            ShadowPassChunk(sDraws[i].chunk, sDraws[i].worldX, sDraws[i].worldZ, pass, false, &boundTex);
+        for (unsigned i = 0; i < sShadowCount; ++i)
+            if (pass >= VOXEL_ATLAS_PAGES || sShadowDraws[i].terrain)
+                ShadowPassChunk(sShadowDraws[i].chunk, sShadowDraws[i].worldX, sShadowDraws[i].worldZ,
+                                pass, true, &boundTex);
+        if (pass == VOXEL_ATLAS_PAGES + 1u && sHaveBuildings)
+            DrawStatics(identity, NULL, false, true);
+    }
+    C3D_AlphaTest(false, GPU_ALWAYS, 0);
+}
+
+/*
+ * The map as it was last drawn, kept while nothing it holds has changed: its
+ * window on the world (whole texels of it, so the texels still lie where
+ * they did), what was cast into it and the sun. A camera standing still drew
+ * the same map again every frame - every chunk on screen a second time - and
+ * one walking, as often as not: the window only has to hold the picture, and
+ * holds it with tiles to spare (ShadowMapFit).
+ */
+static struct
+{
+    bool valid;
+    double texelsU, texelsV; /* the window's centre, texels of the world */
+    double depth;            /* its middle along the sun, world */
+    float halfU, halfV, bias, ambient, dx, dz;
+    uint32_t casters;
+} sShadowKept;
+static unsigned sShadowRedrawn;
+/* How far the middle along the sun may drift before the map is drawn again:
+ * the depth it holds is VOXEL_SHADOW_MAP_DEPTH across. */
+#define VOXEL_SHADOW_KEEP_DEPTH 8.0
+/* And the window across it, when the picture leaves it that much room. */
+#define VOXEL_SHADOW_KEEP_ACROSS 1.0f
+
+/* What ShadowMapCasters would draw: the chunks on screen and the shadow-only
+ * casters, where they stand and what they hold, whether their page is there
+ * to draw them with (a page loaded later, the map kept without its houses
+ * while the camera stood still), and the static models found for them. */
+static uint32_t ShadowCasterStamp(void)
+{
+    uint32_t stamp = 2166136261u;
+
+#define STAMP(v) (stamp = (stamp ^ (uint32_t)(v)) * 16777619u)
+    for (unsigned i = 0; i < sDrawCount + sShadowCount; ++i)
+    {
+        bool only = i >= sDrawCount;
+        const VoxelChunk *chunk = only ? sShadowDraws[i - sDrawCount].chunk : sDraws[i].chunk;
+
+        STAMP((uintptr_t)chunk);
+        STAMP(only ? sShadowDraws[i - sDrawCount].worldX : sDraws[i].worldX);
+        STAMP(only ? sShadowDraws[i - sDrawCount].worldZ : sDraws[i].worldZ);
+        STAMP(only ? 2u + sShadowDraws[i - sDrawCount].terrain : 0u);
+        STAMP((uintptr_t)PageResident(chunk->buildingPage));
+        STAMP((uintptr_t)chunk->vram);
+        STAMP(chunk->count);
+        STAMP(chunk->sum);
+        STAMP(chunk->epoch);
+        STAMP(chunk->buildingFirst);
+        STAMP(chunk->treeShadow);
+        STAMP(chunk->buildingPage);
+        STAMP(chunk->atlasGeneration);
+        if (chunk->staticCount == 0 || chunk->draft || !sHaveBuildings)
+            continue;
+        for (unsigned k = 0; k < chunk->staticCount; ++k)
+        {
+            const VoxelStaticDraw *s = &chunk->statics[k];
+            const StaticMesh *mesh = StaticMeshDrawn(s->pageModel, s->lit);
+
+            STAMP(s->pageModel);
+            STAMP((uintptr_t)mesh);
+            if (mesh != NULL)
+            {
+                STAMP((uintptr_t)mesh->vertices);
+                STAMP(mesh->count);
+            }
+        }
+    }
+#undef STAMP
+    return stamp;
+}
+
+static void ShadowMapRender(void)
+{
+    float dx = VOXEL_SUN_DX, dz = VOXEL_SUN_DZ;
+    float n = sqrtf(dx * dx + 1.0f + dz * dz), h = sqrtf(dx * dx + dz * dz);
+    /* along the light (down), and two axes across it */
+    float D[3] = {dx / n, -1.0f / n, dz / n}, U[3], V[3];
+    float texelU, texelV, slope, worldU, worldV;
+    float cu, cv, cd;
+    bool kept;
+    C3D_Mtx projection, identity;
+
+    if (h > 0.0001f)
+    {
+        U[0] = -dz / h; U[1] = 0.0f; U[2] = dx / h;
+    }
+    else
+    {
+        U[0] = 1.0f; U[1] = 0.0f; U[2] = 0.0f;
+    }
+    /* V = D x U */
+    V[0] = D[1] * U[2] - D[2] * U[1];
+    V[1] = D[2] * U[0] - D[0] * U[2];
+    V[2] = D[0] * U[1] - D[1] * U[0];
+    ShadowMapFit(U, V, &worldU, &worldV);
+    texelU = 2.0f * sShadowHalfU / VOXEL_SHADOW_MAP_DIM;
+    texelV = 2.0f * sShadowHalfV / VOXEL_SHADOW_MAP_DIM;
+    /*
+     * The lit casters' margin: the filter compares with the next texel too,
+     * where a lit surface's own depth is a texel's width x its slope to the
+     * sun further on - the ground's is h, a wall facing the sun 1 / h; walls
+     * more nearly along the light are within the shadow's light
+     * (ShadowTexEnv) and cannot show it.
+     */
+    slope = h > 1.0f ? h : 1.0f;
+    if (h > 0.0001f && 1.0f / h > slope)
+        slope = 1.0f / h;
+    if (slope > 2.0f)
+        slope = 2.0f;
+    sShadowBias = slope * (texelU > texelV ? texelU : texelV) * 1.05f + 0.02f;
+    /* the centre on whole texels of the world - not of the anchor, which is
+     * whole tiles but not whole texels across the sun: snapped from it, the
+     * texels moved under the shadows at each crossing and their edges
+     * shimmered - so that the texels lie still on the ground while the
+     * camera moves */
+    {
+        double ax = sDrawAnchorX, az = sDrawAnchorZ;
+        double au = U[0] * ax + U[2] * az, av = V[0] * ax + V[2] * az;
+        double texelsU = floor((double)worldU / texelU + 0.5), texelsV = floor((double)worldV / texelV + 0.5);
+        double depth = (double)D[0] * sCamera.targetX + (double)D[1] * sCamera.targetY
+                     + (double)D[2] * ((double)sCamera.targetZ + (double)VoxelRelief_Lean() * sCamera.targetY);
+        /* the room the picture leaves in the window, either side */
+        float roomU = sShadowHalfU - 0.5f * sShadowFitWanted[0] - VOXEL_SHADOW_FIT_MARGIN;
+        float roomV = sShadowHalfV - 0.5f * sShadowFitWanted[1] - VOXEL_SHADOW_FIT_MARGIN;
+        float ambient = VoxelLighting_Ambient();
+        uint32_t casters = ShadowCasterStamp();
+
+        if (roomU > VOXEL_SHADOW_KEEP_ACROSS) roomU = VOXEL_SHADOW_KEEP_ACROSS;
+        if (roomV > VOXEL_SHADOW_KEEP_ACROSS) roomV = VOXEL_SHADOW_KEEP_ACROSS;
+        if (sSwoop > 0.0f)
+            roomU = roomV = 0.0f;
+        /* (ready: a map made anew holds nothing yet - ShadowMapFree) */
+        kept = sShadowReady && sShadowKept.valid && sShadowKept.casters == casters
+            && sShadowKept.halfU == sShadowHalfU && sShadowKept.halfV == sShadowHalfV
+            && sShadowKept.bias == sShadowBias && sShadowKept.ambient == ambient
+            && sShadowKept.dx == dx && sShadowKept.dz == dz
+            && fabs(texelsU - sShadowKept.texelsU) * texelU <= (roomU > 0.0f ? roomU : 0.0f)
+            && fabs(texelsV - sShadowKept.texelsV) * texelV <= (roomV > 0.0f ? roomV : 0.0f)
+            && fabs(depth - sShadowKept.depth) <= VOXEL_SHADOW_KEEP_DEPTH;
+        if (!kept)
+        {
+            sShadowKept.valid = true;
+            sShadowKept.casters = casters;
+            sShadowKept.texelsU = texelsU;
+            sShadowKept.texelsV = texelsV;
+            sShadowKept.depth = depth;
+            sShadowKept.halfU = sShadowHalfU;
+            sShadowKept.halfV = sShadowHalfV;
+            sShadowKept.bias = sShadowBias;
+            sShadowKept.ambient = ambient;
+            sShadowKept.dx = dx;
+            sShadowKept.dz = dz;
+        }
+        /* the window the map was drawn for, from this Draw's anchor */
+        cu = (float)(sShadowKept.texelsU * texelU - au);
+        cv = (float)(sShadowKept.texelsV * texelV - av);
+        cd = (float)(sShadowKept.depth - ((double)D[0] * ax + (double)D[2] * az));
+    }
+
+    /* clip: x, y = across / half, z = -depth (0 nearest the sun), w = 1 */
+    Mtx_Zeros(&projection);
+    projection.r[0].x = U[0] / sShadowHalfU;
+    projection.r[0].y = U[1] / sShadowHalfU;
+    projection.r[0].z = U[2] / sShadowHalfU;
+    projection.r[0].w = -cu / sShadowHalfU;
+    projection.r[1].x = V[0] / sShadowHalfV;
+    projection.r[1].y = V[1] / sShadowHalfV;
+    projection.r[1].z = V[2] / sShadowHalfV;
+    projection.r[1].w = -cv / sShadowHalfV;
+    projection.r[2].x = -D[0] / VOXEL_SHADOW_MAP_DEPTH;
+    projection.r[2].y = -D[1] / VOXEL_SHADOW_MAP_DEPTH;
+    projection.r[2].z = -D[2] / VOXEL_SHADOW_MAP_DEPTH;
+    projection.r[2].w = cd / VOXEL_SHADOW_MAP_DEPTH - 0.5f;
+    projection.r[3].w = 1.0f;
+
+    /* the map's coordinates of the same point: u, v in 0..1, w the depth */
+    Mtx_Zeros(&sShadowTexMtx);
+    sShadowTexMtx.r[0].x = projection.r[0].x * 0.5f;
+    sShadowTexMtx.r[0].y = projection.r[0].y * 0.5f;
+    sShadowTexMtx.r[0].z = projection.r[0].z * 0.5f;
+    sShadowTexMtx.r[0].w = projection.r[0].w * 0.5f + 0.5f;
+    sShadowTexMtx.r[1].x = projection.r[1].x * 0.5f;
+    sShadowTexMtx.r[1].y = projection.r[1].y * 0.5f;
+    sShadowTexMtx.r[1].z = projection.r[1].z * 0.5f;
+    sShadowTexMtx.r[1].w = projection.r[1].w * 0.5f + 0.5f;
+    sShadowTexMtx.r[2].x = -projection.r[2].x;
+    sShadowTexMtx.r[2].y = -projection.r[2].y;
+    sShadowTexMtx.r[2].z = -projection.r[2].z;
+    sShadowTexMtx.r[2].w = -projection.r[2].w;
+    sShadowTexMtx.r[3].w = 1.0f;
+
+    /* the map still holds this window: read as it is, from this anchor */
+    if (kept)
+    {
+        sShadowReady = true;
+        return;
+    }
+    ++sShadowRedrawn;
+    C3D_FrameSplit(0);
+    C3D_RenderTargetClear(sShadowTarget, C3D_CLEAR_COLOR, 0xFFFFFFFFu, 0);
+    C3D_FrameDrawOn(sShadowTarget);
+#if SHADOW_DEBUG >= 3
+    {
+        /* DEBUG: clear by drawing white in GL mode */
+        C3D_Mtx one;
+        C3D_TexEnv *env = C3D_GetTexEnv(0);
+
+        Mtx_Identity(&one);
+        SetProjection(&one);
+        UploadModelView(&one);
+        C3D_FVUnifSet(GPU_VERTEX_SHADER, sUniOrigin, 0.0f, 0.0f, 0.0f, 0.0f);
+        C3D_DepthTest(false, GPU_ALWAYS, GPU_WRITE_COLOR);
+        C3D_AlphaTest(false, GPU_ALWAYS, 0);
+        C3D_ColorLogicOp(GPU_LOGICOP_COPY);
+        C3D_TexEnvInit(env);
+        C3D_TexEnvSrc(env, C3D_Both, GPU_CONSTANT, GPU_CONSTANT, GPU_CONSTANT);
+        C3D_TexEnvFunc(env, C3D_Both, GPU_REPLACE);
+        C3D_TexEnvColor(env, 0xFFFFFFFFu);
+        for (int i = 1; i < 6; ++i)
+            C3D_TexEnvInit(C3D_GetTexEnv(i));
+        C3D_ImmDrawBegin(GPU_TRIANGLE_STRIP);
+        C3D_ImmSendAttrib(-512.0f, -512.0f, -256.0f, 8192.0f); C3D_ImmSendAttrib(0, 0, 0, 1);
+        C3D_ImmSendAttrib(512.0f, -512.0f, -256.0f, 8192.0f); C3D_ImmSendAttrib(0, 0, 0, 1);
+        C3D_ImmSendAttrib(-512.0f, 512.0f, -256.0f, 8192.0f); C3D_ImmSendAttrib(0, 0, 0, 1);
+        C3D_ImmSendAttrib(512.0f, 512.0f, -256.0f, 8192.0f); C3D_ImmSendAttrib(0, 0, 0, 1);
+        C3D_ImmDrawEnd();
+        sDrawSet = 0;
+    }
+#endif
+    C3D_FragOpMode(GPU_FRAGOPMODE_SHADOW);
+    /* a soft write is kept as s / (constant + linear d / stored), and
+     * citro3d's (scale, bias) are constant = scale + bias, linear = -scale:
+     * (0, 1) keeps s as written. (1, 0) divided it by 1 - d / stored, near
+     * 0, and every partial light came out full. */
+    C3D_FragOpShadow(0.0f, 1.0f);
+    C3D_DepthTest(false, GPU_ALWAYS, GPU_WRITE_COLOR);
+    C3D_AlphaTest(false, GPU_ALWAYS, 0);
+    C3D_CullFace(GPU_CULL_NONE);
+    ShadowUniforms(NULL);
+    /* lit casters put sShadowBias further from the sun (voxel.v.pica) */
+    C3D_FVUnifSet(GPU_VERTEX_SHADER, sUniShadowSel, 1.0f, 0.0f,
+                  sShadowBias / VOXEL_SHADOW_MAP_DEPTH, VoxelLighting_Ambient());
+    SetProjection(&projection);
+
+    /* green 0 writes the depth, else full light: 1 - the texel's alpha */
+    {
+        C3D_TexEnv *env = C3D_GetTexEnv(0);
+
+        C3D_TexEnvInit(env);
+        C3D_TexEnvSrc(env, C3D_RGB, GPU_TEXTURE0, GPU_TEXTURE0, GPU_TEXTURE0);
+        C3D_TexEnvOpRgb(env, GPU_TEVOP_RGB_ONE_MINUS_SRC_ALPHA, GPU_TEVOP_RGB_SRC_COLOR,
+                        GPU_TEVOP_RGB_SRC_COLOR);
+        C3D_TexEnvFunc(env, C3D_RGB, GPU_REPLACE);
+        C3D_TexEnvSrc(env, C3D_Alpha, GPU_TEXTURE0, GPU_TEXTURE0, GPU_TEXTURE0);
+        C3D_TexEnvFunc(env, C3D_Alpha, GPU_REPLACE);
+        for (int i = 1; i < 6; ++i)
+            C3D_TexEnvInit(C3D_GetTexEnv(i));
+    }
+
+    /* the anchored world as it is: the eye's model-view without its view */
+    /* (the relief where the sun finds it, ShadowSunMtx; the statics each by
+     * their own foot, DrawStatics) */
+    ShadowSunMtx(&sDrawModelView);
+    Mtx_Identity(&identity);
+    Mtx_Translate(&identity, -(float)sDrawAnchorX, 0.0f, -(float)sDrawAnchorZ, true);
+    if (SHADOW_DEBUG != 3)
+        ShadowMapCasters(&identity);
+#if VOXEL_SHADOW_SOFT_RINGS > 0
+    /*
+     * The soft edge, a blur outward from every shadow: the casters again,
+     * moved across the sun, written as partial light (green) where they are
+     * nearer the sun than what the map holds, and kept as the least of all -
+     * after every depth, since a later depth keeps the light written under
+     * it. Ring k of VOXEL_SHADOW_SOFT_RINGS is four copies moved k / rings of
+     * the reach (diagonally, then along the axes, by turns, so that the
+     * blur is round), leaving k / (rings + 1) of the light: the nearer the
+     * shadow, the less light, in steps a filter's texel apart which it
+     * smooths into one slope. The ground at a corner's foot is within the
+     * first. Not on a caster's own lit surface: those copies go further
+     * back by their slope across the move, and the unlit ones, which the map
+     * does not change, a little.
+     */
+    {
+        static const float diagonal[4][2] = {{0.7071f, 0.7071f}, {-0.7071f, 0.7071f},
+                                             {0.7071f, -0.7071f}, {-0.7071f, -0.7071f}};
+        static const float axes[4][2] = {{1.0f, 0.0f}, {-1.0f, 0.0f}, {0.0f, 1.0f}, {0.0f, -1.0f}};
+        C3D_TexEnv *env;
+        C3D_Mtx copy = projection;
+
+        env = C3D_GetTexEnv(1);
+        C3D_TexEnvInit(env);
+        C3D_TexEnvSrc(env, C3D_Both, GPU_PREVIOUS, GPU_PREVIOUS, GPU_PREVIOUS);
+        C3D_TexEnvOpRgb(env, GPU_TEVOP_RGB_ONE_MINUS_SRC_COLOR, GPU_TEVOP_RGB_SRC_COLOR, GPU_TEVOP_RGB_SRC_COLOR);
+        C3D_TexEnvFunc(env, C3D_Both, GPU_REPLACE);
+        copy.r[2].w = projection.r[2].w - VOXEL_SHADOW_SOFT_BACK / VOXEL_SHADOW_MAP_DEPTH;
+        for (unsigned ring = 1; ring <= VOXEL_SHADOW_SOFT_RINGS && SHADOW_DEBUG != 3; ++ring)
+        {
+            float reach = VOXEL_SHADOW_SOFT_REACH * (float)ring / (float)VOXEL_SHADOW_SOFT_RINGS;
+            float light = (float)ring / (float)(VOXEL_SHADOW_SOFT_RINGS + 1u);
+            const float (*dirs)[2] = (ring & 1u) ? diagonal : axes;
+
+            /* green = 1 - alpha (1 - light): a clear texel writes full light */
+            env = C3D_GetTexEnv(0);
+            C3D_TexEnvInit(env);
+            C3D_TexEnvSrc(env, C3D_Both, GPU_TEXTURE0, GPU_CONSTANT, GPU_CONSTANT);
+            C3D_TexEnvOpRgb(env, GPU_TEVOP_RGB_SRC_ALPHA, GPU_TEVOP_RGB_SRC_COLOR, GPU_TEVOP_RGB_SRC_COLOR);
+            C3D_TexEnvFunc(env, C3D_Both, GPU_MODULATE);
+            C3D_TexEnvColor(env, 0xFF000000u | (uint32_t)((1.0f - light) * 255.0f + 0.5f) * 0x010101u);
+            C3D_FVUnifSet(GPU_VERTEX_SHADER, sUniShadowSel, 1.0f, 0.0f,
+                          (sShadowBias + slope * reach) / VOXEL_SHADOW_MAP_DEPTH, VoxelLighting_Ambient());
+            for (unsigned k = 0; k < 4u; ++k)
+            {
+                copy.r[0].w = projection.r[0].w + dirs[k][0] * reach / sShadowHalfU;
+                copy.r[1].w = projection.r[1].w + dirs[k][1] * reach / sShadowHalfV;
+                SetProjection(&copy);
+                ShadowMapCasters(&identity);
+            }
+        }
+    }
+#endif
+    C3D_FragOpMode(GPU_FRAGOPMODE_GL);
+    /* rendered to a texture, then sampled: a split between */
+    C3D_FrameSplit(0);
+    sShadowReady = true;
+}
+
 void CtrVoxel_Draw(C3D_RenderTarget *target, int eye)
 {
+    /* Its own CPU time and its passes' (DrawPartsFrame). */
+    uint32_t drawStart = Port_ProfTick(), partStart, weatherBefore = sDrawTicks[DRAW_WEATHER];
+    /* the terrain given to the GPU in parts (sKickVertices) */
+    bool kickParts = false;
+    unsigned recorded = 0;
     C3D_Mtx projection, view;
     C3D_AttrInfo *attr;
     C3D_TexEnv *env;
     const VoxelMapInstance *current = VoxelWorld_Instance(0);
     bool indoor = current != NULL && current->indoor;
     VoxelLight light = LightFor(indoor), unlit = LightFor(true);
+    /* The sprites' cast shadows: ungraded, but gone into the map's edge haze
+     * as what they fall on is (EdgeFadePlace, HazeTakesShadow). */
+    VoxelLight castGrade = unlit;
     /* The swoop: the light towards neutral with the camera (VOXEL_SWOOP_NEUTRAL_START). */
     float neutral = CtrVoxel_SwoopNeutral();
     bool dapples;
+
+    /* The frame's last drawing (the right eye's, or the only one): a drawing
+     * with no update before it (a transition's) works its light out anew. */
+    if (eye != 0)
+        sOutdoorLit = false;
 #if CTR_VOXEL_LIGHTING
     float fog = !indoor && sHaveFog ? VoxelWorld_FogDensity() : 0.0f;
     bool cave = fog > 0.0f && VoxelWorld_Underground();
+    /* the glitter left its noise on texture unit 1 (nothing else there) */
+    bool glitterUnit = false;
     VoxelWeatherClass weather = indoor ? VOXEL_WEATHER_CLEAR : VoxelWorld_Weather();
     bool ownsWeather = sHaveWeatherProgram && sStreaks != NULL
                     && (weather == VOXEL_WEATHER_RAIN || weather == VOXEL_WEATHER_SAND
@@ -8530,8 +17146,11 @@ void CtrVoxel_Draw(C3D_RenderTarget *target, int eye)
 
     sBloomStrength = 0.0f;
 
+    ++sDrawSerial;
     sDrawEye = eye;
     sGloomAmount = 0.0f;
+    sCaveVeilAmount = 0.0f;
+    sCaveAir = false;
     sOwnsFog = false;
     sOwnsWeather = false;
     if (!sReady || sDrawCount == 0)
@@ -8564,23 +17183,81 @@ void CtrVoxel_Draw(C3D_RenderTarget *target, int eye)
 #endif
 
     sBloomStrength = light.bloom;
-    C3D_FrameDrawOn(target);
+    /* The shadow map: wanted in HIGH, outdoors, with a light that casts -
+     * the sun, or at night the moon (CtrDayNight_SunAt), so the shadow
+     * program and its passes stay on at night too; drawn by the first eye of
+     * a frame, kept for the second. */
+    sShadowOn = false;
+    bool shadowMap = false;
+    /* the sprites' cast shadows went into the map's term (HIGH, see the blur) */
+    bool castMerged = false;
+    (void)castMerged;
+#if CTR_VOXEL_LIGHTING
+    /* (no sun under the ground: CaveLight) */
+    shadowMap = VoxelLighting_Quality() == VOXEL_SHADOWS_HIGH && !indoor && sShadowTarget != NULL
+             && gVoxelSun.strength > 0.0f && neutral <= 0.0f && !VoxelWorld_Underground();
+#endif
+    if (!shadowMap)
+    {
+        sShadowReady = false;
+        sShadowKept.valid = false;
+    }
 
     /* The camera the frustum was cut from in the update (UpdateFrustum).
      * The gloom is placed on the logical surface, before the fit to it. */
 #if CTR_VOXEL_LIGHTING
-    if (cave && sHaveGloom)
+    if (!indoor && VoxelWorld_Underground())
     {
-        CameraMatrices(&projection, &view, false, eye);
-        PlaceGloom(&projection, &view);
-        sGloomAmount = VOXEL_GLOOM_MAX * fog * (1.0f - neutral);
+        /* The fog's ring, or a cave's veil without it (CaveVeil, CaveLight),
+         * or with the veil off the old gentler ring (CaveGloom), the darker
+         * of the two: a fog cave at full fog is as it was, and the veil
+         * gives way to its ring as the fog comes in. Neither of a cave's own
+         * in a battle, whose view is not round the player. */
+        float gloom = cave ? VOXEL_GLOOM_MAX * fog : 0.0f;
+        float clear = sBattle.on ? 0.0f : CaveGloom(), fadeAmount, fadeRgb[3];
+        float veil = sBattle.on || !sHaveCaveVeil ? 0.0f : CaveVeil() * (1.0f - fog);
+
+        sCaveAir = true;
+        /* (a cave's own go with a fade, so a flash to white is not ringed,
+         * and the warm light does not stay over a fade to black) */
+        if ((clear > 0.0f || veil > 0.0f) && VoxelWorld_ScreenFade(&fadeAmount, fadeRgb))
+        {
+            clear *= 1.0f - Clamp(fadeAmount, 0.0f, 1.0f);
+            veil *= 1.0f - Clamp(fadeAmount, 0.0f, 1.0f);
+        }
+        if (clear > gloom)
+            gloom = clear;
+        if (!sHaveGloom)
+            gloom = 0.0f;
+        if (gloom > 0.0f || veil > 0.0f)
+            CameraMatrices(&projection, &view, false, eye);
+        if (gloom > 0.0f)
+        {
+            PlaceGloom(&projection, &view);
+            sGloomAmount = gloom * (1.0f - neutral);
+        }
+        if (veil > 0.0f)
+        {
+            /* The warm light's breathing: two slow waves that never line up,
+             * dipping it by up to VOXEL_CAVE_WARM_FLICKER. */
+            float seconds = (float)fmod(EffectSeconds(), 3600.0);
+            float wave = 0.6f * sinf(seconds * 1.31f) + 0.4f * sinf(seconds * 2.17f + 1.3f);
+
+            PlaceCaveVeil(&projection, &view);
+            sCaveVeilAmount = veil * (1.0f - neutral);
+            sCaveVeilLight = 1.0f - VOXEL_CAVE_WARM_FLICKER * (0.5f + 0.5f * wave);
+        }
     }
 #endif
     CameraMatrices(&projection, &view, true, eye);
     sDrawAnchorX = (int)floorf(sCamera.targetX);
     sDrawAnchorZ = (int)floorf(sCamera.targetZ);
+    /* Each value written once in this Draw before any is left as it stands. */
+    sDrawSet = 0;
 
-    C3D_BindProgram(&sProgram);
+    /* The plain program needs nothing of the shadow map, and only a Draw with
+     * no map has no caster pass (ShadowMapRender) or blur pass either. */
+    BindWorldProgram(sMeasurePlain && !shadowMap);
 
     /* VoxelGpuVertex: texcoord (2 floats), then position + shade (4 shorts). */
     attr = C3D_GetAttrInfo();
@@ -8588,9 +17265,98 @@ void CtrVoxel_Draw(C3D_RenderTarget *target, int eye)
     AttrInfo_AddLoader(attr, 1, GPU_FLOAT, 2);
     AttrInfo_AddLoader(attr, 0, GPU_SHORT, 4);
 
+    if (shadowMap && (eye != 1 || !sShadowReady))
+    {
+        uint32_t shadowStart = Port_ProfTick();
+        static uint64_t shadowTicks;
+        static unsigned shadowFrames;
+
+        ShadowMapRender();
+        shadowTicks += Port_ProfTick() - shadowStart;
+        if (++shadowFrames == 600)
+        {
+            unsigned onlyVertices = 0;
+
+            /* the shadow-only casters' vertices drawn into the map now
+             * (statics aside): what they add to a redraw */
+            for (unsigned i = 0; i < sShadowCount; ++i)
+            {
+                const VoxelChunk *chunk = sShadowDraws[i].chunk;
+
+                onlyVertices += chunk->count - chunk->buildingFirst + chunk->treeShadow
+                              + (sShadowDraws[i].terrain ? chunk->terrainFirst[VOXEL_ATLAS_PAGES] : 0u);
+            }
+            CtrLog_Write(CTR_LOG_VIDEO, "VOXEL shadow map cpu=%.3f ms a frame, drawn %u of %u, %.0fx%.0f tiles (wanted %.0fx%.0f, slid %.1f %.1f), bias %.3f, "
+                         "casters %u + %u shadow-only (%u vertices; peak %u of %u, %u turned away, %u frames yielded)",
+                         (float)shadowTicks * 1000.0f / SYSCLOCK_ARM11 / shadowFrames,
+                         sShadowRedrawn, shadowFrames,
+                         sShadowHalfU * 2.0f, sShadowHalfV * 2.0f, sShadowFitWanted[0], sShadowFitWanted[1],
+                         sShadowFitSlid[0], sShadowFitSlid[1], sShadowBias,
+                         sDrawCount, sShadowCount, onlyVertices, sShadowPeak, VOXEL_SHADOW_DRAWS_MAX,
+                         sShadowOverflow, sShadowYielded);
+            shadowTicks = 0;
+            shadowFrames = 0;
+            sShadowRedrawn = 0;
+            sShadowPeak = sShadowOverflow = sShadowYielded = 0;
+        }
+        sDrawSet = 0;
+    }
+    C3D_FrameDrawOn(target);
+    /* The picture is the surface's top-left 400x240 (FitToLogicalSurface) and
+     * the viewport all 512x256 of it: without a scissor the world past the
+     * picture's right and bottom edges was drawn into the margin, up to a
+     * quarter of the fill, where nothing reads it. A few columns and rows are
+     * kept past the edge for the taps that blur the picture (SwoopBlur). The
+     * GPU's rows count from the bottom, so the picture's are the upper 240.
+     * The callers turn the scissor off after the Draw, as they did. */
+    if (sMeasureScissor)
+        C3D_SetScissor(GPU_SCISSOR_NORMAL, 0, (u32)(VOXEL_SURFACE_H - CTR_GAME_HEIGHT) - VOXEL_SCISSOR_MARGIN,
+                       (sMeasureCut & CTR_VOXEL_CUT_HALF) ? (u32)CTR_GAME_WIDTH / 2u
+                       : (u32)CTR_GAME_WIDTH + VOXEL_SCISSOR_MARGIN, (u32)VOXEL_SURFACE_H);
+    Mtx_Copy(&sDrawModelView, &view);
+    Mtx_Translate(&sDrawModelView, (float)sDrawAnchorX, 0.0f, (float)sDrawAnchorZ, true);
+    EdgeFadePlace();
+    castGrade.edge = light.edge;
+    sShadowOn = shadowMap && sShadowReady;
+    sShadowColour = ShadowColour(&light);
+    if (sShadowOn)
+    {
+        dapples = false;
+        ShadowUniforms(&sDrawModelView);
+#if SHADOW_DEBUG == 5
+        {
+            static C3D_Tex lin;
+            if (lin.data == NULL)
+            {
+                C3D_TexInitWithParams(&lin, NULL, (C3D_TexInitParams){ 8, 8, 0, GPU_RGBA8, GPU_TEX_SHADOW_2D, false });
+                memset(lin.data, 0xFF, 8 * 8 * 4);
+                GSPGPU_FlushDataCache(lin.data, 8 * 8 * 4);
+            }
+            C3D_TexBind(0, &lin);
+            C3D_FVUnifSet(GPU_VERTEX_SHADER, sUniShadowU, 0.0f, 0.0f, 0.0f, 0.5f);
+            C3D_FVUnifSet(GPU_VERTEX_SHADER, sUniShadowV, 0.0f, 0.0f, 0.0f, 0.5f);
+            C3D_FVUnifSet(GPU_VERTEX_SHADER, sUniShadowW, 0.0f, 0.0f, 0.0f, 0.5f);
+        }
+#else
+        C3D_TexBind(0, &sShadowTex);
+#endif
+        C3D_TexShadowParams(false, VOXEL_SHADOW_MAP_SAMPLE_BIAS / VOXEL_SHADOW_MAP_DEPTH);
+    }
+    else
+        ShadowUniforms(NULL);
+
     /* texture0 x graded colour (dappled), then the distance haze, then the fade. */
     PrepareFades();
     memcpy(sHazeRgb, light.hazeRgb, sizeof(sHazeRgb));
+    sEdgeBackdrop = 0;
+    if (light.edge * sEdgeFadeAmount > 0.0f)
+    {
+        float rgb[3];
+
+        for (int c = 0; c < 3; ++c)
+            rgb[c] = sHazeRgb[c] + (sWorldFade.rgb[c] - sHazeRgb[c]) * sWorldFade.amount;
+        sEdgeBackdrop = FadeColour(1.0f, rgb);
+    }
     TerrainTexEnv(dapples ? &light : NULL);
     FadeFor(false);
     C3D_TexEnvInit(C3D_GetTexEnv(5));
@@ -8606,8 +17372,9 @@ void CtrVoxel_Draw(C3D_RenderTarget *target, int eye)
     C3D_DepthTest(true, GPU_GREATER, GPU_WRITE_ALL);
     C3D_ColorLogicOp(GPU_LOGICOP_COPY);
 
-    C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, sUniProjection, &projection);
+    SetProjection(&projection);
     SetGrade(&light);
+    DrawFills(dapples ? &light : NULL);
 
     /*
      * Ordinary terrain first, then the tree material, then the modelled
@@ -8615,14 +17382,30 @@ void CtrVoxel_Draw(C3D_RenderTarget *target, int eye)
      * the clear background of a cut tile's rock must write neither colour nor
      * depth. Each chunk keeps all three ranges in the same
      * static VRAM buffer, measured from its own corner, so every draw carries
-     * that corner's place in the world in its model-view.
+     * that corner's place in the world in `origin` (the model-view is the
+     * Draw's, SetModelView) and is drawn from the chunks' shared buffer table
+     * (BindChunkVertices).
      */
+    DrawParts();
+    {
+        static int every = -1;
+
+        if (every < 0) every = CtrSettings_GetInt("voxel_view_audit", 0);
+        if (every > 0 && sFrame % (unsigned)every == (unsigned)every / 2u && eye <= 0) ViewAudit();
+    }
+    partStart = Port_ProfTick();
+    kickParts = sBillboardsOwed && sKickVertices != 0;
     for (unsigned pass = 0; pass < VOXEL_ATLAS_PAGES + 2u; ++pass)
     {
         const C3D_Tex *boundTex = NULL;
         bool glowing = pass == VOXEL_ATLAS_PAGES + 1u && !indoor && sGlowWanted;
 
         C3D_AlphaTest(true, GPU_GREATER, 0);
+        if (sShadowOn)
+            ShadowReceive(true);
+        if (sMeasureCut & (pass < VOXEL_ATLAS_PAGES ? CTR_VOXEL_CUT_GROUND
+                           : pass == VOXEL_ATLAS_PAGES ? CTR_VOXEL_CUT_TREES : CTR_VOXEL_CUT_BUILDINGS))
+            continue;
 
         for (unsigned i = 0; i < sDrawCount; ++i)
         {
@@ -8630,7 +17413,7 @@ void CtrVoxel_Draw(C3D_RenderTarget *target, int eye)
             unsigned first = pass < VOXEL_ATLAS_PAGES ? chunk->terrainFirst[pass]
                            : pass == VOXEL_ATLAS_PAGES ? chunk->terrainCount : chunk->buildingFirst;
             unsigned count = pass < VOXEL_ATLAS_PAGES ? chunk->terrainFirst[pass + 1u] - first
-                           : pass == VOXEL_ATLAS_PAGES ? chunk->buildingFirst - first
+                           : pass == VOXEL_ATLAS_PAGES ? chunk->buildingFirst - chunk->treeShadow - first
                            : chunk->count - first;
             C3D_Tex *tex;
 
@@ -8640,8 +17423,17 @@ void CtrVoxel_Draw(C3D_RenderTarget *target, int eye)
                 : pass == VOXEL_ATLAS_PAGES ? &sTreeAtlas : BuildingPage(chunk->buildingPage);
             if (tex == NULL)
                 continue;
+            /* The GPU set to work on what is recorded so far (see
+             * sKickVertices), by the vertices listed (a part left out of
+             * the picture counts too: this is only a measure of the work). */
+            if (kickParts && recorded >= sKickVertices)
+            {
+                CtrVideo_VoxelTerrainPart();
+                recorded = 0;
+            }
+            recorded += count;
 
-            SetModelView(&view, sDraws[i].worldX, sDraws[i].worldZ);
+            SetModelView(sDraws[i].worldX, sDraws[i].worldZ);
 #if CTR_VOXEL_LIGHTING
             if (dapples)
                 DappleUniforms(sDraws[i].worldX, sDraws[i].worldZ, 0.0f);
@@ -8649,7 +17441,7 @@ void CtrVoxel_Draw(C3D_RenderTarget *target, int eye)
             if (boundTex != tex)
             {
                 boundTex = tex;
-                C3D_TexBind(0, tex);
+                BindAtlas(tex);
                 if (glowing)
                 {
                     BuildingPageSlot *page = FindPage(chunk->buildingPage);
@@ -8658,19 +17450,148 @@ void CtrVoxel_Draw(C3D_RenderTarget *target, int eye)
                                     CtrDayNight_Get()->glow, dapples ? &light : NULL);
                 }
             }
-            BindVertices(chunk->vram);
-            C3D_DrawArrays(GPU_TRIANGLES, (int)first, (int)count);
+            if (pass == VOXEL_ATLAS_PAGES && sShadowOn && chunk->treeCrowns != 0)
+            {
+                /* the crowns keep their own light under the map: their
+                 * shadows are on the ground, and a crown behind its own (or
+                 * a neighbour's) turned card would read as shaded */
+                DrawChunkRange(chunk, VOXEL_RANGE_TREES, sDraws[i].parts);
+                if (KindParts(sDraws[i].parts, VOXEL_KIND_TREES) != 0)
+                {
+                    ShadowReceive(false);
+                    DrawChunkRange(chunk, VOXEL_RANGE_CROWNS, sDraws[i].parts);
+                    ShadowReceive(true);
+                }
+                continue;
+            }
+            /* (a kind wholly in the picture is one draw: the trees' two
+             * ranges are one run of vertices) */
+            if (KindParts(sDraws[i].parts, pass < VOXEL_ATLAS_PAGES ? VOXEL_KIND_GROUND
+                          : pass == VOXEL_ATLAS_PAGES ? VOXEL_KIND_TREES : VOXEL_KIND_BUILDINGS) != VOXEL_PARTS_MASK)
+            {
+                if (pass == VOXEL_ATLAS_PAGES)
+                {
+                    DrawChunkRange(chunk, VOXEL_RANGE_TREES, sDraws[i].parts);
+                    DrawChunkRange(chunk, VOXEL_RANGE_CROWNS, sDraws[i].parts);
+                }
+                else
+                    DrawChunkRange(chunk, pass < VOXEL_ATLAS_PAGES ? pass : VOXEL_RANGE_BUILDINGS, sDraws[i].parts);
+                continue;
+            }
+            C3D_DrawArrays(GPU_TRIANGLES, BindChunkVertices(chunk, first, count), (int)count);
         }
         if (pass == VOXEL_ATLAS_PAGES + 1u && sHaveBuildings)
-            DrawStatics(&view, dapples ? &light : NULL, glowing);
+            DrawStatics(&view, dapples ? &light : NULL, glowing, false);
     }
     ReleaseGlowUnit();
+    if (sBillboardsOwed)
+    {
+        /* The terrain is recorded: the GPU starts on it while the cards the
+         * rest of the world draws are made (UpdateBillboards); their texels
+         * are new to it. */
+        sBillboardsOwed = false;
+        if (kickParts)
+            CtrVideo_VoxelTerrainPart();
+        else
+            CtrVideo_VoxelTerrainRecorded();
+        UpdateBillboards(sBillboardsLampsTicks, sBillboardsMapGroup, sBillboardsMapNum);
+        CtrVideo_TexelsWritten();
+    }
     /* The glow over the dapples moved the haze and the fade a stage on
      * (BuildingGlowEnv): back where every later pass has them. */
-    if (dapples)
+    C3D_TexEnvBufUpdate(C3D_Alpha, 0);
+    if (dapples || sShadowOn)
     {
         FadeFor(false);
         C3D_TexEnvInit(C3D_GetTexEnv(5));
+    }
+    if (sShadowOn)
+    {
+        /* The map off for the rest; the atlas back on unit 0, where the
+         * passes after read whatever is bound, and unit 1 free (as the
+         * dapples' is freed, ReleaseDappleUnit). */
+        uint32_t *flags = (uint32_t *)(void *)(__C3D_Context + C3DI_CONTEXT_FLAGS);
+        C3D_Tex **bound = (C3D_Tex **)(void *)(__C3D_Context + C3DI_CONTEXT_TEX);
+
+        sShadowOn = false;
+        ShadowUniforms(NULL);
+        /*
+         * The sprites' cast shadows go into the map's shadow term before the
+         * blur, as darkenings in its own units (ShadowTexEnv: 1 - alpha, the
+         * green it takes away of the halved colour), merged by MIN: a pixel
+         * is darkened by the deeper of the scenery's shadow and any sprite's,
+         * never by both. In the scenery's shadow (a house's, a tree's: the
+         * map holds the turned crown cards too) a sprite's adds nothing; in
+         * its penumbra only what it has beyond it; two sprites' over each
+         * other no more than one. Same quads, vertex program and depth test
+         * as the pass after the blur they replace on HIGH (castMerged); only
+         * the alpha is written:
+         *   0: a = texel alpha x strength (vertex shade, halved: x2)
+         *   1: a x the sunlit green (sShadowLitGreen, the blur's unit)
+         *   2: 1 - a
+         * min(dst, 1 - a): the blur then darkens the colour by the sprite's
+         * a / green = strength x silhouette on lit ground, as the old blend
+         * did (less its dark blue's few levels).
+         */
+#if CTR_VOXEL_LIGHTING
+        if (sShadowVertices != 0 && sSwoopShadows)
+        {
+            C3D_TexEnv *castEnv;
+
+            SetGrade(&castGrade);
+            SetModelView(sDynamicX, sDynamicZ);
+            BindVertices(sDynamic);
+            C3D_TexBind(0, &sSpriteAtlas);
+            castEnv = C3D_GetTexEnv(0);
+            C3D_TexEnvInit(castEnv);
+            C3D_TexEnvSrc(castEnv, C3D_Alpha, GPU_TEXTURE0, GPU_PRIMARY_COLOR, GPU_PRIMARY_COLOR);
+            C3D_TexEnvOpAlpha(castEnv, GPU_TEVOP_A_SRC_ALPHA, GPU_TEVOP_A_SRC_R, GPU_TEVOP_A_SRC_ALPHA);
+            C3D_TexEnvFunc(castEnv, C3D_Alpha, GPU_MODULATE);
+            C3D_TexEnvScale(castEnv, C3D_Alpha, GPU_TEVSCALE_2);
+            castEnv = C3D_GetTexEnv(1);
+            C3D_TexEnvInit(castEnv);
+            C3D_TexEnvSrc(castEnv, C3D_Alpha, GPU_PREVIOUS, GPU_CONSTANT, GPU_CONSTANT);
+            C3D_TexEnvFunc(castEnv, C3D_Alpha, GPU_MODULATE);
+            C3D_TexEnvColor(castEnv, (uint32_t)(Clamp(sShadowLitGreen, 0.0f, 1.0f) * 255.0f + 0.5f) << 24);
+            castEnv = C3D_GetTexEnv(2);
+            C3D_TexEnvInit(castEnv);
+            C3D_TexEnvSrc(castEnv, C3D_Alpha, GPU_PREVIOUS, GPU_PREVIOUS, GPU_PREVIOUS);
+            C3D_TexEnvOpAlpha(castEnv, GPU_TEVOP_A_ONE_MINUS_SRC_ALPHA, GPU_TEVOP_A_SRC_ALPHA, GPU_TEVOP_A_SRC_ALPHA);
+            C3D_TexEnvFunc(castEnv, C3D_Alpha, GPU_REPLACE);
+            /* (3 and 4, the haze and the fade, pass the alpha on) */
+            C3D_AlphaTest(false, GPU_ALWAYS, 0);
+            C3D_DepthTest(true, GPU_GREATER, GPU_WRITE_ALPHA);
+            /* (MIN takes no factors; ONE in case it did) */
+            C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_MIN, GPU_ZERO, GPU_ONE, GPU_ONE, GPU_ONE);
+            C3D_DrawArrays(GPU_TRIANGLES, VOXEL_SHADOW_FIRST, sShadowVertices);
+            C3D_DepthTest(true, GPU_GREATER, GPU_WRITE_ALL);
+            C3D_AlphaTest(true, GPU_GREATER, 0);
+            C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD,
+                           GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA, GPU_ZERO, GPU_ONE);
+            SetGrade(&light);
+            castMerged = true;
+        }
+#endif
+        ShadowBlurPass();
+        SetProjection(&projection);
+        FadeFor(false);
+        C3D_TexEnvInit(C3D_GetTexEnv(5));
+        if (sShadowAtlasBound != NULL)
+        {
+            C3D_TexBind(0, sShadowAtlasBound);
+            if (bound[1] == sShadowAtlasBound)
+            {
+                bound[1] = NULL;
+                *flags |= C3DI_FLAG_TEX(1);
+            }
+        }
+        sShadowAtlasBound = NULL;
+    }
+    {
+        uint32_t now = Port_ProfTick();
+
+        sDrawTicks[DRAW_CHUNKS] += now - partStart;
+        partStart = now;
     }
 
     /* The reflections, cast shadows and the player's silhouette take no
@@ -8680,10 +17601,10 @@ void CtrVoxel_Draw(C3D_RenderTarget *target, int eye)
     TerrainTexEnv(NULL);
 
     /* Billboards and shadows: the linear buffer, around the camera's tile. */
-    SetModelView(&view, sDynamicX, sDynamicZ);
+    SetModelView(sDynamicX, sDynamicZ);
     BindVertices(sDynamic);
 
-    if (!indoor && !sBattle.on && CtrGame_IsOutdoor() && CtrDayNight_Get()->glow > 0.0f
+    if (!indoor && !sBattle.on && CtrGame_IsOutdoor() && CtrDayNight_Get()->glow >= VOXEL_GLOW_MIN
         && sLampGpu != NULL && (sLampVertices != 0 || sLampGroundVertices != 0))
     {
         float strength = CtrDayNight_Get()->glow;
@@ -8692,7 +17613,7 @@ void CtrVoxel_Draw(C3D_RenderTarget *target, int eye)
         C3D_DepthTest(true, GPU_GREATER, GPU_WRITE_COLOR);
         C3D_DepthMap(true, -1.0f, 3.0f / 65535.0f);
         /* From the origin they were built at, kept while the camera moves. */
-        SetModelView(&view, sLampX, sLampZ);
+        SetModelView(sLampX, sLampZ);
         BindVertices(sLampGpu);
         sLampDrawn = svcGetSystemTick();
         if (sLampGroundVertices != 0 && sLampPoolTex.data != NULL)
@@ -8707,7 +17628,7 @@ void CtrVoxel_Draw(C3D_RenderTarget *target, int eye)
             LampTexEnv(strength, false);
             C3D_DrawArrays(GPU_TRIANGLES, 0, sLampVertices);
         }
-        SetModelView(&view, sDynamicX, sDynamicZ);
+        SetModelView(sDynamicX, sDynamicZ);
         BindVertices(sDynamic);
         C3D_DepthMap(true, -1.0f, 0.0f);
         C3D_AlphaTest(true, GPU_GREATER, 0);
@@ -8716,6 +17637,18 @@ void CtrVoxel_Draw(C3D_RenderTarget *target, int eye)
         TerrainTexEnv(NULL);
         SetGrade(&light);
     }
+
+#if CTR_VOXEL_LIGHTING
+    /* The sun's glitter on the water: over the pools, under the reflections
+     * and everything stood on it (DrawGlitter). Nothing without water in the
+     * path or without the gain (rain, fog, a cave, indoors, a battle). */
+    if (!indoor && !sBattle.on && CtrGame_IsOutdoor() && sGlitGpu != NULL && sGlitVertices != 0
+        && light.glitter >= VOXEL_GLITTER_MIN && sGlitMaskTex.data != NULL && sGlitNoiseTex.data != NULL)
+    {
+        DrawGlitter(&light, cycle, dapples);
+        glitterUnit = !dapples;
+    }
+#endif
 
     if (sReflectionVertices != 0)
     {
@@ -8752,11 +17685,13 @@ void CtrVoxel_Draw(C3D_RenderTarget *target, int eye)
      * carries in shade, which reaches the primary colour unchanged under the
      * identity grade (half of it, doubled back by the alpha scale). Depth
      * tested against the finished terrain and crowns, never written: a shadow
-     * must not occlude a sprite. One draw for all of them.
+     * must not occlude a sprite. One draw for all of them. Without the map
+     * (LOW, the swoop, the first frame of HIGH): with the map they went into
+     * its term before the blur instead (castMerged).
      */
-    if (sShadowVertices != 0 && sSwoopShadows)
+    if (sShadowVertices != 0 && sSwoopShadows && !castMerged)
     {
-        SetGrade(&unlit);
+        SetGrade(&castGrade);
         C3D_TexBind(0, &sSpriteAtlas);
         C3D_AlphaTest(true, GPU_GREATER, 0);
         C3D_DepthTest(true, GPU_GREATER, GPU_WRITE_COLOR);
@@ -8829,8 +17764,20 @@ void CtrVoxel_Draw(C3D_RenderTarget *target, int eye)
             C3D_TexEnvColor(C3D_GetTexEnv(dapples ? 2 : 0), MoonlightColour(sWorldFade.amount));
         FadeFor(true);
         if (lying) C3D_DepthTest(false, GPU_ALWAYS, GPU_WRITE_COLOR);
+        /* SPRITE FILTER: the mixed one-bit alpha cut at a half, so the
+         * outline is the picture's own, smoothed, not grown by the mix;
+         * still no blending, depth only where opaque. The x-ray quad above,
+         * the shadows and the reflections are blended and keep any alpha. */
+        if (sSpriteSmooth) C3D_AlphaTest(true, GPU_GREATER, VOXEL_SPRITE_SMOOTH_ALPHA);
         C3D_DrawArrays(GPU_TRIANGLES, 0, sSpriteVertices);
+        if (sSpriteSmooth) C3D_AlphaTest(true, GPU_GREATER, 0);
         if (lying) C3D_DepthTest(true, GPU_GREATER, GPU_WRITE_ALL);
+    }
+    {
+        uint32_t now = Port_ProfTick();
+
+        sDrawTicks[DRAW_CARDS] += now - partStart;
+        partStart = now;
     }
 #if CTR_VOXEL_LIGHTING
     /* The fog's banks lie in the scene, so they go before the light in the
@@ -8846,13 +17793,22 @@ void CtrVoxel_Draw(C3D_RenderTarget *target, int eye)
         FadeFor(false);
         DrawBanks(&view, &light, sSandBanks, 0xFF88BEE0u, weatherAmount);
     }
+    /* The Fly cinematic's cloud wisps, high over the world. */
+    if (sFly.active && sHaveFog && !indoor && sFly.wisps > 0.005f)
+    {
+        FadeFor(false);
+        DrawCloudWisps(&view, &light, Clamp(sFly.wisps, 0.0f, 1.0f));
+    }
     /* Before the rays, which leave the orthographic projection behind. */
     if (sMotes != NULL && light.motes > 0.005f)
         DrawMotes(&view, &light, &unlit);
+    if (sFireflies != NULL && light.fireflies > 0.005f)
+        DrawFireflies(&view, &light, &unlit);
 #endif
 #if CTR_VOXEL_LIGHTING
     {
-        bool rays = sRayCount != 0 && sHaveDapple && light.rays > 0.005f;
+        unsigned rayVertices;
+        bool rays = RayMesh(&rayVertices) != NULL && rayVertices != 0 && sHaveDapple && light.rays > 0.005f;
 
         if (rays)
         {
@@ -8860,8 +17816,19 @@ void CtrVoxel_Draw(C3D_RenderTarget *target, int eye)
                 C3D_TexBind(1, &sDappleTex);
             DrawRays(&light, &unlit);
         }
-        if (dapples || rays)
+        if (dapples || rays || glitterUnit)
             ReleaseDappleUnit();
+        /* The night's dark round the edges, over the rays' place (there
+         * are none at night) and under the weather. */
+        if (!indoor)
+        {
+            float veil = NightVeilAmount();
+
+            /* (under a twentieth it darkens the corners by less than eight
+             * steps of 255: a blended pass over most of the screen for it) */
+            if (veil > 0.05f)
+                DrawNightVeil(&unlit, veil);
+        }
     }
     /* Last: the rays put their own projection in. */
     if (weatherAmount > 0.0f)
@@ -8872,7 +17839,14 @@ void CtrVoxel_Draw(C3D_RenderTarget *target, int eye)
         uint64_t start = svcGetSystemTick();
 
         DrawWeather(&projection, &view, &light, weather, weatherAmount);
-        weatherTicks += svcGetSystemTick() - start;
+        /* Its program's constants went into the registers (sDrawSet). */
+        sDrawSet = 0;
+        {
+            uint64_t spent = svcGetSystemTick() - start;
+
+            weatherTicks += spent;
+            sDrawTicks[DRAW_WEATHER] += (uint32_t)spent;
+        }
         if (++weatherDraws == 600)
         {
             CtrLog_Write(CTR_LOG_VIDEO, "VOXEL weather class=%u amount=%.2f lightning=%.2f cpu=%.3f ms a draw",
@@ -8887,6 +17861,43 @@ void CtrVoxel_Draw(C3D_RenderTarget *target, int eye)
     /* The 2D compositor sets up stage 0 only. */
     for (int i = 1; i < 6; ++i)
         C3D_TexEnvInit(C3D_GetTexEnv(i));
+    /* What the draws asked for that was already set (SetUniform,
+     * BindVertices, StaticMeshDrawn, DrawStatics): the commands each Draw no
+     * longer sends, a Draw on average, every 600 Draws. */
+    {
+        static unsigned setupDraws;
+
+        if (++setupDraws == 600)
+        {
+            CtrLog_Write(CTR_LOG_VIDEO, "VOXEL draw setup kept, a Draw: model-views %.1f of %.1f, "
+                         "origins %.1f of %.1f, dapples %.1f of %.1f, buffer tables %.1f of %.1f, "
+                         "model lookups %.1f of %.1f, model pages %.1f of %.1f",
+                         sSetupKept.modelViews / 600.0f, sSetupAsked.modelViews / 600.0f,
+                         sSetupKept.origins / 600.0f, sSetupAsked.origins / 600.0f,
+                         sSetupKept.dapples / 600.0f, sSetupAsked.dapples / 600.0f,
+                         sSetupKept.buffers / 600.0f, sSetupAsked.buffers / 600.0f,
+                         sSetupKept.finds / 600.0f, sSetupAsked.finds / 600.0f,
+                         sSetupKept.pages / 600.0f, sSetupAsked.pages / 600.0f);
+            memset(&sSetupKept, 0, sizeof(sSetupKept));
+            memset(&sSetupAsked, 0, sizeof(sSetupAsked));
+            setupDraws = 0;
+        }
+    }
+    /* The air: what followed the cards, but the weather's particles. With
+     * the profiler off every tick read is 0, and so is all of this. */
+    {
+        uint32_t now = Port_ProfTick();
+
+        if (now != 0)
+        {
+            uint32_t weatherNow = sDrawTicks[DRAW_WEATHER] - weatherBefore;
+            uint32_t after = now - partStart;
+
+            sDrawTicks[DRAW_AIR] += after > weatherNow ? after - weatherNow : 0;
+            sDrawTicks[DRAW_ALL] += now - drawStart;
+        }
+        DrawPartsNote();
+    }
 }
 
 /*

@@ -3,7 +3,10 @@ import argparse
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
+
+from video_text import read_video
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -63,6 +66,10 @@ static int sClipX0, sClipX1, sClipY0, sClipY1, sSpanShiftX, sSpanShiftY, sLayerS
 static unsigned sLayerExclude, sLineMask;
 static uint16_t registers[48], lineRegisters[CTR_LINE_REGS], tilemaps[2][1024];
 static const uint16_t *sRegLine;
+/* BLDALPHA line by line (ComposeAlphaBands): the band being composed, whose
+ * value Reg reads in place of the register's; none on the Pokedex's screens. */
+static int sLineAlphaBand = -1;
+static int32_t sBandInside = -1;
 static struct { const uint16_t *regs; } sMemory = {registers};
 static struct { unsigned tiles, frames; } sStats;
 static float sZoom = 1, sOffX, sOffY;
@@ -207,7 +214,8 @@ static void CheckRendering(unsigned scrollX, unsigned scrollY, bool useTexture, 
     sLineMask = scanline ? 0xf0u : 0;
     textured = useTexture;
     sCentredScreen = CTR_CENTRED_POKEDEX_CAUGHT;
-    assert(BottomWhole(sCentredScreen) && BottomScreen(sCentredScreen));
+    /* In the classic menus' window: the bottom screen's own frame around it. */
+    assert(!BottomWhole(sCentredScreen) && BottomScreen(sCentredScreen));
     const CentredFill *fill = CentredFillOf(sCentredScreen);
     assert(CentredLayers(fill) == (1u << 3) && fill->tile && !fill->wrap && !fill->backmost);
     WindowCompose();
@@ -216,8 +224,7 @@ static void CheckRendering(unsigned scrollX, unsigned scrollY, bool useTexture, 
         for (int column = 0; column < 320; ++column) {
             int pictureX = column - 40, pictureY = row - 40;
             bool inside = pictureX >= 0 && pictureX < 240 && pictureY >= 0 && pictureY < 160;
-            uint32_t expected = inside ? Sample(2, pictureX, pictureY)
-                                      : Sample(3, (pictureX + 256) % 8, 16 + (pictureY + 256) % 8);
+            uint32_t expected = inside ? Sample(2, pictureX, pictureY) : 0;
             if (pictureX == 48 && pictureY == 56) expected = 0x04000001;
             assert(pixels[row][column] == expected);
         }
@@ -243,13 +250,26 @@ int main(void) {
         sLayers[bg].tex = (Texture){256, 256, bg};
         for (unsigned tile = 0; tile < 1024; ++tile) tilemaps[bg - 2][tile] = (uint16_t)tile;
     }
+    /* BLDALPHA is the register's, but a band's value while one is composed;
+     * the scanline registers, which hold it too, before either. */
+    registers[0x52 / 2] = 0x0a06;
+    assert(Reg(0x52) == 0x0a06);
+    sLineAlphaBand = 0x0410;
+    assert(Reg(0x52) == 0x0410);
+    for (unsigned index = 0; index < CTR_LINE_REGS; ++index) lineRegisters[index] = 511;
+    sRegLine = lineRegisters;
+    assert(Reg(0x52) == 511);
+    sRegLine = NULL;
+    sLineAlphaBand = -1;
+    registers[0x52 / 2] = 0;
+    assert(Reg(0x52) == 0);
     const unsigned scrolls[] = {0, 7, 80, 240, 256, 511};
     for (unsigned index = 0; index < sizeof(scrolls) / sizeof(scrolls[0]); ++index)
         for (unsigned scanline = 0; scanline < 2; ++scanline) {
             CheckRendering(scrolls[index], scrolls[index], true, scanline != 0);
             CheckRendering(scrolls[index], scrolls[index], false, scanline != 0);
         }
-    puts("PASS Pokédex capture rendering: 320x240 pixels, BG2 text, BG3 stripe-only margins, OAM clipping, texture/tile parity, borrowed scroll, scanlines, field/battle restoration");
+    puts("PASS Pokédex capture rendering: 320x240 pixels, BG2 text, nothing past the window, OAM clipping, texture/tile parity, borrowed scroll, scanlines, BLDALPHA bands, field/battle restoration");
     return 0;
 }
 '''
@@ -313,6 +333,8 @@ static void SetVBlankCallback(IntrCallback callback) { gMain.vblankCallback = ca
 static void CtrVideo_SetStage(bool active) { videoStage = active; }
 static void CtrVideo_SetStageFaded(bool faded) { videoStageFaded = faded; }
 static void CtrVideo_SetStageZoomed(bool zoomed) { videoStageZoomed = zoomed; }
+static void CtrVideo_SetStageCovered(bool covered) { (void)covered; }
+static void CtrVideo_SetStageContest(bool contest) { (void)contest; }
 static void CB2_OverworldBasic(void) {}
 static void CtrVideo_SetCentred(unsigned screen) { videoCentred = screen; }
 static void CtrVideo_SetBattle(bool active) { videoBattle = active; }
@@ -376,6 +398,9 @@ static void Task_HandleCaughtMonPageInput(u8);
 static void Task_ExitCaughtMonPage(u8);
 IntrCallback CtrPokedex_VBlankCallback(void);
 bool8 CtrPokedex_IsCaughtMonPage(void);
+#define TRUE true
+#define FALSE false
+static bool8 sCtrCaughtTap;
 '''
         source += bridge[bridge.index("#define CTR_STAGE_CALLBACKS"):bridge.index("static void RememberCallback(")]
         for signature in (
@@ -425,6 +450,7 @@ static void Capture(u16 exitKey, IntrCallback callback) {
     CtrBattle_SetVBlankCallback(callback);
     CheckBattle(callback);
     CreateTask(UnrelatedTask, 0);
+    sCtrCaughtTap = TRUE; /* a tap left over from before the page: forgotten */
     u8 taskId = DisplayCaughtMonDexPage(25, 0x12345678, 0x07654321);
     assert(taskId != 0);
     gPaletteFade.active = true;
@@ -467,7 +493,9 @@ static void Capture(u16 exitKey, IntrCallback callback) {
         CheckCaught();
     }
     newKeys = exitKey;
+    sCtrCaughtTap = exitKey == 0; /* no key: the bottom screen's tap */
     gTasks[taskId].func(taskId);
+    assert(!sCtrCaughtTap);
     assert(gTasks[taskId].func == Task_ExitCaughtMonPage);
     gTasks[taskId].func(taskId);
     CheckCaught();
@@ -485,7 +513,8 @@ int main(void) {
     Capture(A_BUTTON, BattleVBlank);
     Capture(B_BUTTON, BattleVBlank);
     Capture(A_BUTTON, OtherBattleVBlank);
-    assert(newEntryPrints == 3 && cries == 3 && freedWindows == 3);
+    Capture(0, BattleVBlank);
+    assert(newEntryPrints == 4 && cries == 4 && freedWindows == 4);
     gMain.inBattle = false;
     CtrCentredPokedex_SetVBlankCallback(VBlankCB_Pokedex);
     UpdateStage();
@@ -498,7 +527,7 @@ int main(void) {
     assert(videoCentred == CTR_CENTRED_NONE && !videoBattle);
     memset(gTasks, 0, sizeof(gTasks));
     assert(!CtrPokedex_IsCaughtMonPage());
-    puts("PASS Pokédex capture: native lifecycle, NULL gaps, borrowed callbacks, A/B exit, repeated capture, battle return, field Pokédex");
+    puts("PASS Pokédex capture: native lifecycle, NULL gaps, borrowed callbacks, A/B/tap exit, stale tap forgotten, repeated capture, battle return, field Pokédex");
     return 0;
 }
 '''
@@ -511,7 +540,7 @@ int main(void) {
         subprocess.run([str(binary)], check=True)
         rendering = folder / "pokedex_rendering.c"
         renderer = folder / "pokedex_rendering"
-        rendering.write_text(rendering_source(args.video.read_text(encoding="utf-8"),
+        rendering.write_text(rendering_source(read_video(args.video),
                                              (ROOT / "3ds_port/include/3ds_video.h").read_text(encoding="utf-8")),
                              encoding="utf-8")
         subprocess.run([args.cc, "-std=c99", "-O1", "-Wall", "-Wextra", "-Werror", *flags,
@@ -523,6 +552,10 @@ def sanitizers(cc, folder):
     """The address and undefined-behaviour checks, when the host compiler can
     link them (MinGW's gcc has neither): said, not dropped silently."""
     flags = ["-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-fno-omit-frame-pointer"]
+    if sys.platform.startswith("linux"):
+        # Keep the test executable out of ASan's shadow range on hosts with
+        # high-entropy ASLR, including Ubuntu 26.04 runners.
+        flags += ["-fno-pie", "-no-pie"]
     probe = folder / "sanitizer_probe.c"
     probe.write_text("int main(void) { return 0; }\n", encoding="utf-8")
     result = subprocess.run([cc, *flags, str(probe), "-o", str(folder / "sanitizer_probe")],

@@ -118,3 +118,27 @@ Não há mais registros de clima\n
 anormal.\p
 Uma chuvinha de vez em quando\n
 até que é uma bênção.$
+
+[Route119_WeatherInstitute_2F_Text_StrangeReading] 936b046c28
+Não há mais registros de clima\n
+anormal.\p
+Exceto por uma leitura que não\n
+consigo explicar…\p
+Em alto-mar, uma tempestade\n
+prateada que sobe e desce, e um\l
+arco-íris que nunca se apaga.\p
+Dizem que GROUDON, KYOGRE e\n
+RAYQUAZA moldaram a terra, o mar\l
+e o céu de HOENN.\p
+Se os três fossem trazidos\n
+aqui juntos…\p
+Será que as leituras responderiam?$
+
+[Route119_WeatherInstitute_2F_Text_ReadingsAnswer] 9e40c2faea
+O-o quê?! As leituras…\n
+Estão respondendo aos seus POKéMON!\p
+A tempestade prateada e o arco-íris…\n
+Estão sobre a mesma rocha, em\l
+alto-mar: a ROCHA UMBIGO!\p
+Talvez este item ajude você a\n
+chegar até lá.$

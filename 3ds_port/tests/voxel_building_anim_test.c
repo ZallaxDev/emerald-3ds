@@ -40,6 +40,13 @@ float VoxelRelief_CellLift(const VoxelMapInstance *inst, int x, int y)
     return 0.0f;
 }
 
+/* the lean of the ground a model hung between two cells stands on
+ * (voxel_building.c EmitSome): none here */
+float VoxelRelief_Lean(void)
+{
+    return 0.0f;
+}
+
 float VoxelRelief_CellShift(const VoxelMapInstance *inst, int x, int y)
 {
     (void)inst, (void)x, (void)y;

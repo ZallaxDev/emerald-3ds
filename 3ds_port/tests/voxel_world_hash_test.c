@@ -2,8 +2,9 @@
  * instances and compare its batched hash with its scalar raw-block reader. */
 #include <assert.h>
 #include <stdint.h>
-/* field_camera.h declares it for the 3DS build only (PLATFORM_3DS). */
+/* field_camera.h declares them for the 3DS build only (PLATFORM_3DS). */
 uint32_t GetMapClosedEdges(void);
+void GetScriptCameraPanning(int16_t *horizontal, int16_t *vertical);
 #include "../src/voxel/voxel_world.c"
 
 struct MapHeader gMapHeader;
@@ -30,8 +31,10 @@ bool8 MetatileBehavior_IsPC(u8 b) { return b == MB_PC; }
 bool8 MetatileBehavior_IsSecretBasePC(u8 b) { return b == MB_SECRET_BASE_PC; }
 bool8 MetatileBehavior_IsPlayerRoomPCOn(u8 b) { return b == MB_PLAYER_ROOM_PC_ON; }
 static const struct ObjectEventGraphicsInfo *sDynamicInfo;
+/* A picture that follows a variable (an id from OBJ_EVENT_GFX_VARS on), the
+ * kind PayloadSignature asks for again every call. */
 const struct ObjectEventGraphicsInfo *GetObjectEventGraphicsInfo(u8 id)
-{ return id == 1 ? sDynamicInfo : NULL; }
+{ return id == OBJ_EVENT_GFX_VARS ? sDynamicInfo : NULL; }
 const struct Tileset gTileset_GenericBuilding = {0};
 bool VoxelAtlas_IsVoid(const VoxelMapInstance *inst, int metatile) { (void)inst; (void)metatile; return false; }
 
@@ -62,6 +65,14 @@ int VoxelTree_GroundMetatile(const void *secondaryTileset, int metatileId)
 bool VoxelRelief_IsDrawn(const VoxelMapInstance *inst) { (void)inst; return false; }
 bool VoxelRelief_EdgeFillAt(const VoxelMapInstance *ring, int worldX, int worldY, VoxelEdgeFill *fill)
 { (void)ring; (void)worldX; (void)worldY; (void)fill; return false; }
+/* (no fills and no cliff face here: the belt's, voxel_mesh_builder.c) */
+bool VoxelMesh_BeltFill(int x, int y, VoxelEdgeFill *fill)
+{ (void)x; (void)y; (void)fill; return false; }
+/* (no owner: the border is the nearest map's, fieldmap.c's) */
+const VoxelMapInstance *VoxelMesh_BeltOwner(int x, int y, int *edgeX, int *edgeY)
+{ (void)x; (void)y; *edgeX = *edgeY = 0; return NULL; }
+int VoxelRelief_FaceTile(const VoxelMapInstance *inst) { (void)inst; return -1; }
+bool VoxelRelief_OpenAir(unsigned layoutId) { (void)layoutId; return false; }
 bool VoxelRelief_EdgeFills(unsigned layoutId, unsigned i, int *metatile)
 { (void)layoutId; (void)i; (void)metatile; return false; }
 /* The row's seam between maps 3 and 4 asks map 4 a level up (Hoenn's loops
@@ -80,7 +91,10 @@ void VoxelRelief_ForEachCut(const VoxelMapInstance *inst, VoxelReliefCutVisit vi
 const struct MapLayout *Port_GetMapLayoutById(u16 mapLayoutId) { (void)mapLayoutId; return NULL; }
 const u16 *MapGridGetCameraBorderAt(int x, int y, u8 *index)
 { (void)x; (void)y; *index = 0; return NULL; }
+const u16 *MapGridGetCameraBorderOf(u16 id, int x, int y, u8 *index)
+{ (void)id; (void)x; (void)y; *index = 0; return NULL; }
 u32 GetMapClosedEdges(void) { return 0; }
+void GetScriptCameraPanning(s16 *horizontal, s16 *vertical) { *horizontal = *vertical = 0; }
 /* The layout swaps' conditions (sLayoutSwaps): no fixture map is one of theirs. */
 bool8 FlagGet(u16 id) { (void)id; return FALSE; }
 bool8 IsMirageIslandPresent(void) { return FALSE; }
@@ -121,7 +135,7 @@ static void MaterialAndPayloadTests(void)
     static const u8 artA, artB;
     struct SpriteFrameImage images = {.data = &artA};
     struct ObjectEventGraphicsInfo info = {.images = &images};
-    struct ObjectEventTemplate object = {.graphicsId = 1};
+    struct ObjectEventTemplate object = {.graphicsId = OBJ_EVENT_GFX_VARS};
     struct MapEvents events = {.objectEventCount = 1, .objectEvents = &object};
     struct MapHeader header = {.events = &events};
     sInstances[0].header = &header; sDynamicInfo = &info;

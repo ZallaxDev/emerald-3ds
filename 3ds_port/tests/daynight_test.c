@@ -80,17 +80,23 @@ static void ClockTests(void)
 
 static void LightTests(void)
 {
-    const unsigned boundaries[] = {0, 120, 240, 480, 600, 900, 1020, 1080, 1200, 1440};
+    const unsigned boundaries[] = {0, 150, 255, 315, 390, 480, 600, 900, 990, 1050, 1110, 1155, 1200, 1290};
     CtrDayNightLight day = CtrDayNight_At(12 * 3600000), night = CtrDayNight_At(0);
+    CtrDayNightLight neutral = CtrDayNight_At(10 * 3600000);
 
-    Near(day.rgb[0], 1.0f);
-    Near(day.rgb[1], 1.0f);
-    Near(day.rgb[2], 1.0f);
-    Near(day.daylight, 1.0f);
+    for (unsigned channel = 0; channel < 3; ++channel)
+    {
+        /* Noon is the original look, exactly, in every part of it. */
+        assert(day.rgb[channel] == 1.0f && day.sun[channel] == 1.0f);
+        assert(day.shade[channel] == 1.0f && day.haze[channel] == 1.0f);
+        assert(day.rayRgb[channel] == 1.0f);
+    }
+    assert(day.daylight == 1.0f && day.glow == 0.0f);
+    assert(day.hazeAmount == 1.0f && day.bloom == 1.0f);
+    assert(neutral.rgb[0] == 1.0f && neutral.daylight == 1.0f);
     Near(night.daylight, 0.0f);
-    Near(day.glow, 0.0f);
     Near(night.glow, 1.0f);
-    assert(night.rgb[2] > night.rgb[0]);
+    assert(night.rgb[2] > night.rgb[0] && night.rays == 0.0f);
     for (unsigned index = 0; index < sizeof(boundaries) / sizeof(boundaries[0]); ++index)
     {
         unsigned time = boundaries[index] * 60000;
@@ -98,30 +104,107 @@ static void LightTests(void)
         CtrDayNightLight after = CtrDayNight_At(time);
 
         for (unsigned channel = 0; channel < 3; ++channel)
+        {
             Near(before.rgb[channel], after.rgb[channel]);
+            Near(before.sun[channel], after.sun[channel]);
+            Near(before.shade[channel], after.shade[channel]);
+        }
         Near(before.daylight, after.daylight);
         Near(before.glow, after.glow);
-        CtrDayNightLight ahead = CtrDayNight_At(time + 1000);
-        CtrDayNightLight behind = CtrDayNight_At(time + CTR_DAYNIGHT_DAY_MS - 1000);
+    }
+    /* The day closes on itself: midnight has no seam, in value or slope. */
+    for (unsigned channel = 0; channel < 3; ++channel)
+    {
+        CtrDayNightLight behind = CtrDayNight_At(CTR_DAYNIGHT_DAY_MS - 60000);
+        CtrDayNightLight at = CtrDayNight_At(0), ahead = CtrDayNight_At(60000);
 
-        for (unsigned channel = 0; channel < 3; ++channel)
-            assert(fabsf(ahead.rgb[channel] - behind.rgb[channel]) < 0.000001f);
+        assert(fabsf((ahead.sun[channel] - at.sun[channel]) - (at.sun[channel] - behind.sun[channel])) < 0.01f);
     }
     for (unsigned minute = 0; minute < 1440; ++minute)
     {
         CtrDayNightLight light = CtrDayNight_At(minute * 60000);
+        CtrDayNightLight next = CtrDayNight_At((minute + 1) * 60000);
+        float lum;
 
         for (unsigned channel = 0; channel < 3; ++channel)
+        {
             assert(light.rgb[channel] > 0 && light.rgb[channel] <= 1);
+            /* The sun's tint stays under the ceiling the 1.30 texture saturation allows. */
+            assert(light.sun[channel] > 0 && light.sun[channel] <= 1.04f + 0.0001f);
+            assert(light.shade[channel] > 0 && light.shade[channel] <= 1.04f + 0.0001f);
+            assert(light.haze[channel] >= 0 && isfinite(light.haze[channel]));
+            assert(light.rayRgb[channel] > 0 && light.rayRgb[channel] <= 1);
+            /* No visible step at 120X (a game minute is half a real second). */
+            assert(fabsf(next.sun[channel] - light.sun[channel]) < 0.02f);
+            assert(fabsf(next.shade[channel] - light.shade[channel]) < 0.02f);
+            assert(fabsf(next.rgb[channel] - light.rgb[channel]) < 0.02f);
+            assert(fabsf(next.haze[channel] - light.haze[channel]) < 0.25f);
+        }
         assert(light.daylight >= 0 && light.daylight <= 1);
         assert(light.glow >= 0 && light.glow <= 1);
+        assert(fabsf(next.glow - light.glow) < 0.02f && fabsf(next.daylight - light.daylight) < 0.02f);
+        assert(light.rays >= 0 && light.rays <= 2.0f && fabsf(next.rays - light.rays) < 0.05f);
+        assert(light.hazeAmount >= 1.0f && light.bloom >= 1.0f);
+        /* obj.inc tints sprites when daylight is not 1, tiles.inc the world when rgb is not. */
+        if (light.rgb[0] != 1.0f || light.rgb[1] != 1.0f || light.rgb[2] != 1.0f)
+            assert(light.daylight != 1.0f);
+        /* Night stays readable: the 2D tint's luminance never goes under the floor. */
+        lum = 0.299f * light.rgb[0] + 0.587f * light.rgb[1] + 0.114f * light.rgb[2];
+        assert(lum >= 0.50f);
+        lum = 0.299f * light.shade[0] + 0.587f * light.shade[1] + 0.114f * light.shade[2];
+        assert(lum >= 0.50f);
+        /* The sun's rays come from the top edge, leaning the way the light
+         * travels; the moon's fan (20:00-04:00) is narrower than any sun's. */
+        assert(light.rayX > -0.1f && light.rayX < 1.1f && light.rayLength > 0.0f);
+        assert(minute >= 1200u || minute < 240u ? light.rayWidth > 0.5f : light.rayWidth >= 1.0f);
     }
-    CtrDayNightLight early = CtrDayNight_At(121 * 60000);
-    CtrDayNightLight middle = CtrDayNight_At(180 * 60000);
+    /* Lamps come on before the dark and go off after dawn begins. */
+    assert(CtrDayNight_At(17 * 3600000u + 30 * 60000u).glow > 0.0f);
+    assert(CtrDayNight_At(19 * 3600000u).glow > 0.5f);
+    assert(CtrDayNight_At(4 * 3600000u).glow == 1.0f);
+    assert(CtrDayNight_At(5 * 3600000u).glow > 0.5f);
+    assert(CtrDayNight_At(8 * 3600000u).glow == 0.0f);
+    /* Golden hour is warmer than noon and its shadows cooler than its light. */
+    CtrDayNightLight golden = CtrDayNight_At(17 * 3600000u + 30 * 60000u);
 
-    assert(early.rgb[0] - night.rgb[0] < 0.001f);
-    Near(middle.rgb[0], (night.rgb[0] + 0.96f) * 0.5f);
-    Near(middle.glow, 0.5f);
+    assert(golden.sun[0] > golden.sun[2] + 0.3f && golden.shade[2] > golden.shade[0]);
+    assert(golden.rays > day.rays);
+    /* Sunrise light is a different colour from sunset's, and the rays' source
+     * moves from the right (morning, sun in the east) to the left (evening). */
+    CtrDayNightLight seven = CtrDayNight_At(7 * 3600000u), noon = CtrDayNight_At(12 * 3600000u);
+    CtrDayNightLight seventeen = CtrDayNight_At(17 * 3600000u);
+
+    assert(seven.rayX > 0.8f && seven.rayAngle < -30.0f);
+    Near(noon.rayX, 0.5f);
+    Near(noon.rayAngle, 0.0f);
+    assert(noon.rayWidth > seven.rayWidth);
+    assert(seventeen.rayX < 0.2f && seventeen.rayAngle > 30.0f);
+    for (unsigned minute = 241; minute < 1200; ++minute)
+        assert(CtrDayNight_At(minute * 60000u).rayX < CtrDayNight_At((minute - 1) * 60000u).rayX);
+    /* Rays gone with the sun. */
+    assert(CtrDayNight_At(21 * 3600000u).rays == 0.0f && CtrDayNight_At(2 * 3600000u).rays == 0.0f);
+    /* The moon's faint shafts: only at night, never with the sun's (so the
+     * source can move with nothing showing), fainter than the noon sun's,
+     * cool, from the top right, and without a step. */
+    assert(day.moonRays == 0.0f && neutral.moonRays == 0.0f);
+    assert(night.moonRays > 0.0f && night.moonRays < 3.0f * day.rays);
+    /* a narrower, longer fan than any of the sun's, and a deeper blue */
+    assert(night.rayWidth < 1.0f && night.rayLength > 1.2f);
+    assert(night.rayRgb[0] < 0.5f && night.rayRgb[1] < 0.7f && night.rayRgb[2] == 1.0f);
+    assert(night.rayRgb[2] > night.rayRgb[0] && night.rayX > 0.6f && night.rayAngle < -20.0f);
+    for (unsigned minute = 0; minute < 1440; ++minute)
+    {
+        CtrDayNightLight light = CtrDayNight_At(minute * 60000u);
+        CtrDayNightLight next = CtrDayNight_At((minute + 1) * 60000u);
+
+        assert(light.moonRays >= 0.0f && fabsf(next.moonRays - light.moonRays) < 0.05f);
+        assert(light.rays == 0.0f || light.moonRays == 0.0f);
+        /* within a quarter of an hour of the sun's, both are nothing */
+        if (minute >= 1185 && minute < 1215)
+            assert(light.moonRays == 0.0f);
+        if (minute >= 240 && minute < 270)
+            assert(light.moonRays == 0.0f);
+    }
 }
 
 static void MoonlightTests(void)
@@ -131,10 +214,10 @@ static void MoonlightTests(void)
     const float white[3] = {1.0f, 1.0f, 1.0f};
     CtrDayNightBlend moon = CtrDayNight_Moonlight(&night, 0.0f, black);
 
-    Near(moon.amount, 0.06f);
+    Near(moon.amount, 0.10f);
     assert(moon.rgb[2] > moon.rgb[1] && moon.rgb[1] > moon.rgb[0]);
     Near(CtrDayNight_Moonlight(&day, 0.0f, black).amount, 0.0f);
-    const float originalNight[3] = {0.55f, 0.62f, 0.82f};
+    const float originalNight[3] = {0.432f, 0.54f, 0.828f}; /* the night tint under the moon blend */
     for (unsigned colour = 0; colour < 32768u; ++colour)
         for (unsigned channel = 0; channel < 3; ++channel)
         {
@@ -151,7 +234,7 @@ static void MoonlightTests(void)
         CtrDayNightBlend blend = CtrDayNight_Moonlight(&light, 0.0f, black);
         CtrDayNightBlend before = CtrDayNight_Moonlight(&previous, 0.0f, black);
 
-        assert(blend.amount >= 0.0f && blend.amount <= 0.06f);
+        assert(blend.amount >= 0.0f && blend.amount <= 0.10f);
         Near(before.amount, blend.amount);
         for (unsigned step = 0; step <= 10u; ++step)
             for (unsigned target = 0; target < 2u; ++target)
@@ -188,11 +271,43 @@ static void SunTests(void)
     Near(noon.dx, 0.0f);
     Near(noon.strength, 1.0f);
     assert(hypotf(noon.dx, noon.dz) < hypotf(morning.dx, morning.dz));
-    assert(CtrDayNight_SunAt(0).strength == 0.0f);
     assert(CtrDayNight_SunAt(20u * 3600000u).strength == 0.0f);
     assert(CtrDayNight_SunAt(4u * 3600000u).strength == 0.0f);
     assert(CtrDayNight_SunAt(240u * 60000u - 1u).key == 1u);
     assert(CtrDayNight_SunAt(6u * 3600000u + 900000u).key != morning.key);
+    /* The moon casts at night: from its shafts' and its glitter's place
+     * (up and to the right), faint, well under the sun's. */
+    CtrDayNightSun midnight = CtrDayNight_SunAt(0);
+    CtrDayNightLight midnightLight = CtrDayNight_At(0);
+
+    Near(midnight.dx, CTR_DAYNIGHT_MOON_DX);
+    Near(midnight.dz, CTR_DAYNIGHT_MOON_DZ);
+    assert(midnight.dx < 0.0f && midnight.dz > 0.0f);
+    assert(midnight.strength > 0.15f && midnight.strength < 0.45f);
+    assert(midnight.strength < 0.5f * noon.strength);
+    assert(midnight.key >= 100u && midnight.key != morning.key);
+    /* the shafts come from the same place: the rays' source moves with dx
+     * as the sun's does (0.38 screen widths per unit, RayGeometry) */
+    assert(midnightLight.moonRays > 0.0f);
+    Near(midnightLight.rayX, 1.0f); /* the moon's glow: from the right corner, along its shadows */
+    /* its shadow a touch bluer than the moonlit ground, which keeps the
+     * night's tint (and the 2D tint the night's own); the day untouched */
+    assert(midnightLight.shade[0] < midnightLight.sun[0] && midnightLight.shade[1] < midnightLight.sun[1]);
+    Near(midnightLight.shade[2], midnightLight.sun[2]);
+    assert(midnightLight.shade[0] > 0.85f * midnightLight.sun[0]);
+    Near(midnightLight.rgb[0], 0.48f);
+    /* (the blue hour's key, before the moon: as it was) */
+    for (unsigned channel = 0; channel < 3; ++channel)
+        Near(CtrDayNight_At(1200u * 60000u).shade[channel], CtrDayNight_At(1200u * 60000u).sun[channel]);
+    Near(CtrDayNight_At(12u * 3600000u).shade[0], 1.0f);
+    /* the same strength all through the full night, one key: no rebuilds */
+    for (unsigned minute = 1305; minute < 1440 + 150; ++minute)
+    {
+        CtrDayNightSun moon = CtrDayNight_SunAt(minute % 1440u * 60000u);
+
+        assert(moon.key == midnight.key);
+        Near(moon.strength, midnight.strength);
+    }
     for (unsigned minute = 0; minute < 1440; ++minute)
     {
         CtrDayNightSun sun = CtrDayNight_SunAt(minute * 60000u);
@@ -205,6 +320,66 @@ static void SunTests(void)
         Near(sun.dx, wrapped.dx);
     }
     assert(CtrDayNight_SunAt(6u * 3600000u + 899999u).key == morning.key);
+    /*
+     * The switches. The light is the sun's (keys 2..81) or the moon's (1,
+     * 100+); wherever one gives way to the other the moon casts nothing,
+     * and the sun's last step at dusk is its faintest (it goes from there to
+     * nothing at 20:00, as it always has), with a whole quarter of an hour
+     * of nothing cast between the two: the place changes with no shadow
+     * drawn from it. Within a step the key, the place and the strength never
+     * change; a new strength is a new key, at most every quarter of an hour.
+     */
+    {
+        unsigned nightKeys = 0, lastSun = 0, firstSun = 1440;
+
+        for (unsigned minute = 0; minute < 1440; ++minute)
+        {
+            CtrDayNightSun sun = CtrDayNight_SunAt(minute * 60000u);
+            CtrDayNightSun next = CtrDayNight_SunAt((minute + 1u) % 1440u * 60000u);
+            bool moon = sun.key == 1u || sun.key >= 100u, nextMoon = next.key == 1u || next.key >= 100u;
+
+            if (moon != nextMoon)
+                assert((moon ? sun : next).strength == 0.0f
+                       && (moon ? next : sun).strength < 0.1f);
+            if (moon)
+            {
+                Near(sun.dx, CTR_DAYNIGHT_MOON_DX);
+                Near(sun.dz, CTR_DAYNIGHT_MOON_DZ);
+                assert(sun.strength <= midnight.strength);
+                /* never in the sun's dark minutes either side */
+                assert(minute < 240u || minute >= 1200u);
+            }
+            else if (sun.strength > 0.0f)
+            {
+                if (minute < firstSun)
+                    firstSun = minute;
+                lastSun = minute;
+            }
+            if (sun.key == next.key)
+            {
+                Near(sun.strength, next.strength);
+                Near(sun.dx, next.dx);
+            }
+            else
+            {
+                assert((minute + 1u) % 15u == 0u);
+                if (moon || nextMoon)
+                    ++nightKeys;
+            }
+            /* the moon's shadows inside the gap the sun's leave */
+            if (moon && sun.strength > 0.0f)
+                assert((minute >= 1200u + 30u) || (minute < 240u - 15u));
+        }
+        /* sun in at 04:15, out after 19:59; moon from 20:30 to 03:44 */
+        assert(firstSun == 255u && lastSun == 1199u);
+        assert(CtrDayNight_SunAt(1229u * 60000u).strength == 0.0f);
+        assert(CtrDayNight_SunAt(1230u * 60000u).strength > 0.0f);
+        assert(CtrDayNight_SunAt(224u * 60000u).strength > 0.0f);
+        assert(CtrDayNight_SunAt(225u * 60000u).strength == 0.0f);
+        /* 20:00 (sun out), 20:30..21:45 (six in), 02:30..03:45 (six out),
+         * 04:00 (sun in) */
+        assert(nightKeys == 14u);
+    }
 }
 
 static void RuntimeTests(void)
@@ -218,8 +393,10 @@ static void RuntimeTests(void)
     sEnabled = 1;
     sLocal = 0;
     CtrDayNight_Update();
-    Near(CtrDayNight_Get()->rgb[0], 0.66f);
-    assert(CtrDayNight_GetSun()->key == 1 && CtrDayNight_GetSun()->strength == 0);
+    Near(CtrDayNight_Get()->rgb[0], 0.48f);
+    /* midnight: the moon casts */
+    assert(CtrDayNight_GetSun()->key == CtrDayNight_SunAt(0).key && CtrDayNight_GetSun()->key >= 100u);
+    assert(CtrDayNight_GetSun()->strength > 0.0f && CtrDayNight_GetSun()->strength < 0.5f);
     sOutdoor = false;
     CtrDayNight_Update();
     Near(CtrDayNight_Get()->rgb[0], 1);
@@ -453,7 +630,7 @@ static void SyncRuntimeTests(void)
     sLocal = 23u * 3600u + 59u * 60u + 30u;
     assert(CtrDayNight_SyncToConsole());
     assert(sSpeed == 0 && sSetCalls == calls + 1);
-    Near(CtrDayNight_Get()->rgb[0], 0.66f);
+    Near(CtrDayNight_Get()->rgb[0], 0.48f);
     assert(CtrDayNight_Snapshot(&snapshot) && !snapshot.shifted);
     assert(snapshot.timeMs == 86370000u && snapshot.berryBonusMs == 3808000u);
 

@@ -145,3 +145,48 @@ levar o combustível de foguete.\p
 Vamos levar de todo jeito.\p
 “Que haja mais terra!\n
                                           EQUIPE MAGMA”$
+
+[MossdeepCity_SpaceCenter_1F_Text_UnusualSignalBriefing] aaf9cc18eb
+Aqui perseguimos o espaço com\n
+foguetes. Mas ultimamente são as\l
+rochas que andam falando.\p
+Nossos instrumentos captam um sinal\n
+fraco, de origem geológica.\l
+Vem do fundo da CATARATA DOS METEOROS.\p
+Rochas do espaço, enterradas nas\n
+rochas do nosso mundo…\p
+Isso foge de nós. Somos cientistas\n
+de foguetes, não de rochas.\p
+Se ao menos conhecêssemos um!\n
+O STEVEN, talvez? Ele foi à\l
+catarata estudar as camadas.$
+
+[MossdeepCity_SpaceCenter_1F_Text_JirachiResonance] ab900de75e
+Você… você o capturou!\n
+O POKéMON da catarata!\p
+Veja os instrumentos! Assim que\n
+JIRACHI entrou na sala, o sinal\l
+disparou.\p
+JIRACHI é um desejo feito de espaço.\n
+É claro que ouviria outra voz\l
+vinda do vazio.$
+
+[MossdeepCity_SpaceCenter_1F_Text_SecondSignal] 63758ab812
+Há um segundo sinal. Muito mais\n
+forte que o primeiro.\p
+Ele não vem da CATARATA DOS\n
+METEOROS. Vem do mar… de uma ilha\l
+que não aparece em nenhum dos\l
+nossos mapas.\p
+Leve este {STR_VAR_1}. A balsa\n
+do porto de LILYCOVE o aceita.\p
+O que quer que tenha enviado o\n
+sinal… espera ser encontrado.$
+
+[MossdeepCity_SpaceCenter_1F_Text_SecondSignalReminder] 0aada21ffd
+O segundo sinal ainda pulsa, lá\n
+no mar.\p
+A balsa do porto de LILYCOVE\n
+aceita o seu {STR_VAR_1}.\p
+Uma ilha que não está em mapa\n
+algum… e uma voz vinda do vazio.$

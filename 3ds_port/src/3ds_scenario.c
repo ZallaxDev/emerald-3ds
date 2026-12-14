@@ -81,6 +81,7 @@ static bool CopyFile(const char *from, const char *to)
     }
     while ((n = fread(buffer, 1, sizeof(buffer), in)) > 0)
         ok = ok && fwrite(buffer, 1, n, out) == n;
+    ok = ok && !ferror(in);    /* the end of the file, not a failed read */
     fclose(in);
     return fclose(out) == 0 && ok;
 }
@@ -209,6 +210,13 @@ static void StartPlaying(const char *overrides)
     CtrSettings_Freeze();
     fseek(input, 0, SEEK_END);
     sCount = (uint32_t)((ftell(input) - (long)sizeof(header)) / (long)sizeof(Sample));
+    /* Shorter than it says: cut short while recorded, it would end before
+     * the scene it was made for. */
+    if (frames >= 0 && (uint32_t)frames > sCount)
+    {
+        fclose(input);
+        NoRecording("its input.bin is shorter than its frames");
+    }
     if (frames >= 0 && (uint32_t)frames < sCount)
         sCount = (uint32_t)frames;
     sSamples = malloc((sCount ? sCount : 1) * sizeof(Sample));
@@ -370,13 +378,26 @@ void CtrScenario_Init(void)
 bool CtrScenario_Active(void) { return sMode != OFF; }
 bool CtrScenario_Playing(void) { return sMode == PLAY; }
 
+/* A sample that did not reach the card: the recording is not kept (Close),
+ * or its playback would end short of what it says it holds. */
+static bool sRecordingLost;
+
+static void WriteSamples(uint32_t count)
+{
+    if (fwrite(sSamples, sizeof(Sample), count, sInput) != count || fflush(sInput) != 0)
+    {
+        if (!sRecordingLost)
+            CtrLog_Write(CTR_LOG_ERROR, "SCENARIO %s: input.bin could not be written; the recording is void", sName);
+        sRecordingLost = true;
+    }
+    sWritten = sCount;
+}
+
 static void Flush(void)
 {
     if (sInput == NULL || sWritten == sCount)
         return;
-    fwrite(sSamples, sizeof(Sample), sCount - sWritten, sInput);
-    fflush(sInput);
-    sWritten = sCount;
+    WriteSamples(sCount - sWritten);
 }
 
 void CtrScenario_Input(CtrInputSample *sample)
@@ -393,9 +414,7 @@ void CtrScenario_Input(CtrInputSample *sample)
         if (sCount - sWritten == sCapacity)
         {
             /* On the card every 600 frames: one short write, not one a frame. */
-            fwrite(sSamples, sizeof(Sample), sCapacity, sInput);
-            fflush(sInput);
-            sWritten = sCount;
+            WriteSamples(sCapacity);
         }
         sSamples[sCount - sWritten] = (Sample){sample->buttons, sample->touchActive,
             sample->circleX, sample->circleY, sample->touchX, sample->touchY};
@@ -519,8 +538,17 @@ void CtrScenario_Close(void)
         uint32_t frames;
 
         Flush();
-        fclose(sInput);
+        if (fclose(sInput) != 0)
+            sRecordingLost = true;
         sInput = NULL;
+        if (sRecordingLost)
+        {
+            /* Without its meta.txt it is no recording to play. */
+            PathOf(path, sizeof(path), "meta.txt");
+            remove(path);
+            CtrLog_Write(CTR_LOG_ERROR, "SCENARIO %s not recorded: its input was not all written", sName);
+            return;
+        }
         frames = sCount;
         /* The tail is on the card; count back over it there. */
         PathOf(path, sizeof(path), "input.bin");

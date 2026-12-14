@@ -1,0 +1,1049 @@
+diff --git a/data/event_scripts.s b/data/event_scripts.s
+index 8b963a942a13fa6a090aec277c277484dd11f60a..6a5683e6eab1c6694bae2b644ff9c3b0500b60f4 100644
+--- a/data/event_scripts.s
++++ b/data/event_scripts.s
+@@ -451,6 +451,8 @@ gStdScripts_End::
+ 	.include "data/maps/AlteringCave/scripts.inc"
+ 	.include "data/maps/MeteorFalls_StevensCave/scripts.inc"
+ 	.include "data/maps/MeteorFalls_JirachiChamber/scripts.inc"
++	.include "data/maps/VictoryRoad_HiddenPassage/scripts.inc"
++	.include "data/maps/VictoryRoad_HiddenChamber/scripts.inc"
+ 	.include "data/scripts/shared_secret_base.inc"
+ 	.include "data/maps/BattleColosseum_2P/scripts.inc"
+ 	.include "data/maps/TradeCenter/scripts.inc"
+diff --git a/data/layouts/VictoryRoad_HiddenChamber/border.bin b/data/layouts/VictoryRoad_HiddenChamber/border.bin
+new file mode 100644
+index 0000000000000000000000000000000000000000..423a0732e6b195d4841067cb731f545ad67f1685
+--- /dev/null
++++ b/data/layouts/VictoryRoad_HiddenChamber/border.bin
+GIT binary patch
+literal 8
+LcmWe+5(Gm40ek>W
+
+literal 0
+HcmV?d00001
+
+diff --git a/data/layouts/VictoryRoad_HiddenChamber/map.bin b/data/layouts/VictoryRoad_HiddenChamber/map.bin
+new file mode 100644
+index 0000000000000000000000000000000000000000..0500687c738ff30d55e76abfc33d5b6a7183a050
+--- /dev/null
++++ b/data/layouts/VictoryRoad_HiddenChamber/map.bin
+GIT binary patch
+literal 312
+zcmZ{fOAdlS5JY7XUxTZWmA@UFfYYd__QS$q*yu^@MkEuAsYNICs#59T?mU0g5?pYF
+z%vnn=K^tr7*t4B<P~S_7HC~h~n{1TF{9KBmvE%D!%?4|INSXMS@Dr(6B`l{NN#v$G
+pmX%@2bD>uj$#kir;K+%y-kJvs>Gh+I$knClmD#6r-!j(tuQ!5bPoMw*
+
+literal 0
+HcmV?d00001
+
+diff --git a/data/layouts/VictoryRoad_HiddenPassage/border.bin b/data/layouts/VictoryRoad_HiddenPassage/border.bin
+new file mode 100644
+index 0000000000000000000000000000000000000000..423a0732e6b195d4841067cb731f545ad67f1685
+--- /dev/null
++++ b/data/layouts/VictoryRoad_HiddenPassage/border.bin
+GIT binary patch
+literal 8
+LcmWe+5(Gm40ek>W
+
+literal 0
+HcmV?d00001
+
+diff --git a/data/layouts/VictoryRoad_HiddenPassage/map.bin b/data/layouts/VictoryRoad_HiddenPassage/map.bin
+new file mode 100644
+index 0000000000000000000000000000000000000000..ef9d2ad9141d0a8dd97e0c1f57b3a7c491e11c02
+--- /dev/null
++++ b/data/layouts/VictoryRoad_HiddenPassage/map.bin
+GIT binary patch
+literal 676
+zcmcgqyAHxI5F;6UDGQ+k;<dG3(1C9OzM4moNSg(|gu5n{ssa*OkcUY2S?9>-^c9ac
+z)NtDAjK*3GLyjGDYOui!tB5W0mTHLOi5!bcMOX-LDC-<+^t`H;5LZz00WT9aNxALP
+zJt0Thp3k1J{a*=WTT1Fa-7lU3(?JggWo)6vg*%lWQrD`*37)kUid!v^VUGij{Fb<5
+XLY}XuL5s5<!m}n<HRfeT9N+N*n~rzY
+
+literal 0
+HcmV?d00001
+
+diff --git a/data/layouts/layouts.json b/data/layouts/layouts.json
+index 38c3b58b4fd9093c9b1fc3711fe69a615834d06d..6735a621255aaf7473f8072e1abff4ab75c56179 100644
+--- a/data/layouts/layouts.json
++++ b/data/layouts/layouts.json
+@@ -4420,6 +4420,26 @@
+       "secondary_tileset": "gTileset_MeteorFalls",
+       "border_filepath": "data/layouts/MeteorFalls_JirachiChamber/border.bin",
+       "blockdata_filepath": "data/layouts/MeteorFalls_JirachiChamber/map.bin"
++    },
++    {
++      "id": "LAYOUT_VICTORY_ROAD_HIDDEN_PASSAGE",
++      "name": "VictoryRoad_HiddenPassage_Layout",
++      "width": 13,
++      "height": 26,
++      "primary_tileset": "gTileset_General",
++      "secondary_tileset": "gTileset_Cave",
++      "border_filepath": "data/layouts/VictoryRoad_HiddenPassage/border.bin",
++      "blockdata_filepath": "data/layouts/VictoryRoad_HiddenPassage/map.bin"
++    },
++    {
++      "id": "LAYOUT_VICTORY_ROAD_HIDDEN_CHAMBER",
++      "name": "VictoryRoad_HiddenChamber_Layout",
++      "width": 13,
++      "height": 12,
++      "primary_tileset": "gTileset_General",
++      "secondary_tileset": "gTileset_Cave",
++      "border_filepath": "data/layouts/VictoryRoad_HiddenChamber/border.bin",
++      "blockdata_filepath": "data/layouts/VictoryRoad_HiddenChamber/map.bin"
+     }
+   ]
+ }
+diff --git a/data/maps/EverGrandeCity/map.json b/data/maps/EverGrandeCity/map.json
+index 58978b7ff8eebc038088804f543faa7b993ee87c..6941f8daed912c83c4f16ff069414392c0a5a21e 100644
+--- a/data/maps/EverGrandeCity/map.json
++++ b/data/maps/EverGrandeCity/map.json
+@@ -19,7 +19,22 @@
+       "direction": "left"
+     }
+   ],
+-  "object_events": [],
++  "object_events": [
++    {
++      "graphics_id": "OBJ_EVENT_GFX_OLD_WOMAN",
++      "x": 20,
++      "y": 7,
++      "elevation": 3,
++      "movement_type": "MOVEMENT_TYPE_FACE_DOWN",
++      "movement_range_x": 0,
++      "movement_range_y": 0,
++      "trainer_type": "TRAINER_TYPE_NONE",
++      "trainer_sight_or_berry_tree_id": "0",
++      "script": "EverGrandeCity_EventScript_Grandmother",
++      "flag": "FLAG_HIDE_EVER_GRANDE_CITY_GRANDMOTHER",
++      "local_id": "LOCALID_EVER_GRANDE_CITY_GRANDMOTHER"
++    }
++  ],
+   "warp_events": [
+     {
+       "x": 18,
+@@ -48,6 +63,13 @@
+       "elevation": 0,
+       "dest_map": "MAP_VICTORY_ROAD_1F",
+       "dest_warp_id": "1"
++    },
++    {
++      "x": 8,
++      "y": 6,
++      "elevation": 0,
++      "dest_map": "MAP_VICTORY_ROAD_HIDDEN_CHAMBER",
++      "dest_warp_id": "1"
+     }
+   ],
+   "coord_events": [
+@@ -191,6 +213,22 @@
+       "elevation": 0,
+       "player_facing_dir": "BG_EVENT_PLAYER_FACING_NORTH",
+       "script": "Common_EventScript_ShowPokemonCenterSign"
++    },
++    {
++      "type": "sign",
++      "x": 10,
++      "y": 18,
++      "elevation": 0,
++      "player_facing_dir": "BG_EVENT_PLAYER_FACING_NORTH",
++      "script": "EverGrandeCity_EventScript_Shrine"
++    },
++    {
++      "type": "sign",
++      "x": 11,
++      "y": 18,
++      "elevation": 0,
++      "player_facing_dir": "BG_EVENT_PLAYER_FACING_NORTH",
++      "script": "EverGrandeCity_EventScript_Shrine"
+     }
+   ]
+ }
+diff --git a/data/maps/EverGrandeCity/scripts.inc b/data/maps/EverGrandeCity/scripts.inc
+index de1ad9189d8c7af547584fd28d1fcba32a73a6a5..979658884e58d2075b9e1ed6434a711917810d33 100644
+--- a/data/maps/EverGrandeCity/scripts.inc
++++ b/data/maps/EverGrandeCity/scripts.inc
+@@ -1,9 +1,276 @@
+ EverGrandeCity_MapScripts::
+ 	map_script MAP_SCRIPT_ON_TRANSITION, EverGrandeCity_OnTransition
++	map_script MAP_SCRIPT_ON_LOAD, EverGrandeCity_OnLoad
+ 	.byte 0
+ 
+ EverGrandeCity_OnTransition:
+ 	call_if_set FLAG_SYS_WEATHER_CTRL, Common_EventScript_SetAbnormalWeather
++	setflag FLAG_HIDE_EVER_GRANDE_CITY_GRANDMOTHER
++	call_if_set FLAG_SYS_GAME_CLEAR, EverGrandeCity_EventScript_ShowGrandmother
++	end
++
++EverGrandeCity_EventScript_ShowGrandmother:
++	clearflag FLAG_HIDE_EVER_GRANDE_CITY_GRANDMOTHER
++	return
++
++@ Before the League the city is the game's own. After it, the cave mouth
++@ over the meadow and the shrine in it, the shrine blue while CELEBI is there.
++EverGrandeCity_OnLoad:
++	call EverGrandeCity_EventScript_CelebiFlags
++	call_if_set FLAG_SYS_GAME_CLEAR, EverGrandeCity_EventScript_DrawShrine
++	call_if_set FLAG_CELEBI_SHRINE_RESTORED, EverGrandeCity_EventScript_MeadowBlue
++	end
++
++@ CELEBI caught or knocked out: the meadow is not blue (a save from before
++@ the meadow faded after the battle still says so); once blue, ever, the
++@ grandmother knows.
++EverGrandeCity_EventScript_CelebiFlags:
++	call_if_set FLAG_CELEBI_SHRINE_RESTORED, EverGrandeCity_EventScript_MeadowWasBlue
++	call_if_set FLAG_CAUGHT_CELEBI, EverGrandeCity_EventScript_CelebiDone
++	call_if_set FLAG_DEFEATED_CELEBI, EverGrandeCity_EventScript_CelebiDone
++	return
++
++EverGrandeCity_EventScript_CelebiDone:
++	clearflag FLAG_CELEBI_SHRINE_RESTORED
++EverGrandeCity_EventScript_MeadowWasBlue:
++	setflag FLAG_CELEBI_MEADOW_BLOOMED
++	return
++
++EverGrandeCity_EventScript_DrawShrine:
++	setmetatile 7, 5, 0x0A9, TRUE
++	setmetatile 8, 5, 0x09F, TRUE
++	setmetatile 9, 5, 0x07D, TRUE
++	setmetatile 7, 6, 0x074, TRUE
++	setmetatile 8, 6, 0x0A7, FALSE
++	setmetatile 9, 6, 0x07A, TRUE
++	setmetatile 10, 16, 0x2A8, FALSE
++	setmetatile 11, 16, 0x2A9, FALSE
++	setmetatile 10, 17, 0x2AA, TRUE
++	setmetatile 11, 17, 0x2AB, TRUE
++	setmetatile 10, 18, 0x2AC, TRUE
++	setmetatile 11, 18, 0x2AD, TRUE
++	return
++
++@ The meadow's flowers, and the shrine's roof, in their blue.
++EverGrandeCity_EventScript_MeadowBlue:
++	setmetatile 5, 7, 0x294, FALSE
++	setmetatile 8, 7, 0x292, FALSE
++	setmetatile 6, 8, 0x294, FALSE
++	setmetatile 8, 8, 0x292, FALSE
++	setmetatile 9, 8, 0x292, FALSE
++	setmetatile 6, 9, 0x295, FALSE
++	setmetatile 8, 9, 0x293, FALSE
++	setmetatile 9, 9, 0x292, FALSE
++	setmetatile 6, 10, 0x296, FALSE
++	setmetatile 8, 10, 0x294, FALSE
++	setmetatile 9, 10, 0x293, FALSE
++	setmetatile 10, 10, 0x292, FALSE
++	setmetatile 6, 11, 0x297, FALSE
++	setmetatile 8, 11, 0x295, FALSE
++	setmetatile 9, 11, 0x294, FALSE
++	setmetatile 10, 11, 0x293, FALSE
++	setmetatile 11, 11, 0x292, FALSE
++	setmetatile 6, 12, 0x290, FALSE
++	setmetatile 8, 12, 0x296, FALSE
++	setmetatile 9, 12, 0x295, FALSE
++	setmetatile 10, 12, 0x294, FALSE
++	setmetatile 11, 12, 0x293, FALSE
++	setmetatile 8, 13, 0x297, FALSE
++	setmetatile 9, 13, 0x296, FALSE
++	setmetatile 10, 13, 0x295, FALSE
++	setmetatile 11, 13, 0x294, FALSE
++	setmetatile 8, 14, 0x290, FALSE
++	setmetatile 9, 14, 0x297, FALSE
++	setmetatile 10, 14, 0x296, FALSE
++	setmetatile 11, 14, 0x295, FALSE
++	setmetatile 8, 15, 0x291, FALSE
++	setmetatile 9, 15, 0x290, FALSE
++	setmetatile 10, 15, 0x297, FALSE
++	setmetatile 11, 15, 0x296, FALSE
++	setmetatile 12, 15, 0x295, FALSE
++	setmetatile 13, 15, 0x294, FALSE
++	setmetatile 8, 16, 0x292, FALSE
++	setmetatile 9, 16, 0x291, FALSE
++	setmetatile 12, 16, 0x296, FALSE
++	setmetatile 13, 16, 0x295, FALSE
++	setmetatile 8, 17, 0x293, FALSE
++	setmetatile 9, 17, 0x292, FALSE
++	setmetatile 12, 17, 0x297, FALSE
++	setmetatile 13, 17, 0x296, FALSE
++	setmetatile 8, 18, 0x294, FALSE
++	setmetatile 9, 18, 0x293, FALSE
++	setmetatile 12, 18, 0x290, FALSE
++	setmetatile 13, 18, 0x297, FALSE
++	setmetatile 8, 19, 0x295, FALSE
++	setmetatile 9, 19, 0x294, FALSE
++	setmetatile 10, 19, 0x293, FALSE
++	setmetatile 11, 19, 0x292, FALSE
++	setmetatile 12, 19, 0x291, FALSE
++	setmetatile 13, 19, 0x290, FALSE
++	setmetatile 8, 20, 0x296, FALSE
++	setmetatile 9, 20, 0x295, FALSE
++	setmetatile 10, 20, 0x294, FALSE
++	setmetatile 11, 20, 0x293, FALSE
++	setmetatile 12, 20, 0x292, FALSE
++	setmetatile 13, 20, 0x291, FALSE
++	setmetatile 8, 21, 0x297, FALSE
++	setmetatile 9, 21, 0x296, FALSE
++	setmetatile 8, 22, 0x290, FALSE
++	setmetatile 10, 16, 0x2AE, FALSE
++	setmetatile 11, 16, 0x2AF, FALSE
++	setmetatile 10, 17, 0x2B0, TRUE
++	setmetatile 11, 17, 0x2B1, TRUE
++	setmetatile 10, 18, 0x2B2, TRUE
++	setmetatile 11, 18, 0x2B3, TRUE
++	return
++
++@ ... and back as the game draws them.
++EverGrandeCity_EventScript_MeadowOrange:
++	setmetatile 5, 7, 0x28C, FALSE
++	setmetatile 8, 7, 0x28A, FALSE
++	setmetatile 6, 8, 0x28C, FALSE
++	setmetatile 8, 8, 0x28A, FALSE
++	setmetatile 9, 8, 0x28A, FALSE
++	setmetatile 6, 9, 0x28D, FALSE
++	setmetatile 8, 9, 0x28B, FALSE
++	setmetatile 9, 9, 0x28A, FALSE
++	setmetatile 6, 10, 0x28E, FALSE
++	setmetatile 8, 10, 0x28C, FALSE
++	setmetatile 9, 10, 0x28B, FALSE
++	setmetatile 10, 10, 0x28A, FALSE
++	setmetatile 6, 11, 0x28F, FALSE
++	setmetatile 8, 11, 0x28D, FALSE
++	setmetatile 9, 11, 0x28C, FALSE
++	setmetatile 10, 11, 0x28B, FALSE
++	setmetatile 11, 11, 0x28A, FALSE
++	setmetatile 6, 12, 0x288, FALSE
++	setmetatile 8, 12, 0x28E, FALSE
++	setmetatile 9, 12, 0x28D, FALSE
++	setmetatile 10, 12, 0x28C, FALSE
++	setmetatile 11, 12, 0x28B, FALSE
++	setmetatile 8, 13, 0x28F, FALSE
++	setmetatile 9, 13, 0x28E, FALSE
++	setmetatile 10, 13, 0x28D, FALSE
++	setmetatile 11, 13, 0x28C, FALSE
++	setmetatile 8, 14, 0x288, FALSE
++	setmetatile 9, 14, 0x28F, FALSE
++	setmetatile 10, 14, 0x28E, FALSE
++	setmetatile 11, 14, 0x28D, FALSE
++	setmetatile 8, 15, 0x289, FALSE
++	setmetatile 9, 15, 0x288, FALSE
++	setmetatile 10, 15, 0x28F, FALSE
++	setmetatile 11, 15, 0x28E, FALSE
++	setmetatile 12, 15, 0x28D, FALSE
++	setmetatile 13, 15, 0x28C, FALSE
++	setmetatile 8, 16, 0x28A, FALSE
++	setmetatile 9, 16, 0x289, FALSE
++	setmetatile 12, 16, 0x28E, FALSE
++	setmetatile 13, 16, 0x28D, FALSE
++	setmetatile 8, 17, 0x28B, FALSE
++	setmetatile 9, 17, 0x28A, FALSE
++	setmetatile 12, 17, 0x28F, FALSE
++	setmetatile 13, 17, 0x28E, FALSE
++	setmetatile 8, 18, 0x28C, FALSE
++	setmetatile 9, 18, 0x28B, FALSE
++	setmetatile 12, 18, 0x288, FALSE
++	setmetatile 13, 18, 0x28F, FALSE
++	setmetatile 8, 19, 0x28D, FALSE
++	setmetatile 9, 19, 0x28C, FALSE
++	setmetatile 10, 19, 0x28B, FALSE
++	setmetatile 11, 19, 0x28A, FALSE
++	setmetatile 12, 19, 0x289, FALSE
++	setmetatile 13, 19, 0x288, FALSE
++	setmetatile 8, 20, 0x28E, FALSE
++	setmetatile 9, 20, 0x28D, FALSE
++	setmetatile 10, 20, 0x28C, FALSE
++	setmetatile 11, 20, 0x28B, FALSE
++	setmetatile 12, 20, 0x28A, FALSE
++	setmetatile 13, 20, 0x289, FALSE
++	setmetatile 8, 21, 0x28F, FALSE
++	setmetatile 9, 21, 0x28E, FALSE
++	setmetatile 8, 22, 0x288, FALSE
++	setmetatile 10, 16, 0x2A8, FALSE
++	setmetatile 11, 16, 0x2A9, FALSE
++	setmetatile 10, 17, 0x2AA, TRUE
++	setmetatile 11, 17, 0x2AB, TRUE
++	setmetatile 10, 18, 0x2AC, TRUE
++	setmetatile 11, 18, 0x2AD, TRUE
++	return
++
++@ SWEET SCENT in the meadow with JIRACHI in the party (fldeff_sweetscent.c):
++@ the screen slowly turns white, and comes back with the meadow blue.
++EverGrandeCity_EventScript_MeadowBlooms::
++	lockall
++	playse SE_M_HEAL_BELL
++	fadescreenspeed FADE_TO_WHITE, 6
++	call EverGrandeCity_EventScript_MeadowBlue
++	setflag FLAG_CELEBI_SHRINE_RESTORED
++	setflag FLAG_CELEBI_MEADOW_BLOOMED
++	special DrawWholeMapView
++	waitse
++	fadescreenspeed FADE_FROM_WHITE, 6
++	releaseall
++	end
++
++@ Facing the shrine: an old shrine, or, while the meadow is blue, CELEBI.
++@ After the battle, however it ends, the meadow is as it was. CELEBI comes
++@ again to SWEET SCENT unless it was caught, or knocked out (until the
++@ HALL OF FAME).
++EverGrandeCity_EventScript_Shrine::
++	lockall
++	goto_if_set FLAG_CAUGHT_CELEBI, EverGrandeCity_EventScript_OldShrine
++	goto_if_set FLAG_CELEBI_SHRINE_RESTORED, EverGrandeCity_EventScript_Celebi
++EverGrandeCity_EventScript_OldShrine:
++	msgbox EverGrandeCity_Text_OldShrine, MSGBOX_DEFAULT
++	releaseall
++	end
++
++EverGrandeCity_EventScript_Celebi::
++	waitse
++	playmoncry SPECIES_CELEBI, CRY_MODE_ENCOUNTER
++	delay 40
++	waitmoncry
++	seteventmon SPECIES_CELEBI, 40
++	setflag FLAG_SYS_CTRL_OBJ_DELETE
++	special BattleSetup_StartLegendaryBattle
++	waitstate
++	clearflag FLAG_SYS_CTRL_OBJ_DELETE
++	specialvar VAR_RESULT, GetBattleOutcome
++	goto_if_eq VAR_RESULT, B_OUTCOME_WON, EverGrandeCity_EventScript_DefeatedCelebi
++	goto_if_eq VAR_RESULT, B_OUTCOME_RAN, EverGrandeCity_EventScript_RanFromCelebi
++	goto_if_eq VAR_RESULT, B_OUTCOME_PLAYER_TELEPORTED, EverGrandeCity_EventScript_RanFromCelebi
++	goto_if_eq VAR_RESULT, B_OUTCOME_MON_TELEPORTED, EverGrandeCity_EventScript_RanFromCelebi
++	setflag FLAG_CAUGHT_CELEBI
++	goto EverGrandeCity_EventScript_MeadowFades
++
++EverGrandeCity_EventScript_DefeatedCelebi::
++	setflag FLAG_DEFEATED_CELEBI
++	goto EverGrandeCity_EventScript_MeadowFades
++
++EverGrandeCity_EventScript_RanFromCelebi::
++	setvar VAR_0x8004, SPECIES_CELEBI
++	bufferspeciesname STR_VAR_1, VAR_0x8004
++	msgbox gText_LegendaryFlewAway, MSGBOX_DEFAULT
++EverGrandeCity_EventScript_MeadowFades::
++	clearflag FLAG_CELEBI_SHRINE_RESTORED
++	fadescreenspeed FADE_TO_WHITE, 6
++	call EverGrandeCity_EventScript_MeadowOrange
++	special DrawWholeMapView
++	fadescreenspeed FADE_FROM_WHITE, 6
++	releaseall
++	end
++
++EverGrandeCity_EventScript_Grandmother::
++	lock
++	faceplayer
++	goto_if_set FLAG_CELEBI_MEADOW_BLOOMED, EverGrandeCity_EventScript_GrandmotherMeadowBlue
++	msgbox EverGrandeCity_Text_GrandmotherShrineStory, MSGBOX_DEFAULT
++	release
++	end
++
++EverGrandeCity_EventScript_GrandmotherMeadowBlue::
++	msgbox EverGrandeCity_Text_GrandmotherMeadowBlue, MSGBOX_DEFAULT
++	release
+ 	end
+ 
+ EverGrandeCity_EventScript_VictoryRoadSign::
+@@ -35,3 +302,130 @@ EverGrandeCity_Text_CitySign:
+ 	.string "“The paradise of flowers, the sea,\n"
+ 	.string "and POKéMON.”$"
+ 
++
++#if GAME_LANGUAGE == LANGUAGE_SPANISH
++EverGrandeCity_Text_GrandmotherShrineStory:
++	.string "De pequeña, mi abuela me hablaba\n"
++	.string "de un pequeño santuario escondido\l"
++	.string "en un prado junto a estas montañas…\p"
++	.string "Decía que allí descansa el guardián\n"
++	.string "del bosque, y que las flores se\l"
++	.string "vuelven azules cuando despierta.\p"
++	.string "Un aroma dulce y una estrella de los\n"
++	.string "deseos… Eso decía que lo despertaría.$"
++#elif GAME_LANGUAGE == LANGUAGE_FRENCH
++EverGrandeCity_Text_GrandmotherShrineStory:
++	.string "Quand j'étais petite, ma grand-mère\n"
++	.string "me parlait d'un petit sanctuaire\l"
++	.string "caché dans un pré près des montagnes…\p"
++	.string "Le gardien de la forêt y repose,\n"
++	.string "disait-elle, et les fleurs deviennent\l"
++	.string "bleues quand il se réveille.\p"
++	.string "Un doux parfum et une étoile à vœux…\n"
++	.string "Voilà ce qui le réveillerait.$"
++#elif GAME_LANGUAGE == LANGUAGE_ITALIAN
++EverGrandeCity_Text_GrandmotherShrineStory:
++	.string "Quand'ero piccola, mia nonna mi\n"
++	.string "parlava di un piccolo santuario\l"
++	.string "nascosto in un prato tra i monti…\p"
++	.string "Diceva che lì riposa il guardiano\n"
++	.string "della foresta, e che i fiori\l"
++	.string "diventano blu quando si risveglia.\p"
++	.string "Un dolce profumo e una stella dei\n"
++	.string "desideri… Ecco cosa lo sveglierebbe.$"
++#elif GAME_LANGUAGE == LANGUAGE_GERMAN
++EverGrandeCity_Text_GrandmotherShrineStory:
++	.string "Als ich klein war, erzählte mir\n"
++	.string "meine Großmutter von einem kleinen\l"
++	.string "Schrein auf einer Wiese bei den Bergen.\p"
++	.string "Dort ruhe der Hüter des Waldes,\n"
++	.string "sagte sie, und die Blumen würden\l"
++	.string "blau, wenn er erwacht.\p"
++	.string "Ein süßer Duft und ein Wunschstern…\n"
++	.string "Das würde ihn wecken, sagte sie.$"
++#elif GAME_LANGUAGE == LANGUAGE_JAPANESE
++EverGrandeCity_Text_GrandmotherShrineStory:
++	.string "ちいさい　ころ　おばあちゃんが\n"
++	.string "はなして　くれたの\p"
++	.string "この　やまの　そばの　はらっぱに\n"
++	.string "ちいさな　ほこらが　あって\l"
++	.string "もりの　まもりがみが　ねむっている……\p"
++	.string "まもりがみが　めざめると\n"
++	.string "はなが　あおく　そまる　んだって\p"
++	.string "あまい　かおりと　ねがいぼし……\n"
++	.string "それが　めざめの　あいずだって$"
++#else
++EverGrandeCity_Text_GrandmotherShrineStory:
++	.string "When I was little, my grandmother\n"
++	.string "told me of a little shrine hidden\l"
++	.string "in a meadow by these mountains…\p"
++	.string "The guardian of the forest rests\n"
++	.string "there, she said, and the flowers turn\l"
++	.string "blue when it awakens.\p"
++	.string "A sweet scent, and a wishing star…\n"
++	.string "That's what she said would wake it.$"
++#endif
++
++#if GAME_LANGUAGE == LANGUAGE_SPANISH
++EverGrandeCity_Text_GrandmotherMeadowBlue:
++	.string "Así que era verdad…\p"
++	.string "Las flores junto a la montaña se\n"
++	.string "volvieron azules por un momento.\p"
++	.string "El guardián del bosque debe de\n"
++	.string "estar cerca.$"
++#elif GAME_LANGUAGE == LANGUAGE_FRENCH
++EverGrandeCity_Text_GrandmotherMeadowBlue:
++	.string "C'était donc vrai…\p"
++	.string "Les fleurs au pied de la montagne\n"
++	.string "sont devenues bleues un instant.\p"
++	.string "Le gardien de la forêt doit être\n"
++	.string "tout proche.$"
++#elif GAME_LANGUAGE == LANGUAGE_ITALIAN
++EverGrandeCity_Text_GrandmotherMeadowBlue:
++	.string "Allora era vero…\p"
++	.string "I fiori ai piedi del monte sono\n"
++	.string "diventati blu per un istante.\p"
++	.string "Il guardiano della foresta dev'essere\n"
++	.string "vicino.$"
++#elif GAME_LANGUAGE == LANGUAGE_GERMAN
++EverGrandeCity_Text_GrandmotherMeadowBlue:
++	.string "Es war also wahr…\p"
++	.string "Die Blumen am Berg sind für einen\n"
++	.string "Moment blau geworden.\p"
++	.string "Der Hüter des Waldes muss ganz\n"
++	.string "in der Nähe sein.$"
++#elif GAME_LANGUAGE == LANGUAGE_JAPANESE
++EverGrandeCity_Text_GrandmotherMeadowBlue:
++	.string "やっぱり　ほんとう　だったのね……\p"
++	.string "やまの　そばの　はなが\n"
++	.string "いっしゅん　あおく　そまったわ\p"
++	.string "もりの　まもりがみが\n"
++	.string "ちかくに　いるに　ちがいないわ$"
++#else
++EverGrandeCity_Text_GrandmotherMeadowBlue:
++	.string "So it was true…\p"
++	.string "The flowers by the mountain briefly\n"
++	.string "turned blue.\p"
++	.string "The guardian of the forest must be\n"
++	.string "close.$"
++#endif
++
++#if GAME_LANGUAGE == LANGUAGE_SPANISH
++EverGrandeCity_Text_OldShrine:
++	.string "Es un viejo santuario…$"
++#elif GAME_LANGUAGE == LANGUAGE_FRENCH
++EverGrandeCity_Text_OldShrine:
++	.string "C'est un vieux sanctuaire…$"
++#elif GAME_LANGUAGE == LANGUAGE_ITALIAN
++EverGrandeCity_Text_OldShrine:
++	.string "È un vecchio santuario…$"
++#elif GAME_LANGUAGE == LANGUAGE_GERMAN
++EverGrandeCity_Text_OldShrine:
++	.string "Ein alter Schrein…$"
++#elif GAME_LANGUAGE == LANGUAGE_JAPANESE
++EverGrandeCity_Text_OldShrine:
++	.string "ふるい　ほこらだ……$"
++#else
++EverGrandeCity_Text_OldShrine:
++	.string "It's an old shrine…$"
++#endif
+diff --git a/data/maps/VictoryRoad_B1F/map.json b/data/maps/VictoryRoad_B1F/map.json
+index c6033354ced7b14ad0ef92fff40a342077d93f36..294857ff2a0302e150309e26cd65bd51f9072f57 100644
+--- a/data/maps/VictoryRoad_B1F/map.json
++++ b/data/maps/VictoryRoad_B1F/map.json
+@@ -337,6 +337,13 @@
+       "elevation": 3,
+       "dest_map": "MAP_VICTORY_ROAD_B2F",
+       "dest_warp_id": "3"
++    },
++    {
++      "x": 33,
++      "y": 2,
++      "elevation": 0,
++      "dest_map": "MAP_VICTORY_ROAD_HIDDEN_PASSAGE",
++      "dest_warp_id": "0"
+     }
+   ],
+   "coord_events": [],
+diff --git a/data/maps/VictoryRoad_B1F/scripts.inc b/data/maps/VictoryRoad_B1F/scripts.inc
+index b8ec6993535134a1d19c0f8bedff4aac2f5a623f..c21dc764553210d5e0d431966067f2006b4f9a38 100644
+--- a/data/maps/VictoryRoad_B1F/scripts.inc
++++ b/data/maps/VictoryRoad_B1F/scripts.inc
+@@ -1,6 +1,22 @@
+ VictoryRoad_B1F_MapScripts::
++	map_script MAP_SCRIPT_ON_LOAD, VictoryRoad_B1F_OnLoad
+ 	.byte 0
+ 
++@ After the League a cave door is open in the back wall north of the
++@ boulders: the way up to the meadow of Ever Grande's shrine.
++VictoryRoad_B1F_OnLoad:
++	call_if_set FLAG_SYS_GAME_CLEAR, VictoryRoad_B1F_EventScript_OpenHiddenDoor
++	end
++
++VictoryRoad_B1F_EventScript_OpenHiddenDoor:
++	setmetatile 32, 1, 0x20B, TRUE
++	setmetatile 33, 1, 0x20C, TRUE
++	setmetatile 34, 1, 0x20D, TRUE
++	setmetatile 32, 2, 0x213, TRUE
++	setmetatile 33, 2, 0x214, FALSE
++	setmetatile 34, 2, 0x215, TRUE
++	return
++
+ VictoryRoad_B1F_EventScript_Samuel::
+ 	trainerbattle_single TRAINER_SAMUEL, VictoryRoad_B1F_Text_SamuelIntro, VictoryRoad_B1F_Text_SamuelDefeat
+ 	msgbox VictoryRoad_B1F_Text_SamuelPostBattle, MSGBOX_AUTOCLOSE
+diff --git a/data/maps/VictoryRoad_HiddenChamber/map.json b/data/maps/VictoryRoad_HiddenChamber/map.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..918d311e8bfb0f06d7bfe9b7a653d8f510d9494f
+--- /dev/null
++++ b/data/maps/VictoryRoad_HiddenChamber/map.json
+@@ -0,0 +1,35 @@
++{
++  "id": "MAP_VICTORY_ROAD_HIDDEN_CHAMBER",
++  "name": "VictoryRoad_HiddenChamber",
++  "layout": "LAYOUT_VICTORY_ROAD_HIDDEN_CHAMBER",
++  "music": "MUS_VICTORY_ROAD",
++  "region_map_section": "MAPSEC_VICTORY_ROAD",
++  "requires_flash": true,
++  "weather": "WEATHER_NONE",
++  "map_type": "MAP_TYPE_UNDERGROUND",
++  "allow_cycling": true,
++  "allow_escaping": true,
++  "allow_running": true,
++  "show_map_name": true,
++  "battle_scene": "MAP_BATTLE_SCENE_NORMAL",
++  "connections": null,
++  "object_events": [],
++  "warp_events": [
++    {
++      "x": 4,
++      "y": 3,
++      "elevation": 3,
++      "dest_map": "MAP_VICTORY_ROAD_HIDDEN_PASSAGE",
++      "dest_warp_id": "1"
++    },
++    {
++      "x": 6,
++      "y": 7,
++      "elevation": 3,
++      "dest_map": "MAP_EVER_GRANDE_CITY",
++      "dest_warp_id": "4"
++    }
++  ],
++  "coord_events": [],
++  "bg_events": []
++}
+diff --git a/data/maps/VictoryRoad_HiddenChamber/scripts.inc b/data/maps/VictoryRoad_HiddenChamber/scripts.inc
+new file mode 100644
+index 0000000000000000000000000000000000000000..4c447a7bb54394864766b1b35d0a22ca59848e7e
+--- /dev/null
++++ b/data/maps/VictoryRoad_HiddenChamber/scripts.inc
+@@ -0,0 +1,2 @@
++VictoryRoad_HiddenChamber_MapScripts::
++	.byte 0
+diff --git a/data/maps/VictoryRoad_HiddenPassage/map.json b/data/maps/VictoryRoad_HiddenPassage/map.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..8f1886906f1b20763552e603cdd95fe830885a20
+--- /dev/null
++++ b/data/maps/VictoryRoad_HiddenPassage/map.json
+@@ -0,0 +1,35 @@
++{
++  "id": "MAP_VICTORY_ROAD_HIDDEN_PASSAGE",
++  "name": "VictoryRoad_HiddenPassage",
++  "layout": "LAYOUT_VICTORY_ROAD_HIDDEN_PASSAGE",
++  "music": "MUS_VICTORY_ROAD",
++  "region_map_section": "MAPSEC_VICTORY_ROAD",
++  "requires_flash": true,
++  "weather": "WEATHER_NONE",
++  "map_type": "MAP_TYPE_UNDERGROUND",
++  "allow_cycling": true,
++  "allow_escaping": true,
++  "allow_running": true,
++  "show_map_name": true,
++  "battle_scene": "MAP_BATTLE_SCENE_NORMAL",
++  "connections": null,
++  "object_events": [],
++  "warp_events": [
++    {
++      "x": 6,
++      "y": 21,
++      "elevation": 3,
++      "dest_map": "MAP_VICTORY_ROAD_B1F",
++      "dest_warp_id": "7"
++    },
++    {
++      "x": 4,
++      "y": 3,
++      "elevation": 3,
++      "dest_map": "MAP_VICTORY_ROAD_HIDDEN_CHAMBER",
++      "dest_warp_id": "0"
++    }
++  ],
++  "coord_events": [],
++  "bg_events": []
++}
+diff --git a/data/maps/VictoryRoad_HiddenPassage/scripts.inc b/data/maps/VictoryRoad_HiddenPassage/scripts.inc
+new file mode 100644
+index 0000000000000000000000000000000000000000..74c1bfa6fdd71696dbedb3fefb579b380dcb40c4
+--- /dev/null
++++ b/data/maps/VictoryRoad_HiddenPassage/scripts.inc
+@@ -0,0 +1,2 @@
++VictoryRoad_HiddenPassage_MapScripts::
++	.byte 0
+diff --git a/data/maps/map_groups.json b/data/maps/map_groups.json
+index 755d86d584df1b9d231dadbf784651e74eb6be03..e285b02466225985f7f81129695233805fe8b578 100644
+--- a/data/maps/map_groups.json
++++ b/data/maps/map_groups.json
+@@ -430,7 +430,9 @@
+     "TerraCave_End",
+     "AlteringCave",
+     "MeteorFalls_StevensCave",
+-    "MeteorFalls_JirachiChamber"
++    "MeteorFalls_JirachiChamber",
++    "VictoryRoad_HiddenPassage",
++    "VictoryRoad_HiddenChamber"
+   ],
+   "gMapGroup_IndoorDynamic": [
+     "SecretBase_RedCave1",
+diff --git a/data/scripts/hall_of_fame.inc b/data/scripts/hall_of_fame.inc
+index 7385991f14d5d9468b10fbe0bb65147ead416c91..f970f9e4ef92522049d6924c5e73744f5c75e65f 100644
+--- a/data/scripts/hall_of_fame.inc
++++ b/data/scripts/hall_of_fame.inc
+@@ -31,6 +31,7 @@ EverGrandeCity_HallOfFame_EventScript_ResetDefeatedEventLegendaries::
+ 	clearflag FLAG_DEFEATED_LUGIA
+ 	clearflag FLAG_DEFEATED_HO_OH
+ 	clearflag FLAG_DEFEATED_JIRACHI
++	clearflag FLAG_DEFEATED_CELEBI
+ 	return
+ 
+ EverGrandeCity_HallOfFame_EventScript_SetDesertUnderpassCommentReady::
+diff --git a/data/tilesets/secondary/ever_grande/metatile_attributes.bin b/data/tilesets/secondary/ever_grande/metatile_attributes.bin
+index 173bf561955b0035bb52f582557f065894368106..0d696804c941381fbebd1804a30b1ce890d6e131 100644
+GIT binary patch
+delta 10
+Rcmcb>^nz(a0OQ035&#%U1P1^B
+
+delta 7
+OcmaFCbb)C@03!emGy=W=
+
+diff --git a/data/tilesets/secondary/ever_grande/metatiles.bin b/data/tilesets/secondary/ever_grande/metatiles.bin
+index 3dff277f9f88e1d09048c4555e4d7e3226b6afcf..1f4991a2dbd06e1bc94fa59a1d3bebec73dff268 100644
+GIT binary patch
+delta 201
+zcmYMt$qm9l6a&yvxN(PbN+E>odo3=2)bcApzk*0^Bug7vKqDCJ)4SOHWw^fj^K+C*
+zW?978+_=gnyByX5jq&``r=EXj$e0O#elTLn%sFSlnvHYGiY+^iI_a#7e)qBJrn?^2
+c0Zi~eK!_L#+yNq_$eeQ&sL?o=sL-Or8)zLtOaK4?
+
+delta 7
+OcmX>g)*!l}feQc&xdNsD
+
+diff --git a/data/tilesets/secondary/ever_grande/palettes/07.pal b/data/tilesets/secondary/ever_grande/palettes/07.pal
+index 4b0812f094038215e9d7d7ea63170299929a834b..89b89f963e59ab3a607a3ed66df22a470079bc0d 100644
+--- a/data/tilesets/secondary/ever_grande/palettes/07.pal
++++ b/data/tilesets/secondary/ever_grande/palettes/07.pal
+@@ -2,18 +2,18 @@ JASC-PAL
+ 0100
+ 16
+ 0 0 0
+-0 0 0
+-0 0 0
+-0 0 0
+-0 0 0
+-0 0 0
+-0 0 0
+-0 0 0
+-0 0 0
+-0 0 0
+-0 0 0
+-0 0 0
+-0 0 0
+-0 0 0
+-0 0 0
+-0 0 0
++238 156 90
++189 189 255
++115 115 255
++98 90 172
++65 57 123
++205 115 41
++189 189 189
++164 164 164
++131 131 139
++98 98 123
++65 74 106
++164 90 49
++255 255 115
++197 197 164
++205 156 82
+diff --git a/data/tilesets/secondary/ever_grande/palettes/12.pal b/data/tilesets/secondary/ever_grande/palettes/12.pal
+index 4b0812f094038215e9d7d7ea63170299929a834b..998163c98d9e56726e856535e6403c2b5f2b663a 100644
+--- a/data/tilesets/secondary/ever_grande/palettes/12.pal
++++ b/data/tilesets/secondary/ever_grande/palettes/12.pal
+@@ -2,18 +2,18 @@ JASC-PAL
+ 0100
+ 16
+ 0 0 0
+-0 0 0
+-0 0 0
+-0 0 0
+-0 0 0
+-0 0 0
+-0 0 0
+-0 0 0
+-0 0 0
+-0 0 0
+-0 0 0
+-0 0 0
+-0 0 0
+-0 0 0
+-0 0 0
+-0 0 0
++238 156 90
++246 197 123
++238 156 90
++205 115 41
++164 90 49
++205 115 41
++189 189 189
++164 164 164
++131 131 139
++98 98 123
++65 74 106
++164 90 49
++255 255 115
++197 197 164
++205 156 82
+diff --git a/data/tilesets/secondary/ever_grande/tiles.png b/data/tilesets/secondary/ever_grande/tiles.png
+index a8ff3a742a835e62922d618ea17075d14381b7ac..4b72bf93257ae87ecc0ef4269c511457ad7a71e8 100644
+GIT binary patch
+delta 2786
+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
+
+delta 2067
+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
+
+diff --git a/include/constants/flags.h b/include/constants/flags.h
+index 707bf6525ed2992c226fdc8f4e79ffba49714413..a42e8ef97341c51cf5888abfaaefc18d66fa091a 100644
+--- a/include/constants/flags.h
++++ b/include/constants/flags.h
+@@ -756,6 +756,13 @@
+ // The tracks that follow it.
+ #define FLAG_AURORA_TICKET_GIVEN            FLAG_UNUSED_0x265 // Deoxys
+ 
++// Celebi: the shrine in Ever Grande's meadow.
++#define FLAG_CELEBI_SHRINE_RESTORED         FLAG_UNUSED_0x26C // the meadow's flowers are blue, CELEBI there
++#define FLAG_CAUGHT_CELEBI                  FLAG_UNUSED_0x26D
++#define FLAG_DEFEATED_CELEBI                FLAG_UNUSED_0x26E
++#define FLAG_HIDE_EVER_GRANDE_CITY_GRANDMOTHER FLAG_UNUSED_0x26F // set until the League is beaten
++#define FLAG_CELEBI_MEADOW_BLOOMED          FLAG_UNUSED_0x272 // the meadow has turned blue once
++
+ // Event Flags
+ #define FLAG_HIDE_ROUTE_101_BIRCH_STARTERS_BAG                      0x2BC
+ #define FLAG_HIDE_APPRENTICE                                        0x2BD
+diff --git a/include/event_scripts.h b/include/event_scripts.h
+index 4e0a88f82ac1d09c4721ffb6834253674e9eca68..9fc4058cb72506c536da4367f532bfbc70271d2d 100644
+--- a/include/event_scripts.h
++++ b/include/event_scripts.h
+@@ -374,6 +374,7 @@ extern const u8 SecretBase_Text_Trainer9Defeated[];
+ //field effects
+ extern const u8 EventScript_UseStrength[];
+ extern const u8 EventScript_FailSweetScent[];
++extern const u8 EverGrandeCity_EventScript_MeadowBlooms[];
+ extern const u8 EventScript_UseFlash[];
+ extern const u8 EventScript_UseCut[];
+ extern const u8 EventScript_UseRockSmash[];
+diff --git a/src/battle_setup.c b/src/battle_setup.c
+index 4e942190ba899926ef1504c797717a57faa910a6..7829c49726768afcab4985c6ffdd1b0bd2d3bc35 100644
+--- a/src/battle_setup.c
++++ b/src/battle_setup.c
+@@ -545,6 +545,7 @@ void BattleSetup_StartLegendaryBattle(void)
+         CreateBattleStartTask(B_TRANSITION_GRID_SQUARES, MUS_VS_MEW);
+         break;
+     case SPECIES_JIRACHI:
++    case SPECIES_CELEBI:
+         CreateBattleStartTask(B_TRANSITION_GRID_SQUARES, MUS_VS_MEW);
+         break;
+     }
+diff --git a/src/fldeff_sweetscent.c b/src/fldeff_sweetscent.c
+index 51a4519f6a3eaad6e6b037d08d6dcef85a5b0655..d3bff3fb54681847136f150eb1dc1becd49bcffa 100644
+--- a/src/fldeff_sweetscent.c
++++ b/src/fldeff_sweetscent.c
+@@ -9,19 +9,49 @@
+ #include "mirage_tower.h"
+ #include "palette.h"
+ #include "party_menu.h"
++#include "pokemon.h"
+ #include "script.h"
+ #include "sound.h"
+ #include "sprite.h"
+ #include "task.h"
+ #include "wild_encounter.h"
+ #include "constants/field_effects.h"
++#include "constants/maps.h"
+ #include "constants/rgb.h"
+ #include "constants/songs.h"
++#include "constants/species.h"
+ 
+ static void FieldCallback_SweetScent(void);
+ static void StartSweetScentFieldEffect(void);
+ static void TrySweetScentEncounter(u8 taskId);
+ static void FailSweetScentEncounter(u8 taskId);
++static bool8 ShouldBloomCelebiMeadow(void);
++
++// The meadow of Ever Grande's shrine, west of the fence: once JIRACHI has
++// been caught, or with one in the party (traded in; an egg does not count),
++// SWEET SCENT there turns its flowers blue instead of finding nothing.
++static bool8 ShouldBloomCelebiMeadow(void)
++{
++    u32 i;
++    s16 x = gSaveBlock1Ptr->pos.x, y = gSaveBlock1Ptr->pos.y;
++
++    if (gSaveBlock1Ptr->location.mapGroup != MAP_GROUP(MAP_EVER_GRANDE_CITY)
++        || gSaveBlock1Ptr->location.mapNum != MAP_NUM(MAP_EVER_GRANDE_CITY))
++        return FALSE;
++    if (!FlagGet(FLAG_SYS_GAME_CLEAR) || FlagGet(FLAG_CELEBI_SHRINE_RESTORED)
++        || FlagGet(FLAG_CAUGHT_CELEBI) || FlagGet(FLAG_DEFEATED_CELEBI))
++        return FALSE;
++    if (x < 3 || y < 6 || y > 23 || x > (y < 14 ? 11 : 13))
++        return FALSE;
++    if (FlagGet(FLAG_CAUGHT_JIRACHI))
++        return TRUE;
++    for (i = 0; i < PARTY_SIZE; i++)
++    {
++        if (GetMonData(&gPlayerParty[i], MON_DATA_SPECIES_OR_EGG) == SPECIES_JIRACHI)
++            return TRUE;
++    }
++    return FALSE;
++}
+ 
+ bool8 SetUpFieldMove_SweetScent(void)
+ {
+@@ -93,7 +123,10 @@ static void FailSweetScentEncounter(u8 taskId)
+     {
+         CpuFastCopy(gPaletteDecompressionBuffer, gPlttBufferUnfaded, PLTT_BUFFER_ALLOC_BYTES);
+         SetWeatherPalStateIdle();
+-        ScriptContext_SetupScript(EventScript_FailSweetScent);
++        if (ShouldBloomCelebiMeadow())
++            ScriptContext_SetupScript(EverGrandeCity_EventScript_MeadowBlooms);
++        else
++            ScriptContext_SetupScript(EventScript_FailSweetScent);
+         DestroyTask(taskId);
+     }
+ }

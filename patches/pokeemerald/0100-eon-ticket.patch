@@ -1,0 +1,209 @@
+diff --git a/data/scripts/players_house.inc b/data/scripts/players_house.inc
+index f2fd0e72c58e1f203a702b6a4a743c1fd63814f3..1e5d719b0d1c109e9741aba7efd682517eeba23e 100644
+--- a/data/scripts/players_house.inc
++++ b/data/scripts/players_house.inc
+@@ -303,6 +303,7 @@ PlayersHouse_1F_EventScript_Mom::
+ 	faceplayer
+ 	goto_if_eq VAR_LITTLEROOT_HOUSES_STATE_MAY, 4, PlayersHouse_1F_EventScript_DontPushYourselfTooHard
+ 	goto_if_eq VAR_LITTLEROOT_HOUSES_STATE_BRENDAN, 4, PlayersHouse_1F_EventScript_DontPushYourselfTooHard
++	goto_if_set FLAG_SYS_GAME_CLEAR, PlayersHouse_1F_EventScript_MomEonLetter
+ 	goto_if_set FLAG_HAS_MATCH_CALL, PlayersHouse_1F_EventScript_TryRegisterMom
+ 	goto_if_set FLAG_RESCUED_BIRCH, PlayersHouse_1F_EventScript_MomHealsParty
+ 	goto_if_eq VAR_TEMP_1, 1, PlayersHouse_1F_EventScript_SeeYouHoney
+@@ -311,6 +312,34 @@ PlayersHouse_1F_EventScript_Mom::
+ 	release
+ 	end
+ 
++@ After the League, with the roaming EON POKeMON in the party (LATIAS, or
++@ LATIOS, as the player chose on television), a letter has come: the EON
++@ TICKET, and the ferry to SOUTHERN ISLAND, where the other one waits.
++PlayersHouse_1F_EventScript_MomEonLetter::
++	goto_if_set FLAG_EON_TICKET_GIVEN, PlayersHouse_1F_EventScript_TryRegisterMom
++	setvar VAR_0x8004, SPECIES_LATIAS
++	call_if_ne VAR_ROAMER_POKEMON, 0, PlayersHouse_1F_EventScript_RoamerIsLatios
++	specialvar VAR_RESULT, CheckSpeciesInParty
++	goto_if_eq VAR_RESULT, FALSE, PlayersHouse_1F_EventScript_TryRegisterMom
++	bufferspeciesname STR_VAR_1, VAR_0x8004
++	msgbox PlayersHouse_1F_Text_MomLetterArrived, MSGBOX_DEFAULT
++	playmoncry VAR_0x8004, CRY_MODE_NORMAL
++	waitmoncry
++	msgbox PlayersHouse_1F_Text_MomEonKnows, MSGBOX_DEFAULT
++	msgbox PlayersHouse_1F_Text_MomLetterContents, MSGBOX_DEFAULT
++	giveitem ITEM_EON_TICKET
++	goto_if_eq VAR_RESULT, FALSE, Common_EventScript_ShowBagIsFull
++	setflag FLAG_ENABLE_SHIP_SOUTHERN_ISLAND
++	setflag FLAG_EON_TICKET_GIVEN
++	bufferitemname STR_VAR_1, ITEM_EON_TICKET
++	msgbox PlayersHouse_1F_Text_MomEonReminder, MSGBOX_DEFAULT
++	release
++	end
++
++PlayersHouse_1F_EventScript_RoamerIsLatios::
++	setvar VAR_0x8004, SPECIES_LATIOS
++	return
++
+ PlayersHouse_1F_EventScript_DontPushYourselfTooHard::
+ 	msgbox PlayersHouse_1F_Text_DontPushYourselfTooHard, MSGBOX_DEFAULT
+ 	release
+@@ -673,3 +702,149 @@ PlayersHouse_1F_Movement_PlayerApproachTVForLatiFemale:
+ EventScript_RunningShoesManual::
+ 	msgbox PlayersHouse_1F_Text_RunningShoesManual, MSGBOX_SIGN
+ 	end
++
++#if GAME_LANGUAGE == LANGUAGE_SPANISH
++PlayersHouse_1F_Text_MomLetterArrived:
++	.string "¡Ah, {PLAYER}{KUN}! Llegó una carta\n"
++	.string "para ti mientras no estabas.\p"
++	.string "No lleva remitente…$"
++#elif GAME_LANGUAGE == LANGUAGE_FRENCH
++PlayersHouse_1F_Text_MomLetterArrived:
++	.string "Ah, {PLAYER}{KUN}! Une lettre est\n"
++	.string "arrivée pour toi en ton absence.\p"
++	.string "Il n'y a pas de nom dessus…$"
++#elif GAME_LANGUAGE == LANGUAGE_ITALIAN
++PlayersHouse_1F_Text_MomLetterArrived:
++	.string "Oh, {PLAYER}{KUN}! È arrivata una\n"
++	.string "lettera per te mentre eri via.\p"
++	.string "Non c'è nessun nome sopra…$"
++#elif GAME_LANGUAGE == LANGUAGE_GERMAN
++PlayersHouse_1F_Text_MomLetterArrived:
++	.string "Oh, {PLAYER}{KUN}! Ein Brief ist für\n"
++	.string "dich gekommen, als du weg warst.\p"
++	.string "Es steht kein Name darauf…$"
++#elif GAME_LANGUAGE == LANGUAGE_JAPANESE
++PlayersHouse_1F_Text_MomLetterArrived:
++	.string "あら　{PLAYER}{KUN}！\n"
++	.string "るすの　あいだに　てがみが　きたわよ\p"
++	.string "さしだしにんの　なまえが　ないの……$"
++#else
++PlayersHouse_1F_Text_MomLetterArrived:
++	.string "Oh, {PLAYER}{KUN}! A letter came\n"
++	.string "for you while you were away.\p"
++	.string "There's no name on it…$"
++#endif
++
++#if GAME_LANGUAGE == LANGUAGE_SPANISH
++PlayersHouse_1F_Text_MomEonKnows:
++	.string "¡Oh! ¡Parece que tu {STR_VAR_1}\n"
++	.string "sabe algo de ella!$"
++#elif GAME_LANGUAGE == LANGUAGE_FRENCH
++PlayersHouse_1F_Text_MomEonKnows:
++	.string "Oh! On dirait que ton {STR_VAR_1}\n"
++	.string "en sait quelque chose!$"
++#elif GAME_LANGUAGE == LANGUAGE_ITALIAN
++PlayersHouse_1F_Text_MomEonKnows:
++	.string "Oh! Sembra che il tuo {STR_VAR_1}\n"
++	.string "ne sappia qualcosa!$"
++#elif GAME_LANGUAGE == LANGUAGE_GERMAN
++PlayersHouse_1F_Text_MomEonKnows:
++	.string "Oh! Dein {STR_VAR_1} scheint etwas\n"
++	.string "darüber zu wissen!$"
++#elif GAME_LANGUAGE == LANGUAGE_JAPANESE
++PlayersHouse_1F_Text_MomEonKnows:
++	.string "あら！　あなたの　{STR_VAR_1}\n"
++	.string "なにか　しっている　みたいね！$"
++#else
++PlayersHouse_1F_Text_MomEonKnows:
++	.string "Oh! Your {STR_VAR_1} seems to know\n"
++	.string "something about it!$"
++#endif
++
++#if GAME_LANGUAGE == LANGUAGE_SPANISH
++PlayersHouse_1F_Text_MomLetterContents:
++	.string "A ver… “Al ENTRENADOR que vuela\n"
++	.string "con el POKéMON EÓN:\p"
++	.string "su pariente espera en una isla\n"
++	.string "del sur. Muestra este billete en\l"
++	.string "el puerto de CIUDAD CALAGUA.”\p"
++	.string "Y dentro hay un billete.\n"
++	.string "Toma, cariño.$"
++#elif GAME_LANGUAGE == LANGUAGE_FRENCH
++PlayersHouse_1F_Text_MomLetterContents:
++	.string "Voyons… “Au DRESSEUR qui vole\n"
++	.string "avec le POKéMON ÉON:\p"
++	.string "son semblable t'attend sur une île\n"
++	.string "du sud. Montre ce passe au port\l"
++	.string "de NÉNUCRIQUE.”\p"
++	.string "Et il y a un passe à l'intérieur.\n"
++	.string "Tiens, mon trésor.$"
++#elif GAME_LANGUAGE == LANGUAGE_ITALIAN
++PlayersHouse_1F_Text_MomLetterContents:
++	.string "Vediamo… “All'ALLENATORE che vola\n"
++	.string "con il POKéMON EONE:\p"
++	.string "il suo simile ti attende su un'isola\n"
++	.string "del sud. Mostra questo biglietto al\l"
++	.string "porto di PORTO ALGHEPOLI.”\p"
++	.string "E dentro c'è un biglietto.\n"
++	.string "Ecco a te, tesoro.$"
++#elif GAME_LANGUAGE == LANGUAGE_GERMAN
++PlayersHouse_1F_Text_MomLetterContents:
++	.string "Mal sehen… “An den TRAINER, der mit\n"
++	.string "dem ÄON-POKéMON fliegt:\p"
++	.string "Sein Gefährte wartet auf einer\n"
++	.string "Insel im Süden. Zeig dieses Ticket\l"
++	.string "im Hafen von SEEGRASULB CITY.”\p"
++	.string "Und ein Ticket liegt bei.\n"
++	.string "Hier, mein Schatz.$"
++#elif GAME_LANGUAGE == LANGUAGE_JAPANESE
++PlayersHouse_1F_Text_MomLetterContents:
++	.string "えーと……“むげんポケモンと　ともに\n"
++	.string "とぶ　トレーナーへ\p"
++	.string "なかまが　みなみの　しまで　まっている\n"
++	.string "この　チケットを　ミナモシティの\l"
++	.string "みなとで　みせなさい”\p"
++	.string "なかに　チケットが　はいってるわ\n"
++	.string "はい　どうぞ$"
++#else
++PlayersHouse_1F_Text_MomLetterContents:
++	.string "Let's see… “To the TRAINER who\n"
++	.string "flies with the EON POKéMON:\p"
++	.string "its kin waits on SOUTHERN\n"
++	.string "ISLAND. Show this ticket at\l"
++	.string "LILYCOVE CITY's harbor.”\p"
++	.string "And there's a ticket inside.\n"
++	.string "Here you are, dear.$"
++#endif
++
++#if GAME_LANGUAGE == LANGUAGE_SPANISH
++PlayersHouse_1F_Text_MomEonReminder:
++	.string "El ferry de CIUDAD CALAGUA acepta\n"
++	.string "ese {STR_VAR_1}.\p"
++	.string "Ten mucho cuidado, cariño.$"
++#elif GAME_LANGUAGE == LANGUAGE_FRENCH
++PlayersHouse_1F_Text_MomEonReminder:
++	.string "Le ferry de NÉNUCRIQUE accepte\n"
++	.string "ce {STR_VAR_1}.\p"
++	.string "Fais bien attention à toi.$"
++#elif GAME_LANGUAGE == LANGUAGE_ITALIAN
++PlayersHouse_1F_Text_MomEonReminder:
++	.string "Il traghetto di PORTO ALGHEPOLI\n"
++	.string "accetta quel {STR_VAR_1}.\p"
++	.string "Fai attenzione, tesoro.$"
++#elif GAME_LANGUAGE == LANGUAGE_GERMAN
++PlayersHouse_1F_Text_MomEonReminder:
++	.string "Die Fähre in SEEGRASULB CITY nimmt\n"
++	.string "dieses {STR_VAR_1}.\p"
++	.string "Pass gut auf dich auf, mein Schatz.$"
++#elif GAME_LANGUAGE == LANGUAGE_JAPANESE
++PlayersHouse_1F_Text_MomEonReminder:
++	.string "ミナモシティの　ふねに\n"
++	.string "その　{STR_VAR_1}で　のれるわ\p"
++	.string "きを　つけて　いってらっしゃい$"
++#else
++PlayersHouse_1F_Text_MomEonReminder:
++	.string "The ferry in LILYCOVE CITY will\n"
++	.string "take that {STR_VAR_1}.\p"
++	.string "Do be careful out there, dear.$"
++#endif
+diff --git a/include/constants/flags.h b/include/constants/flags.h
+index b570a25efbfdea6db6f513eea96ea67b7e94a62a..79a69e81577bd41bcbbe6805b98e0feaffe9ca03 100644
+--- a/include/constants/flags.h
++++ b/include/constants/flags.h
+@@ -764,6 +764,7 @@
+ #define FLAG_CELEBI_MEADOW_BLOOMED          FLAG_UNUSED_0x272 // the meadow has turned blue once
+ #define FLAG_ITEM_ABANDONED_SHIP_OLD_SEA_MAP FLAG_UNUSED_0x266 // the OLD SEA MAP in the flooded hold
+ #define FLAG_ITEM_ABANDONED_SHIP_ENGINE_ROOM_ESCAPE_ROPE FLAG_UNUSED_0x267 // the ESCAPE ROPE in the upper engine room
++#define FLAG_EON_TICKET_GIVEN               FLAG_UNUSED_0x268 // Mom's letter: the EON TICKET
+ 
+ // Event Flags
+ #define FLAG_HIDE_ROUTE_101_BIRCH_STARTERS_BAG                      0x2BC

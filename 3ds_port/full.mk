@@ -33,7 +33,9 @@ FULLCFLAGS := $(GAME_ARCH) $(filter-out $(ARCH),$(GAMECFLAGS))
 
 ROOT_C_SRCS := $(wildcard $(ROOT)/src/*.c $(ROOT)/src/*/*.c $(ROOT)/src/*/*/*.c)
 # GBA-only link/multiboot programs; 3ds_compat.c provides their entry points.
-ROOT_C_SRCS := $(filter-out $(ROOT)/src/berry_fix_program.c $(ROOT)/src/ereader_screen.c $(ROOT)/src/mystery_gift_menu.c $(ROOT)/src/mystery_event_menu.c,$(ROOT_C_SRCS))
+# The Mystery Gift and Mystery Event menus are the game's own: they run over the
+# emulated link like the rest of the link code.
+ROOT_C_SRCS := $(filter-out $(ROOT)/src/berry_fix_program.c $(ROOT)/src/ereader_screen.c,$(ROOT_C_SRCS))
 
 ROOT_DATA_SRCS := $(wildcard $(ROOT)/data/*.s)
 ROOT_DATA_SRCS := $(filter-out $(ROOT)/data/multiboot_berry_glitch_fix.s $(ROOT)/data/multiboot_ereader.s \
@@ -68,6 +70,8 @@ FULL_DATA_OBJS += build/root/3ds_script_blob.o build/root/3ds_script_keep.o
 FULL_DATA_OBJS += build/root/3ds_song_blob.o
 BACKEND_SRCS := src/3ds_assets.c src/3ds_map_loader.c src/3ds_compat.c
 BACKEND_SRCS += src/3ds_game_full.c src/3ds_game_bridge.c src/3ds_script_loader.c
+# The Fly sky scene's supply from the game (include/3ds_fly_sky.h).
+BACKEND_SRCS += src/3ds_fly_sky.c
 BACKEND_SRCS += src/3ds_bottom_ui.c
 # The Pokédex on the top screen: which Pokémon, its picture and terrain.
 BACKEND_SRCS += src/3ds_dex_top_game.c
@@ -76,6 +80,11 @@ BACKEND_SRCS += src/3ds_battle_hud.c
 build/bridge/3ds_bottom_ui.o: FULLCFLAGS += -DCTR_APP_VERSION='"$(APP_VERSION)"'
 # The ENHANCEMENTS and CHEATS pages of OPTIONS (include/3ds_extras.h).
 BACKEND_SRCS += src/3ds_extras.c
+# Original author's #68 battler identification, compile-only during
+# compatibility port. Not called by the game's frame yet.
+ifeq ($(STEREO_BATTLE),1)
+BACKEND_SRCS += src/3ds_stereo_mon_game.c
+endif
 # The optional Nuzlocke tracker's game side: save hooks and its OPTIONS cells
 # (include/3ds_nuzlocke.h, include/3ds_nuzlocke_ui.h).
 BACKEND_SRCS += src/3ds_nuzlocke_game.c
@@ -103,6 +112,9 @@ SOUND_WRAPPED := m4aSoundVSync m4aSoundMain m4aSoundInit m4aSoundMode m4aSoundVS
 	SetPokemonCryTone IsPokemonCryPlaying ClearPokemonCrySongs
 # The field map's changes, announced to the voxel world (src/3ds_map_events.c).
 BACKEND_SRCS += src/3ds_map_events.c
+# The Pokémon's idle animations and taunts at an untouched action menu, and
+# the slow faint (BATTLE_TAUNT=0 in the Makefile leaves them empty functions).
+BACKEND_SRCS += src/3ds_battle_taunt.c
 # Sprites' identities, numbered by sprite.c and completed here.
 BACKEND_SRCS += src/3ds_sprite_ids.c
 # The scene cycling test of phase F2 (empty unless built with CTR_CYCLE_TEST).
@@ -124,7 +136,7 @@ VOXEL_GAME_SRCS := src/voxel/voxel_world.c src/voxel/voxel_camera.c \
 	src/voxel/voxel_regions.c src/voxel/voxel_tree.c src/voxel/voxel_sign.c \
 	src/voxel/voxel_building.c src/voxel/voxel_relief.c \
 	src/voxel/voxel_arena.c src/voxel/voxel_grade.c src/voxel/voxel_battle.c \
-	src/voxel/voxel_sprite_slots.c src/voxel/voxel_swoop.c
+	src/voxel/voxel_sprite_slots.c src/voxel/voxel_swoop.c src/voxel/voxel_fly.c
 ifeq ($(VOXEL_LIGHTING),1)
 VOXEL_GAME_SRCS += src/voxel/voxel_lighting.c
 endif
@@ -134,15 +146,29 @@ ROMFS_SHADER_OUTS := romfs/shaders/voxel.shbin romfs/voxel/regions.bin
 ROMFS_SHADER_OUTS += romfs/voxel/trees.rgba5551
 ROMFS_SHADER_OUTS += romfs/voxel/signposts.bin
 ROMFS_SHADER_OUTS += romfs/voxel/buildings.bin
+ROMFS_SHADER_OUTS += romfs/voxel/windowlights.bin
 ROMFS_SHADER_OUTS += romfs/voxel/relief.bin
+# Maps modelled by hand in Blender (assets/voxel/meshes/README.md).
+ROMFS_SHADER_OUTS += romfs/voxel/meshes.bin
 # New art around the intro's leaves scene (scripts/gen_intro_margins.py).
 ROMFS_SHADER_OUTS += romfs/stage/leaves.bin
 # The bottom screen's battle menus: the port's own art (scripts/gen_battle_art.py).
 ROMFS_SHADER_OUTS += romfs/bottom/battle.bin
 # The bottom screen's menu backdrop: the port's own art (scripts/gen_menu_art.py).
 ROMFS_SHADER_OUTS += romfs/bottom/menu.bin
+# Its 400-wide twin for the panel drawn on the top screen (the Rental Pokemon's).
+ROMFS_SHADER_OUTS += romfs/bottom/menu_top.bin
 # The battle's info boxes and text box: the port's own art (scripts/gen_battle_hud.py).
 ROMFS_SHADER_OUTS += romfs/battle/hud.bin
+# The original #68 depth-plane packs, bundled with the author's permission
+# (assets/stereo/README.md). They hold plane numbers only, no sprite art: the
+# picture is decoded from the player's ROM. An empty path stages a valid empty
+# pack (the options then stay hidden).
+ifeq ($(STEREO_BATTLE),1)
+STEREO_MONS_PACK ?= assets/stereo/mons.bin
+STEREO_BACKS_PACK ?= assets/stereo/backs.bin
+ROMFS_SHADER_OUTS += romfs/stereo/mons.bin romfs/stereo/backs.bin
+endif
 
 FULL_OBJECTS := $(FULL_C_OBJS) $(FULL_DATA_OBJS) $(BACKEND_OBJS)
 # The keep table is only referenced from the payload, which is not linked,
@@ -173,21 +199,29 @@ build/root/%.o: $(ROOT)/%.c Makefile full.mk
 # Screens staged as one whole GBA picture: GBA geometry, and their VBlank
 # callbacks reported to the bridge (compat/ctr_gba_stage.h). The cable car too:
 # built wide, its scene sat in a corner of the screen with black around it.
-CTR_GBA_STAGE_SRCS := intro title_screen credits intro_credits_graphics cable_car rayquaza_scene
+CTR_GBA_STAGE_SRCS := intro title_screen credits intro_credits_graphics cable_car rayquaza_scene contest contest_util
 CTR_GBA_STAGE_OBJS := $(patsubst %,build/root/src/%.o,$(CTR_GBA_STAGE_SRCS))
-# Its scenery scrolls, but its margins fade like the intro's.
-build/root/src/cable_car.o: FULLCFLAGS += -DCTR_STAGE_FADED
+# Its scenery scrolls and its art ends at the GBA screen's edges: it is scaled
+# up until it covers the top screen (the rows that do not fit are cut), not
+# mirrored and faded into the margins as it was (CTR_STAGE_FADED).
+build/root/src/cable_car.o: FULLCFLAGS += -DCTR_STAGE_COVERED
 # The legendaries' cutscenes (Groudon and Kyogre's fight, Rayquaza's arrival):
 # built wide, they were drawn off in a corner of the screen. Staged and shown
 # as large as the screen holds them, centred.
 build/root/src/rayquaza_scene.o: FULLCFLAGS += -DCTR_STAGE_ZOOMED
+# The contest hall: its stage doubled on the top screen, its contestants' boxes
+# and curtain on the bottom one (ctr_contest_layout.h).
+build/root/src/contest.o: FULLCFLAGS += -DCTR_STAGE_CONTEST
+# The contest's results: one GBA picture, magnified to fill the top screen.
+build/root/src/contest_util.o: FULLCFLAGS += -DCTR_STAGE_ZOOMED
 $(CTR_GBA_STAGE_OBJS): FULLCFLAGS += -DCTR_GBA_STAGE -include $(abspath compat/ctr_gba_stage.h)
 $(CTR_GBA_STAGE_OBJS): compat/ctr_gba_stage.h $(ROOT)/include/gba/defines.h
 # GBA screens shown centred, margins only from layers that wrap on the GBA
 # (compat/ctr_gba_centred.h).
 CTR_GBA_CENTRED_SRCS := region_map field_region_map main_menu option_menu naming_screen wallclock \
 	pokemon_summary_screen starter_choose shop link berry_blender pokemon_jump dodrio_berry_picking \
-	contest contest_util slot_machine roulette
+	slot_machine roulette hall_of_fame battle_dome battle_factory_screen 	battle_pyramid_bag battle_records berry_crush berry_tag_screen clear_save_data_screen contest_painting 	diploma easy_chat mail move_relearner pokeblock pokeblock_feed reset_rtc_screen 	save_failed_screen union_room_chat use_pokeblock wireless_communication_status_screen \
+	mystery_gift_menu mystery_event_menu
 CTR_GBA_CENTRED_OBJS := $(patsubst %,build/root/src/%.o,$(CTR_GBA_CENTRED_SRCS))
 $(CTR_GBA_CENTRED_OBJS): FULLCFLAGS += -DCTR_GBA_STAGE -include $(abspath compat/ctr_gba_centred.h)
 $(CTR_GBA_CENTRED_OBJS): compat/ctr_gba_centred.h $(ROOT)/include/gba/defines.h
@@ -211,6 +245,25 @@ $(CTR_GBA_CENTRED_OBJS): compat/ctr_gba_centred.h $(ROOT)/include/gba/defines.h
 # roulette.c: the Game Corner's roulette, the same: its wheel, grid and
 # sprites placed for 240x160 were drawn in the top left corner, over the
 # table's colour (the backdrop) on the whole screen.
+# hall_of_fame.c: the Hall of Fame and the PC's record of it, the same: the
+# team, the champion's card and the confetti (spawned across DISPLAY_WIDTH)
+# were drawn in the top left corner, black and confetti beside them.
+# The other screens laid out for the GBA screen, all drawn in its top left
+# corner, some with their layers wrapping into the rest: the Battle Dome's
+# tourney tree, the Battle Factory's rental and swap screens, the Battle
+# Pyramid's bag, Trainer Hill's records (battle_records.c), Berry Crush, a
+# berry's tag, the clear-save and reset-clock screens, the museum's
+# paintings, the diploma, Easy Chat, mail, the move
+# relearner, the PokéBlock case, feeding a PokéBlock and the condition screen
+# (use_pokeblock.c), the save error screen, the Union Room chat and the
+# wireless status screen.
+# mystery_gift_menu.c, mystery_event_menu.c: the title menu's MYSTERY GIFT
+# and MYSTERY EVENTS, the same.
+# The Wonder Card and Wonder News the Mystery Gift menu shows: laid out for
+# the GBA screen (its tilemap buffers are 30 tiles wide, copied whole by
+# DISPLAY_TILE_WIDTH), inside the menu's centred screen.
+build/root/src/mystery_gift_view.o: FULLCFLAGS += -DCTR_GBA_STAGE
+build/root/src/mystery_gift_view.o: $(ROOT)/include/gba/defines.h
 # Which centred screen each of those is, for how its margins are filled.
 build/root/src/main_menu.o: FULLCFLAGS += -DCTR_CENTRED_MAIN_MENU
 build/root/src/naming_screen.o: FULLCFLAGS += -DCTR_CENTRED_NAMING
@@ -220,6 +273,8 @@ build/root/src/shop.o: FULLCFLAGS += -DCTR_CENTRED_SHOP
 build/root/src/berry_blender.o: FULLCFLAGS += -DCTR_CENTRED_BLENDER
 build/root/src/roulette.o: FULLCFLAGS += -DCTR_CENTRED_ROULETTE
 build/root/src/slot_machine.o: FULLCFLAGS += -DCTR_CENTRED_SLOTS
+build/root/src/hall_of_fame.o: FULLCFLAGS += -DCTR_CENTRED_HALL_OF_FAME
+build/root/src/battle_factory_screen.o: FULLCFLAGS += -DCTR_CENTRED_FACTORY
 # On the bottom screen, as the PC's boxes it is mostly opened from.
 build/root/src/pokemon_summary_screen.o: FULLCFLAGS += -DCTR_CENTRED_SUMMARY
 # The PokéNav: every screen of it laid out for the GBA screen, shown whole on
@@ -255,6 +310,10 @@ build/root/src/party_menu.o: compat/ctr_gba_centred.h $(ROOT)/include/gba/define
 build/root/src/trainer_card.o: FULLCFLAGS += -DCTR_GBA_STAGE -DCTR_CENTRED_CARD \
 	-include $(abspath compat/ctr_gba_centred.h)
 build/root/src/trainer_card.o: compat/ctr_gba_centred.h $(ROOT)/include/gba/defines.h
+# The Frontier Pass, its map and the card it opens: with the classic menus
+# PLAYER opens it in the bottom screen's window, as the card.
+build/root/src/frontier_pass.o: FULLCFLAGS += -DCTR_GBA_STAGE -DCTR_CENTRED_PASS 	-include $(abspath compat/ctr_gba_centred.h)
+build/root/src/frontier_pass.o: compat/ctr_gba_centred.h $(ROOT)/include/gba/defines.h
 # The Pokédex as the game draws it, left of the column: its list, search,
 # entries, area, cry and size screens. pokedex.c installs their VBlank
 # callbacks.
@@ -391,8 +450,9 @@ build/ctr_voxel.o: src/voxel/ctr_voxel.c Makefile full.mk
 	@mkdir -p $(dir $@)
 	"$(CC)" $(CPPFLAGS) $(CFLAGS) -Isrc/voxel -MMD -MP -c $< -o $@
 
-# The world's program first, the weather particles' second (DVLE 0 and 1).
-romfs/shaders/voxel.shbin: src/voxel/voxel.v.pica src/voxel/voxel_weather.v.pica
+# The world's program first, the weather particles' second, the world's without
+# the shadow map third (DVLE 0, 1 and 2).
+romfs/shaders/voxel.shbin: src/voxel/voxel.v.pica src/voxel/voxel_weather.v.pica 		src/voxel/voxel_plain.v.pica
 	@mkdir -p $(dir $@)
 	$(DEVKITPRO)/tools/bin/picasso -o $@ $^
 
@@ -444,13 +504,19 @@ $(ROMFS_GAMEDATA_OUTS) &: build/gamedata_image.elf $(TARGET).elf scripts/gen_gam
 $(MAPJSON): $(wildcard $(ROOT)/tools/mapjson/*.cpp $(ROOT)/tools/mapjson/*.h)
 	$(MAKE) -C $(ROOT)/tools/mapjson
 
-$(ROOT)/include/constants/map_groups.h: $(ROOT)/data/maps/map_groups.json $(wildcard $(ROOT)/data/maps/*/map.json) | $(MAPJSON)
+HOST_MAP_JSONS := $(wildcard $(ROOT)/data/maps/*/map.json)
+
+$(ROOT)/include/constants/map_groups.h: $(ROOT)/data/maps/map_groups.json $(HOST_MAP_JSONS) | $(MAPJSON)
 	"$(MAPJSON)" groups emerald $< $(ROOT)/data/maps $(ROOT)/include/constants
 
 $(ROOT)/include/constants/layouts.h: $(ROOT)/data/layouts/layouts.json | $(MAPJSON)
 	"$(MAPJSON)" layouts emerald $< $(ROOT)/data/layouts $(ROOT)/include/constants
 
-HOST_MAP_HEADERS := $(ROOT)/include/constants/map_groups.h $(ROOT)/include/constants/layouts.h
+$(ROOT)/include/constants/map_event_ids.h: $(HOST_MAP_JSONS) | $(MAPJSON)
+	@"$(MAPJSON)" event_constants emerald $^ $@
+
+HOST_MAP_HEADERS := $(ROOT)/include/constants/map_groups.h $(ROOT)/include/constants/layouts.h \
+                    $(ROOT)/include/constants/map_event_ids.h
 
 .PHONY: map-includes
 map-includes:
@@ -476,8 +542,14 @@ VOXEL_GFX_OUTPUTS += $(patsubst %.pal,%.gbapal,$(filter %.pal,$(VOXEL_GFX_SOURCE
 ifneq ($(strip $(VOXEL_GFX_OUTPUTS)),)
 $(VOXEL_GFX_OUTPUTS) &: $(VOXEL_GFX_SOURCES)
 	+$(MAKE) -C $(ROOT) $(patsubst $(ROOT)/%,%,$(VOXEL_GFX_OUTPUTS))
-romfs/voxel/regions.bin romfs/voxel/signposts.bin romfs/voxel/buildings.bin romfs/voxel/relief.bin romfs/stage/leaves.bin: $(VOXEL_GFX_OUTPUTS)
+romfs/voxel/regions.bin romfs/voxel/signposts.bin build/voxel_relief_base.bin romfs/stage/leaves.bin: $(VOXEL_GFX_OUTPUTS)
 endif
+
+# Map and tileset inputs read by the voxel generators.
+VOXEL_MAP_INPUTS := $(ROOT)/data/layouts/layouts.json $(HOST_MAP_JSONS) \
+	$(ROOT)/src/data/tilesets/metatiles.h $(ROOT)/include/constants/metatile_behaviors.h \
+	$(wildcard $(ROOT)/data/layouts/*/map.bin $(ROOT)/data/tilesets/*/*/metatiles.bin \
+		$(ROOT)/data/tilesets/*/*/metatile_attributes.bin)
 
 # What every cell of every layout IS (the console reads its signposts).
 # Solved on the host because it needs the map's warps, its neighbours and a
@@ -485,8 +557,7 @@ endif
 # Depends on the header because the generator parses the role names out of it
 # rather than keeping a copy that could drift.
 romfs/voxel/regions.bin: scripts/gen_voxel_regions.py scripts/voxel_cells.py scripts/voxel_art.py \
-		src/voxel/voxel_regions.h \
-		$(ROOT)/data/layouts/layouts.json
+		src/voxel/voxel_regions.h $(VOXEL_MAP_INPUTS)
 	@mkdir -p $(@D)
 	"$(PYTHON)" scripts/gen_voxel_regions.py
 
@@ -502,7 +573,16 @@ romfs/voxel/trees.rgba5551: scripts/gen_voxel_trees.py \
 		assets/voxel/trees/tree_base_water_mossdeep.png assets/voxel/trees/tree_north_crown.png \
 		assets/voxel/trees/tree_north_base_rock.png assets/voxel/trees/tree_north_base_ash.png \
 		assets/voxel/trees/tall_grass.png assets/voxel/trees/tall_grass_floor.png \
-		assets/voxel/trees/tree_small_trunk_access.png
+		assets/voxel/trees/tree_small_trunk_access.png \
+		assets/voxel/trees/tree_crown_ash.png assets/voxel/trees/tree_trunk_ash.png \
+		assets/voxel/trees/tree_trunk_soil.png assets/voxel/trees/tree_small_crown_ash.png \
+		assets/voxel/trees/tree_small_trunk_ash.png \
+		assets/voxel/trees/tree_small_trunk_evergrande.png \
+		assets/voxel/trees/tree_crown_mossdeep_large.png assets/voxel/trees/tree_base_mossdeep_large.png \
+		assets/voxel/trees/tree_base_sand_mossdeep.png assets/voxel/trees/shrub_crown.png \
+		assets/voxel/trees/shrub_crown_open.png assets/voxel/trees/shrub_floor.png \
+		assets/voxel/trees/tree_crown_birth_large.png \
+		assets/voxel/trees/tree_base_birth_large.png
 	@mkdir -p $(@D)
 	"$(PYTHON)" scripts/gen_voxel_trees.py --output $@
 
@@ -516,30 +596,48 @@ romfs/voxel/trees.rgba5551: scripts/gen_voxel_trees.py \
 # in any room - see build/buildings/interior_lint.txt.
 # verify-voxel-buildings runs the proofs alone, even when the file is
 # up to date: the release build asks for it.
-romfs/voxel/buildings.bin: scripts/gen_voxel_buildings.py scripts/voxel_building.py scripts/voxel_night.py \
+VOXEL_BUILDING_JOBS ?= 1
+romfs/voxel/buildings.bin romfs/voxel/windowlights.bin &: scripts/gen_voxel_buildings.py scripts/voxel_building.py scripts/voxel_night.py scripts/voxel_windows.py \
+		scripts/voxel_floor.py scripts/voxel_cache.py scripts/voxel_image.py \
 		scripts/voxel_building_specs.py scripts/voxel_bridge.py scripts/voxel_fence.py scripts/voxel_fortree.py scripts/dump_region_art.py scripts/voxel_props.py \
 		scripts/voxel_relief_fixes.py assets/voxel/relief_fixes.json \
 		scripts/gen_voxel_relief.py \
 		scripts/voxel_defect_scan.py assets/voxel/interior_lint_allow.toml \
-		$(ROOT)/data/layouts/layouts.json
+		scripts/voxel_cells.py scripts/voxel_art.py scripts/gen_voxel_sign_masks.py \
+		scripts/voxel_sign_mask.py $(VOXEL_MAP_INPUTS) $(VOXEL_GFX_OUTPUTS)
 	@mkdir -p $(@D)
-	"$(PYTHON)" scripts/gen_voxel_buildings.py --verify --output $@
+	@set -e; work=$$(mktemp -d "$(@D)/.buildings.XXXXXX"); trap 'rm -rf "$$work"' EXIT; \
+		"$(PYTHON)" scripts/gen_voxel_buildings.py --verify --diagnostics failures --jobs "$(VOXEL_BUILDING_JOBS)" --output "$$work/buildings.bin"; \
+		test -f "$$work/buildings.bin"; test -f "$$work/windowlights.bin"; \
+		mv -f "$$work/windowlights.bin" "$(@D)/windowlights.bin"; \
+		mv -f "$$work/buildings.bin" "$(@D)/buildings.bin"
 
 .PHONY: verify-voxel-buildings
 verify-voxel-buildings:
 	"$(PYTHON)" scripts/gen_voxel_buildings.py --verify
 
-# Terrain relief read off the drawing: gen_voxel_relief.py explains it.
-# It leaves a building's cells to its model and reads which cells those are
-# from buildings.bin (voxel_terraces.modelled), so it comes after it: made
-# beside it, the relief depended on which of the two finished first.
-romfs/voxel/relief.bin: scripts/gen_voxel_relief.py scripts/voxel_cells.py scripts/voxel_props.py \
+# Solve the terrain from the map art while the buildings are being verified.
+# The terrace pass reads the building footprints, so the finished relief
+# still waits for the verified buildings.
+build/voxel_relief_base.bin: scripts/gen_voxel_relief.py scripts/voxel_cells.py scripts/voxel_image.py scripts/voxel_props.py \
 		scripts/voxel_art.py scripts/voxel_building.py scripts/dump_region_art.py \
-		scripts/voxel_relief_fixes.py scripts/voxel_terraces.py assets/voxel/relief_fixes.json \
-		scripts/voxel_engine_view.py romfs/voxel/buildings.bin \
-		$(ROOT)/data/layouts/layouts.json
+		scripts/voxel_relief_fixes.py scripts/voxel_cache.py $(VOXEL_MAP_INPUTS)
 	@mkdir -p $(@D)
-	"$(PYTHON)" scripts/gen_voxel_relief.py --output $@
+	"$(PYTHON)" scripts/gen_voxel_relief.py --base-output $@.tmp && mv -f $@.tmp $@
+
+VOXEL_TERRACE_JOBS ?= 1
+romfs/voxel/relief.bin: build/voxel_relief_base.bin romfs/voxel/buildings.bin \
+		scripts/voxel_terraces.py scripts/voxel_image.py scripts/voxel_engine_view.py assets/voxel/relief_fixes.json
+	@mkdir -p $(@D)
+	"$(PYTHON)" scripts/gen_voxel_relief.py --base-input $< --output $@.tmp --terrace-jobs "$(VOXEL_TERRACE_JOBS)" && mv -f $@.tmp $@
+
+# Maps modelled by hand (Blender, exported to assets/voxel/meshes/*.obj):
+# cut along their metatiles and checked at the GBA's 45 degrees against
+# their 2D map - any pixel off fails the build (build/meshes/*_gba.png).
+romfs/voxel/meshes.bin: scripts/gen_voxel_meshes.py scripts/voxel_relief_fixes.py \
+		$(wildcard assets/voxel/meshes/LAYOUT_*.obj) $(VOXEL_MAP_INPUTS) $(VOXEL_GFX_OUTPUTS)
+	@mkdir -p $(@D)
+	"$(PYTHON)" scripts/gen_voxel_meshes.py --check build/meshes --output $@
 
 romfs/bottom/battle.bin: scripts/gen_battle_art.py
 	@mkdir -p $(@D)
@@ -549,9 +647,46 @@ romfs/bottom/menu.bin: scripts/gen_menu_art.py scripts/gen_battle_art.py
 	@mkdir -p $(@D)
 	"$(PYTHON)" scripts/gen_menu_art.py --output $@
 
+romfs/bottom/menu_top.bin: scripts/gen_menu_art.py scripts/gen_battle_art.py
+	@mkdir -p $(@D)
+	"$(PYTHON)" scripts/gen_menu_art.py --top --output $@
+
 romfs/battle/hud.bin: scripts/gen_battle_hud.py
 	@mkdir -p $(@D)
 	"$(PYTHON)" scripts/gen_battle_hud.py --output $@
+
+# Optional #68 plane packs: no network calls and no source art copied.
+# The author distributes ready-to-use outline-free depth files separately.
+ifeq ($(STEREO_BATTLE),1)
+.PHONY: FORCE_STEREO
+# Rebuild the staged asset if its *input selection* changes between calls.
+# The usual build/config would needlessly recompile every object for this.
+build/stereo_pack_config: FORCE_STEREO
+	@mkdir -p $(@D)
+	@printf '%s\n' '$(STEREO_MONS_PACK)' '$(STEREO_BACKS_PACK)' > $@.new
+	@cmp -s $@.new $@ || cp $@.new $@
+	@rm -f $@.new
+ifneq ($(strip $(STEREO_MONS_PACK)),)
+romfs/stereo/mons.bin: $(STEREO_MONS_PACK) scripts/collapse_stereo_planes.py build/stereo_pack_config
+	@mkdir -p $(@D)
+	"$(PYTHON)" scripts/collapse_stereo_planes.py --fill-only --input "$(STEREO_MONS_PACK)" --output $@
+else
+romfs/stereo/mons.bin: scripts/gen_stereo_mons.py build/stereo_pack_config
+	@mkdir -p $(@D)
+	"$(PYTHON)" scripts/gen_stereo_mons.py --output $@
+endif
+
+ifneq ($(strip $(STEREO_BACKS_PACK)),)
+romfs/stereo/backs.bin: $(STEREO_BACKS_PACK) scripts/collapse_stereo_planes.py build/stereo_pack_config
+	@mkdir -p $(@D)
+	"$(PYTHON)" scripts/collapse_stereo_planes.py --fill-only --input "$(STEREO_BACKS_PACK)" --output $@
+else
+romfs/stereo/backs.bin: scripts/gen_stereo_backs.py build/stereo_pack_config
+	@mkdir -p $(@D)
+	"$(PYTHON)" scripts/gen_stereo_backs.py --output $@
+endif
+endif
+
 romfs/stage/leaves.bin: scripts/gen_intro_margins.py $(ROOT)/graphics/intro/scene_1/bg.4bpp \
 		$(wildcard $(ROOT)/graphics/intro/scene_1/bg?_map.bin)
 	@mkdir -p $(@D)
@@ -560,18 +695,29 @@ romfs/stage/leaves.bin: scripts/gen_intro_margins.py $(ROOT)/graphics/intro/scen
 HOST_VOXEL_DEFS := -D'PORT_LOG(...)=((void)0)' -DVOXEL_HOST_FILES
 
 .PHONY: verify-voxel-trees
-verify: verify-voxel-world
+VERIFY_HOST_CHECKS += verify-voxel-world
 .PHONY: verify-voxel-world
 verify-voxel-world: build/voxel_world_hash_test.exe
 	./build/voxel_world_hash_test.exe
 
-build/voxel_world_hash_test.exe: tests/voxel_world_hash_test.c src/voxel/voxel_world.c src/voxel/voxel_world.h $(HOST_MAP_HEADERS)
+build/voxel_world_hash_test.exe: tests/voxel_world_hash_test.c src/voxel/voxel_world.c src/voxel/voxel_world.h include/3ds_field_view.h $(HOST_MAP_HEADERS)
 	@mkdir -p $(@D)
 	$(HOSTCC) -std=gnu99 -O2 -DPORTABLE -DMODERN=1 -D__INTELLISENSE__ \
-		-iquote compat -iquote ../include -Isrc/voxel tests/voxel_world_hash_test.c -o $@
+		-iquote compat -iquote ../include -Iinclude -Isrc/voxel tests/voxel_world_hash_test.c -o $@
+
+# A script's shake of the 2D field on the voxel camera (VoxelCamera_Pan):
+# the same pixels on the picture.
+VERIFY_HOST_CHECKS += verify-voxel-camera-pan
+.PHONY: verify-voxel-camera-pan
+verify-voxel-camera-pan: build/voxel_camera_pan_test.exe
+	./build/voxel_camera_pan_test.exe
+
+build/voxel_camera_pan_test.exe: tests/voxel_camera_pan_test.c src/voxel/voxel_camera.c src/voxel/voxel_camera.h
+	@mkdir -p $(@D)
+	$(HOSTCC) -std=c99 -O2 -Wall -Wextra -Werror -Iinclude -Isrc/voxel tests/voxel_camera_pan_test.c -lm -o $@
 
 # The field's banks of other tilesets in 2D (3ds_tile_banks.h).
-verify: verify-tile-banks
+VERIFY_HOST_CHECKS += verify-tile-banks
 .PHONY: verify-tile-banks
 verify-tile-banks: build/tile_banks_test.exe
 	./build/tile_banks_test.exe
@@ -582,7 +728,7 @@ build/tile_banks_test.exe: tests/tile_banks_test.c include/3ds_tile_banks.h
 
 # What stands on the current map follows the live grid (voxel_building.h,
 # VoxelBuildings_SetDrawings), on a fixture of its own.
-verify: verify-voxel-building-live
+VERIFY_HOST_CHECKS += verify-voxel-building-live
 .PHONY: verify-voxel-building-live
 verify-voxel-building-live: build/voxel_building_live_test.exe
 	./build/voxel_building_live_test.exe
@@ -594,7 +740,7 @@ build/voxel_building_live_test.exe: tests/voxel_building_live_test.c src/voxel/v
 		$(HOST_VOXEL_DEFS) -DVOXEL_BUILDINGS_PATH=\"build/voxel_building_live.bin\" \
 		tests/voxel_building_live_test.c src/voxel/voxel_building.c -lm -o $@
 
-verify: verify-voxel-arena
+VERIFY_HOST_CHECKS += verify-voxel-arena
 .PHONY: verify-voxel-arena
 verify-voxel-arena: build/voxel_arena_test.exe
 	./build/voxel_arena_test.exe
@@ -603,7 +749,7 @@ build/voxel_arena_test.exe: tests/voxel_arena_test.c src/voxel/voxel_arena.c src
 	@mkdir -p $(@D)
 	$(HOSTCC) -std=c99 -O2 -Wall -Wextra -Werror tests/voxel_arena_test.c -o $@
 
-verify: verify-voxel-atlas
+VERIFY_HOST_CHECKS += verify-voxel-atlas
 .PHONY: verify-voxel-atlas
 verify-voxel-atlas: build/voxel_atlas_test.exe
 	./build/voxel_atlas_test.exe
@@ -614,7 +760,7 @@ build/voxel_atlas_test.exe: tests/voxel_atlas_test.c src/voxel/voxel_atlas.c src
 	$(HOSTCC) -std=gnu99 -O2 -DPORTABLE -DMODERN=1 -D__INTELLISENSE__ \
 		-iquote compat -iquote ../include -Iinclude -Isrc/voxel tests/voxel_atlas_test.c src/voxel/voxel_grade.c -o $@
 
-verify: verify-voxel-trees
+VERIFY_HOST_CHECKS += verify-voxel-trees
 verify-voxel-trees: build/voxel_tree_test.exe
 	./build/voxel_tree_test.exe
 
@@ -632,7 +778,7 @@ build/voxel_tree_test.exe: tests/voxel_tree_test.c src/voxel/voxel_tree.c \
 		src/voxel/voxel_building.c src/voxel/voxel_relief.c src/voxel/voxel_grade.c src/3ds_video_decode.c $(HOST_VOXEL_DEFS) -lm -o $@
 
 .PHONY: verify-voxel-lighting
-verify: verify-voxel-lighting
+VERIFY_HOST_CHECKS += verify-voxel-lighting
 verify-voxel-lighting: build/voxel_lighting_on_test.exe build/voxel_lighting_off_test.exe
 	./build/voxel_lighting_on_test.exe
 	./build/voxel_lighting_off_test.exe
@@ -653,7 +799,7 @@ build/voxel_lighting_off_test.exe: $(LIGHTING_TEST_SRCS) $(LIGHTING_TEST_HEADERS
 		-iquote ../include $(HOST_VOXEL_DEFS) $(LIGHTING_TEST_SRCS) -lm -o $@
 
 .PHONY: verify-voxel-structures
-verify: verify-voxel-structures
+VERIFY_HOST_CHECKS += verify-voxel-structures
 verify-voxel-structures: build/voxel_ground_mesh_test.exe build/voxel_sign_test.exe \
 		romfs/voxel/regions.bin romfs/voxel/signposts.bin
 	./build/voxel_ground_mesh_test.exe
@@ -669,7 +815,7 @@ build/voxel_ground_mesh_test.exe: $(GROUND_TEST_SRCS) $(LIGHTING_TEST_HEADERS) s
 		-iquote ../include \
 		-DVOXEL_BUILDINGS_PATH=\"romfs/voxel/buildings.bin\" $(GROUND_TEST_SRCS) -lm -o $@
 
-build/voxel_sign_test.exe: tests/voxel_sign_test.c src/voxel/voxel_sign.c src/voxel/voxel_sign.h
+build/voxel_sign_test.exe: tests/voxel_sign_test.c src/voxel/voxel_sign.c src/voxel/voxel_sign.h src/voxel/voxel_relief.h
 	@mkdir -p $(@D)
 	$(HOSTCC) -std=c99 -O2 -Wall -Wextra -Werror -Iinclude -Isrc/voxel \
 		-DVOXEL_HOST_FILES -DSIGN_MASK_PATH='"romfs/voxel/signposts.bin"' \
@@ -683,9 +829,9 @@ check-voxel-relief:
 		--against build/relief_check.pkl --save build/relief_check.pkl
 
 .PHONY: verify-voxel-relief
-verify: verify-voxel-relief
+VERIFY_HOST_CHECKS += verify-voxel-relief
 verify-voxel-relief: build/voxel_relief_test.exe romfs/voxel/relief.bin
-	./build/voxel_relief_test.exe $$("$(PYTHON)" -c "import json; l = json.load(open('$(ROOT)/data/layouts/layouts.json'))['layouts']; ids = [e['id'] for e in l]; print(ids.index('LAYOUT_ROUTE101') + 1, ids.index('LAYOUT_ROUTE116') + 1, ids.index('LAYOUT_RUSTURF_TUNNEL') + 1, ids.index('LAYOUT_ROUTE108') + 1, ids.index('LAYOUT_LILYCOVE_CITY') + 1, ids.index('LAYOUT_ROUTE124') + 1, ids.index('LAYOUT_ROUTE126') + 1)")
+	./build/voxel_relief_test.exe $$("$(PYTHON)" -c "import json; l = json.load(open('$(ROOT)/data/layouts/layouts.json'))['layouts']; ids = [e['id'] for e in l]; print(ids.index('LAYOUT_ROUTE101') + 1, ids.index('LAYOUT_ROUTE116') + 1, ids.index('LAYOUT_RUSTURF_TUNNEL') + 1, ids.index('LAYOUT_ROUTE108') + 1, ids.index('LAYOUT_LILYCOVE_CITY') + 1, ids.index('LAYOUT_ROUTE124') + 1, ids.index('LAYOUT_ROUTE126') + 1, ids.index('LAYOUT_NAVEL_ROCK_TOP') + 1, ids.index('LAYOUT_ABANDONED_SHIP_DECK') + 1)")
 
 build/voxel_relief_test.exe: tests/voxel_relief_test.c src/voxel/voxel_relief.c src/voxel/voxel_relief.h
 	@mkdir -p $(@D)
@@ -694,49 +840,64 @@ build/voxel_relief_test.exe: tests/voxel_relief_test.c src/voxel/voxel_relief.c 
 		tests/voxel_relief_test.c src/voxel/voxel_relief.c -lm -o $@
 
 .PHONY: verify-settings
-verify: verify-settings
+VERIFY_HOST_CHECKS += verify-settings
 verify-settings: build/settings_shutdown_test.exe
 	./build/settings_shutdown_test.exe
 	./build/settings_shutdown_test.exe 1
 	./build/settings_shutdown_test.exe 2
 
-build/settings_shutdown_test.exe: tests/settings_shutdown_test.c tests/settings_host/3ds.h src/3ds_settings.c
+build/settings_shutdown_test.exe: tests/settings_shutdown_test.c tests/settings_host/3ds.h src/3ds_settings.c src/3ds_save_io.c include/3ds_save_io.h
 	@mkdir -p $(@D)
 	$(HOSTCC) -std=gnu99 -O2 -Wall -Wextra -Werror -Itests/settings_host -Iinclude $< -pthread -o $@
+
+.PHONY: verify-flash-write
+VERIFY_HOST_CHECKS += verify-flash-write
+verify-flash-write: build/flash_write_test$(EXESUFFIX)
+	./build/flash_write_test$(EXESUFFIX) build/flash_write_test.sav
+
+build/flash_write_test$(EXESUFFIX): tests/flash_write_test.c src/3ds_save_io.c include/3ds_save_io.h
+	@mkdir -p $(@D)
+	$(HOSTCC) -std=c99 -O2 -Wall -Wextra -Werror -Dfwrite=CtrTestWrite -Iinclude $(filter %.c,$^) -o $@
+
 .PHONY: verify-voxel-runtime
-verify: verify-voxel-runtime
+VERIFY_HOST_CHECKS += verify-voxel-runtime
 verify-voxel-runtime:
 	"$(PYTHON)" tests/voxel_runtime_test.py --cc "$(HOSTCC)"
 
 .PHONY: verify-wide-windows
-verify: verify-wide-windows
-verify-wide-windows:
+VERIFY_HOST_CHECKS += verify-wide-windows
+verify-wide-windows: $(HOST_MAP_HEADERS)
 	"$(PYTHON)" tests/wide_window_test.py --cc "$(HOSTCC)"
 
 .PHONY: verify-slot-pack
-verify: verify-slot-pack
+VERIFY_HOST_CHECKS += verify-slot-pack
 verify-slot-pack:
 	"$(PYTHON)" tests/slot_pack_test.py --cc "$(HOSTCC)"
 
 .PHONY: verify-voxel-draft
-verify: verify-voxel-draft
+VERIFY_HOST_CHECKS += verify-voxel-draft
 verify-voxel-draft:
 	"$(PYTHON)" -B tests/voxel_draft_test.py --cc "$(HOSTCC)"
 
+.PHONY: verify-voxel-pages-gap
+VERIFY_HOST_CHECKS += verify-voxel-pages-gap
+verify-voxel-pages-gap:
+	"$(PYTHON)" -B tests/voxel_pages_gap_test.py --cc "$(HOSTCC)"
+
 .PHONY: verify-bottom-map
-verify: verify-bottom-map
+VERIFY_HOST_CHECKS += verify-bottom-map
 verify-bottom-map:
 	"$(PYTHON)" -B tests/bottom_map_test.py --cc "$(HOSTCC)"
 
 .PHONY: verify-voxel-regions
-verify: verify-voxel-regions
+VERIFY_HOST_CHECKS += verify-voxel-regions
 verify-voxel-regions: romfs/voxel/regions.bin
 	"$(PYTHON)" -B tests/voxel_regions_test.py --cc "$(HOSTCC)"
 
 # The buildings' animated texels (Rustboro's fountain plays its jet), composed
 # by voxel_building.c from BG VRAM at each frame of the game's animation.
 .PHONY: verify-voxel-building-anim
-verify: verify-voxel-building-anim
+VERIFY_HOST_CHECKS += verify-voxel-building-anim
 verify-voxel-building-anim: romfs/voxel/buildings.bin
 	"$(PYTHON)" -B tests/voxel_building_anim_test.py --cc "$(HOSTCC)"
 
@@ -744,7 +905,7 @@ verify-voxel-building-anim: romfs/voxel/buildings.bin
 # loaded by voxel_building.c: each stands only while its cell holds its
 # metatile; a VXB8 file still loads, every placement standing always.
 .PHONY: verify-voxel-building-when
-verify: verify-voxel-building-when
+VERIFY_HOST_CHECKS += verify-voxel-building-when
 verify-voxel-building-when:
 	"$(PYTHON)" -B tests/voxel_building_when_test.py --cc "$(HOSTCC)"
 
@@ -762,7 +923,7 @@ verify-voxel-building-when:
 # laboratory's desk tops in a strip on its floor); a floor decal's quads
 # only over its marks.
 .PHONY: verify-voxel-interior-lint
-verify: verify-voxel-interior-lint
+VERIFY_HOST_CHECKS += verify-voxel-interior-lint
 verify-voxel-interior-lint:
 	"$(PYTHON)" -B tests/voxel_interior_lint_test.py
 	"$(PYTHON)" -B tests/voxel_interior_parts_test.py
@@ -774,7 +935,7 @@ verify-voxel-interior-lint:
 # run is exact at 45 degrees, and the Battle Pyramid and Dome leave their
 # fences to them.
 .PHONY: verify-voxel-fences
-verify: verify-voxel-fences
+VERIFY_HOST_CHECKS += verify-voxel-fences
 verify-voxel-fences:
 	"$(PYTHON)" -B tests/voxel_fence_test.py
 
@@ -783,39 +944,68 @@ verify-voxel-fences:
 # the halls, arches and flowerbeds, the Pike's tail apart, all exact at 45
 # degrees.
 .PHONY: verify-voxel-frontier
-verify: verify-voxel-frontier
+VERIFY_HOST_CHECKS += verify-voxel-frontier
 verify-voxel-frontier:
 	"$(PYTHON)" -B tests/voxel_frontier_test.py
 
 # The hand marks over the terraces (voxel_terraces.py "7. hand marks", the
 # editor's mountain page): the piece a level gives, the runs, the ledges.
 .PHONY: verify-voxel-terrace-marks
-verify: verify-voxel-terrace-marks
+VERIFY_HOST_CHECKS += verify-voxel-terrace-marks
 verify-voxel-terrace-marks:
 	"$(PYTHON)" -B tests/voxel_terrace_marks_test.py
 
 .PHONY: verify-pokedex-capture verify-voxel-dewford
-verify: verify-pokedex-capture verify-voxel-dewford
+VERIFY_HOST_CHECKS += verify-pokedex-capture verify-voxel-dewford
 verify-pokedex-capture:
 	"$(PYTHON)" -B tests/pokedex_capture_test.py --tree "$(ROOT)" --cc "$(HOSTCC)" --sanitize
 
 verify-voxel-dewford:
 	"$(PYTHON)" -B tests/voxel_dewford_test.py --tree "$(ROOT)"
 
+# The game's own tables and berry clock, from the tree's sources.
+.PHONY: verify-encounter-tables verify-berry-clock
+VERIFY_HOST_CHECKS += verify-encounter-tables verify-berry-clock
+verify-encounter-tables:
+	"$(PYTHON)" -B tests/encounter_tables_test.py --tree "$(ROOT)"
+
+verify-berry-clock:
+	"$(PYTHON)" -B tests/berry_clock_test.py --tree "$(ROOT)" --cc "$(HOSTCC)"
+
 # What the console builds of every map, checked by the engine's own code over
 # the shipped data (scripts/voxel_engine_view.py check, tests/voxel_scene_dump.c):
 # chunks that would refuse triangles, static models over their memory. A
 # warning for now - the report is build/voxel_check.report.
+VOXEL_SCENE_JOBS ?= 1
 all: build/voxel_check.report
 build/voxel_check.report: romfs/voxel/buildings.bin romfs/voxel/relief.bin romfs/voxel/regions.bin 		romfs/voxel/signposts.bin scripts/voxel_engine_view.py tests/voxel_scene_dump.c 		$(wildcard src/voxel/voxel_*.c) $(wildcard src/voxel/voxel_*.h)
 	@mkdir -p $(@D)
-	@"$(PYTHON)" scripts/voxel_engine_view.py check > $@ 2>&1 		&& echo "voxel check: ok" 		|| { echo "voxel check: WARNING, see $@"; grep -E "DROPS|OVER|failed" $@ || true; }
+	@"$(PYTHON)" scripts/voxel_engine_view.py check --jobs "$(VOXEL_SCENE_JOBS)" > $@ 2>&1 		&& echo "voxel check: ok" 		|| { echo "voxel check: WARNING, see $@"; grep -E "DROPS|OVER|failed" $@ || true; }
 
 .PHONY: verify-voxel-sprite-slots
-verify: verify-voxel-sprite-slots
+VERIFY_HOST_CHECKS += verify-voxel-sprite-slots
 verify-voxel-sprite-slots: build/voxel_sprite_slots_test.exe
 	./build/voxel_sprite_slots_test.exe
 
 build/voxel_sprite_slots_test.exe: tests/voxel_sprite_slots_test.c src/voxel/voxel_sprite_slots.c src/voxel/voxel_sprite_slots.h
 	@mkdir -p $(@D)
 	$(HOSTCC) -std=c99 -O2 -Wall -Wextra -Werror -Isrc/voxel tests/voxel_sprite_slots_test.c src/voxel/voxel_sprite_slots.c -o $@
+
+.PHONY: verify-voxel-vertex-pack
+VERIFY_HOST_CHECKS += verify-voxel-vertex-pack
+verify-voxel-vertex-pack: build/voxel_vertex_pack_test$(EXESUFFIX)
+	./build/voxel_vertex_pack_test$(EXESUFFIX)
+
+build/voxel_vertex_pack_test$(EXESUFFIX): tests/voxel_vertex_pack_test.c src/voxel/voxel_vertex_pack.h src/voxel/voxel_mesh_builder.h
+	@mkdir -p $(@D)
+	$(HOSTCC) -std=c99 -O2 -Wall -Wextra -Werror -Iinclude -Isrc/voxel $< -lm -o $@
+
+.PHONY: verify-voxel-stage
+VERIFY_HOST_CHECKS += verify-voxel-stage
+verify-voxel-stage: build/voxel_stage_test$(EXESUFFIX)
+	./build/voxel_stage_test$(EXESUFFIX)
+
+build/voxel_stage_test$(EXESUFFIX): tests/voxel_stage_test.c src/voxel/voxel_stage.inc \
+		src/voxel/voxel_battle.h include/3ds_video.h include/ctr_battle_layout.h
+	@mkdir -p $(@D)
+	$(HOSTCC) -std=c99 -O2 -Wall -Wextra -Werror -Iinclude -Isrc/voxel $< -lm -o $@

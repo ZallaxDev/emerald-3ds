@@ -1,0 +1,17 @@
+# CATARATA DOS METEOROS B1F: a sala dos BAGON e as marcas na parede.
+
+[MeteorFalls_B1F_2R_Text_Marks] b110f9e998
+Marcas antigas estão gravadas fundo\n
+na parede: um círculo radiante,\l
+seguido de uma lua crescente.\p
+“O sol vai primeiro.\n
+A lua anda por último.\l
+Que um deles use {STR_VAR_1}.”$
+
+[MeteorFalls_B1F_2R_Text_MarksResolve] 702ec141e3
+As marcas respondem aos seus\n
+POKéMON com um ronco grave…$
+
+[MeteorFalls_B1F_2R_Text_DoorOpened] 5da46bb042
+A rocha se partiu, revelando uma\n
+câmara escondida do outro lado!$

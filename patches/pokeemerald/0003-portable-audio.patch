@@ -2885,7 +2885,7 @@ index 0000000000000000000000000000000000000000..650ca969336fefb6bf15ce1cbf147d9a
 +#endif
 +#endif//SOUND_MIXER_H
 diff --git a/src/m4a.c b/src/m4a.c
-index 1a2d5418877738435cf2d2b526eb98500a58150b..2651e5f4c9d456866f134c3ba594bc73a3bba3c1 100644
+index 1a2d5418877738435cf2d2b526eb98500a58150b..c9a05514afbf6177979cefafbc36ddf7c2ff3829 100644
 --- a/src/m4a.c
 +++ b/src/m4a.c
 @@ -1,24 +1,54 @@
@@ -2897,15 +2897,15 @@ index 1a2d5418877738435cf2d2b526eb98500a58150b..2651e5f4c9d456866f134c3ba594bc73
 +#endif
 +
  extern const u8 gCgb3Vol[];
- 
++void RunMixerFrame(void);
++
 +#if defined(PORT_BRIDGE)
-+#include "port_audio_protocol.h"
 +extern int Port_LoadSong(u16 songNum);
 +volatile u16 gPortDbgMPlayStartCount;
 +volatile u16 gPortDbgMPlayStartTracks;
 +volatile u16 gPortDbgMPlayStartStatus;
 +#endif
-+
+ 
 +#if defined(PORT_BRIDGE)
 +extern int Port_AudioStartSong(u16 songNum, u8 mode);
 +extern void Port_AudioStopSong(u16 songNum);
@@ -3433,10 +3433,10 @@ index 1a2d5418877738435cf2d2b526eb98500a58150b..2651e5f4c9d456866f134c3ba594bc73
  }
 diff --git a/src/music_player.c b/src/music_player.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..a7cea1f95de157bf3e411410f4249946eb4002c4
+index 0000000000000000000000000000000000000000..ec7945e9bd36865bf3c1c6d7422953136d7fda5c
 --- /dev/null
 +++ b/src/music_player.c
-@@ -0,0 +1,867 @@
+@@ -0,0 +1,871 @@
 +#include "mp2k_common.h"
 +#include "music_player.h"
 +#include "gba/types.h"
@@ -3445,6 +3445,10 @@ index 0000000000000000000000000000000000000000..a7cea1f95de157bf3e411410f4249946
 +#if defined(PORT_BRIDGE)
 +#include <string.h>
 +#endif
++
++#include "cgb_audio.h"
++
++void ChnVolSetAsm(struct MixerSource *chan, struct MP2KTrack *track);
 +
 +// Don't uncomment this. vvvvv
 +// #define POKEMON_EXTENSIONS

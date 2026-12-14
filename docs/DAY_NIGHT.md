@@ -8,14 +8,14 @@ The experimental follow-up also accelerates berry growth using the shared
 clock. It does not modify the RTC, daily-event calendar, GBA save layout or
 data-pack schema.
 
-In OPTION → ENHANCEMENTS:
+In OPTIONS → WORLD → CLOCK:
 
 | Setting | Values | Default |
 | --- | --- | --- |
 | DAY / NIGHT | OFF, AUTO | OFF |
 | CLOCK SPEED | 1X, 6X, 12X, 24X, 60X, 120X | 1X |
 | WILD POKEMON | ORIGINAL, TIMED | ORIGINAL |
-| SHOW CLOCK | OFF, ON | OFF |
+| SHOW CLOCK SPEED | OFF, ON | OFF |
 | SYNC CLOCK | action (shows SAVE TO KEEP) | — |
 
 The port persists `day_night=0|1` and `clock_speed=0..5` in its existing
@@ -86,8 +86,13 @@ offset/fraction persistence is not guaranteed; the failure is logged.
 
 ## Bottom-screen indicator
 
-SHOW CLOCK displays `HH:MM`, MORNING / DAY / EVENING / NIGHT and the selected rate
-in a compact plate below the location name on the MAP screen. It does not
+The header of the bottom screen always shows the time, with a sun, evening
+star or moon for the part of the day. SHOW CLOCK SPEED adds the selected rate
+(1X to 120X) beside it, whether or not DAY / NIGHT is on, and keeps the clock
+running like DAY / NIGHT does.
+
+Older layout, kept for reference: the clock was a compact plate below the
+location name on the MAP screen. It does not
 overlap the map, right-hand buttons, menus or battle UI. Spanish builds show
 MAÑANA / DÍA / TARDE / NOCHE. The name plate uses the small font while the clock is
 visible; disabling it restores the original layout. Redraws track minutes,
@@ -97,7 +102,8 @@ An unavailable clock displays `--:--` and timed encounters fall back to ORIGINAL
 ## Timed land encounters
 
 WILD POKEMON → TIMED (Spanish: POKéMON SALV. → POR HORARIO) switches
-selected grass slots on eleven Hoenn routes using the same effective clock:
+selected grass slots on twelve Hoenn routes, Mt. Pyre's slopes, Victory Road
+and the Sky Pillar using the same effective clock:
 morning 04:00–09:59, day 10:00–19:59, night 20:00–03:59.
 The clock display splits the day band at 16:00 into DAY / EVENING
 (Spanish: MAÑANA / DÍA / TARDE / NOCHE). This is display-only;
@@ -107,7 +113,7 @@ encounters and berry growth, but not to the original daily events.
 This is a custom, conservative Hoenn schedule, not HGSS encounter data.
 Slots are zero-based; their weights remain Emerald's original weights.
 
-| Route | Slot (weight) | Original | Morning | Day | Night |
+| Map | Slot (weight) | Original | Morning | Day | Night |
 | --- | --- | --- | --- | --- | --- |
 | 101 | 2 (10%) | Wurmple | Taillow | Wurmple | Poochyena |
 | 101 | 6 (5%) | Wurmple | Wurmple | Zigzagoon | Poochyena |
@@ -128,8 +134,32 @@ Slots are zero-based; their weights remain Emerald's original weights.
 | 121, 123 | 3 (10%) | Shuppet | Oddish | Gloom | Shuppet |
 | 121, 123 | 9 (4%) | Wingull | Wingull | Wingull | Duskull |
 
+The same rules bring back the wild Pokémon of Ruby and Sapphire that
+Emerald's tables lost, where those games had them, so each can be caught
+with TIMED (Roselia is Route 117's day above; Lunatone replaces Solrock in
+Meteor Falls at night in either mode):
+
+| Map | Slot (weight) | Original | Morning | Day | Night |
+| --- | --- | --- | --- | --- | --- |
+| 102 | 4 (10%) | Lotad | Surskit | Lotad | Lotad |
+| 114 | 4 (10%) | Lotad | Surskit | Lotad | Lotad |
+| 114 | 8 (4%) | Seviper | Zangoose | Zangoose | Seviper |
+| 114 | 9, 10 (4%, 1%) | Seviper | Seviper | Zangoose | Seviper |
+| 117 | 4 (10%) | Marill | Surskit | Marill | Marill |
+| 120 | 4 (10%) | Marill | Surskit | Marill | Marill |
+| Mt. Pyre (outside) | 1 (20%) | Shuppet | Meditite | Meditite | Shuppet |
+| Mt. Pyre (outside) | 3 (10%) | Shuppet | Meditite | Shuppet | Duskull |
+| Victory Road B1F | 3 (10%) | Lairon | Medicham | Lairon | Lairon |
+| Victory Road B1F | 9 (4%) | Mawile | Meditite | Meditite | Mawile |
+| Victory Road B2F | 3 (10%) | Lairon | Medicham | Medicham | Lairon |
+| Victory Road B2F | 9 (4%) | Mawile | Medicham | Mawile | Mawile |
+| Sky Pillar 1F, 3F, 5F | 5 (10%) | Banette | Banette | Banette | Dusclops |
+
+The same rules listed by Pokémon, with each one's chance at every time of
+day, are in [TIMED_ENCOUNTERS.md](TIMED_ENCOUNTERS.md).
+
 All other slots/maps, levels and encounter rates remain unchanged. Water,
-fishing/Feebas, Rock Smash, caves, facilities, roamers and scripted encounters
+fishing/Feebas, Rock Smash, other caves, facilities, roamers and scripted encounters
 remain original. ORIGINAL returns the exact original table without consuming
 RNG. Repel, type-attracting abilities, level selection and shiny generation
 continue through the existing engine. Ordinary encounters, Sweet Scent,
@@ -215,7 +245,8 @@ lighting share that direction. Shadows are longer near dawn/dusk and shorter
 at midday. Direct sunlight fades near the horizon and is absent at night,
 while contact shading remains. This is an artistic bounded solar path, not
 an astronomical latitude/season simulation. Warm windows do not cast new
-shadows or illuminate nearby ground.
+shadows; since November 2026 they do light the ground in front of them (see
+"November 2026" below).
 
 For Old 3DS, the sun advances in 15-game-minute steps (7.5 real seconds at
 120X), not a full shadow rebuild each frame. A changed solar key invalidates
@@ -227,6 +258,8 @@ are retained; only ray-result caches expire. There are no new shadow textures,
 framebuffers, draw passes or shader instructions. Direction changes are
 discrete and chunk updates are staggered: this is not continuous per-pixel
 shadow motion, and its visual pacing still needs console testing.
+With SHADOW QUALITY HIGH the cast shadows come from a shadow map drawn each
+frame from the current sun, so they follow it without waiting for the chunks.
 
 Disabling day/night restores the legacy northwest sun even when the clock
 or timed encounters remain enabled. Indoors and invalid RTC also retain
@@ -324,6 +357,58 @@ did not supply `gTileset_Dewford`, which the unchanged tree code references.
 The CI repair now supplies that symbol and updates stale tree/settings fixtures;
 the complete staged `make verify` passes. This is not a GPU performance
 measurement; hardware acceptance is the user's report above.
+
+## November 2026: richer hours, lit glass everywhere, the night's veil
+
+Voxel mode only; classic 2D keeps the global colour transitions above. None
+of this has measured Old 3DS frame times yet: it was reviewed in the Azahar
+emulator and on the user's console by eye.
+
+- **Hours.** The cycle has 14 keys instead of four bands. Each gives the sun's
+  tint on what is lit, the sky's on what is shaded and the horizon's on the
+  distance, and how strong the haze, the bloom and the rays are, so dawn and
+  sunset are warm on the lit side and cool in the shade instead of one tint
+  over everything, and the night is deeper. With DAY / NIGHT off every value
+  is neutral and the picture is the one it always was.
+- **Sun rays.** They come from where the sun is: from the east in the
+  morning, overhead at noon, from the west in the evening, tinted by the
+  hour. With DAY / NIGHT off they keep the fixed corner they had.
+- **Windows.** Glass is found by a classifier over each outdoor model's art
+  (`3ds_port/scripts/voxel_windows.py`) instead of a hand-kept list: 53 models
+  have lit windows and glass doors, not 22. The glow is a warmer yellow. Each
+  lit pane also throws a soft pool of light on the ground before it, drawn
+  with the street lamps' pools (`voxel/windowlights.bin`, made with
+  `buildings.bin`; without the file the windows glow and nothing else
+  changes). Buildings drawn as terrain tiles rather than as models (some of
+  Rustboro and Mossdeep, the cable car stations) are not covered yet.
+- **Water.** The low sun's and the moon's glitter on water, a path of light
+  towards the light, shore cells included (`voxel_glitter=0` in
+  `settings.txt` turns it off). Its mesh is rebuilt when the camera crosses
+  a cell with water in view; that cost is not measured on an Old 3DS yet.
+- **The night's veil.** A night lit evenly from edge to edge read as a flat
+  picture. The dark now gathers round the edges of the screen and over the
+  distance at its top, towards a deep blue rather than black, and leaves the
+  ground round the player as the moon lights it; the lamps and lit windows
+  stand out of it. It is one screen-space mesh blended over the world, its
+  strength following the hour (none by day, with DAY / NIGHT off, indoors or
+  in caves), with no texture and no extra target
+  (`voxel_night_veil=0` turns it off).
+- **SHADOW QUALITY HIGH.** The quality is the option's alone: the shadow
+  map's 256 KiB of VRAM are claimed with the world's own, so HIGH no longer
+  falls back to LOW when the world has filled the VRAM. At dawn and dusk a
+  building whose windows are lit takes the map's shadow too: the shadow is
+  kept in the texture combiner's buffer while the glow is mixed in
+  (`voxel_glow_shadows=0` goes back to an unshadowed glowing building), except
+  during a screen fade, which needs the sixth combiner stage.
+- **Sprites.** Visible wild Pokémon cast the same shadows as the other
+  overworld sprites, following the hour's sun.
+
+For console review, on top of the lists above: watch a whole sunset and dawn
+at 120X in a town with many windows (Lilycove, Slateport) in LOW and in HIGH,
+check that the windows' ground light does not show through walls, that the
+night's edges do not hide anything the player needs (signs at the screen's
+sides, the route ahead at the top), and compare frame pacing with
+`voxel_glitter` and `voxel_night_veil` on and off.
 
 ## Automated validation
 
@@ -430,7 +515,7 @@ Do not replace a release executable while keeping an incompatible data pack.
    replacing the battle background. Battle text and Pokémon must not tint.
 8. Switch accelerated rates and return to 1X: no phase reset.
    Disable visual clock consumers and re-enable: the offset stays intact.
-   Toggle only the lighting while SHOW CLOCK is ON and confirm phase continuity.
+   Toggle only the lighting while SHOW CLOCK SPEED is ON and confirm phase continuity.
    Use game fast-forward and
    verify the visual clock still advances at the selected clock rate.
 9. Close/reopen the lid and use HOME/suspend. The effective clock and berries

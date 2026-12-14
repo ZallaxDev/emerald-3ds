@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "voxel_lighting.h"
+#include "voxel_who.h"
 #include "voxel_tree.h"
 #include "voxel_building.h"
 #include "voxel_relief.h"
@@ -20,6 +21,9 @@
  * costs a recomputation, never a wrong answer. Ordinary RAM, not linear.
  */
 #define CELL_CACHE_SIZE 4096u
+/* At most this many cells drawn across one (Drawn): a cell's own row and
+ * its neighbours' where the relief steps, a fold where it steps down. */
+#define DRAWN_FROM 4
 typedef struct
 {
     int16_t x, z;
@@ -39,14 +43,39 @@ typedef struct
     /* A shifted cell (shift not 0): the height past which nothing
      * ObjectAt tests in it can stop a ray (ShiftedClear), once known. */
     float clear;
+    /* A drawn map's relief over the cell's own ground, whatever else stands
+     * on the cell: a wood on a terrace is its crowns, drawn `shift` rows
+     * south, and the terrace under them, which casts as the bare rock beside
+     * it does. 0 where there is none. */
+    float relief, reliefBottom;
+    float reliefTop;  /* its highest, kept where `relief` is too low to cast */
+    /* For the rays that start over the cell (RayBounds), once known: the
+     * height past which they meet nothing, and whether they may cross a
+     * map's eased rows. */
+    float rayCeiling;
+    uint8_t rayKnown; /* 0: not yet; 1: known; 2: known, and stretched */
+    /* The sun they were read for (sSunGeneration): the box a ray sweeps
+     * runs towards the sun, and the moon's at night is on the other side
+     * of the sky from the evening sun's. */
+    uint16_t raySun;
+    const VoxelMapInstance *reliefOn; /* the map whose table it is read from */
     uint32_t generation;
     int8_t crownPart; /* VoxelTree_Part when the cell is a crown, else -1 */
     bool surface;     /* a drawn map's relief: tested as a height field */
     bool sign;        /* a sign or a lamp: tested against its drawing */
-    bool clearKnown;  /* `clear` worked out (ShiftedClear) */
+    bool clearKnown;  /* `clear` and `from` worked out (Drawn) */
+    /* On a drawn map (or one off the world's level): what is drawn over the
+     * cell comes from other cells, ObjectAt. */
+    bool drawn;
+    uint8_t fromCount;
+    /* The cells whose casters are drawn across this one's row, `from[i]`
+     * rows north of it (negative: south) - each drawn as far south as its
+     * own lift and base, which on relief is not this cell's. */
+    int8_t from[DRAWN_FROM];
     const uint16_t *mask; /* a model over part of the cell: its footprint */
 } LightCell;
-static LightCell sCells[CELL_CACHE_SIZE];
+static LightCell sCellsOf[VOXEL_THREADS][CELL_CACHE_SIZE];
+#define sCells (sCellsOf[VOXEL_WHO])
 
 /* Adjacent ground quads share their half-tile samples. Cache the final ray/AO
  * result as well as casters; exact coordinates keep walls and sloped crowns
@@ -57,21 +86,53 @@ typedef struct
     float x, y, z;
     float contact; /* the contact AO factor, 1 where nothing stands close */
     bool lit;      /* the ray reached the sun */
-    bool rayCast;  /* lit is known: not for a point only its contact was asked of */
+    /* The sun `lit` was cast under (sSunGeneration); any other, and only the
+     * contact is known - a point only its contact was asked of, or one lit
+     * by an earlier sun. The contact reads the casters alone, never the sun
+     * (Contact), so it outlives a sun that moves. */
+    uint16_t sun;
     uint32_t generation;
 } LightSample;
-static LightSample sSamples[SAMPLE_CACHE_SIZE];
+static LightSample sSamplesOf[VOXEL_THREADS][SAMPLE_CACHE_SIZE];
+#define sSamples (sSamplesOf[VOXEL_WHO])
 #define SAMPLE_WAYS 4u
 #define SAMPLE_SETS (SAMPLE_CACHE_SIZE / SAMPLE_WAYS)
-static uint8_t sSampleNext[SAMPLE_SETS];
-static uint32_t sGeneration;
-static uint32_t sSampleGeneration;
+static uint8_t sSampleNextOf[VOXEL_THREADS][SAMPLE_SETS];
+#define sSampleNext (sSampleNextOf[VOXEL_WHO])
+/* (a thread its own, the worker's latched from the render thread's as a run
+ * of its job begins - VoxelLighting_Latch: what it caches during a job the
+ * world has since left stays that world's) */
+static uint32_t sGenerationOf[VOXEL_THREADS];
+static uint32_t sSampleGenerationOf[VOXEL_THREADS];
+#define sGeneration (sGenerationOf[VOXEL_WHO])
+#define sSampleGeneration (sSampleGenerationOf[VOXEL_WHO])
+/* Bumped by every new sun (VoxelLighting_SetSun); never 0, which no sun is. */
+static uint16_t sSunGenerationOf[VOXEL_THREADS] = {[0 ... VOXEL_THREADS - 1] = 1};
+#define sSunGeneration (sSunGenerationOf[VOXEL_WHO])
 VoxelSun gVoxelSun = {0.85f, 0.55f, 1.0f, 0};
 static float sAmbient = VOXEL_AMBIENT;
+/*
+ * SHADOW QUALITY HIGH (VoxelLighting_SetQuality): the GPU's shadow map
+ * (ctr_voxel.c "Shadow map") casts every shadow, the trees' too (their
+ * crowns turned to the sun, TreeShadowCards): no ray is cast here, every
+ * sample is in the sun and keeps its contact shade, and a face turned from
+ * the sun takes HIGH's ambient. LOW is the lighting as it always was.
+ */
+static bool sHigh;
+
+/* LOW's ambient, or HIGH's under the shadow map, for a sun this strong. */
+static float AmbientOf(float strength)
+{
+    float ambient = sHigh ? VOXEL_SHADOW_MAP_DARK : VOXEL_AMBIENT;
+
+    return 1.0f - (1.0f - ambient) * strength;
+}
 static float sStepInverseX = 4.0f / 0.85f, sStepInverseZ = 4.0f / 0.55f;
-static unsigned sRays;
+static unsigned sRaysOf[VOXEL_THREADS];
+#define sRays (sRaysOf[VOXEL_WHO])
 /* Lit without the blocks' bound (VoxelLighting_SampleAlone). */
-static bool sAlone;
+static bool sAloneOf[VOXEL_THREADS];
+#define sAlone (sAloneOf[VOXEL_WHO])
 
 /*
  * No caster anywhere on screen is taller than this, so a ray that has climbed
@@ -113,7 +174,8 @@ typedef struct
     float ceiling;    /* world height; -1000 where nothing casts */
     uint32_t generation;
 } LightBlock;
-static LightBlock sBlocks[BLOCK_CACHE_SIZE];
+static LightBlock sBlocksOf[VOXEL_THREADS][BLOCK_CACHE_SIZE];
+#define sBlocks (sBlocksOf[VOXEL_WHO])
 /*
  * The tallest of a block and the two blocks west and north of it (3x3): all
  * a ray from inside the block can reach (VOXEL_LIGHT_REACH runs 6.8 cells
@@ -138,18 +200,35 @@ static int DrawnReach(const VoxelMapInstance *inst)
 
     return (int)ceilf(reach) + (VoxelRelief_IsDrawn(inst) ? SHIFT_ROWS : 0);
 }
-static LightBlock sReach[BLOCK_CACHE_SIZE];
+static LightBlock sReachOf[VOXEL_THREADS][BLOCK_CACHE_SIZE];
+#define sReach (sReachOf[VOXEL_WHO])
 /* Read for a ray with more than this left to climb to the map's bound. */
 #define BLOCK_CLIMB 1.0f
 
 /* The work rays do, for the slow chunk log: points marched, and of those (and
  * of the contact tests) how many were tested against a relief's surface. */
-static unsigned sSteps, sSurfaceTests;
+static unsigned sStepsOf[VOXEL_THREADS], sSurfaceTestsOf[VOXEL_THREADS];
+#define sSteps (sStepsOf[VOXEL_WHO])
+#define sSurfaceTests (sSurfaceTestsOf[VOXEL_WHO])
 
 static int Tile(float n)
 {
     int i = (int)n;
     return n < (float)i ? i - 1 : i;
+}
+
+/* fminf and fmaxf, NaN handling included (the number, not the NaN), inline:
+ * on the console's VFPv2 both are library calls, and Lit took two per cell a
+ * ray crosses. They only differ from them on which zero they give for -0 and
+ * +0, which is used here only where the sign of a zero changes nothing. */
+static inline float MinF(float a, float b)
+{
+    return a < b || b != b ? a : b;
+}
+
+static inline float MaxF(float a, float b)
+{
+    return a > b || b != b ? a : b;
 }
 
 /*
@@ -164,8 +243,11 @@ typedef struct
 {
     float x0, x1, from, to, add;
 } LightStretch;
-static LightStretch sStretches[MAX_VOXEL_MAP_INSTANCES];
-static unsigned sStretchCount, sStretchMaps = ~0u;
+static LightStretch sStretchesOf[VOXEL_THREADS][MAX_VOXEL_MAP_INSTANCES];
+#define sStretches (sStretchesOf[VOXEL_WHO])
+static unsigned sStretchCountOf[VOXEL_THREADS], sStretchMapsOf[VOXEL_THREADS] = {[0 ... VOXEL_THREADS - 1] = ~0u};
+#define sStretchCount (sStretchCountOf[VOXEL_WHO])
+#define sStretchMaps (sStretchMapsOf[VOXEL_WHO])
 
 static void ReadStretches(void)
 {
@@ -222,7 +304,8 @@ static bool RayStretched(float x, float z)
 static float CasterCeiling(void)
 {
     float ceiling = PROP_TOP > CROWN_TOP ? PROP_TOP : CROWN_TOP;
-    float buildings = VoxelBuildings_MaxTop(), highest = 0.0f;
+    /* (what stands on a drawn map's terrace stands that much higher) */
+    float buildings = VoxelBuildings_MaxTop(), highest = 0.0f, relief = 0.0f;
 
     if (buildings > ceiling)
         ceiling = buildings;
@@ -233,12 +316,12 @@ static float CasterCeiling(void)
 
         if (inst == NULL || inst->indoor)
             continue;
-        if (VoxelRelief_DrawnTop(inst) > ceiling)
-            ceiling = VoxelRelief_DrawnTop(inst);
+        if (VoxelRelief_DrawnTop(inst) > relief)
+            relief = VoxelRelief_DrawnTop(inst);
         if (VoxelRelief_Base(inst) > highest)
             highest = VoxelRelief_Base(inst);
     }
-    return ceiling + highest;
+    return ceiling + relief + highest;
 }
 
 static void MapCeilings(void)
@@ -259,9 +342,8 @@ static void MapCeilings(void)
         {
             if (VoxelBuildings_LayoutTop(inst) > top)
                 top = VoxelBuildings_LayoutTop(inst);
-            if (VoxelRelief_DrawnTop(inst) > top)
-                top = VoxelRelief_DrawnTop(inst);
-            top += VoxelRelief_Base(inst);
+            /* a crown, a model or a sign on its highest terrace */
+            top += VoxelRelief_DrawnTop(inst) + VoxelRelief_Base(inst);
         }
         sMapCeiling[sMapCeilings++] = top;
     }
@@ -271,9 +353,26 @@ static void ResetSamples(void)
 {
     if (++sSampleGeneration == 0)
     {
-        memset(sSamples, 0, sizeof(sSamples));
+        memset(sSamplesOf, 0, sizeof(sSamplesOf)); /* every thread's */
         sSampleGeneration = 1;
     }
+}
+
+void VoxelLighting_Latch(void)
+{
+    unsigned who = VOXEL_WHO;
+
+    if (who == 0)
+        return;
+    sGenerationOf[who] = sGenerationOf[0];
+    sSampleGenerationOf[who] = sSampleGenerationOf[0];
+    sSunGenerationOf[who] = sSunGenerationOf[0];
+}
+
+bool VoxelLighting_SunIs(float dx, float dz, float strength, uint32_t key)
+{
+    return gVoxelSun.dx == dx && gVoxelSun.dz == dz
+        && gVoxelSun.strength == strength && gVoxelSun.key == key;
 }
 
 bool VoxelLighting_SetSun(float dx, float dz, float strength, uint32_t key)
@@ -285,24 +384,59 @@ bool VoxelLighting_SetSun(float dx, float dz, float strength, uint32_t key)
      && gVoxelSun.strength == strength && gVoxelSun.key == key)
         return false;
     gVoxelSun = (VoxelSun){dx, dz, strength, key};
-    sAmbient = 1.0f - (1.0f - VOXEL_AMBIENT) * strength;
+    sAmbient = AmbientOf(strength);
     sStepInverseX = fabsf(dx) > 0.0001f ? 4.0f / dx : 0.0f;
     sStepInverseZ = fabsf(dz) > 0.0001f ? 4.0f / dz : 0.0f;
+    /* Every ray is cast again, but not the contacts: they test the casters
+     * round a point, which no sun moves, and with the world unchanged (a
+     * change resets the samples) each is the number it would be again. A
+     * door with DAY / NIGHT on is a new sun both ways. Wrapped round, a
+     * sample cast 65536 suns ago would pass for this one's: all go then. */
+    if (++sSunGeneration == 0)
+    {
+        ResetSamples();
+        sSunGeneration = 1;
+    }
+    return true;
+}
+
+bool VoxelLighting_SetQuality(int quality)
+{
+    bool high = quality == VOXEL_SHADOWS_HIGH;
+
+    if (high == sHigh)
+        return false;
+    sHigh = high;
+    sAmbient = AmbientOf(gVoxelSun.strength);
+    /* every sample's ray was cast, or not */
     ResetSamples();
     return true;
+}
+
+int VoxelLighting_Quality(void)
+{
+    return sHigh ? VOXEL_SHADOWS_HIGH : VOXEL_SHADOWS_LOW;
+}
+
+float VoxelLighting_Ambient(void)
+{
+    return sAmbient;
 }
 
 void VoxelLighting_Reset(void)
 {
     if (++sGeneration == 0)
     {
-        memset(sCells, 0, sizeof(sCells));
-        memset(sBlocks, 0, sizeof(sBlocks));
-        memset(sReach, 0, sizeof(sReach));
+        memset(sCellsOf, 0, sizeof(sCellsOf)); /* every thread's */
+        memset(sBlocksOf, 0, sizeof(sBlocksOf));
+        memset(sReachOf, 0, sizeof(sReachOf));
         sGeneration = 1;
     }
     ResetSamples();
     sCeiling = CasterCeiling();
+    /* (each thread reads its own eased rows again, MapCeilings this one's) */
+    for (unsigned t = 0; t < VOXEL_THREADS; ++t)
+        sStretchMapsOf[t] = ~0u;
     MapCeilings();
 }
 
@@ -335,6 +469,68 @@ static float RayCeiling(float x, float z)
     return ceiling < sCeiling ? ceiling : sCeiling;
 }
 
+static const LightCell *Cell(int x, int z);
+
+/*
+ * RayCeiling and RayStretched for every ray that starts over cell (tx, tz),
+ * kept with the cell: both walk the maps on screen, a hundred comparisons a
+ * ray, and the rays of a cell's ground all start over it. The cell's whole
+ * square is asked, so the bound is a little wider than a point's own: no
+ * lower, and a ray it calls stretched that is not marches point by point to
+ * the same answer.
+ */
+static void RayBounds(float x, float z, float *ceiling, bool *stretched)
+{
+    int tx = Tile(x), tz = Tile(z);
+    LightCell *cell = (LightCell *)Cell(tx, tz);
+    float x0, x1, z0, z1, top = -1000.0f;
+    unsigned count = VoxelWorld_InstanceCount();
+    bool eased = false;
+
+    /* Maps put on screen since the last reset: the global bound. */
+    if (count != sMapCeilings)
+    {
+        *ceiling = sCeiling;
+        *stretched = RayStretched(x, z);
+        return;
+    }
+    if (cell->rayKnown != 0 && cell->raySun == sSunGeneration)
+    {
+        *ceiling = cell->rayCeiling;
+        *stretched = cell->rayKnown == 2;
+        return;
+    }
+    x0 = MinF((float)tx, (float)tx - VOXEL_SUN_DX * VOXEL_LIGHT_REACH) - 1.0f;
+    x1 = MaxF((float)tx, (float)tx - VOXEL_SUN_DX * VOXEL_LIGHT_REACH) + 2.0f;
+    z0 = MinF((float)tz, (float)tz - VOXEL_SUN_DZ * VOXEL_LIGHT_REACH) - 1.0f;
+    z1 = MaxF((float)tz, (float)tz - VOXEL_SUN_DZ * VOXEL_LIGHT_REACH) + 2.0f;
+    for (unsigned i = 0; i < count; ++i)
+    {
+        const VoxelMapInstance *inst = VoxelWorld_Instance(i);
+
+        if ((float)inst->originX < x1 && (float)(inst->originX + inst->width) > x0
+         && (float)inst->originY < z1 && (float)(inst->originY + inst->height) > z0
+         && sMapCeiling[i] > top)
+            top = sMapCeiling[i];
+    }
+    if (top > sCeiling)
+        top = sCeiling;
+    if (sStretchMaps != count)
+        ReadStretches();
+    for (unsigned i = 0; i < sStretchCount; ++i)
+    {
+        const LightStretch *s = &sStretches[i];
+
+        if (x1 > s->x0 && x0 < s->x1 && z1 > s->from && z0 < s->to + s->add)
+            eased = true;
+    }
+    cell->rayCeiling = top;
+    cell->rayKnown = eased ? 2 : 1;
+    cell->raySun = sSunGeneration;
+    *ceiling = top;
+    *stretched = eased;
+}
+
 static const LightCell *Cell(int x, int z)
 {
     unsigned key = ((uint32_t)x * 73856093u ^ (uint32_t)z * 19349663u)
@@ -353,6 +549,12 @@ static const LightCell *Cell(int x, int z)
     cell->surface = false;
     cell->sign = false;
     cell->clearKnown = false;
+    cell->rayKnown = 0;
+    cell->drawn = false;
+    cell->fromCount = 0;
+    cell->relief = 0.0f;
+    cell->reliefBottom = 0.0f;
+    cell->reliefTop = 0.0f;
     cell->mask = NULL;
     inst = VoxelWorld_GetInstanceAt(x, z);
     cell->base = VoxelRelief_Base(inst);
@@ -377,6 +579,16 @@ static const LightCell *Cell(int x, int z)
             {
                 cell->base = VoxelRelief_Base(north);
                 cell->shift = reach;
+                cell->drawn = true;
+                /* and its relief, drawn as far: its table runs on here */
+                if (VoxelRelief_IsDrawn(north))
+                {
+                    cell->relief = VoxelRelief_SurfaceTop(north, x, z, &cell->reliefBottom);
+                    cell->reliefOn = north;
+                    cell->reliefTop = cell->relief;
+                    if (cell->relief <= 0.05f)
+                        cell->relief = 0.0f;
+                }
             }
             break;
         }
@@ -387,6 +599,15 @@ static const LightCell *Cell(int x, int z)
     if (VoxelRelief_IsDrawn(inst))
         cell->lift = VoxelRelief_CellShift(inst, x, z);
     cell->shift = cell->lift + cell->base;
+    cell->drawn = cell->shift != 0.0f || VoxelRelief_IsDrawn(inst);
+    if (VoxelRelief_IsDrawn(inst))
+    {
+        cell->relief = VoxelRelief_SurfaceTop(inst, x, z, &cell->reliefBottom);
+        cell->reliefOn = inst;
+        cell->reliefTop = cell->relief;
+        if (cell->relief <= 0.05f)
+            cell->relief = 0.0f;
+    }
     metatile = VoxelWorld_GetMetatileId(x, z);
     if (VoxelWorld_UsesTreeSprites(inst))
     {
@@ -435,8 +656,9 @@ static const LightCell *Cell(int x, int z)
      * field, so a slope facing the sun is not shadowed by its own cell. */
     if (VoxelRelief_IsDrawn(inst))
     {
-        cell->top = VoxelRelief_SurfaceTop(inst, x, z, &cell->bottom);
-        cell->surface = cell->top > 0.05f;
+        cell->top = cell->relief;
+        cell->bottom = cell->reliefBottom;
+        cell->surface = cell->top > 0.0f;
         return cell;
     }
     /* Anything else is ground: relief elsewhere (a rock band, a ledge's lip)
@@ -489,11 +711,17 @@ static float BlockCeiling(int bx, int bz)
         {
             const LightCell *cell = Cell(x, z);
             float lift = cell->surface ? 0.0f : cell->lift;
-            int at = cell->surface ? z : Tile((float)z + 0.5f + cell->shift);
+            /* drawn from z + shift to a row further south (ObjectAt) */
+            int at = cell->surface ? z : Tile((float)z + cell->shift);
+            int last = cell->surface ? z : Tile((float)z + 0.999f + cell->shift);
 
+            /* and the relief, on the cell's own ground */
+            if (z >= z0 && z < z1 && cell->relief > 0.0f
+             && cell->relief + cell->base + BLOCK_MARGIN > ceiling)
+                ceiling = cell->relief + cell->base + BLOCK_MARGIN;
             /* CellOccludes: nothing under its top, and nothing at all from a
              * cell whose top is not above its base (a surface's always is). */
-            if (at < z0 || at >= z1)
+            if (last < z0 || at >= z1)
                 continue;
             if (cell->top > 0.0f && cell->top + cell->base + lift + BLOCK_MARGIN > ceiling)
                 ceiling = cell->top + cell->base + lift + BLOCK_MARGIN;
@@ -555,7 +783,9 @@ static float ReachCeiling(int bx0, int bz0, int bx1, int bz1)
 }
 
 /* A ray this far under a drawn map's surface is under it, not grazing it. */
-#define SURFACE_BIAS 0.06f
+#define SURFACE_BIAS 0.03f
+/* How far over its point a ray starts. */
+#define RAY_BIAS 0.04f
 
 static bool CellOccludes(const LightCell *cell, float x, float y, float z)
 {
@@ -571,8 +801,10 @@ static bool CellOccludes(const LightCell *cell, float x, float y, float z)
          * where (a ray into a mountain, a corner's contact against a wall). */
         if (y < cell->bottom - SURFACE_BIAS)
             return true;
+        if (cell->top - cell->bottom < 1.0f / 64.0f)
+            return false;
         ++sSurfaceTests;
-        return y < VoxelRelief_SurfaceAt(x, z) - SURFACE_BIAS;
+        return y < VoxelRelief_SurfaceOn(cell->reliefOn, x, z) - SURFACE_BIAS;
     }
     if (cell->mask != NULL)
     {
@@ -596,6 +828,15 @@ static bool CellOccludes(const LightCell *cell, float x, float y, float z)
         float dy = (y - 0.80f) * (1.0f / 0.62f);
         return dx * dx + dz * dz + dy * dy < 1.0f;
     }
+    if (cell->crownPart == VOXEL_TREE_HUGE)
+    {
+        /* A 3x3 crown (Mossdeep's large tree), cast cell by cell from its
+         * trunk row: each third of it, leant back over the rows behind. */
+        float dx = (x - ((float)cell->x + 0.5f)) * (1.0f / 0.8f);
+        float dz = (z - ((float)cell->z - 0.6f)) * (1.0f / 1.0f);
+        float dy = (y - 1.4f) * (1.0f / 1.0f);
+        return dx * dx + dz * dz + dy * dy < 1.0f;
+    }
     if (cell->crownPart >= 0)
     {
         float crownX = (float)(cell->x - (cell->crownPart & 1)) + 1.0f;
@@ -608,6 +849,104 @@ static bool CellOccludes(const LightCell *cell, float x, float y, float z)
     return true;
 }
 
+/* Under the relief drawn over the cell's ground (`relief`)? */
+static bool ReliefOccludes(const LightCell *cell, float x, float y, float z)
+{
+    y -= cell->base;
+    if (cell->relief <= y)
+        return false;
+    /* Under the lowest of it: inside the rock, with no need to read where. */
+    if (y < cell->reliefBottom - SURFACE_BIAS)
+        return true;
+    /* Level all over (most of a terrace): not under its lowest is over it. */
+    if (cell->relief - cell->reliefBottom < 1.0f / 64.0f)
+        return false;
+    ++sSurfaceTests;
+    return y < VoxelRelief_SurfaceOn(cell->reliefOn, x, z) - SURFACE_BIAS;
+}
+
+/*
+ * A drawn cell's `from` and `clear`: the cells whose drawing lies across its
+ * row, and the height past which nothing ObjectAt tests in it can stop a ray -
+ * its own relief and the tallest of theirs, and the ray only climbs, so past
+ * it none can. A cell of a drawn map is drawn from its row + shift to the row
+ * after, its shift its own (its lift and its map's base): where the relief
+ * steps, the cells drawn over a row are not those the row's own shift points
+ * to - a wood on a terrace was looked for with the shift of the ground under
+ * the ray, three levels off, and cast nothing on the ground below it. Read
+ * once a cell, as rays first need it, and kept with it.
+ */
+static float Drawn(int tx, int tz)
+{
+    LightCell *cell = (LightCell *)Cell(tx, tz);
+    float clear, low, high;
+    const VoxelMapInstance *own;
+    int8_t from[DRAWN_FROM];
+    unsigned count = 0;
+    int lo, hi;
+
+    if (cell->clearKnown)
+        return cell->clear;
+    clear = cell->relief > 0.0f ? cell->relief + cell->base : -1000.0f;
+    /* What is drawn here stands on the ground drawn here: as high as the
+     * relief over this cell, between its lowest and its highest, and so as
+     * many rows south of its own cell, its map's base more. A row either
+     * side for a slope's cell, lifted as its middle is. Every row a cell
+     * could be drawn from was a score of lookups a cell, most of them a
+     * search of the relief's cells: a fifth of a cold chunk's build. */
+    low = cell->base + MinF(cell->reliefBottom, 0.0f);
+    high = cell->base + MaxF(cell->reliefTop, 0.0f);
+    /* (and, by a seam, what the map past it draws on from its own base) */
+    for (unsigned i = 0; i < VoxelWorld_InstanceCount(); ++i)
+    {
+        const VoxelMapInstance *on = VoxelWorld_Instance(i);
+        float base;
+
+        if (on == NULL || on->indoor || on->originX > tx || on->originX + on->width <= tx)
+            continue;
+        base = VoxelRelief_Base(on);
+        if (base < low) low = base;
+        if (base > high) high = base;
+    }
+    /* floorf and ceilf, without their library calls */
+    lo = Tile(low) - 1;
+    hi = -Tile(-high) + 1;
+    own = VoxelWorld_GetInstanceAt(tx, tz);
+    memset(from, 0, sizeof(from));
+    for (int k = lo; k <= hi; ++k)
+    {
+        /* (its own map's rows without the search for the map) */
+        const VoxelMapInstance *on = own != NULL && tz - k >= own->originY
+                                  && tz - k < own->originY + own->height
+                                   ? own : VoxelWorld_GetInstanceAt(tx, tz - k);
+        const LightCell *o;
+        float at;
+
+        /* (where it is drawn first, from its map alone: a cell is read
+         * whole only if its drawing lies across this row) */
+        if (on == NULL || on->indoor)
+            continue;
+        at = (float)(tz - k) + VoxelRelief_Base(on)
+           + (VoxelRelief_IsDrawn(on) ? VoxelRelief_CellShift(on, tx, tz - k) : 0.0f);
+        if (at >= (float)(tz + 1) || at + 1.0f <= (float)tz)
+            continue;
+        o = Cell(tx, tz - k);
+        if (o->surface || o->top <= 0.0f)
+            continue;
+        if (count < DRAWN_FROM)
+            from[count++] = (int8_t)k;
+        if (o->top + o->base + o->lift > clear)
+            clear = o->top + o->base + o->lift;
+    }
+    /* (the lookups may have reused its bucket: found again) */
+    cell = (LightCell *)Cell(tx, tz);
+    cell->clear = clear;
+    memcpy(cell->from, from, sizeof(from));
+    cell->fromCount = (uint8_t)count;
+    cell->clearKnown = true;
+    return clear;
+}
+
 /*
  * Is the world point (x, y, z) inside a caster? A drawn map's relief stands in
  * the world as it is; a tree, a model or a sign on one of its cells is drawn
@@ -618,51 +957,46 @@ static bool CellOccludes(const LightCell *cell, float x, float y, float z)
  */
 static bool ObjectAt(int tx, float x, float y, float z, const LightCell **seen)
 {
-    const LightCell *cell = Cell(tx, Tile(z)), *o;
+    const LightCell *cell = Cell(tx, Tile(z));
+    int tz;
 
     *seen = cell;
-    /* (a cell drawn in its own row: lifted all the same, if its relief is
-     * as far under its base as the base is high) */
-    if (cell->shift == 0.0f)
+    if (!cell->drawn)
         return CellOccludes(cell, x, y - cell->lift, z);
-    if (cell->surface && CellOccludes(cell, x, y, z))
+    if (cell->relief > 0.0f && ReliefOccludes(cell, x, y, z))
         return true;
-    o = Cell(tx, Tile(z - cell->shift));
-    if (o->surface || o->shift == 0.0f)
-        return false;
-    return CellOccludes(o, x, y - o->lift, z - o->shift);
+    tz = cell->z;
+    if (!cell->clearKnown)
+    {
+        Drawn(tx, tz);
+        cell = Cell(tx, tz);
+        *seen = cell;
+    }
+    if (cell->fromCount != 0)
+    {
+        int8_t from[DRAWN_FROM];
+        unsigned count = cell->fromCount;
+
+        memcpy(from, cell->from, sizeof(from));
+        for (unsigned i = 0; i < count; ++i)
+        {
+            const LightCell *o = Cell(tx, tz - from[i]);
+            float oz = z - o->shift;
+
+            /* only where it is drawn: a point past its row is another's */
+            if (oz >= (float)o->z && oz < (float)(o->z + 1) && CellOccludes(o, x, y - o->lift, oz))
+                return true;
+        }
+    }
+    return false;
 }
 
-/*
- * A cell drawn shifted (cell->shift, on a drawn map's raised ground): the
- * height past which nothing ObjectAt tests in it can stop a ray. That is the
- * cell's own relief and what is drawn into it from the cells whose drawing
- * lies across it - one or two rows, as a point runs down the cell - and the
- * ray only climbs, so past all of them none can. Worked out once a cell, as
- * rays first need it, and kept with it.
- */
-static float ShiftedClear(int tx, int tz)
+/* A drawn cell's `clear` (Drawn), from the cell (tx, tz) the caller holds:
+ * Lit has just found it, and looking it up again cost a hash and a compare
+ * at every step of every ray over a drawn map. */
+static inline float ShiftedClear(const LightCell *cell, int tx, int tz)
 {
-    LightCell *cell = (LightCell *)Cell(tx, tz);
-    float clear, shift;
-
-    if (cell->clearKnown)
-        return cell->clear;
-    clear = cell->surface ? cell->top + cell->base : -1000.0f;
-    shift = cell->shift;
-    for (int oz = Tile((float)tz - shift); oz <= Tile((float)(tz + 1) - shift); ++oz)
-    {
-        const LightCell *o = Cell(tx, oz);
-
-        if (!o->surface && o->shift != 0.0f && o->top > 0.0f
-         && o->top + o->base + o->lift > clear)
-            clear = o->top + o->base + o->lift;
-    }
-    /* (the lookups may have reused its bucket: found again) */
-    cell = (LightCell *)Cell(tx, tz);
-    cell->clear = clear;
-    cell->clearKnown = true;
-    return clear;
+    return cell->clearKnown ? cell->clear : Drawn(tx, tz);
 }
 
 static bool Occludes(float x, float y, float z)
@@ -679,10 +1013,13 @@ static bool Occludes(float x, float y, float z)
  */
 static void RayPoint(float x, float y, float z, int step, float *rx, float *ry, float *rz)
 {
-    float rise = (float)step * 0.25f;
+    /* Half a step in: the first point stands an eighth over the ground, not
+     * a third - under a low wall's lip, at whose foot the first point used
+     * to be over its top already. */
+    float rise = ((float)step - 0.5f) * 0.25f;
 
     *rx = x - VOXEL_SUN_DX * rise;
-    *ry = y + rise + 0.08f;
+    *ry = y + rise + RAY_BIAS;
     *rz = z - VOXEL_SUN_DZ * rise;
 }
 
@@ -715,8 +1052,7 @@ static bool Lit(float x, float y, float z)
         return true;
     if (sGeneration == 0)
         VoxelLighting_Reset();
-    ceiling = RayCeiling(x, z);
-    stretched = RayStretched(x, z);
+    RayBounds(x, z, &ceiling, &stretched);
     blocks = !sAlone && VoxelWorld_InstanceCount() == sMapCeilings;
     for (int step = 1; step <= VOXEL_LIGHT_REACH * 4;)
     {
@@ -764,12 +1100,12 @@ static bool Lit(float x, float y, float z)
          * bucket: found again, or the skip reads the other cell) */
         if (cell->x != tx || cell->z != tz)
             cell = Cell(tx, tz);
-        if (cell->shift != 0.0f)
+        if (cell->drawn)
         {
             /* What is drawn across a shifted cell comes from the rows its
              * drawing lies over: point by point until the ray is over it
              * all, then past the cell at once. */
-            if (ShiftedClear(tx, tz) > ry)
+            if (ShiftedClear(cell, tx, tz) > ry)
                 continue;
         }
         else if ((cell->crownPart >= 0 || cell->surface || cell->sign || cell->mask != NULL)
@@ -784,7 +1120,7 @@ static bool Lit(float x, float y, float z)
             float exitZ = (float)tz + (VOXEL_SUN_DZ < 0.0f ? 1.0f : 0.0f);
             float ex = sStepInverseX != 0.0f ? (x - exitX) * sStepInverseX : 33.0f;
             float ez = sStepInverseZ != 0.0f ? (z - exitZ) * sStepInverseZ : 33.0f;
-            int guess = (int)fminf(33.0f, fminf(ex, ez)) - 1;
+            int guess = (int)MinF(33.0f, MinF(ex, ez)) - 1;
             const float left = (float)tx, top = (float)tz;
 
             if (guess > step)
@@ -882,6 +1218,30 @@ static float Contact(float x, float y, float z)
 
     if (y - Cell(Tile(x), Tile(Standing(x, z)))->base > 0.41f)
         return 1.0f;
+    /* Nothing round the point stands as high as its tests: the blocks'
+     * bound again, where the rays have read it already (never read for
+     * this: a block is four hundred cells' worth), which on open ground
+     * spares all four. */
+    if (!sAlone && VoxelWorld_InstanceCount() == sMapCeilings)
+    {
+        float sz = Standing(x, z), ceiling = -1000.0f;
+        int bx0 = BlockOf(Tile(x - 0.28f)), bx1 = BlockOf(Tile(x + 0.28f));
+        int bz0 = BlockOf(Tile(sz - 0.28f)), bz1 = BlockOf(Tile(sz + 0.28f));
+        bool known = true;
+
+        for (int bz = bz0; bz <= bz1 && known; ++bz)
+            for (int bx = bx0; bx <= bx1 && known; ++bx)
+            {
+                const LightBlock *block = &sBlocks[((uint32_t)bx * 73856093u ^ (uint32_t)bz * 19349663u)
+                                                   & (BLOCK_CACHE_SIZE - 1)];
+
+                known = block->generation == sGeneration && block->bx == bx && block->bz == bz;
+                if (known && block->ceiling > ceiling)
+                    ceiling = block->ceiling;
+            }
+        if (known && ceiling <= y + 0.3f)
+            return 1.0f;
+    }
     covered += Occludes(x - 0.28f, y + 0.3f, z);
     covered += Occludes(x + 0.28f, y + 0.3f, z);
     covered += Occludes(x, y + 0.3f, z - 0.28f);
@@ -895,9 +1255,58 @@ static float Contact(float x, float y, float z)
  * shared each bucket, one evicting the other, so a slope cell's shared
  * corners cast their rays again for each quad that met them. The bucket is
  * only where to look; the match is exact.
+ *
+ * In front of it, the samples last found, by the bits of their coordinates:
+ * a point is asked for again and again within a few cells (the lattice's
+ * shades, then its quads' corners; a level quad's nine points, three of them
+ * its west neighbour's), and each time paid three float-to-int conversions,
+ * the hash and the set's scan. A front entry is only a guess where the sample
+ * is: it is used if that way still holds the point in this generation - the
+ * one way of its set that can (a point is only stored where it was not
+ * found), so exactly the way the scan would return. Anything else (evicted,
+ * reused, a reset since) is a miss there and the set is searched as before.
+ * Nothing here changes which way a sample goes to or which it evicts.
  */
+#define SAMPLE_FRONT 256u
+static LightSample *sSampleFrontOf[VOXEL_THREADS][SAMPLE_FRONT];
+#define sSampleFront (sSampleFrontOf[VOXEL_WHO])
+
+static inline unsigned SampleFrontSlot(float x, float y, float z)
+{
+    uint32_t a, b, c, h;
+
+    memcpy(&a, &x, 4);
+    memcpy(&b, &y, 4);
+    memcpy(&c, &z, 4);
+    h = a ^ b * 0x9E3779B1u ^ c * 0x85EBCA77u;
+    h ^= h >> 15;
+    h *= 0x2C1B3C6Du;
+    h ^= h >> 13;
+    return h & (SAMPLE_FRONT - 1u);
+}
+
+/* The sample of (x, y, z) if the front has it, else NULL; nothing changes. */
+static inline LightSample *FrontSample(unsigned front, float x, float y, float z)
+{
+    LightSample *known = sSampleFront[front];
+
+    if (known != NULL && known->generation == sSampleGeneration
+     && known->x == x && known->y == y && known->z == z)
+        return known;
+    return NULL;
+}
+
 static LightSample *FindSample(float x, float y, float z)
 {
+    unsigned front;
+    LightSample *known;
+
+    if (sGeneration == 0)
+        VoxelLighting_Reset();
+    front = SampleFrontSlot(x, y, z);
+    if ((known = FrontSample(front, x, y, z)) != NULL)
+        return known;
+
     uint32_t hash = (uint32_t)Tile(x * 8.0f) * 73856093u
                   ^ (uint32_t)Tile(z * 8.0f) * 19349663u
                   ^ (uint32_t)Tile(y * 16.0f) * 83492791u;
@@ -910,14 +1319,15 @@ static LightSample *FindSample(float x, float y, float z)
     unsigned set = hash & (SAMPLE_SETS - 1u);
     LightSample *ways = &sSamples[set * SAMPLE_WAYS], *sample = NULL;
 
-    if (sGeneration == 0)
-        VoxelLighting_Reset();
     for (unsigned i = 0; i < SAMPLE_WAYS; ++i)
     {
         if (ways[i].generation == sSampleGeneration)
         {
             if (ways[i].x == x && ways[i].y == y && ways[i].z == z)
+            {
+                sSampleFront[front] = &ways[i];
                 return &ways[i];
+            }
         }
         else if (sample == NULL)
             sample = &ways[i];
@@ -928,11 +1338,12 @@ static LightSample *FindSample(float x, float y, float z)
         sSampleNext[set] = (sSampleNext[set] + 1u) & (SAMPLE_WAYS - 1u);
     }
     sample->contact = Contact(x, y, z);
-    sample->rayCast = false;
+    sample->sun = 0;
     sample->x = x;
     sample->y = y;
     sample->z = z;
     sample->generation = sSampleGeneration;
+    sSampleFront[front] = sample;
     return sample;
 }
 
@@ -940,12 +1351,13 @@ static const LightSample *CachedSample(float x, float y, float z)
 {
     LightSample *sample = FindSample(x, y, z);
 
-    if (!sample->rayCast)
+    if (sample->sun != sSunGeneration)
     {
-        if (gVoxelSun.strength > 0.0f)
+        if (gVoxelSun.strength > 0.0f && !sHigh)
             ++sRays;
-        sample->lit = Lit(x, y, z);
-        sample->rayCast = true;
+        /* HIGH: the shadow map shades it, crowns and all */
+        sample->lit = sHigh || Lit(x, y, z);
+        sample->sun = sSunGeneration;
     }
     return sample;
 }
@@ -996,6 +1408,16 @@ float VoxelLighting_SampleAlone(float x, float y, float z)
     return shade;
 }
 
+float VoxelLighting_LitAlone(float x, float y, float z)
+{
+    const LightSample *sample;
+
+    sAlone = true;
+    sample = CachedSample(x, y, z);
+    sAlone = false;
+    return sample->lit ? 1.0f : sAmbient;
+}
+
 uint32_t VoxelLighting_Hash(int x0, int z0, int x1, int z1)
 {
     /* Include the moving ray's reach and neighbours for AO/face visibility. */
@@ -1009,7 +1431,8 @@ uint32_t VoxelLighting_Hash(int x0, int z0, int x1, int z1)
     int hz1 = z1 + (VOXEL_SUN_DZ < 0.0f ? reachZ : 0) + 2;
     uint32_t hash = VoxelWorld_BlockHash(hx0, hz0, hx1, hz1);
 
-    hash = (hash ^ gVoxelSun.key) * 16777619u;
+    /* (HIGH bakes other shades: its chunks are other chunks) */
+    hash = (hash ^ gVoxelSun.key ^ (sHigh ? 0x9E3779B9u : 0u)) * 16777619u;
 
     /* Equal tile IDs in a different tileset/layout do not mean equal casters.
      * Relative origins preserve the hash when the entire world is rebased. */
@@ -1097,8 +1520,9 @@ static void WorldPoint(const VoxelBuilder *builder, const VoxelVertex *v,
 {
     *x = v->x;
     *y = v->y + builder->lift + builder->base;
-    /* where it is drawn (VoxelBuilder_StretchZ): the rays start there */
-    *z = VoxelBuilder_StretchZ(builder, v->z + builder->shift);
+    /* where it would be drawn with its faces upright (VoxelBuilder_SunZ):
+     * the rays start there, and the casters stand there */
+    *z = VoxelBuilder_SunZ(builder, v->z + builder->shift);
 }
 
 /* ── Faces ──────────────────────────────────────────────────────────────── */
@@ -1255,10 +1679,10 @@ void VoxelLighting_Lattice(VoxelBuilder *builder, const VoxelVertex *lattice)
              || (v = LatticeInfer(wy, wz, lit, a, c)) < 0)
                 continue;
             sample = FindSample(wx[k], wy[k], wz[k]);
-            if (!sample->rayCast)
+            if (sample->sun != sSunGeneration)
             {
                 sample->lit = v != 0;
-                sample->rayCast = true;
+                sample->sun = sSunGeneration;
             }
         }
 }

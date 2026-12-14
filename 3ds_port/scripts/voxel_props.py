@@ -74,6 +74,55 @@ OBJECTS = {
                  (128, 129, 132, 133),
                  (144, 145, 148, 149)),
     },
+    # Fallarbor's own olive rocks, a cell each (Route 113's ash, Fallarbor's
+    # dirt, Route 114): the round rock, and the three pebbles - one behind,
+    # two before it. Drawn on the upper layer over any ground of the tileset
+    "fallarbor_rock": {"tileset": "gTileset_General", "secondary": "gTileset_Fallarbor",
+                       "land": True, "palette": 11, "grid": ((518, 519), (534, 535))},
+    "fallarbor_pebbles": {"tileset": "gTileset_General", "secondary": "gTileset_Fallarbor",
+                          "land": True, "palette": 11, "grid": ((520, 521), (536, 537))},
+    # The caves' loose rocks, a cell each, every one of them a tile in each
+    # of the cave's palettes (brown 6, grey 7, orange 9, dark 10). Unlike
+    # the rocks outside, the cave draws the floor round the rock in the same
+    # tile (`cut_floor`: what of it the lower layer draws alike, reached from
+    # the tile's edge, is the floor, not the rock)
+    "cave_rocks_brown": {"tileset": "gTileset_General", "secondary": "gTileset_Cave",
+                         "land": True, "cut_floor": True, "palette": 6,
+                         "grid": ((640, 641), (656, 657))},
+    "cave_rocks_grey": {"tileset": "gTileset_General", "secondary": "gTileset_Cave",
+                        "land": True, "cut_floor": True, "palette": 7,
+                        "grid": ((640, 641), (656, 657))},
+    "cave_rocks_orange": {"tileset": "gTileset_General", "secondary": "gTileset_Cave",
+                          "land": True, "cut_floor": True, "palette": 9,
+                          "grid": ((640, 641), (656, 657))},
+    "cave_rocks_dark": {"tileset": "gTileset_General", "secondary": "gTileset_Cave",
+                        "land": True, "cut_floor": True, "palette": 10,
+                        "grid": ((640, 641), (656, 657))},
+    "cave_pebbles_brown": {"tileset": "gTileset_General", "secondary": "gTileset_Cave",
+                           "land": True, "cut_floor": True, "palette": 6,
+                           "grid": ((519, 520), (535, 536))},
+    # two stones drawn one against the other, a cell each: the one behind
+    # (drawn over the cell north) and the one before it
+    "cave_stone_back_brown": {"tileset": "gTileset_General", "secondary": "gTileset_Cave",
+                              "land": True, "cut_floor": True, "palette": 6,
+                              "grid": ((794, 795), (810, 811))},
+    "cave_stone_front_brown": {"tileset": "gTileset_General", "secondary": "gTileset_Cave",
+                               "land": True, "cut_floor": True, "palette": 6,
+                               "grid": ((826, 827), (842, 843))},
+    "cave_stone_back_dark": {"tileset": "gTileset_General", "secondary": "gTileset_Cave",
+                             "land": True, "cut_floor": True, "palette": 10,
+                             "grid": ((794, 795), (810, 811))},
+    "cave_stone_front_dark": {"tileset": "gTileset_General", "secondary": "gTileset_Cave",
+                              "land": True, "cut_floor": True, "palette": 10,
+                              "grid": ((826, 827), (842, 843))},
+    # the pale boulder (its last quarter in the dark palette)
+    "cave_boulder_grey": {"tileset": "gTileset_General", "secondary": "gTileset_Cave",
+                          "land": True, "cut_floor": True, "palette": 7,
+                          "grid": ((513, 514), (529, (530, False, 10)))},
+    # Shoal Cave's mossy mound
+    "cave_moss_mound": {"tileset": "gTileset_General", "secondary": "gTileset_Cave",
+                        "land": True, "cut_floor": True, "palette": 8,
+                        "grid": ((734, 735), (750, 751))},
     # The Battle Frontier's flags along its walls: the cloth three tiles
     # across and two down (its tiles the ones the game animates, 218-223 of
     # the secondary tileset), the pole two tiles under its west end, each
@@ -296,6 +345,68 @@ def everywhere(names=None):
         got = find(e, names)
         if got:
             out[e["id"]] = got
+    return out
+
+
+_BEAM_TILES = {}
+
+
+def beam_cells(layout_entry):
+    """The cells of a layout a beam on posts stands over (the Acro Bike's
+    rails: voxel_building_specs' `components` specs built by voxel_fence's
+    kind "beam"), found by their metatiles: the beam and its posts are the
+    model's, and what lies under them - the river, the grass - is flat
+    ground, as under any other object here."""
+    key = (layout_entry.get("primary_tileset"), layout_entry.get("secondary_tileset"))
+    if key not in _BEAM_TILES:
+        import voxel_building_specs as specs
+        tiles = set()
+        for spec in specs.SPECS:
+            comp = spec.get("components")
+            if not comp or (comp.get("posts") or {}).get("kind") != "beam":
+                continue
+            if ("primary" in comp and comp["primary"] != key[0]) or \
+                    ("secondary" in comp and comp["secondary"] != key[1]):
+                continue
+            tiles |= set(comp["tiles"]) | set(comp.get("also", {}).get(key[1], ()))
+        _BEAM_TILES[key] = tiles
+    tiles = _BEAM_TILES[key]
+    if not tiles or "blockdata_filepath" not in layout_entry:
+        return set()
+    with open(os.path.join(ROOT, layout_entry["blockdata_filepath"]), "rb") as f:
+        raw = f.read()
+    w = layout_entry["width"]
+    return {(i % w, i // w) for i in range(len(raw) // 2)
+            if (raw[2 * i] | (raw[2 * i + 1] << 8)) & 0x3FF in tiles}
+
+
+def beam_decks():
+    """[(layout id, x, y, top, bottom, elevation)] (gen_voxel_buildings'
+    deck table): the cells of the beam models that are ridden (`ride`, the
+    rail's own metatiles - not the cells of its posts), lifted the beam's
+    height. Their relief is the flat water under the beam."""
+    import voxel_building_specs as specs
+    out = []
+    with open(os.path.join(ROOT, "data", "layouts", "layouts.json"), encoding="utf-8") as f:
+        layouts = json.load(f)["layouts"]
+    for spec in specs.SPECS:
+        comp = spec.get("components")
+        if not comp or (comp.get("posts") or {}).get("kind") != "beam":
+            continue
+        for entry in layouts:
+            if "blockdata_filepath" not in entry or entry.get("id") in comp.get("skip", ()):
+                continue
+            if ("primary" in comp and entry.get("primary_tileset") != comp["primary"]) or \
+                    ("secondary" in comp and entry.get("secondary_tileset") != comp["secondary"]):
+                continue
+            ride = set(comp["posts"]["ride"]) | set(comp["posts"].get("ride_also", {}).get(
+                entry.get("secondary_tileset"), ()))
+            with open(os.path.join(ROOT, entry["blockdata_filepath"]), "rb") as f:
+                raw = f.read()
+            w = entry["width"]
+            for i in range(len(raw) // 2):
+                if (raw[2 * i] | (raw[2 * i + 1] << 8)) & 0x3FF in ride:
+                    out.append((entry["id"], i % w, i // w, comp["posts"]["height"], comp["posts"]["height"], 0))
     return out
 
 

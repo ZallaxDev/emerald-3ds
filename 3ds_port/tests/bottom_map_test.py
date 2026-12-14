@@ -16,6 +16,7 @@ import re
 import subprocess
 import tempfile
 from voxel_runtime_test import function, ROOT
+from bottom_text import read_bottom
 
 
 def between(source, start, end):
@@ -37,7 +38,8 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--cc', default='gcc')
     args = parser.parse_args()
-    bottom = (ROOT / 'src/3ds_bottom_ui.c').read_text(encoding='utf-8')
+    # The file with its pieces in place: every piece in src/ is one it includes.
+    bottom = read_bottom(ROOT / 'src/3ds_bottom_ui.c')
     shell = (ROOT / 'src/3ds_bottom_shell.inc').read_text(encoding='utf-8')
     plate = (ROOT / 'src/3ds_bottom_plate.inc').read_text(encoding='utf-8')
     options = (ROOT / 'src/3ds_bottom_options.inc').read_text(encoding='utf-8')
@@ -62,9 +64,6 @@ def main():
         assert init.index(reset) < init.index('gSaveFileStatus')
     for key in ('map_encounters', 'repel_steps', 'clock_notice'):
         assert f'"{key}", 2, 0, gCtrExtrasOffOn' in table
-    # Every section's .inc is part of the build.
-    for inc in ('plate', 'shell', 'field', 'options'):
-        assert f'#include "3ds_bottom_{inc}.inc"' in bottom
     source = r'''
 #include <assert.h>
 #include <stdbool.h>
@@ -72,6 +71,7 @@ def main():
 #include <string.h>
 #include <stdio.h>
 #include "3ds_clock_store.h"
+#include "3ds_naming_layout.h"
 typedef uint8_t u8; typedef uint16_t u16; typedef uint32_t u32; typedef int8_t s8; typedef int16_t s16;
 typedef bool bool8;
 #define TRUE true
@@ -90,6 +90,7 @@ typedef bool bool8;
 #define CTR_TEXT(english, spanish, french, italian, portuguese, german, japanese) spanish
 #define SPECIES_NONE 0
 #define FLAG_GET_SEEN 0
+#define FLAG_GET_CAUGHT 1
 #define VAR_REPEL_STEP_COUNT 0x4021
 #define VAR_ALTERING_CAVE_WILD_SET 0x403E
 #define MAP_GROUP(map) ((map) >> 8)
@@ -104,7 +105,37 @@ struct CtrPartyView { u8 state, cursor, data[350]; u8 iconFrame[6]; s8 iconLift[
 struct CtrSummaryView { u8 state, page, data[400]; const u8 *picTiles; u32 picSum; };
 struct CtrBagView { u8 state, pocket, data[700]; };
 struct CtrDexView { u8 state, national, data[300]; };
+#define CTR_VIEW_TEXT 160
+#define CTR_FM_MAX 12
+#define CTR_FM_TEXT 24
 '''
+    views = (ROOT / 'include/3ds_game_views.h').read_text(encoding='utf-8')
+    for name in ('CTR_NAMING_ROWS', 'CTR_NAMING_COLS', 'CTR_NAMING_TEXT', 'CTR_CHAT_COLS', 'CTR_CHAT_ROWS', 'CTR_CHAT_LINES',
+                 'CTR_CHAT_LINE_LEN', 'CTR_CHAT_MAX', 'CTR_CHAT_ITEMS', 'CTR_CHAT_PAGE_REGISTER'):
+        source += define(views, name)
+    source += between(views, 'enum\n{\n    CTR_NAMING_VIEW_NONE', '};')
+    source += between(views, 'enum\n{\n    CTR_CHAT_VIEW_NONE', '};')
+    source += between(views, 'struct CtrNamingView\n{', '};')
+    source += between(views, 'struct CtrFieldMenuView\n{', '};')
+    source += define(views, 'CTR_FL_ROWS')
+    source += between(views, 'struct CtrFieldListView\n{', '};')
+    source += define(views, 'CTR_BLENDER_PLAYERS')
+    source += define(views, 'CTR_BLENDER_NAME')
+    source += between(views, 'struct CtrBlenderView\n{', '};')
+    for name in ('CTR_EC_WORDS', 'CTR_EC_TEXT', 'CTR_EC_GROUPS'):
+        source += define(views, name)
+    source += between(views, 'enum { CTR_EC_NONE,', '};')
+    source += between(views, 'struct CtrEasyChatView\n{', '};')
+    source += define(views, 'CTR_FAC_MONS')
+    source += between(views, 'struct CtrFactoryView\n{', '};')
+    for name in ('CTR_CONTEST_MOVES', 'CTR_CONTEST_NICK'):
+        source += define(views, name)
+    source += between(views, 'struct CtrContestView\n{', '};')
+    for name in ('CTR_CONTEST_BOXES', 'CTR_CONTEST_TRAINER', 'CTR_CONTEST_BOX_HEARTS'):
+        source += define(views, name)
+    source += between(views, 'struct CtrContestBox\n{', '};')
+    source += between(views, 'struct CtrContestBoard\n{', '};')
+    source += between(views, 'struct CtrChatView\n{', '};')
     source += between(bottom, 'enum { SCR_MAP,', '};')
     source += between(bottom, 'enum { COL_Y = SCR_COUNT', '};')
     source += between(bottom, 'enum { OPT_TEXT_SPEED,', '};')
@@ -115,6 +146,10 @@ struct CtrDexView { u8 state, national, data[300]; };
     source += between(bottom, '#define ENC_ROWS', '} EncRow;')
     for name in ('ENC_SHOWN', 'OPT_ROWS_SHOWN', 'NUZ_TEXT'):
         source += define(bottom, name)
+    source += between(bottom, "/* The Safari Zone's panel, in the MAP's place", '} SafariView;')
+    source += between(bottom, 'enum { START_POKEDEX,', '};')
+    source += between(bottom, "/* What the contest's board animates", '} ContestAnim;')
+    source += between(bottom, "/* What the Berry Blender's panel animates", '} BlendAnim;')
     source += between(bottom, '/* Everything a redraw reads.', '} ViewState;')
     source += between(bottom, 'enum { NATIVE_NONE,', '};')
     source += between(bottom, 'enum\n{\n    HIT_NONE = 0xFF,', '};')
@@ -130,7 +165,7 @@ struct CtrDexView { u8 state, national, data[300]; };
         source += define((ROOT / 'src/3ds_bottom_field.inc').read_text(encoding='utf-8'), name)
     for name in ('SUM_TAB_H', 'SUM_Y', 'SUM_LEFT_W', 'SUM_PIC_BOTTOM'):
         source += define((ROOT / 'src/3ds_bottom_game.inc').read_text(encoding='utf-8'), name)
-    for name in ('OPT_PANEL_Y', 'OPT_PANEL_H'):
+    for name in ('OPT_GROUP_H', 'OPT_GROUP_Y', 'OPT_PANEL_Y', 'OPT_PANEL_H'):
         source += define(options, name)
     source += r'''
 typedef struct { s16 x, y, w, h; u8 id; } Hit;
@@ -170,19 +205,36 @@ static const struct WildPokemonHeader gWildMonHeaders[] = {
     {0,1,&routeLandInfo,NULL,NULL,&routeFishInfo}, {0,2,NULL,&seaWaterInfo,NULL,NULL},
     {24,5,&caveAInfo,NULL,NULL,NULL}, {24,5,&caveBInfo,NULL,NULL,NULL}, {24,5,&caveCInfo,NULL,NULL,NULL},
     {0,3,&wideInfo,&seaWaterInfo,NULL,NULL},
+    {26,1,&routeLandInfo,NULL,NULL,NULL}, {26,2,&wideInfo,NULL,NULL,NULL}, {26,13,&caveAInfo,NULL,NULL,NULL},
     {0xFF,0xFF,NULL,NULL,NULL,NULL}};
-static struct { struct { int8_t mapGroup, mapNum; } location; } sSave1, *gSaveBlock1Ptr=&sSave1;
+static struct { struct { int8_t mapGroup, mapNum; } location; u8 seen1[256],seen2[256]; } sSave1, *gSaveBlock1Ptr=&sSave1;
 static u16 sVars[0x100];
 static u16 VarGet(u16 id) {return sVars[id-0x4000];}
-static bool sTimed; static unsigned landGroup=99, landNum=99;
+static bool sTimed; static unsigned landGroup=99, landNum=99, landCalls, dexCalls;
+static unsigned CtrEncounters_LandPhase(void) {return sTimed?1:3;}
 static const struct WildPokemonInfo *CtrEncounters_Land(const struct WildPokemonInfo *o,unsigned g,unsigned n) {
-    landGroup=g;landNum=n;return sTimed&&o==&routeLandInfo?&timedInfo:o;
+    ++landCalls;landGroup=g;landNum=n;return sTimed&&o==&routeLandInfo?&timedInfo:o;
 }
 static unsigned sMapped;
 static u16 CtrEncounters_DisplaySpecies(u16 species) {return sMapped&&species==1?(sMapped==2?2:7):species;}
-static int8_t sSeen[256];
+static struct { struct { u8 owned[256],seen[256]; } pokedex; } sSave2,*gSaveBlock2Ptr=&sSave2;
+#define sSeen sSave2.pokedex.seen
+#define sCaught sSave2.pokedex.owned
+static int CtrSettings_GetInt(const char *key,int fallback) {
+    if(!strcmp(key,"rand_wild"))return sMapped!=0;
+    if(!strcmp(key,"rand_seed"))return sMapped;
+    return fallback;
+}
 static u16 SpeciesToNationalPokedexNum(u16 species) {return species+100;}
-static int8_t GetSetPokedexFlag(u16 national,u8 caseId) {assert(caseId==FLAG_GET_SEEN);return sSeen[national];}
+/* FLAG_GET_CAUGHT clears a species' flags when they disagree, as the game's does:
+ * so it is never to be asked of a species not seen, as a save could say caught. */
+static int8_t GetSetPokedexFlag(u16 national,u8 caseId) {
+    ++dexCalls;
+    if(caseId==FLAG_GET_SEEN)return sSeen[national];
+    assert(caseId==FLAG_GET_CAUGHT);
+    assert(sSeen[national]);
+    return sCaught[national];
+}
 static int sExtra[3];
 static int CtrExtras_Get(const char *key) {
     if(!strcmp(key,"map_encounters"))return sExtra[0];
@@ -192,11 +244,36 @@ static int CtrExtras_Get(const char *key) {
 static CtrClockStoreStatus sStatus; static unsigned sSerial;
 CtrClockStoreStatus CtrClockStore_Status(void) {return sStatus;}
 unsigned CtrClockStore_LoadSerial(void) {return sSerial;}
-static bool8 sEncView; static u8 sEncPage; static unsigned sClockNoticeSerial;
+static bool8 sEncView, sEncUncaught; static u8 sEncPage; static unsigned sClockNoticeSerial;
 static u8 sPickMapsec;
 #define SE_SELECT 1
 static unsigned selectSounds;
 static void PlaySE(int sound) {assert(sound==SE_SELECT);++selectSounds;}
+/* The Safari Zone (safari_zone.c), as its panel reads it. */
+#define MAP_SAFARI_ZONE_NORTHWEST ((26 << 8) | 0)
+#define MAP_SAFARI_ZONE_NORTH ((26 << 8) | 1)
+#define MAP_SAFARI_ZONE_SOUTHWEST ((26 << 8) | 2)
+#define MAP_SAFARI_ZONE_SOUTH ((26 << 8) | 3)
+#define MAP_SAFARI_ZONE_NORTHEAST ((26 << 8) | 12)
+#define MAP_SAFARI_ZONE_SOUTHEAST ((26 << 8) | 13)
+#define FLAG_HIDE_SAFARI_ZONE_SOUTH_CONSTRUCTION_WORKERS 0x3A0
+static bool sSafari, sSafariOpen;
+static bool GetSafariZoneFlag(void) {return sSafari;}
+static int FlagGet(int flag) {assert(flag==FLAG_HIDE_SAFARI_ZONE_SOUTH_CONSTRUCTION_WORKERS);return sSafariOpen;}
+static u8 gNumSafariBalls;
+static u16 sSafariSteps;
+static void CtrSafari_Visit(u16 *steps,u8 *caught,u8 *thrown) {*steps=sSafariSteps;*caught=2;*thrown=1;}
+/* Two feeders: the north area's, then the south one's. */
+static u8 CtrSafari_Feeders(u8 *maps,u8 *steps,u8 *colours,u8 max) {
+    assert(max>=2);maps[0]=1;steps[0]=40;colours[0]=2;maps[1]=3;steps[1]=90;colours[1]=14;return 2;
+}
+static u8 sSafariListArea=SAFARI_AREAS;
+static bool sIdle=true;
+static bool8 FieldIdle(void) {return sIdle;}
+static bool8 CtrStartMenu_Available(void) {return TRUE;}
+enum { PLAN_START = 1 };
+static unsigned sPlans; static int sPlanTarget;
+static void StartPlan(u8 kind,s16 target) {assert(kind==PLAN_START);++sPlans;sPlanTarget=target;}
 /* The battle's parts are not under test here. */
 static bool8 RectAddPlate(void *r,u8 id) {(void)r;(void)id;return FALSE;}
 static u8 BattleCursorHit(const ViewState *s,u8 cursor) {(void)s;return cursor;}
@@ -205,8 +282,11 @@ static u8 BattleCursorHit(const ViewState *s,u8 cursor) {(void)s;return cursor;}
     source += between(bottom, 'enum { ENC_LAND', '};')
     for name in ('sEncLandRates', 'sEncWaterRates', 'sEncFishRates', 'sEncFirst', 'sEncSlots'):
         source += statement(bottom, 'static const u8 ' + name)
-    for name in ('static void AddHit(', 'static u8 EncCollect(', 'static const struct WildPokemonHeader *EncHeader(',
-                 'static void SnapshotEncounters(', 'static void SnapshotMapExtras(', 'static void MapExtrasTap(',
+    source += between(bottom, '/* Compare only the save bytes', '} EncPage;')
+    source += statement(bottom, 'static const u8 sSafariAreaMap')
+    for name in ('static void AddHit(', 'static bool8 SafariAreaExpansion(', 'static u8 SafariAreaOf(',
+                 'static void SnapshotSafari(', 'static u8 EncCollect(', 'static const struct WildPokemonHeader *EncHeader(',
+                 'static void BuildEncounterPage(', 'static void SnapshotEncounters(', 'static void SnapshotMapExtras(', 'static void MapExtrasTap(',
                  'static bool8 MapCursorOnlyMoved(', 'static void BlitAroundWindow('):
         source += function(bottom, name)
     for name in ('static int DockCount(', 'static void DockButton(', 'static int TitleWidth(',
@@ -215,9 +295,45 @@ static u8 BattleCursorHit(const ViewState *s,u8 cursor) {(void)s;return cursor;}
     source += function(options, 'static void OptionsPanelRect(')
     source += between(bottom, 'typedef struct { int x0, y0, x1, y1; } Rect;', '} Rect;')
     for name in ('static void RectInit(', 'static void RectAdd(', 'static bool8 RectAddHitOf(',
-                 'static bool8 RectAddHit(', 'static void AreaRect(', 'static bool8 RectAddFocus(',
-                 'static bool8 DirtyRect('):
+                 'static bool8 RectAddHit(', 'static void AreaRect(', 'static bool8 RectAddFocus('):
         source += function(bottom, name).replace('RectAddPlate(r,', 'RectAddPlate((void *)r,')
+    # The keyboards' parts (3ds_bottom_keys_dirty.inc), with the real plate rectangle of a hit.
+    naming = (ROOT / 'src/3ds_bottom_naming.inc').read_text(encoding='utf-8')
+    chat = (ROOT / 'src/3ds_bottom_chat.inc').read_text(encoding='utf-8')
+    for name in ('NAME_KEY_COLS', 'NAME_PORTRAIT_Y', 'NAME_TITLE_X', 'NAME_TITLE_W', 'NAME_TITLE_H', 'NAME_ENTRY_Y',
+                 'NAME_ENTRY_H', 'NAME_TABS'):
+        source += define(naming, name)
+    source += between(naming, 'enum\n{\n    HIT_NAME_KEY = 0,', '};')
+    source += statement(naming, 'static const u8 sNameTabPages')
+    for name in ('static u8 NameNextPage(', 'static u8 NameTabOfPage('):
+        source += function(naming, name)
+    for name in ('CHAT_LOG_Y', 'CHAT_LOG_H', 'CHAT_ENTRY_Y', 'CHAT_ENTRY_H'):
+        source += define(chat, name)
+    source += between(chat, 'enum\n{\n    HIT_CHAT_KEY = 0,', '};')
+    source += function(bottom, 'static bool8 RectAddPlate(').replace('RectAddPlate(', 'RectAddPlateReal(')
+    source += '#define RectAddPlate RectAddPlateReal\n'
+    source += (ROOT / 'src/3ds_bottom_keys_dirty.inc').read_text(encoding='utf-8')
+    source += '#undef RectAddPlate\n'
+    # The contest's boxes and curtain (3ds_bottom_contest.inc), the parts ContestDirty redraws.
+    for name in ('CB_X', 'CB_W', 'CB_H', 'CB_Y0', 'CB_STEP', 'CB_ICON_X', 'CB_ICON_Y', 'CB_HEARTS_X', 'CB_HEARTS_Y',
+                 'CB_HEART_STEP', 'CB_STARS_RIGHT', 'CB_SYMBOL_X', 'CB_SYMBOL_Y', 'CB_TRACK_X0', 'CB_TRACK_X1',
+                 'CB_TRACK_Y', 'CB_BADGE_Y', 'CONTEST_CURTAIN_H'):
+        source += define(bottom, name)
+    for name in ('static int ContestBoxY(', 'static void ContestBoxBounds(', 'static bool8 ContestDirty('):
+        source += function(bottom, name)
+    field = (ROOT / 'src/3ds_bottom_field.inc').read_text(encoding='utf-8')
+    for name in ('SZ_L', 'SZ_R', 'SZ_W', 'SZ_TOP_Y', 'SZ_TOP_H', 'SZ_MID_Y', 'SZ_MID_H', 'SZ_LOW_Y', 'SZ_LOW_H',
+                 'SZ_CELL_W', 'SZ_CELL_H', 'SZ_CELL_X', 'SZ_CELL_Y'):
+        source += define(field, name)
+    for name in ('static bool8 SafariPanelBoth(', 'static void SafariPlateRect(', 'static void SafariDirty('):
+        source += function(bottom, name)
+    # The Berry Blender's parts (BlenderDirty) are not this test's: no part of its own.
+    source += define(bottom, 'DIRTY_MORE')
+    source += statement(bottom, 'static Rect sDirtyMore[')
+    source += statement(bottom, 'static u8 sDirtyMoreCount')
+    source += ('static bool8 BlenderDirty(const ViewState *now, const ViewState *shown, Rect *r) '
+               '{(void)now;(void)shown;(void)r;(void)sDirtyMore;return FALSE;}\n')
+    source += function(bottom, 'static bool8 DirtyRect(').replace('RectAddPlate(r,', 'RectAddPlate((void *)r,')
     source += r'''
 static void Extras(ViewState *s) {
     u8 mapsec=s->mapsec,cx=s->cursorX,cy=s->cursorY,pick=s->pickMapsec;
@@ -240,6 +356,23 @@ static void TestTables(void) {
     sSave1.location.mapGroup=0;sSave1.location.mapNum=1;sExtra[0]=1;sEncView=1;sEncPage=0;sTimed=false;
     memset(&s,0,sizeof(s));SnapshotEncounters(&s);
     assert(s.encPages==4&&s.encPage==0&&s.encMethod==ENC_LAND&&s.encCount==6&&s.enc[0].species==1);
+    {unsigned builds=landCalls, reads=dexCalls; ViewState next={0};
+     SnapshotEncounters(&next);
+     assert(landCalls==builds&&dexCalls==reads&&memcmp(&s,&next,sizeof(s))==0);
+     sSave1.seen2[101]=1;SnapshotEncounters(&next);
+     assert(landCalls==builds+1&&dexCalls>reads);
+     sSave1.seen2[101]=0;}
+    {ViewState next={0};
+     sSeen[101]=sCaught[101]=1;SnapshotEncounters(&next);
+     assert(next.encPage==0&&next.enc[0].species==1&&next.enc[0].seen==ENC_CAUGHT);
+     unsigned builds=landCalls, reads=dexCalls;
+     sEncUncaught=1;SnapshotEncounters(&next);
+     assert(landCalls==builds+1&&dexCalls>reads);
+     assert(next.encUncaught&&next.encPage==0&&next.encCaught==1&&next.enc[0].species!=1);
+     builds=landCalls;reads=dexCalls;
+     SnapshotEncounters(&next);
+     assert(landCalls==builds&&dexCalls==reads);
+     sEncUncaught=0;sSeen[101]=sCaught[101]=0;}
     assert(landGroup==0&&landNum==1);
     /* The timed tables: the grass page is what CtrEncounters_Land gives. */
     sTimed=true;memset(&s,0,sizeof(s));SnapshotEncounters(&s);
@@ -253,11 +386,26 @@ static void TestTables(void) {
     assert(s.enc[2].species==7&&s.enc[2].percent==5&&s.enc[2].minLevel==20&&s.enc[2].maxLevel==45);
     /* More species than a page holds: the method's rows go on to its next page,
      * then the next method. Every row once, in slot order. */
+    sSeen[108]=sCaught[108]=1; /* A caught species on the second grass page. */
     sTimed=false;sSave1.location.mapNum=3;sEncPage=0;memset(&s,0,sizeof(s));SnapshotEncounters(&s);
     assert(s.encPages==3&&s.encMethod==ENC_LAND&&s.encCount==ENC_SHOWN&&s.enc[0].species==1&&s.enc[5].species==6);
+    assert(s.encTotal==9&&s.encCaught==1);
     assert(s.enc[0].percent==24&&s.enc[1].percent==21&&s.enc[2].percent==11);
     sEncPage=1;memset(&s,0,sizeof(s));SnapshotEncounters(&s);
     assert(s.encPage==1&&s.encMethod==ENC_LAND&&s.encCount==3&&s.enc[0].species==7&&s.enc[2].species==9);
+    assert(s.encTotal==9&&s.encCaught==1&&s.enc[1].seen==ENC_CAUGHT);
+    sEncUncaught=1;sEncPage=1;memset(&s,0,sizeof(s));SnapshotEncounters(&s);
+    assert(s.encUncaught&&s.encTotal==9&&s.encCaught==1&&s.encCount==2);
+    assert(s.enc[0].species==7&&s.enc[1].species==9&&s.enc[0].seen==ENC_UNSEEN);
+    sEncPage=2;memset(&s,0,sizeof(s));SnapshotEncounters(&s);
+    assert(s.encMethod==ENC_WATER&&s.encTogglePage==2);
+    for(int i=101;i<=109;++i)sSeen[i]=sCaught[i]=1;
+    sEncPage=0;memset(&s,0,sizeof(s));SnapshotEncounters(&s);
+    assert(s.encMethod==ENC_LAND&&s.encPages==2&&s.encTotal==9&&s.encCaught==9&&s.encCount==0);
+    sEncPage=1;memset(&s,0,sizeof(s));SnapshotEncounters(&s);
+    assert(s.encMethod==ENC_WATER&&s.encTogglePage==2);
+    for(int i=101;i<=109;++i)sSeen[i]=sCaught[i]=0;
+    sEncUncaught=0;
     sEncPage=2;memset(&s,0,sizeof(s));SnapshotEncounters(&s);
     assert(s.encMethod==ENC_WATER&&s.encCount==3);
     sEncPage=3;memset(&s,0,sizeof(s));SnapshotEncounters(&s);
@@ -280,6 +428,21 @@ static void TestTables(void) {
     sSeen[101]=1;sMapped=true;memset(&s,0,sizeof(s));SnapshotEncounters(&s);
     assert(s.enc[0].species==7&&!s.enc[0].seen&&s.enc[0].percent==40);
     sSeen[107]=1;memset(&s,0,sizeof(s));SnapshotEncounters(&s);assert(s.enc[0].seen);
+    /* Caught is its own state, of the species the list shows; a save saying
+     * caught but not seen stays unseen (GetSetPokedexFlag's assert: not asked). */
+    assert(s.enc[0].seen==ENC_SEEN);
+    sCaught[107]=1;memset(&s,0,sizeof(s));SnapshotEncounters(&s);assert(s.enc[0].seen==ENC_CAUGHT);
+    {ViewState a,b;memset(&a,0,sizeof(a));memset(&b,0,sizeof(b));
+     SnapshotEncounters(&a);sCaught[107]=0;SnapshotEncounters(&b);
+     assert(memcmp(&a,&b,sizeof(a))!=0);       /* a catch redraws the list */
+     sCaught[107]=1;memset(&b,0,sizeof(b));SnapshotEncounters(&b);
+     assert(memcmp(&a,&b,sizeof(a))==0);}      /* and nothing else does */
+    sCaught[107]=0;
+    sSeen[107]=0;sCaught[107]=1;memset(&s,0,sizeof(s));SnapshotEncounters(&s);
+    assert(s.enc[0].species==7&&s.enc[0].seen==ENC_UNSEEN);
+    sSeen[107]=1;sCaught[107]=0;
+    /* No padding for stack bytes to survive in (the rows are compared whole). */
+    assert(sizeof(EncRow)==6);
     sMapped=2;memset(&s,0,sizeof(s));SnapshotEncounters(&s);
     assert(s.encCount==5&&s.enc[0].species==2&&s.enc[0].percent==70);
     assert(s.enc[0].minLevel==2&&s.enc[0].maxLevel==4);
@@ -322,12 +485,16 @@ static void TestInput(void) {
     sShown.encPages=1;sEncPage=0;MapExtrasTap(HIT_MAP_PAGE);assert(sEncPage==0);
     sShown.encPages=0;MapExtrasTap(HIT_MAP_PAGE);assert(sEncPage==0);
     sShown.encPages=4;sShown.encView=0;MapExtrasTap(HIT_MAP_PAGE);assert(sEncPage==0);
+    sShown.encView=1;sShown.encTotal=5;sShown.encTogglePage=2;
+    MapExtrasTap(HIT_MAP_FILTER);assert(sEncUncaught&&sEncPage==2);
+    sShown.encUncaught=1;sShown.encTogglePage=3;
+    MapExtrasTap(HIT_MAP_FILTER);assert(!sEncUncaught&&sEncPage==3);
     sShown.encView=1;MapExtrasTap(HIT_MAP_INFO);assert(!sEncView&&sEncPage==0);
     sShown.clockNotice=0;sSerial=20;sClockNoticeSerial=5;
     MapExtrasTap(HIT_CLOCK_NOTICE);assert(sClockNoticeSerial==5);
     sShown.clockNotice=1;MapExtrasTap(HIT_CLOCK_NOTICE);assert(sClockNoticeSerial==20);
     MapExtrasTap(HIT_MAP);assert(sClockNoticeSerial==20);
-    assert(selectSounds==4);
+    assert(selectSounds==6);
 }
 /* The dock: inside the screen, a gap between buttons, the same width each. */
 static void TestDock(void) {
@@ -383,6 +550,149 @@ static ViewState Field(u8 screen) {
     return s;
 }
 static bool Inside(Rect r,int x0,int y0,int x1,int y1) {return r.x0<=x0&&r.y0<=y0&&r.x1>=x1&&r.y1>=y1;}
+/* The Safari Zone's panel in the map's place: its numbers, its areas' lists,
+ * RETIRE, and a step redrawing the steps' plate alone. */
+static void TestSafari(void) {
+    ViewState s={.mapsec=2,.cursorX=9,.cursorY=8,.pickMapsec=6};
+    Rect r;
+    static ViewState a,b;
+    sExtra[0]=0;sEncView=0;sSafari=true;sSafariOpen=false;gNumSafariBalls=23;sSafariSteps=342;
+    sSave1.location.mapGroup=26;sSave1.location.mapNum=1;
+    Extras(&s);
+    /* The panel: no marks; the title toggles its lists whatever the setting. */
+    assert(s.sz.on&&s.encOn&&!s.encView&&s.cursorX==0&&s.cursorY==0&&s.pickMapsec==MAPSEC_NONE);
+    assert(s.sz.area==1&&!s.sz.open&&s.sz.balls==23&&s.sz.steps==342&&s.sz.caught==2&&s.sz.thrown==1);
+    assert(s.sz.feeders==2&&s.sz.feederArea[0]==1&&s.sz.feederArea[1]==4&&s.sz.feederSteps[1]==90&&s.sz.feederColour[1]==14);
+    /* The rest house is in none of the areas. */
+    sSave1.location.mapNum=11;Extras(&s);assert(s.sz.on&&s.sz.area==SAFARI_AREAS);
+    sSave1.location.mapNum=1;
+    /* An area tapped: its list, even with the setting off; the expansion only once open. */
+    sShown=s;sShown.screen=SCR_MAP;sSafariListArea=SAFARI_AREAS;
+    MapExtrasTap(HIT_SAFARI_AREA+2);assert(!sEncView&&sSafariListArea==SAFARI_AREAS);
+    MapExtrasTap(HIT_SAFARI_AREA+3);assert(sEncView&&sSafariListArea==3&&sEncPage==0);
+    landGroup=landNum=99;Extras(&s);
+    assert(s.encView&&s.sz.listArea==3&&landGroup==26&&landNum==2);
+    /* The title: back to the panel, and from it the list of the area the player is in. */
+    sShown=s;MapExtrasTap(HIT_MAP_INFO);assert(!sEncView&&sSafariListArea==SAFARI_AREAS);
+    sShown.encView=0;MapExtrasTap(HIT_MAP_INFO);assert(sEncView&&sSafariListArea==SAFARI_AREAS);
+    landGroup=landNum=99;Extras(&s);assert(s.encView&&s.sz.listArea==SAFARI_AREAS&&landGroup==26&&landNum==1);
+    sSafariOpen=true;sEncView=0;Extras(&s);sShown=s;
+    MapExtrasTap(HIT_SAFARI_AREA+5);assert(sEncView&&sSafariListArea==5);
+    landGroup=landNum=99;Extras(&s);assert(landGroup==26&&landNum==13);
+    /* RETIRE: START with the Safari Zone menu's entry, with the field free alone. */
+    sEncView=0;Extras(&s);sShown=s;sPlans=0;
+    sIdle=false;MapExtrasTap(HIT_SAFARI_RETIRE);assert(sPlans==0);
+    sIdle=true;MapExtrasTap(HIT_SAFARI_RETIRE);assert(sPlans==1&&sPlanTarget==START_RETIRE_SAFARI);
+    /* Out of the zone: none of it, and the area asked for forgotten. */
+    sSafariListArea=3;sSafari=false;Extras(&s);assert(!s.sz.on&&!s.encOn&&sSafariListArea==SAFARI_AREAS);
+    /* A step: the steps' plate alone; a feeder's steps: the feeders' too; a ball: its plate. */
+    sSafari=true;
+    a=Field(SCR_MAP);a.mapsec=2;Extras(&a);a.screen=SCR_MAP;a.dock=1;a.enabled=0xFF;a.focus=FOCUS_NONE;a.pressed=HIT_NONE;
+    a.mode=MODE_FIELD;
+    b=a;b.sz.steps--;assert(DirtyRect(&b,&a,&r)&&Inside(r,SZ_R,SZ_TOP_Y,SZ_R+SZ_W,SZ_TOP_Y+SZ_TOP_H));
+    assert(r.x0>=SZ_R-PLATE_ML&&r.y1<=SZ_TOP_Y+SZ_TOP_H+PLATE_MB);
+    b.sz.feederSteps[0]--;assert(DirtyRect(&b,&a,&r)&&Inside(r,SZ_R,SZ_MID_Y,SZ_R+SZ_W,SZ_MID_Y+SZ_MID_H)&&r.x0>=SZ_R-PLATE_ML);
+    b=a;b.sz.balls--;assert(DirtyRect(&b,&a,&r)&&Inside(r,SZ_L,SZ_TOP_Y,SZ_L+SZ_W,SZ_TOP_Y+SZ_TOP_H)&&r.x1<=SZ_L+SZ_W+PLATE_MR);
+    b=a;b.sz.feeders=1;assert(DirtyRect(&b,&a,&r)&&Inside(r,SZ_L,SZ_MID_Y,SZ_R+SZ_W,SZ_MID_Y+SZ_MID_H));
+    /* The list on either side: everything. */
+    b=a;b.encView=1;assert(!DirtyRect(&b,&a,&r));
+    /* An area cell held: its plate. */
+    sHitCount=0;AddHit(SZ_CELL_X(4),SZ_CELL_Y(4),SZ_CELL_W,SZ_CELL_H,HIT_SAFARI_AREA+4);
+    b=a;b.pressed=HIT_SAFARI_AREA+4;
+    assert(DirtyRect(&b,&a,&r)&&Inside(r,SZ_CELL_X(4),SZ_CELL_Y(4),SZ_CELL_X(4)+SZ_CELL_W,SZ_CELL_Y(4)+SZ_CELL_H)&&r.y0>=SZ_MID_Y);
+    sSafari=false;sEncView=0;sExtra[0]=0;sSave1.location.mapGroup=0;sSave1.location.mapNum=1;
+}
+/* The keyboards: only the key, the cursor or the text that changed is redrawn. */
+static void TestKeyboardDirty(void) {
+    static ViewState a,b;
+    Rect r;
+    memset(&a,0,sizeof(a));
+    a.mode=MODE_NAMING;a.screen=SCR_COUNT;a.nm.state=CTR_NAMING_VIEW_KEYS;a.nm.cols=8;a.nm.cursorX=3;a.nm.cursorY=1;
+    a.pressed=HIT_NONE;
+    sShown=a;sHitCount=0;
+    AddHit(60,150,26,23,HIT_NAME_KEY+1*NAME_KEY_COLS+3);
+    AddHit(90,176,26,23,HIT_NAME_KEY+2*NAME_KEY_COLS+4);
+    AddHit(246,173,66,49,HIT_NAME_OK);
+    AddHit(8,98,98,18,HIT_NAME_TAB+0);   /* the tab of the next page: page 0 turns to 1, the first tab */
+    AddHit(110,98,98,18,HIT_NAME_TAB+1);
+    /* A key pressed: its plate, and nothing else. */
+    b=a;b.pressed=HIT_NAME_KEY+1*NAME_KEY_COLS+3;assert(DirtyRect(&b,&a,&r)&&Inside(r,60,150,86,173)&&r.y0>=130&&r.y1<=190);
+    /* The cursor on another key: both plates. */
+    b=a;b.nm.cursorX=4;b.nm.cursorY=2;assert(DirtyRect(&b,&a,&r)&&Inside(r,60,150,86,173)&&Inside(r,90,176,116,199));
+    /* Onto OK, in the buttons' column. */
+    b=a;b.nm.cursorX=8;b.nm.cursorY=2;assert(DirtyRect(&b,&a,&r)&&Inside(r,246,173,312,222));
+    /* The game's cursor on its page button (the buttons' column, first row): on the tab it turns to, for page 0 the first. */
+    b=a;b.nm.cursorX=8;b.nm.cursorY=0;assert(DirtyRect(&b,&a,&r)&&Inside(r,8,98,106,116)&&Inside(r,60,150,86,173));
+    assert(NameCursorHit(&b.nm)==HIT_NAME_TAB+0);
+    b.nm.page=1;assert(NameCursorHit(&b.nm)==HIT_NAME_TAB+1);   /* the upper letters turn to the lower ones */
+    b.nm.page=2;assert(NameCursorHit(&b.nm)==HIT_NAME_TAB+2);   /* and those to the symbols: the third tab */
+    /* A cursor on a column that has no zone (a spacer, an empty column): the whole screen. */
+    b=a;b.nm.cursorX=5;b.nm.cursorY=0;assert(!DirtyRect(&b,&a,&r));
+    /* The text: the entry and the counter above it, not the keys. */
+    b=a;b.nm.text[0]=5;b.nm.caret=1;assert(DirtyRect(&b,&a,&r)&&Inside(r,NAME_TITLE_X,NAME_ENTRY_Y,NAME_TITLE_X+NAME_TITLE_W,NAME_ENTRY_Y+NAME_ENTRY_H)
+        &&Inside(r,NAME_TITLE_X,NAME_PORTRAIT_Y,NAME_TITLE_X+NAME_TITLE_W,NAME_PORTRAIT_Y+NAME_TITLE_H)&&r.y1<=110);
+    /* A page, the question, a message, the keys busy: the whole screen. */
+    b=a;b.nm.page=2;assert(!DirtyRect(&b,&a,&r));
+    b=a;b.nm.title[0]=1;assert(!DirtyRect(&b,&a,&r));
+    b=a;b.nm.state=CTR_NAMING_VIEW_MESSAGE;assert(!DirtyRect(&b,&a,&r));
+    b=a;b.nm.state=CTR_NAMING_VIEW_NONE;assert(!DirtyRect(&b,&a,&r));
+    b=a;b.nm.cols=9;assert(!DirtyRect(&b,&a,&r));
+    /* Busy is drawn as the keys are, without the ring: to and from it is the cursor's plate, and only that. */
+    b=a;b.nm.state=CTR_NAMING_VIEW_BUSY;assert(DirtyRect(&b,&a,&r)&&Inside(r,60,150,86,173)&&r.y1<=190&&r.x1<=130);
+    {ViewState busy=b;
+     assert(DirtyRect(&a,&busy,&r)&&Inside(r,60,150,86,173)&&r.y1<=190);
+     /* The cursor gone to OK as it comes back to the keys: where it was and where it is. */
+     b=a;b.nm.cursorX=8;b.nm.cursorY=2;assert(DirtyRect(&b,&busy,&r)&&Inside(r,60,150,86,173)&&Inside(r,246,173,312,222));
+     /* Busy with the text written and the page turned in the same step: the entry too, or all of it. */
+     b=a;b.nm.text[0]=5;b.nm.caret=1;assert(DirtyRect(&b,&busy,&r)&&Inside(r,NAME_TITLE_X,NAME_ENTRY_Y,NAME_TITLE_X+NAME_TITLE_W,NAME_ENTRY_Y+NAME_ENTRY_H));
+     b=a;b.nm.page=2;assert(!DirtyRect(&b,&busy,&r));
+     /* A key held while busy shows nothing and is a plate to redraw, nothing more. */
+     b=busy;b.pressed=HIT_NAME_KEY+1*NAME_KEY_COLS+3;assert(DirtyRect(&b,&busy,&r)&&Inside(r,60,150,86,173));}
+    b=a;b.chat=1;assert(!DirtyRect(&b,&a,&r));
+    /* The chat. */
+    memset(&a,0,sizeof(a));
+    a.mode=MODE_NAMING;a.screen=SCR_COUNT;a.chat=1;a.ch.state=CTR_CHAT_VIEW_KEYS;a.ch.row=1;a.ch.col=2;a.pressed=HIT_NONE;
+    sShown=a;sHitCount=0;
+    AddHit(80,141,28,18,HIT_CHAT_KEY+1*CTR_CHAT_COLS+2);
+    b=a;b.pressed=HIT_CHAT_KEY+1*CTR_CHAT_COLS+2;assert(DirtyRect(&b,&a,&r)&&Inside(r,80,141,108,159));
+    b=a;b.ch.length=1;b.ch.text[0]=7;assert(DirtyRect(&b,&a,&r)&&Inside(r,8,CHAT_ENTRY_Y,170,CHAT_ENTRY_Y+CHAT_ENTRY_H)&&r.y1<=110);
+    b=a;b.ch.numLines=1;b.ch.lines[0][0]=3;assert(DirtyRect(&b,&a,&r)&&Inside(r,8,CHAT_LOG_Y,312,CHAT_LOG_Y+CHAT_LOG_H));
+    b=a;b.ch.page=1;assert(!DirtyRect(&b,&a,&r));
+    b=a;b.ch.state=CTR_CHAT_VIEW_YESNO;assert(!DirtyRect(&b,&a,&r));
+    b=a;b.ch.state=CTR_CHAT_VIEW_MENU;assert(!DirtyRect(&b,&a,&r));
+    /* Busy while the game waits for its display is the keys without the ring: the cursor's plate alone, either way. */
+    b=a;b.ch.state=CTR_CHAT_VIEW_BUSY;assert(DirtyRect(&b,&a,&r)&&Inside(r,80,141,108,159)&&r.y1<=190);
+    {ViewState busy=b;
+     assert(DirtyRect(&a,&busy,&r)&&Inside(r,80,141,108,159)&&r.y1<=190);
+     b=a;b.ch.length=1;b.ch.text[0]=7;assert(DirtyRect(&b,&busy,&r)&&Inside(r,8,CHAT_ENTRY_Y,170,CHAT_ENTRY_Y+CHAT_ENTRY_H));
+     b=a;b.ch.page=1;assert(!DirtyRect(&b,&busy,&r));}
+}
+/* The contest's boxes: a part of one box, the curtain down to its lower place; the move choice or a wipe, all. */
+static void TestContestDirty(void) {
+    static ViewState a,b;
+    Rect r;
+    memset(&a,0,sizeof(a));
+    a.mode=MODE_PAD;a.screen=SCR_COUNT;a.pressed=HIT_NONE;
+    a.cb.state=1;a.cb.round=2;a.cb.rounds=5;
+    for(int i=0;i<CTR_CONTEST_BOXES;++i){a.cb.box[i].species=1+i;a.cb.box[i].slider=10;}
+    a.ca.curtainY=-CONTEST_CURTAIN_H;
+    b=a;assert(DirtyRect(&b,&a,&r)&&!(r.x0<r.x1));
+    /* The second box's slider: its track, inside its plate, clear of the others. */
+    b=a;b.cb.box[1].slider=20;assert(DirtyRect(&b,&a,&r));
+    assert(Inside(r,CB_X+CB_TRACK_X0,ContestBoxY(1)+CB_TRACK_Y,CB_X+CB_TRACK_X1,ContestBoxY(1)+CB_TRACK_Y+2));
+    assert(r.y0>=ContestBoxY(1)&&r.y1<=ContestBoxY(1)+CB_H);
+    /* A box lit for its turn: its plate with its ring. */
+    b=a;b.ca.lit[3]=1;assert(DirtyRect(&b,&a,&r));
+    {int x0,y0,x1,y1;ContestBoxBounds(3,&x0,&y0,&x1,&y1);assert(Inside(r,x0,y0,x1,y1)&&r.y0>=y0);}
+    /* The curtain coming down: from the top to its lower edge and shadow. */
+    b=a;b.ca.curtainY=-100;assert(DirtyRect(&b,&a,&r)&&r.y0==0&&r.y1==-100+CONTEST_CURTAIN_H+2&&r.x0==0&&r.x1==W);
+    /* Another appeal: the strip. */
+    b=a;b.cb.round=3;assert(DirtyRect(&b,&a,&r)&&Inside(r,0,H-16,W,H));
+    /* The move choice up, a wipe going on, or anything else: the whole screen. */
+    b=a;b.co.state=1;assert(!DirtyRect(&b,&a,&r));
+    b=a;b.ca.wipe=3;assert(!DirtyRect(&b,&a,&r));
+    b=a;b.bl.state=1;assert(!DirtyRect(&b,&a,&r));
+}
 static void TestDirty(void) {
     ViewState a=Field(SCR_MAP),b;
     Rect r;
@@ -475,13 +785,16 @@ int main(void) {
     TestTables();
     TestExtras();
     TestInput();
+    TestSafari();
     TestDock();
     TestBlit();
     TestDirty();
+    TestKeyboardDirty();
+    TestContestDirty();
     TestMark();
     puts("PASS bottom screen: wild list tables/timed grass/methods/pages of rows/Altering Cave, seen-only masking, "
          "taps and clock banner gating; dock and header layout; copies round the game's window; partial redraws "
-         "(clock, Repel, held button and title, focus, options panel and tabs, native views) and whole-redraw fallbacks; the mark moving alone, zoomed too, never on the Fly map");
+         "(clock, Repel, held button and title, focus, options panel and tabs, native views, the keyboards' key, cursor and text, the contest's boxes and curtain) and whole-redraw fallbacks; the mark moving alone, zoomed too, never on the Fly map");
 }
 '''
     (ROOT / 'build').mkdir(exist_ok=True)

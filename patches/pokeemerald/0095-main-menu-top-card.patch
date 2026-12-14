@@ -1,0 +1,49 @@
+Emerald 3DS changes to pret/pokeemerald 76463dac15cad36aca5e2b3f6366abf9e53f814f: what the main menu tells the port's top screen
+Applies after 0092-touch-message-ack.patch; apply with tools/bootstrap.py.
+
+diff --git a/src/main_menu.c b/src/main_menu.c
+--- a/src/main_menu.c
++++ b/src/main_menu.c
+@@ -1508,6 +1508,42 @@
+     }
+     UpdatePaletteFade();
+ }
++
++// The menu from its very first frame until it fades out: the top screen is the
++// port's own panel all that while (3ds_bottom_title_top.inc), so none of the
++// menu's windows is ever seen there, the entries being the bottom screen's
++// buttons. The three tasks that wait on a message window of the menu's own are
++// not here on purpose: that message is printed on the top screen and has to
++// show. The options chosen on the bottom screen keep the panel up too
++// (CB2_CtrOptionMenu): the menu is still there behind them.
++bool8 CtrMainMenu_CardUp(void)
++{
++    static const TaskFunc up[] = {
++        Task_MainMenuCheckSaveFile,
++        Task_MainMenuCheckBattery,
++        Task_DisplayMainMenu,
++        Task_HighlightSelectedMainMenuItem,
++        Task_HandleMainMenuInput,
++        Task_HandleMainMenuAPressed,
++        Task_HandleMainMenuBPressed,
++    };
++
++    if (gMain.callback2 == CB2_CtrOptionMenu)
++        return TRUE;
++    for (u32 i = 0; i < ARRAY_COUNT(up); i++)
++        if (FindTaskIdByFunc(up[i]) != TASK_NONE)
++            return TRUE;
++    return FALSE;
++}
++
++// Whether that panel carries the saved game's card. Taken from the save status
++// and not from tMenuType, which Task_MainMenuCheckSaveFile only sets once the
++// fade in is over: the card has to be drawn before it, to fade in with it. The
++// two statuses here are the ones that task reads as HAS_SAVED_GAME.
++bool8 CtrMainMenu_SavedGame(void)
++{
++    return gSaveFileStatus == SAVE_STATUS_OK || gSaveFileStatus == SAVE_STATUS_ERROR;
++}
+ #endif
+ 
+ #undef tMenuType

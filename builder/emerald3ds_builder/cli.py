@@ -88,6 +88,10 @@ def cmd_verify(args) -> int:
     with pak.PakReader(Path(args.pak)) as reader:
         # The pack names the ROM it was built from, and its ABI the language
         # when that ROM makes more than one: check it against that variant.
+        # (for_pak falls back to the default variant: a pack of a ROM this
+        # release has no recipe for is told so, as the console tells it.)
+        if not payload.matching(reader.rom_sha1.hex()):
+            raise BuilderError("The data pack was not built from a ROM of this release.")
         recipe = Recipe.load(payload.for_pak(reader.rom_sha1.hex(), reader.abi).recipe)
         count = reader.verify()
         expected = {pak.path_id(e["path"]): e for e in recipe.entries + recipe.generated}

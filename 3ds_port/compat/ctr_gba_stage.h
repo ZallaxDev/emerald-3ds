@@ -14,11 +14,21 @@
 #ifndef CTR_GBA_STAGE_H
 #define CTR_GBA_STAGE_H
 
-#if defined(CTR_STAGE_ZOOMED)
+#if defined(CTR_STAGE_CONTEST)
+/* The contest hall: its stage doubled, its boxes on the bottom screen
+ * (ctr_contest_layout.h). */
+void CtrStageContest_SetVBlankCallback(void (*callback)(void));
+#define SetVBlankCallback CtrStageContest_SetVBlankCallback
+#elif defined(CTR_STAGE_ZOOMED)
 /* The legendaries' cutscenes: magnified to fit the screen (3ds_video.c,
  * RenderEye). */
 void CtrStageZoomed_SetVBlankCallback(void (*callback)(void));
 #define SetVBlankCallback CtrStageZoomed_SetVBlankCallback
+#elif defined(CTR_STAGE_COVERED)
+/* The cable car: scaled up until its picture covers the whole top screen, the
+ * rows that do not fit cut off, so no margin is invented (3ds_video.c). */
+void CtrStageCovered_SetVBlankCallback(void (*callback)(void));
+#define SetVBlankCallback CtrStageCovered_SetVBlankCallback
 #elif defined(CTR_STAGE_FADED)
 /* The cable car: its scrolling layers too fade into the margins, like the
  * intro's still ones (3ds_video.c, DrawStageBg). */

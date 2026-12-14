@@ -44,6 +44,50 @@ void CtrVoxel_SetSwoop(float t, float height, bool cards, bool shadows);
 /* How far the swoop has taken the world's light to neutral, 0..1 (the
  * grade, haze and bloom gone with it): 3ds_video.c eases its blur the same way. */
 float CtrVoxel_SwoopNeutral(void);
+/* The screen's tilt-shift bands (`topRows` rows from the top, `bottomRows`
+ * from the bottom, the picture's columns 1 to 398) drawn in one pass into the
+ * current screen target, from the logical surface, at blur `strength` 0..1;
+ * what the compositor's four blended taps over the picture come to. False,
+ * with nothing drawn, if it cannot (the caller composes the old way).
+ * CtrVoxel_FusedBlurOn: the settings switch voxel_fused_blur (default 0). */
+bool CtrVoxel_DioramaFused(C3D_Tex *surface, float strength, int topRows, int bottomRows);
+bool CtrVoxel_FusedBlurOn(void);
+/* settings.txt voxel_cut=N, a measure for the console: the parts of the
+ * picture left out of this frame, to tell what each costs the GPU. Zero
+ * unless the setting is there. */
+enum
+{
+    CTR_VOXEL_CUT_GROUND = 1,     /* the terrain's pages */
+    CTR_VOXEL_CUT_TREES = 2,
+    CTR_VOXEL_CUT_BUILDINGS = 4,  /* and the static models */
+    CTR_VOXEL_CUT_HALF = 8,       /* the world scissored to the picture's left half */
+    CTR_VOXEL_CUT_DIORAMA = 16,
+    CTR_VOXEL_CUT_BLOOM = 32,
+    CTR_VOXEL_CUT_OVERLAY = 64,   /* the game's layers over the world */
+};
+unsigned CtrVoxel_MeasureCut(void);
+/*
+ * The Fly cinematic (voxel_fly.c): the camera's share this frame. `lift` how
+ * far it stands from the player's pose to the high one over the world, 0..1;
+ * `rise` how far on up into the cloud deck; `dirX, dirZ` the unit direction
+ * of travel, which the view leads towards on the old map (`oldMap`) and
+ * trails behind on the new; `wisps` the strength of the cloud sheets in the
+ * scene; `noFade`: the world ignores the palette fade (the new map's fade-in
+ * from black plays under the cloud cover). Before Update; `active` false
+ * hands the camera back.
+ */
+typedef struct
+{
+    bool active, oldMap, noFade;
+    float lift, rise, wisps;
+    float travel; /* ahead of the player (+) or behind them (-), shares of VOXEL_FLY_TRAVEL */
+
+    float dirX, dirZ;
+} CtrVoxelFly;
+void CtrVoxel_SetFly(const CtrVoxelFly *fly);
+/* The tileable cloud (fog) coverage texture, A8, or NULL without one: the
+ * compositor's cloud cover over the picture (3ds_video.c). */
+C3D_Tex *CtrVoxel_CloudTexture(void);
 /* The GBA brightness effect (BLDY) of the frame about to be drawn, as the
  * compositor reads it: on the backgrounds and on the sprites, towards white
  * or black. The palette fade is read by the voxel module itself. */
@@ -63,6 +107,20 @@ bool CtrVoxel_DrawsSand(void);
  * black, centred on (x, y) of the logical surface, size pixels across, at
  * amount. NULL when there is none. */
 const C3D_Tex *CtrVoxel_Gloom(float *x, float *y, float *size, float *amount);
+/* A cave's veil over the frame just drawn (ctr_voxel.c, CaveLight): a
+ * premultiplied RGBA texture to lay with (ONE, ONE - source alpha), its
+ * colour x amount x light and its alpha x amount, centred on (x, y) of the
+ * logical surface, 2 halfW x 2 halfH pixels; past it the rim, premultiplied,
+ * x amount. False when there is none. */
+typedef struct
+{
+    const C3D_Tex *tex;
+    float x, y, halfW, halfH;
+    float amount;   /* 0..1, the fades and the swoop taken in */
+    float light;    /* 0..1, the warm light's flicker */
+    float rim[3], rimAlpha;
+} CtrVoxelCaveVeil;
+bool CtrVoxel_CaveVeil(CtrVoxelCaveVeil *veil);
 
 /*
  * Stereoscopy (3D slider): the world is drawn once per eye, each from its
@@ -82,13 +140,11 @@ float CtrVoxel_OverlayParallax(void);
 
 typedef struct
 {
-    unsigned instances;
     unsigned chunks;
     unsigned visibleChunks;
     unsigned vertices;
     unsigned atlasRebuilds;
     unsigned meshRebuilds;
-    unsigned spriteUpdates;
     unsigned animationUploads, animatedMetatiles;
     /* Animated tile passes written out, the frames the longest took from its
      * first write to its last copy, and the frames passes waited, composed,
@@ -115,27 +171,45 @@ typedef struct
      * reset that follows a change to them (region layouts come off RomFS
      * there), the atlas job, and the billboards. */
     float worldMs, atlasMs, spritesMs;
+    /* Of spritesMs: the slots gathered from OBJ VRAM, compared and decoded
+     * (voxel_entities.c), and the packing of the frame's dynamic vertices.
+     * Measured with the profiler on only (Port_ProfTick); 0 without. */
+    float gatherMs, packMs;
+    /* The CPU time of this frame's Draws, both eyes summed, and of their
+     * passes: the chunks (terrain, trees, buildings, static models), the
+     * dynamic buffer (lamps, reflections, shadows, cards), the light in the
+     * air (fog and sand banks, motes, rays) and the weather's particles.
+     * Measure only, with the profiler on; 0 without (weather aside). */
+    float drawMs, drawChunksMs, drawCardsMs, drawAirMs, drawWeatherMs;
     /* ... and of what no other figure holds: the building pages' stream, the
      * animated tiles' recomposition, the drafts. */
     float streamMs, animMs, draftMs;
     /* Spent building after the last FrameEnd (CtrVoxel_AfterSubmit), and the
      * budget it had. */
     float afterMs, afterBudgetMs;
+    /* Of afterMs, the slice owed a static model missing from the picture,
+     * run first whatever the budget: the draw that found it missing once
+     * converted it inside the frame, so it is the drawn path's work rather
+     * than the builds' elastic time. 0 when no such slice ran. */
+    float afterOwedMs;
     /* From the end of those builds to the next FrameBegin (the game, the
      * audio, the bottom screen, and whatever else ran), and what the budget
      * expected of it. */
     float tailMs, tailExpectedMs;
-    /* Chunks built this frame, and still waiting for a later one. */
-    unsigned frameBuilds, pendingBuilds;
+    /* Chunks still waiting for a later frame. */
+    unsigned pendingBuilds;
     /* Squares drawn this frame as their draft only, and drafts made in all. */
     unsigned draftsVisible, draftsMade;
-    /* Bytes still free in the two pools this competes for. VRAM is here
-     * because it is almost entirely unused, which is the whole argument for
-     * moving the mesh into it. */
-    unsigned long linearFree, vramFree;
+    /* In all: chunks built ahead of time and thrown away for want of VRAM
+     * (BUILD_NO_VRAM), and builds ahead of time not started because the
+     * arena could not have made room for the smallest of those either. */
+    unsigned aheadLost, aheadSkipped;
 } CtrVoxelStats;
 
 const CtrVoxelStats *CtrVoxel_GetStats(void);
+/* For the frame profiler, counts in all: model draws left out because the
+ * model was not ready, and sprites in sight left out for want of a slot. */
+void CtrVoxel_FrameCounts(unsigned *modelsSkipped, unsigned *spritesLeftOut);
 
 /*
  * Gives back the VRAM of atlases the overworld is not using right now - every
@@ -151,6 +225,14 @@ unsigned long CtrVoxel_ReleaseIdleVram(void);
  * was not enough. Returns the bytes released.
  */
 unsigned long CtrVoxel_ReleaseIdleVramFor(uint32_t bytes, bool inView);
+/* One atlas out of view, only if its going makes a block of bytes alone. */
+unsigned long CtrVoxel_ReleaseAtlasMaking(uint32_t bytes);
+/*
+ * For a 2D stage in 3D short of VRAM, with the world not drawn for two
+ * frames: the shadow map and every atlas, the current map's too; they come
+ * back on their own with the world. Returns the bytes released.
+ */
+unsigned long CtrVoxel_ReleaseForStage(void);
 
 /*
  * All the world's VRAM - arenas, chunks, building pages, atlases - given back
@@ -160,12 +242,54 @@ unsigned long CtrVoxel_ReleaseIdleVramFor(uint32_t bytes, bool inView);
  */
 bool CtrVoxel_HoldsVram(void);
 void CtrVoxel_ParkVram(void);
+/* The chunks' cold meshes given back to the heap: none is kept through a
+ * battle (the voxel world's own update does it for one over the world). */
+void CtrVoxel_ColdRelease(void);
 bool CtrVoxel_UnparkVram(void);
+/*
+ * The world up without its building pages (the unpark gave up on them after
+ * a few tries): the arena still wanted, and asked for again with the world
+ * up (true once nothing is missing any more, false while there is no room).
+ */
+bool CtrVoxel_PagesMissing(void);
+bool CtrVoxel_ClaimPages(void);
+/* SHADOW QUALITY HIGH chosen with the world up, its map still to be made:
+ * claimed outside the frame (false while there is no room). */
+bool CtrVoxel_ShadowMapMissing(void);
+bool CtrVoxel_ClaimShadowMap(bool hard);
+void CtrVoxel_DropShadowMap(void);
 /* Bytes used and largest gap of the chunk and building-page arenas. */
 void CtrVoxel_ArenaUse(uint32_t *chunkUsed, uint32_t *chunkLargest, uint32_t *pageUsed, uint32_t *pageLargest);
+/*
+ * A gap of the building pages' arena lent to the battle, for a large layer's
+ * texture or, without the world, its kept scenery (3ds_video.c, BattleLayerMake,
+ * SlotsMakeForKeeper), as an atlas page borrows one: memory the world holds
+ * anyway, so a voxel battle may have it too. One at a time, NULL without a gap
+ * of `bytes`. It stays where it is (no slide moves it). The arena wants it back
+ * (CtrVoxel_PagesGapWanted) once a page drawn from, a window mask or an atlas
+ * page finds no room and the gap is what would make it; the borrower gives it
+ * back outside the frame, after the GPU has stopped reading it
+ * (CtrVoxel_ReturnPagesGap). Parking the world asks for it first
+ * (CtrVideo_PagesGapRevoke).
+ */
+void *CtrVoxel_LendPagesGap(uint32_t bytes);
+bool CtrVoxel_PagesGapWanted(void);
+void CtrVoxel_ReturnPagesGap(void *block);
 
 /* A map just entered by a cut is still being built (see VOXEL_WARMUP_MS). */
 bool CtrVoxel_IsWarmingUp(void);
+
+/* The wide view (ctr_voxel.c, see there): a caller whose camera sees more
+ * squares than a frame can build - the Fly's high camera - says so, and the
+ * streaming degrades in rings (full builds, drafts, flat fills in the
+ * ground's colour) instead of leaving black squares. The swoop sets it by
+ * itself. Before Update; off again as the camera comes down. */
+void CtrVoxel_SetWideView(bool on);
+/* Under the wide view, the colour the frame should be cleared to behind the
+ * world - the map's own ground, not the GBA's black - as C2D_Color32 packs
+ * it; false (keep the backdrop) when the view is not wide or the colour is
+ * not known yet. After Update. */
+bool CtrVoxel_WideBackdrop(uint32_t *rgba);
 
 /*
  * Where the camera shows a point of the 240x160 picture the game lays out

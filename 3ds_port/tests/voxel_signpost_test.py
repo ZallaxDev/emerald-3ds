@@ -21,7 +21,8 @@ class FakeLayout:
     primary, secondary = "primary", "secondary"
 
     def __init__(self, blocked, signs, outdoor=True, drawn=None, covering=(), posts=(),
-                 copies=()):
+                 copies=(), roles=None):
+        self._roles = roles or {}
         self.events = types.SimpleNamespace(posts={("primary", m) for m in posts})
         self._copies = set(copies)
         self.w = len(blocked[0])
@@ -56,11 +57,18 @@ class FakeLayout:
     def blocked(self, x, y):
         return False if self.off_map(x, y) else self._blocked[y][x]
 
+    def role_at(self, x, y):
+        return self._roles.get((x, y), "building")
+
 
 def run():
     # An enclosed transparent pocket survives the outside flood.
     rows = cutout_mask({(x, y) for x in range(3) for y in range(3) if (x, y) != (1, 1)}, 3, 3)
     assert rows[1] & (1 << 1)
+    # A diagonal gap does not connect the pocket to the border.
+    assert cutout_mask({(1, 0), (0, 1), (2, 1), (1, 2)}, 3, 3) == [2, 7, 2]
+    # Opening the pocket with an orthogonal gap makes it exterior.
+    assert cutout_mask({(0, 1), (2, 1), (1, 2)}, 3, 3) == [0, 5, 2]
     # A board that fills its cell is all sign.
     assert cutout_mask({(x, y): 1 for x in range(16) for y in range(16)}) == [65535] * 16
 
@@ -73,6 +81,8 @@ def run():
     drawn = [[0, 2, 0], [0, 1, 0], [0, 0, 0]]
     assert FakeLayout(blocked, set(), drawn=drawn).is_signpost(1, 1)
     assert not FakeLayout(blocked, set(), drawn=drawn, covering={1}).is_signpost(1, 1)
+    # Under a fence: the end of its run, its corner, never a post.
+    assert not FakeLayout(blocked, set(), drawn=drawn, roles={(1, 0): "fence"}).is_signpost(1, 1)
     drawn[0][1] = 1
     assert not FakeLayout(blocked, set(), drawn=drawn).is_signpost(1, 1)
     assert not FakeLayout(blocked, {(1, 1)}, outdoor=False).is_signpost(1, 1)

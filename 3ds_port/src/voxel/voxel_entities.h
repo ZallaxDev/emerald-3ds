@@ -54,6 +54,21 @@
 void VoxelEntities_Reset(void);
 
 /*
+ * The world the cards stand in changed in a way the cards cannot see for
+ * themselves: the placements of the buildings (a script's setmetatile, a
+ * building loaded or dropped), the lighting reset, a new sun or shadow
+ * quality. The answers the slots kept about their ground, push and light are
+ * then asked again (voxel_entities.c, the placement memo). The map instances,
+ * the map version, the sun and the shadow quality are also compared there
+ * every update; this is for the rest.
+ */
+void VoxelEntities_WorldChanged(void);
+/* A crossing: the cards may keep what they knew for a few frames (see the .c). */
+void VoxelEntities_Crossed(void);
+/* The cards' memo forced on (1) or off (0), or left to settings.txt (-1). */
+void VoxelEntities_SetMemo(int on);
+
+/*
  * The player's world position with sub-tile interpolation applied, which is
  * what the camera has to follow: VoxelWorld_GetPlayerWorldCoords reports whole
  * tiles, and a follow camera fed a target that jumps a tile at a time lurches
@@ -68,6 +83,15 @@ float VoxelEntities_PlayerDeck(void);
  * relief read there is that of a cell further south: on Route 120's bridges,
  * three tiles up, it was the water's, and the camera dipped. */
 float VoxelEntities_PlayerGround(void);
+/*
+ * SPRITE FILTER (ctr_voxel.c samples the atlas bilinearly with it on): the
+ * slots are decoded for that - each picture one texel into its cell where
+ * it fits, with its outline's ring bled (VoxelSlots_Bleed) - and the cards
+ * keep a picture that fills its cell half a texel off that edge. Taken at
+ * the next VoxelEntities_Emit, which then decodes every slot again. Off
+ * (the default), the atlas and the cards are as they always were.
+ */
+void VoxelEntities_SetSmooth(bool smooth);
 /* First vertex of the emitted player quad, or -1 when invisible/not emitted. */
 int VoxelEntities_PlayerVertexFirst(void);
 
@@ -76,10 +100,39 @@ int VoxelEntities_PlayerVertexFirst(void);
  * visible object event to the builder. `atlas` is VOXEL_SPRITE_PIXELS
  * uint16_t in PICA order. Optional `shadows` receives each outdoor object's
  * cast shadow: one quad (VOXEL_CAST_SHADOW_VERTICES), alpha in `shade`.
- * Returns the number of slots re-decoded this frame.
  */
-unsigned VoxelEntities_Emit(VoxelBuilder *builder, uint16_t *atlas,
-                            const VoxelCamera *camera, VoxelBuilder *shadows,
-                            VoxelBuilder *reflections);
+void VoxelEntities_Emit(VoxelBuilder *builder, uint16_t *atlas,
+                        const VoxelCamera *camera, VoxelBuilder *shadows,
+                        VoxelBuilder *reflections);
+/* Sprites in sight left out for want of a slot, counted per frame, in all
+ * (the frame profiler's quality counts). */
+unsigned VoxelEntities_SpritesLeftOut(void);
+
+/*
+ * What the slots did since the last call, for the log. A slot brought up to
+ * date (refreshes) is either gathered from OBJ VRAM as before, because a
+ * change was possible (raw: its sprite or slot changed, or the renderer
+ * could not say its tiles stayed the same), and of those decoded again
+ * because the picture did differ (regathered); or kept, its tiles unchanged
+ * since its token, and of those decoded again for its colours alone
+ * (keptPalette). One slot a frame that could be kept is gathered anyway
+ * (audits, counted in raw too), and one whose tiles differed (auditStale)
+ * was a write to OBJ VRAM the renderer was not told of - shown late, logged
+ * as CONTRACT.
+ */
+typedef struct
+{
+    uint32_t refreshes;
+    uint32_t raw, regathered;
+    uint32_t kept, keptPalette;
+    uint32_t audits, auditStale;
+} VoxelBillboardCounts;
+void VoxelEntities_TakeCounts(VoxelBillboardCounts *counts);
+/* false: every slot gathered and compared each frame, as before (the audit
+ * builds' nocache.txt bit 65536, set by ctr_voxel.c). */
+void VoxelEntities_SetKeep(bool keep);
+/* System ticks spent gathering, comparing and decoding slots since the last
+ * call; 0 with the profiler off (Port_ProfTick). */
+uint32_t VoxelEntities_TakeGatherTicks(void);
 
 #endif

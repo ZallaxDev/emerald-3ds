@@ -52,6 +52,15 @@ FOLIAGE = 0.5
 NOT_POSTS = {
     "gTileset_Slateport": {0x2b9, 0x2c7, 0x32d, 0x20c, 0x26b, 0x26c, 0x338},
 }
+# Trees voxel_tree.c stands up whose drawing does not read as leaves: the
+# ashen trees of Jagged Pass and Mt Chimney (no green), and the trunk row of
+# Jagged Pass's green large tree (mostly its soil and shadow). Read by their
+# colours they were rock, a cliff or a shelf the relief lifted.
+TREES = {
+    "gTileset_Lavaridge": {0x2C0, 0x2C1, 0x2C2, 0x2C3, 0x2CE, 0x2CF, 0x2C8, 0x2C9, 0x2CA, 0x2CB,
+                           0x2B6, 0x2B7, 0x2BE, 0x2BF, 0x2E0, 0x2E1, 0x2E2, 0x2E3, 0x2D6, 0x2D7,
+                           0x2D8, 0x2D9, 0x2DA, 0x2DB, 0x2E4, 0x2E5, 0x2CC, 0x2CD},
+}
 # The General tileset's mountain rock (voxel_terraces.MOUNTAIN's own range):
 # a cliff's corner standing free, or a rock in the sea, is blocked and open
 # on three sides like a post, but it is the mountain - never a post. As one
@@ -365,6 +374,11 @@ class Layout:
             return False
         if self.covers(m):
             return False
+        # the end of a fence's run: under a fence, drawn as its corner.
+        # Route 110's fence turning along the shore stood its corners as signs.
+        if (y > 0 and self.blocked(x, y - 1) and not self.off_map(x, y - 1)
+                and self.role_at(x, y - 1) == "fence"):
+            return False
         if self.foliage(m) >= FOLIAGE or (x, y) in self.houses():
             return False
         return not self.blocked(x, y - 1) or self.metatile(x, y - 1) != m
@@ -433,7 +447,8 @@ class Layout:
             role = "signpost"
         elif (x, y) in self.houses():
             role = "wall"
-        elif self.foliage(self.metatile(x, y)) >= FOLIAGE:
+        elif (self.foliage(self.metatile(x, y)) >= FOLIAGE
+              or self.metatile(x, y) in TREES.get(self.secondary, ())):
             role = "tree"
         elif ((not self.blocked(x, y - 1) and not self.blocked(x, y + 1)
                and not self.off_map(x, y - 1) and not self.off_map(x, y + 1))
@@ -478,16 +493,18 @@ def post_metatiles(events):
     return events.posts
 
 
-def alternate_layouts():
+def alternate_layouts(used=None):
     """{layout no map uses: the layout of the map it stands in for} - one
-    named after a map's layout and drawn the same size."""
-    maps_dir = os.path.join(ROOT, "data", "maps")
-    used = set()
-    for name in os.listdir(maps_dir):
-        path = os.path.join(maps_dir, name, "map.json")
-        if os.path.exists(path):
-            with open(path, encoding="utf-8") as f:
-                used.add(json.load(f).get("layout"))
+    named after a map's layout and drawn the same size. Callers that already
+    read the maps can supply the set of layout IDs they use."""
+    if used is None:
+        maps_dir = os.path.join(ROOT, "data", "maps")
+        used = set()
+        for name in os.listdir(maps_dir):
+            path = os.path.join(maps_dir, name, "map.json")
+            if os.path.exists(path):
+                with open(path, encoding="utf-8") as f:
+                    used.add(json.load(f).get("layout"))
     size = {e["id"]: (e["width"], e["height"]) for e in load_layouts() if e.get("id")}
     out = {}
     for lid in size:

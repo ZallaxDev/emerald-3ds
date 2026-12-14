@@ -6,7 +6,11 @@
 #include <string.h>
 #include "global.h"
 #include "3ds_locale.h"
+#include "3ds_locale_text.h"
 #include "3ds_extras.h"
+#ifdef CTR_STEREO_BATTLE
+#include "3ds_stereo_mon.h"
+#endif
 #include "3ds_randomizer.h"
 #include "3ds_nuzlocke_ui.h"
 #include "3ds_platform.h"
@@ -38,16 +42,53 @@ static void SyncClock(void)
 static const char *const sTimedEncounters[] = {CTR_TEXT("ORIGINAL", "ORIGINAL", "ORIGINAL", "ORIGINALE", "ORIGINAL", "ORIGINAL", "オリジナル"),
                                                CTR_TEXT("TIMED", "POR HORARIO", "PAR HORAIRE", "PER ORARIO", "POR HORÁRIO", "NACH UHRZEIT", "じかんたい")};
 
+static const char *const sExpShare[] = {CTR_TEXT("OFF", "NO", "NON", "NO", "NENHUM", "AUS", "オフ"), CTR_TEXT("GEN VI", "GEN. VI", "GÉN. VI", "GEN. VI", "GER. VI", "GEN. VI", "だい6せだい"), CTR_TEXT("BALANCED", "EQUILIBRADO", "ÉQUILIBRÉ", "BILANCIATO", "EQUILIBRADO", "AUSGEWOGEN", "バランス")};
 static const char *const sVisibleWild[] = {CTR_TEXT("OFF", "NO", "NON", "NO", "NENHUM", "AUS", "オフ"), CTR_TEXT("FEW", "POCOS", "PEU", "POCHE", "POUCOS", "WENIGE", "すこし"), CTR_TEXT("SOME", "ALGUNOS", "MOYEN", "ALCUNE", "ALGUNS", "EINIGE", "ふつう"), CTR_TEXT("MANY", "MUCHOS", "BEAUCOUP", "MOLTE", "MUITOS", "VIELE", "たくさん")};
+static const char *const sWildChase[] = {CTR_TEXT("OFF", "NO", "NON", "NO", "NENHUM", "AUS", "オフ"), CTR_TEXT("SOME", "ALGUNOS", "CERTAINS", "ALCUNI", "ALGUNS", "EINIGE", "ときどき"), CTR_TEXT("ALL", "TODOS", "TOUS", "TUTTI", "TODOS", "ALLE", "みんな")};
 static const char *const sEncounterRate[] = {CTR_TEXT("NORMAL", "NORMAL", "NORMAL", "NORMALE", "NORMAL", "NORMAL", "ふつう"), CTR_TEXT("OFF", "NO", "NON", "NO", "NENHUM", "AUS", "オフ"), "1/4", "1/2", "2X"};
+/* Fly in the voxel overworld (3ds_fly_sky.h): OFF is the GBA's Fly; CLOUDS
+ * the camera's climb into the cloud and down out of it over the new map;
+ * FULL that with the flight itself seen above the deck, the region's wild
+ * flyers and weather, and the map's mark flying the route. */
+static const char *const sFlyEnhanced[] = {CTR_TEXT("OFF", "NO", "NON", "NO", "NENHUM", "AUS", "オフ"), CTR_TEXT("CLOUDS", "NUBES", "NUAGES", "NUVOLE", "NUVENS", "WOLKEN", "くも"), CTR_TEXT("FULL", "COMPLETO", "COMPLET", "COMPLETO", "COMPLETO", "VOLL", "フル")};
 static const char *const sShinyOdds[] = {"1/8192", "1/4096", "1/1024", "1/256", "1/64", CTR_TEXT("ALWAYS", "SIEMPRE", "TOUJOURS", "SEMPRE", "SEMPRE", "IMMER", "かならず")};
 /* The voxel world per eye with the 3D slider (3ds_video.c): AUTO is on a
  * New 3DS only (the second pass costs an Old 3DS the frame), and how deep
  * the slider's full travel goes, in percent of the renderer's depth. Read
  * only with the voxel overworld on: a build without it has no cells for
  * them, and with it off they are greyed (CtrExtras_NeedsVoxel). */
+#ifdef CTR_BATTLE_TAUNT
+static const char *const sTauntModes[] = {
+    CTR_TEXT("OFF", "NO", "NON", "NO", "NÃO", "AUS", "オフ"),
+    CTR_TEXT("FOE", "RIVAL", "ADVERSE", "RIVALE", "RIVAL", "GEGNER", "あいて"),
+    CTR_TEXT("YOURS", "TUYO", "ALLIÉ", "TUO", "SEU", "DEINS", "じぶん"),
+    CTR_TEXT("BOTH", "AMBOS", "LES DEUX", "ENTRAMBI", "AMBOS", "BEIDE", "りょうほう")
+};
+#endif
 static const char *const sVoxelStereo[] = {CTR_TEXT("AUTO", "AUTO", "AUTO", "AUTO", "AUTO", "AUTO", "オート"), CTR_TEXT("ON", "SÍ", "OUI", "SÌ", "SIM", "AN", "オン"), CTR_TEXT("OFF", "NO", "NON", "NO", "NENHUM", "AUS", "オフ")};
 static const char *const sVoxelDepths[] = {"25%", "50%", "75%", "100%", "125%", "150%", "200%"};
+/*
+ * SHADOW QUALITY: the voxel world's shadows as they always were (LOW), or cut
+ * along the outline of what casts them (HIGH, voxel_lighting.c). Shown as
+ * the console takes it - HIGH on a New 3DS until one is chosen, LOW on an
+ * Old one (CtrSettings_VoxelShadowsHigh) - and kept as 1 (LOW) or 2 (HIGH).
+ */
+static const char *const sVoxelShadows[] = {CTR_TEXT("LOW", "BAJA", "BASSE", "BASSA", "BAIXA", "NIEDRIG", "ひくい"),
+                                            CTR_TEXT("HIGH", "ALTA", "HAUTE", "ALTA", "ALTA", "HOCH", "たかい")};
+
+static void VoxelShadowsStep(int direction)
+{
+    (void)direction; /* two values: either way is the other */
+    CtrSettings_SetInt("voxel_shadows", CtrSettings_VoxelShadowsHigh() ? 1 : 2);
+}
+
+static const u8 *VoxelShadowsText(void)
+{
+    static u8 text[24];
+
+    CtrLocale_ToGame(text, sizeof(text), sVoxelShadows[CtrSettings_VoxelShadowsHigh() ? 1 : 0]);
+    return text;
+}
 /*
  * Pokedex (CHEATS): the Hoenn Pokedex complete, the National Pokedex
  * unlocked, or complete (and unlocked): every Pokemon seen and caught. OPTIONS
@@ -206,24 +247,77 @@ static const u8 *SpeedText(void)
     return text;
 }
 
+#ifdef CTR_STEREO_BATTLE
+/* Original #68 battle planes are an opt-in enhancement, not a base-game
+ * setting. Without a nonempty validated front or back pack, the whole tab
+ * and its controls are hidden, not greyed or misleadingly enabled. */
+static bool StereoPacksReady(void)
+{
+    return CtrStereoMon_Load() || CtrStereoMon_BacksHeader() != NULL;
+}
+
+static void StereoEnabledChanged(void)
+{
+    /* A player changing the option after boot can request the texture now.
+     * If linear memory is insufficient, the original sprite path remains. */
+    if (CtrStereoBattle_Enabled())
+        CtrStereoBattle_Reserve();
+}
+
+#endif
+
+/* Presence is tested when the bottom-screen OPTIONS list is assembled.
+ * Keep all unrelated extras identical, including build configurations
+ * without stereo support. */
+bool CtrExtras_Available(const CtrExtra *extra)
+{
+#ifdef CTR_STEREO_BATTLE
+    if (extra && extra->key
+        && strcmp(extra->key, "battle_mon_3d") == 0)
+        return StereoPacksReady();
+#else
+    (void)extra;
+#endif
+    return true;
+}
+
 const CtrExtra gCtrExtras[] =
 {
     /* Features add their lines here. */
-    {CTR_EXTRAS_SCREEN(CTR_EXTRAS_OPTIONS, 1), CTR_TEXT("3D WORLD", "MUNDO 3D", "MONDE 3D", "MONDO 3D", "MUNDO 3D", "3D-WELT", "3D ワールド"), "voxel_stereo", 3, 0, sVoxelStereo, NULL, NULL, NULL},
+    {CTR_EXTRAS_SCREEN(CTR_EXTRAS_OPTIONS, 1), CTR_TEXT("3D STEREO", "3D ESTÉREO", "3D STÉRÉO", "3D STEREO", "3D ESTÉREO", "3D-STEREO", "3D りったいし"), "voxel_stereo", 3, 0, sVoxelStereo, NULL, NULL, NULL},
     {CTR_EXTRAS_SCREEN(CTR_EXTRAS_OPTIONS, 1), CTR_TEXT("3D DEPTH", "PROFUNDIDAD 3D", "PROFONDEUR 3D", "PROFOND. 3D", "PROFUNDIDADE 3D", "3D-TIEFE", "3D おくゆき"), "voxel_depth", 7, 3, sVoxelDepths, NULL, NULL, NULL},
+    {CTR_EXTRAS_SCREEN(CTR_EXTRAS_OPTIONS, 1), CTR_TEXT("SHADOW QUALITY", "CALIDAD DE SOMBRAS", "QUALITÉ OMBRES", "QUALITÀ OMBRE", "QUALID. SOMBRAS", "SCHATTENQUALITÄT", "かげの ひんしつ"), "voxel_shadows", 0, 0, sVoxelShadows, NULL, VoxelShadowsStep, VoxelShadowsText},
+    /* The voxel world's sprites sampled smoothly (ctr_voxel.c, voxel_entities.c,
+     * SPRITE FILTER): even pixels with the camera tilted, a little soft up close. */
+    {CTR_EXTRAS_SCREEN(CTR_EXTRAS_OPTIONS, 1), CTR_TEXT("SPRITE FILTER", "FILTRO DE SPRITES", "FILTRE SPRITES", "FILTRO SPRITE", "FILTRO SPRITES", "SPRITE-FILTER", "スプライト フィルター"), "voxel_sprite_filter", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},
+#ifdef CTR_BATTLE_TAUNT
+    {CTR_EXTRAS_OPTIONS, CTR_TEXT("IDLE TAUNTS", "PROVOCACIONES", "PROVOCATIONS", "PROVOCAZIONI", "PROVOCAÇÕES", "PROVOKATION", "ちょうはつ"), "battle_taunt", 4, 1, sTauntModes, NULL, NULL, NULL},
+    /* A fainting Pokémon's picture winds down during its cry (3ds_battle_taunt.c). */
+    {CTR_EXTRAS_OPTIONS, CTR_TEXT("SLOW FAINT", "DEBILIT. LENTO", "K.O. LENT", "K.O. LENTO", "DESMAIO LENTO", "LANGSAMES K.O.", "ゆっくり ひんし"), "battle_slow_faint", 2, 1, gCtrExtrasOffOn, NULL, NULL, NULL},
+#endif
+    {CTR_EXTRAS_SCREEN(CTR_EXTRAS_OPTIONS, 1), CTR_TEXT("SPEED EFFECTS", "EFECTOS VELOC.", "EFFETS VITESSE", "EFFETTI VELOC.", "EFEITOS VELOC.", "TEMPO-EFFEKTE", "スピード こうか"), "battle_speed_fx", 2, 1, gCtrExtrasOffOn, NULL, NULL, NULL},
+#ifdef CTR_STEREO_BATTLE
+    /* Optional #68 stereoscopic Pokémon depth planes. These rows are present
+     * only in a developer build with valid depth packs; OFF by default. */
+    {CTR_EXTRAS_OPTIONS, CTR_TEXT("3D POKÉMON", "POKÉMON 3D", "POKÉMON 3D", "POKÉMON 3D", "POKÉMON 3D", "3D-POKÉMON", "3D ポケモン"), "battle_mon_3d", 2, 0, gCtrExtrasOffOn, StereoEnabledChanged, NULL, NULL},
+#endif
+    /* Keep console timing by default; OFF restores Emerald's zero boot seed. */
+    {CTR_EXTRAS_SCREEN(CTR_EXTRAS_OPTIONS, 1), CTR_TEXT("RANDOM BOOT SEED", "SEMILLA ALEATORIA", "GRAINE ALÉATOIRE", "SEME CASUALE", "SEMENTE ALEAT.", "ZUFALLSSTARTWERT", "きどうじの たね"), CTR_BOOT_SEED_KEY, 2, 1, gCtrExtrasOffOn, NULL, NULL, NULL},
     {CTR_EXTRAS_ENHANCEMENTS, CTR_TEXT("SPEED", "VELOC. JUEGO", "VITESSE", "VELOCITÀ", "VELOCIDADE", "TEMPO", "スピード"), "speed", 0, 0, NULL, NULL, SpeedStep, SpeedText},
     /* The game and the music keep real time on a slow frame; the sound
      * engine mixes on the DSP's clock (3ds_platform.c, 3ds_audio.c). */
     {CTR_EXTRAS_ENHANCEMENTS, CTR_TEXT("REAL-TIME PACING", "RITMO REAL", "RYTHME RÉEL", "RITMO REALE", "RITMO REAL", "ECHTZEIT-TAKT", "リアルタイム"), "audio_clock", 2, 1, gCtrExtrasOffOn, NULL, NULL, NULL},
     {CTR_EXTRAS_ENHANCEMENTS, CTR_TEXT("EXP FOR CATCHING", "EXP AL CAPTURAR", "EXP. CAPTURE", "ESP. CATTURA", "EXP. POR CAPTURA", "EP BEIM FANGEN", "つかまえて けいけんち"), "exp_catch", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},
-    {CTR_EXTRAS_ENHANCEMENTS, CTR_TEXT("PARTY EXP SHARE", "EXP TODO EQUIPO", "MULTI EXP.", "CONDIV. ESP.", "EXP. PARA EQUIPE", "EP FÜR TEAM", "みんなに けいけんち"), "exp_share", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},
+    {CTR_EXTRAS_ENHANCEMENTS, CTR_TEXT("PARTY EXP SHARE", "EXP TODO EQUIPO", "MULTI EXP.", "CONDIV. ESP.", "EXP. PARA EQUIPE", "EP FÜR TEAM", "みんなに けいけんち"), "exp_share", 3, 0, sExpShare, NULL, NULL, NULL},
     {CTR_EXTRAS_ENHANCEMENTS, CTR_TEXT("TRADE EVO LV. 40", "EVOL. INTERC. N40", "ÉVOL. NIV. 40", "SCAMBIO LIV. 40", "EVO. TROCA NV. 40", "TAUSCH-ENTW. LV.40", "つうしん しんか Lv40"), "trade_evo", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},
     {CTR_EXTRAS_ENHANCEMENTS, CTR_TEXT("HMS WITHOUT MOVE", "MO SIN APRENDER", "CS SANS CAP.", "MN SENZA MOSSA", "MOS SEM GOLPE", "VM OHNE ATTACKE", "ひでんわざ なしで"), "field_hms", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},
     {CTR_EXTRAS_ENHANCEMENTS, CTR_TEXT("VISIBLE WILD", "SALVAJES VISIBLES", "SAUV. VISIBLES", "SELV. VISIBILI", "SELVAGEM VISÍVEL", "WILDE SICHTBAR", "やせいが みえる"), "visible_wild", 4, 0, sVisibleWild, NULL, NULL, NULL},
+    {CTR_EXTRAS_SCREEN(CTR_EXTRAS_ENHANCEMENTS, 1), CTR_TEXT("WILD CHASE", "PERSECUCIÓN", "POURSUITE", "INSEGUIMENTO", "SELV. BRAVOS", "VERFOLGUNG", "おいかけてくる"), "wild_chase", 3, 1, sWildChase, NULL, NULL, NULL},
     {CTR_EXTRAS_ENHANCEMENTS, CTR_TEXT("IVS AND EVS", "IV Y EV", "IV ET EV", "IV ED EV", "IVS E EVS", "IS UND FP", "こたいち どりょくち"), "ivs_evs", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},
     {CTR_EXTRAS_ENHANCEMENTS, CTR_TEXT("REPEL PROMPT", "AVISO REPELENTE", "RAPPEL REPOUSSE", "AVVISO REPELL.", "AVISO REPELENTE", "SCHUTZ-HINWEIS", "むしよけ かくにん"), "repel_prompt", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},
     {CTR_EXTRAS_ENHANCEMENTS, CTR_TEXT("INFINITE TMS", "MT INFINITAS", "CT INFINIES", "MT INFINITE", "MTS INFINITAS", "ENDLOSE TMS", "わざマシン むげん"), "infinite_tms", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},
     {CTR_EXTRAS_ENHANCEMENTS, CTR_TEXT("RUN INDOORS", "CORRER DENTRO", "COURSE INTÉR.", "CORRI DENTRO", "CORRER DENTRO", "DRINNEN RENNEN", "へやでも はしる"), "run_indoors", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},
+    {CTR_EXTRAS_ENHANCEMENTS, CTR_TEXT("REMOTE PC", "PC A DISTANCIA", "PC À DISTANCE", "PC REMOTO", "PC REMOTO", "FERN-PC", "どこでもPC"), "remote_pc", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},
     /* Moves physical or special by their own category, as from Gen IV on
      * (pokemon.c, MoveSplitEnabled). */
     {CTR_EXTRAS_ENHANCEMENTS, CTR_TEXT("PHYS/SPEC SPLIT", "FÍSICO / ESPECIAL", "PHYS./SPÉC.", "FIS./SPEC.", "FÍS./ESP.", "PHYS./SPEZ.", "ぶつり/とくしゅ"), "move_split", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},
@@ -249,14 +343,23 @@ const CtrExtra gCtrExtras[] =
     {CTR_EXTRAS_SCREEN(CTR_EXTRAS_ENHANCEMENTS, 1), CTR_TEXT("CLOCK SPEED", "VELOC. RELOJ", "VITESSE HORLOGE", "VELOC. OROLOGIO", "VELOC. RELÓGIO", "UHR-TEMPO", "とけいの はやさ"), "clock_speed", CTR_DAYNIGHT_SPEED_COUNT, 0, sClockSpeeds, NULL, NULL, NULL},
     {CTR_EXTRAS_SCREEN(CTR_EXTRAS_ENHANCEMENTS, 1), CTR_TEXT("SYNC CLOCK", "SINCR. RELOJ", "SYNCHRO HORLOGE", "SINCR. OROLOGIO", "SINCR. RELÓGIO", "UHR SYNCHR.", "とけいを あわせる"), "clock_sync", 0, 0, sClockSync, SyncClock, NULL, NULL},
     {CTR_EXTRAS_SCREEN(CTR_EXTRAS_ENHANCEMENTS, 1), CTR_TEXT("WILD POKEMON", "POKéMON SALV.", "POKÉMON SAUV.", "POKéMON SELV.", "POKéMON SELV.", "WILDE POKéMON", "やせいの ポケモン"), "timed_encounters", 2, 0, sTimedEncounters, NULL, NULL, NULL},
-    {CTR_EXTRAS_SCREEN(CTR_EXTRAS_ENHANCEMENTS, 1), CTR_TEXT("SHOW CLOCK", "VER RELOJ", "VOIR HORLOGE", "MOSTRA OROLOGIO", "MOSTRAR RELÓGIO", "UHR ZEIGEN", "とけい ひょうじ"), "show_clock", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},
+    {CTR_EXTRAS_SCREEN(CTR_EXTRAS_ENHANCEMENTS, 1), CTR_TEXT("SHOW CLOCK SPEED", "VER VELOC. RELOJ", "VOIR VIT. HORLOGE", "MOSTRA VEL. OROL.", "VER VELOC. RELÓGIO", "UHR-TEMPO ZEIGEN", "とけいの はやさ ひょうじ"), "show_clock", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},
     /* The lead Pokémon walking behind the player, on HGSS's sprites from the
      * data pack (src/follower_mon.c). */
     /* The party menu, the bag, the trainer card and the Pokédex as the game
      * draws them, in a window of the bottom screen, instead of the bottom
      * screen's own (3ds_bottom_game.inc). */
     {CTR_EXTRAS_SCREEN(CTR_EXTRAS_ENHANCEMENTS, 1), CTR_TEXT("CLASSIC MENUS", "MENÚS CLÁSICOS", "MENUS CLASSIQ.", "MENU CLASSICI", "MENUS CLÁSSICOS", "KLASS. MENÜS", "むかしの メニュー"), "classic_menus", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},
+    /* #202: browse the party on the lower screen while the field keeps running.
+     * Only ACTIONS hands off to the original party menu. Disabled by default. */
+    {CTR_EXTRAS_SCREEN(CTR_EXTRAS_ENHANCEMENTS, 1), CTR_TEXT("LIVE PARTY", "EQUIPO EN VIVO", "ÉQUIPE DIRECT", "SQUADRA LIVE", "EQUIPE AO VIVO", "TEAM LIVE", "ライブてもち"), "live_party", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},
+    {CTR_EXTRAS_SCREEN(CTR_EXTRAS_ENHANCEMENTS, 1), CTR_TEXT("LIVE BAG", "MOCHILA LIVE", "SAC EN DIRECT", "BORSA LIVE", "BOLSA AO VIVO", "BEUTEL LIVE", "ライブバッグ"), "live_bag", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},
     {CTR_EXTRAS_SCREEN(CTR_EXTRAS_ENHANCEMENTS, 1), CTR_TEXT("FOLLOWER", "ACOMPAÑANTE", "COMPAGNON", "COMPAGNO", "COMPANHEIRO", "BEGLEITER", "つれあるき"), "follower", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},
+    /* Fly soars across the open sky between the climb into the cloud and
+     * the descent, with the region's flying Pokémon (3ds_fly_sky.c); off,
+     * the flight stays inside the cloud. */
+    {CTR_EXTRAS_SCREEN(CTR_EXTRAS_ENHANCEMENTS, 1), CTR_TEXT("ENHANCED FLYING", "VUELO MEJORADO", "VOL AMÉLIORÉ", "VOLO MIGLIORATO", "VOO MELHORADO", "ERWEITERT FLIEGEN", "ひこう えんしゅつ"), "fly_enhanced", 3, 0, sFlyEnhanced, NULL, NULL, NULL},
+
 #include "3ds_nuzlocke_extras.inc"
 #include "3ds_randomizer_extras.inc"
     #include "3ds_field_qol_extras.inc"
@@ -268,6 +371,12 @@ const unsigned gCtrExtraCount = ARRAY_COUNT(gCtrExtras) - 1;
 
 int CtrExtras_Value(const CtrExtra *extra)
 {
+#ifdef CTR_STEREO_BATTLE
+    /* Keep the saved preference for the next launch, but report the actual
+     * flat fallback instead of a misleading ON after an allocation failure. */
+    if (strcmp(extra->key, "battle_mon_3d") == 0 && CtrStereoBattle_TextureFailed())
+        return 0;
+#endif
     int value = CtrSettings_GetInt(extra->key, extra->fallback);
 
     return value >= 0 && value < extra->count ? value : extra->fallback;
@@ -298,5 +407,7 @@ int CtrExtras_Get(const char *key)
 
 bool CtrExtras_NeedsVoxel(const CtrExtra *extra)
 {
-    return extra->values == sVoxelStereo || extra->values == sVoxelDepths;
+    /* SPEED EFFECTS: the voxel battle's entrance (video/bworld.inc). */
+    return extra->values == sVoxelStereo || extra->values == sVoxelDepths || extra->values == sVoxelShadows
+        || strcmp(extra->key, "voxel_sprite_filter") == 0 || strcmp(extra->key, "battle_speed_fx") == 0;
 }

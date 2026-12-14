@@ -13,7 +13,7 @@ static const Rgb sFieldMove = {64, 120, 200};
 
 /* Ids of the native views' things: a box, an entry of the open menu, the
  * message going on. CANCEL, YES and NO are the shared ones. */
-enum { HIT_NAT_SLOT = HIT_ROW, HIT_NAT_ENTRY = HIT_ROW + 8, HIT_NAT_MSG = HIT_ROW + 16 };
+enum { HIT_NAT_SLOT = HIT_ROW, HIT_NAT_CONFIRM = HIT_ROW + PARTY_SIZE, HIT_NAT_ENTRY = HIT_ROW + 8, HIT_NAT_MSG = HIT_ROW + 16 };
 
 /* The game's HP bar, by the party menu's own math (DisplayPartyPokemonHPBar):
  * its colour by GetHPBarLevel, its length by GetScaledHPFraction, so any HP
@@ -190,6 +190,21 @@ static void PartyHeldSign(const ViewState *s, int slot, int cx, int cy)
         DrawSprite(sRes.holdTiles + (held == HELD_MAIL ? 32 : 0), 1, 1, cx, cy + 6, sRes.holdPal.c);
 }
 
+/* The game's 32x8 status icons, one row per ailment. */
+static bool8 DrawStatusIcon(u8 ailment, int x, int y)
+{
+    if (ailment == AILMENT_NONE || ailment > AILMENT_FNT || !sRes.statusTiles)
+        return FALSE;
+    DrawSprite(sRes.statusTiles + (ailment - 1) * 4 * 32, 4, 1, x, y, sRes.statusPal.c);
+    return TRUE;
+}
+
+/* In the party list, Pokérus keeps the level visible as in Emerald. */
+static bool8 PartyStatusIcon(const MonView *mon, int x, int y)
+{
+    return mon->ailment != AILMENT_PKRS && DrawStatusIcon(mon->ailment, x, y);
+}
+
 static void DrawPartyLead(const ViewState *s, int slot)
 {
     const MonView *mon = &s->party[slot];
@@ -205,7 +220,8 @@ static void DrawPartyLead(const ViewState *s, int slot)
     PartyHeldSign(s, slot, x + 19, oy + 20);
     if (!mon->isEgg)
     {
-        StyledRight(&sSmall, LevelText(mon->level), x + 98, oy + 6, STYLE_WHITE);
+        if (!PartyStatusIcon(mon, x + 66, oy + 8))
+            StyledRight(&sSmall, LevelText(mon->level), x + 98, oy + 6, STYLE_WHITE);
         GenderSign(x + 88, oy + 20, mon->gender);
     }
     StyledStr(FitFont(&sNormal, mon->nick, 90), mon->nick, x + 8, oy + 40, STYLE_WHITE);
@@ -241,8 +257,11 @@ static void DrawPartyBox(const ViewState *s, int slot, int by)
     StyledStr(FitFont(&sNormal, mon->nick, 80), mon->nick, x + 44, TextY(oy, 16, &sNormal) + 1, STYLE_WHITE);
     if (!mon->isEgg)
     {
-        StyledStr(&sSmall, LevelText(mon->level), x + 44, oy + 15, STYLE_WHITE);
-        GenderSign(x + 74, oy + 15, mon->gender);
+        bool8 status = PartyStatusIcon(mon, x + 44, oy + 17);
+
+        if (!status)
+            StyledStr(&sSmall, LevelText(mon->level), x + 44, oy + 15, STYLE_WHITE);
+        GenderSign(status ? x + 80 : x + 74, oy + 15, mon->gender);
     }
     if (v->desc[slot] != CTR_PARTY_DESC_NONE)
         TextIn(CtrParty_DescText(v->desc[slot]), x + 120, oy, w - 120, PARTY_ROW_H, &sNormal, 'r',
@@ -387,12 +406,26 @@ static void DrawGameParty(const ViewState *s)
     oy = Plate(AREA_X, AREA_Y + 87, PARTY_LEFT_W, 44, sCreamPlate, PLATE_STATE_NORMAL);
     TextLines(v->prompt, AREA_X + 8, oy + 5, PARTY_LEFT_W - 14, PARTY_LINE, 2, &sNormal, STYLE_INK, TRUE);
     {
-        bool8 pressed = s->pressed == HIT_CANCEL;
+        /* Choosing a team: CONFIRM and CANCEL side by side, the cursor's
+         * button lit as a box is. */
+        int bw = v->confirm ? (PARTY_LEFT_W - 4) / 2 : PARTY_LEFT_W;
+        int cx = v->confirm ? AREA_X + bw + 4 : AREA_X;
+        bool8 pressed = s->pressed == HIT_CANCEL || (v->cursor == PARTY_SIZE + 1 && v->state == CTR_PARTY_VIEW_LIST);
 
-        oy = Plate(AREA_X, AREA_Y + 134, PARTY_LEFT_W, 30, pressed ? sEmerald : sSlate,
-                   pressed ? PLATE_STATE_PRESSED : PLATE_STATE_NORMAL);
-        TextIn(gText_Cancel2, AREA_X, oy, PARTY_LEFT_W, 30, &sNormal, 'c', STYLE_WHITE, 4);
-        AddHit(AREA_X, AREA_Y + 134, PARTY_LEFT_W, 30, HIT_CANCEL);
+        if (v->confirm)
+        {
+            bool8 lit = s->pressed == HIT_NAT_CONFIRM || (v->cursor == PARTY_SIZE && v->state == CTR_PARTY_VIEW_LIST);
+
+            oy = Plate(AREA_X, AREA_Y + 134, bw, 30, lit ? sEmerald : sSlate,
+                       s->pressed == HIT_NAT_CONFIRM ? PLATE_STATE_PRESSED : PLATE_STATE_NORMAL);
+            TextIn(gMenuText_Confirm, AREA_X, oy, bw, 30, &sNormal, 'c', STYLE_WHITE, 4);
+            AddHit(AREA_X, AREA_Y + 134, bw, 30, HIT_NAT_CONFIRM);
+        }
+        oy = Plate(cx, AREA_Y + 134, bw, 30, pressed ? sEmerald : sSlate,
+                   s->pressed == HIT_CANCEL ? PLATE_STATE_PRESSED : PLATE_STATE_NORMAL);
+        TextIn(s->liveParty ? Ascii(CTR_TEXT("ACTIONS", "ACCIONES", "ACTIONS", "AZIONI", "AÇÕES", "AKTIONEN", "こうどう"))
+                            : gText_Cancel2, cx, oy, bw, 30, &sNormal, 'c', STYLE_WHITE, 4);
+        AddHit(cx, AREA_Y + 134, bw, 30, HIT_CANCEL);
     }
     if (stats)
     {
@@ -421,6 +454,12 @@ static void PartyTap(const ViewState *s, u8 id)
 
     if (id >= HIT_NAT_SLOT && id < HIT_NAT_SLOT + PARTY_SIZE)
         CtrParty_TapSlot(id - HIT_NAT_SLOT);
+    else if (id == HIT_NAT_CONFIRM)
+    {
+        /* Only the list takes it; over a menu, a message or a question it is no button. */
+        if (v->state == CTR_PARTY_VIEW_LIST && !v->message && !v->yesNo)
+            CtrParty_TapSlot(PARTY_SIZE);
+    }
     else if (id >= HIT_NAT_ENTRY && id < HIT_NAT_ENTRY + CTR_VIEW_ENTRIES)
         CtrMenu_PostEntry(id - HIT_NAT_ENTRY);
     else if (id == HIT_YES || id == HIT_NO)
@@ -609,10 +648,14 @@ static void DrawSummaryMon(const ViewState *s)
         GenderSign(x + 70, oy + 88, v->gender);
         if (v->ball)
             DrawItemIcon(v->ball, x + 6, oy + 104);
-        text[0] = CHAR_N;
-        text[1] = CHAR_o;
-        ConvertIntToDecimalStringN(text + 2, v->dexNum, STR_CONV_MODE_LEADING_ZEROS, 3);
-        StyledStr(&sSmall, text, x + 32, oy + 110, STYLE_GRAY);
+        if (v->dexNum != 0xFFFF)
+        {
+            text[0] = CHAR_N;
+            text[1] = CHAR_o;
+            ConvertIntToDecimalStringN(text + 2, v->dexNum, STR_CONV_MODE_LEADING_ZEROS, 3);
+            StyledStr(&sSmall, text, x + 32, oy + 110, STYLE_GRAY);
+        }
+        DrawStatusIcon(v->ailment, x + 58, oy + 125);
     }
     if (v->canChangeMon)
     {
@@ -630,7 +673,10 @@ static void SummaryRow(int x, int w, int ry, int h, const u8 *label, const u8 *v
 
 static void DrawSummaryInfo(const struct CtrSummaryView *v, int x, int y, int w, int h)
 {
-    int oy, memoY = y + 88;
+    const int rowH = 18;
+    const int rowsY = y + 4;
+    /* Fit the trainer memo's third line below the four info rows. */
+    int oy, memoY = rowsY + 4 * rowH + 4;
 
     if (!v->isEgg)
     {
@@ -638,19 +684,19 @@ static void DrawSummaryInfo(const struct CtrSummaryView *v, int x, int y, int w,
 
         for (int i = 0; i < 4; ++i)
         {
-            int ry = y + 4 + i * 20;
+            int ry = rowsY + i * rowH;
 
             if (i)
                 FillRect(x + 8, ry, w - 16, 1, PackRgb(228, 218, 202));
         }
-        SummaryRow(x, w, y + 4, 20, Ascii(CTR_TEXT("TYPE", "TIPO", "TYPE", "TIPO", "TIPO", "TYP", "タイプ")), NULL);
-        DrawTypeIcon(v->types[0], x + 90, y + 6);
+        SummaryRow(x, w, rowsY, rowH, Ascii(CTR_TEXT("TYPE", "TIPO", "TYPE", "TIPO", "TIPO", "TYP", "タイプ")), NULL);
+        DrawTypeIcon(v->types[0], x + 90, rowsY + 1);
         if (v->types[1] != v->types[0])
-            DrawTypeIcon(v->types[1], x + 124, y + 6);
-        SummaryRow(x, w, y + 24, 20, Ascii(CTR_TEXT("OT", "EO", "DO", "AO", "TO", "OT", "おや")), v->ot);
-        SummaryRow(x, w, y + 44, 20, Ascii(CTR_TEXT("ID No.", "Nº ID", "No. ID", "N. ID", "Nº ID", "ID-Nr.", "IDNo.")),
+            DrawTypeIcon(v->types[1], x + 124, rowsY + 1);
+        SummaryRow(x, w, rowsY + rowH, rowH, Ascii(CTR_TEXT("OT", "EO", "DO", "AO", "TO", "OT", "おや")), v->ot);
+        SummaryRow(x, w, rowsY + 2 * rowH, rowH, Ascii(CTR_TEXT("ID No.", "Nº ID", "No. ID", "N. ID", "Nº ID", "ID-Nr.", "IDNo.")),
                    Number(v->otId, 5, STR_CONV_MODE_LEADING_ZEROS));
-        SummaryRow(x, w, y + 64, 20, Ascii(CTR_TEXT("ITEM", "OBJETO", "OBJET", "STRUMENTO", "ITEM", "ITEM", "どうぐ")), item);
+        SummaryRow(x, w, rowsY + 3 * rowH, rowH, Ascii(CTR_TEXT("ITEM", "OBJETO", "OBJET", "STRUMENTO", "ITEM", "ITEM", "どうぐ")), item);
     }
     else
     {
@@ -934,6 +980,7 @@ enum
     HIT_BAG_DESC,           /* moving an item: left where it was */
     HIT_BAG_ENTRY = HIT_ROW + 4,    /* + entry shown */
     HIT_BAG_COUNT = HIT_ROW + 12,   /* -10, -1, +1, +10 */
+    HIT_BAG_LIVE_ROW = HIT_ACTION,   /* + passive list row, never a GBA bag touch */
 };
 #define BAG_LEFT_W 104
 #define BAG_LIST_X (AREA_X + BAG_LEFT_W + 4)
@@ -1003,6 +1050,8 @@ static void DrawBagList(const ViewState *s)
         }
         else if (v->flags[i] & CTR_BAG_ROW_REGISTERED)
             TextIn(Ascii("SELECT"), x + w - 60, oy, 54, BAG_ROW_H, &sSmall, 'r', chosen ? STYLE_WHITE : STYLE_GRAY, 4);
+        if (s->liveBag)
+            AddHit(x + 4, ry, w - 8, BAG_ROW_H, HIT_BAG_LIVE_ROW + i);
         /* Where the item being moved would go: a line over that row. */
         if (v->state == CTR_BAG_VIEW_SWAP && i == v->cursor && !moving)
             FillRect(x + 4, ry - 1, w - 8, 2, PackRgb(sEmerald.r, sEmerald.g, sEmerald.b));
@@ -1026,11 +1075,23 @@ static void DrawBagList(const ViewState *s)
 static void DrawBagDesc(const ViewState *s)
 {
     const struct CtrBagView *v = &s->bv;
-    int oy = PlateEx(AREA_X, BAG_FOOT_Y, AREA_W, BAG_FOOT_H, sCreamPlate, PLATE_STATE_NORMAL, 0, 25, 4, 0);
+    int descW = s->liveBag ? AREA_W - 108 : AREA_W;
+    int oy = PlateEx(AREA_X, BAG_FOOT_Y, descW, BAG_FOOT_H, sCreamPlate, PLATE_STATE_NORMAL, 0, 25, 4, 0);
 
     DrawItemIcon(v->item != ITEM_NONE ? v->item : ITEM_LIST_END, AREA_X + 8, oy + (BAG_FOOT_H - 24) / 2);
-    TextLines(v->text, AREA_X + 40, oy + 2, AREA_W - 48, 13, 3, &sNormal, STYLE_INK, TRUE);
-    if (v->state == CTR_BAG_VIEW_SWAP)
+    TextLines(v->text, AREA_X + 40, oy + 2, descW - 48, 13, 3, &sNormal, STYLE_INK, TRUE);
+    if (s->liveBag)
+    {
+        int bx = AREA_X + descW + 4, bw = AREA_W - descW - 4;
+        bool8 enabled = v->item != ITEM_NONE;
+        int by = Plate(bx, BAG_FOOT_Y, bw, BAG_FOOT_H, enabled ? sSlate : sCancelGrey, PLATE_STATE_NORMAL);
+
+        TextIn(Ascii(CTR_TEXT("ACTIONS", "ACCIONES", "ACTIONS", "AZIONI", "AÇÕES", "AKTIONEN", "こうどう")),
+               bx, by, bw, BAG_FOOT_H, &sNormal, 'c', STYLE_WHITE, 3);
+        if (enabled)
+            AddHit(bx, BAG_FOOT_Y, bw, BAG_FOOT_H, HIT_BAG_DESC);
+    }
+    else if (v->state == CTR_BAG_VIEW_SWAP)
         AddHit(AREA_X, BAG_FOOT_Y, AREA_W, BAG_FOOT_H, HIT_BAG_DESC);
 }
 
@@ -1383,7 +1444,7 @@ static void DrawFootprint(const u8 *bits, int x, int y)
 /* The entry, written for the game's narrower window in four lines, over
  * the box's whole width in three: its line breaks become spaces, and it
  * wraps in the normal font, or in the narrow one when that takes four. */
-static void DrawDexDescription(const u8 *text, int x, int y, int w)
+static int DrawDexDescription(const u8 *text, int x, int y, int w, bool8 draw)
 {
     u8 joined[256];
     int i;
@@ -1392,9 +1453,8 @@ static void DrawDexDescription(const u8 *text, int x, int y, int w)
         joined[i] = text[i] == CHAR_NEWLINE ? CHAR_SPACE : text[i];
     joined[i] = EOS;
     if (TextLinesBy(joined, x, y, w, 13, 4, &sNormal, &sNormal, STYLE_INK, FALSE) <= 3)
-        TextLinesBy(joined, x, y, w, 13, 3, &sNormal, &sNormal, STYLE_INK, TRUE);
-    else
-        TextLines(joined, x, y, w, 13, 3, &sNarrow, STYLE_INK, TRUE);
+        return TextLinesBy(joined, x, y, w, 13, 3, &sNormal, &sNormal, STYLE_INK, draw);
+    return TextLines(joined, x, y, w, 13, 3, &sNarrow, STYLE_INK, draw);
 }
 
 static void DrawDexInfo(const ViewState *s)
@@ -1423,7 +1483,76 @@ static void DrawDexInfo(const ViewState *s)
     }
     oy = Plate(AREA_X, y + 100, AREA_W, AREA_Y + AREA_H - y - 100, sLight, PLATE_STATE_NORMAL);
     if (v->description)
-        DrawDexDescription(v->description, AREA_X + 10, oy + 2, AREA_W - 20);
+        DrawDexDescription(v->description, AREA_X + 10, oy + 2, AREA_W - 20, TRUE);
+}
+
+/*
+ * The page of a mon just caught, over the whole screen (no header, no dock:
+ * it is a battle's): the game's "registration completed" on the Pokédex's
+ * red where the header would be, the entry as INFO shows it, a little taller,
+ * and its description in the dock's room too. A tap anywhere goes on, as A
+ * or B (CtrPokedex_CaughtTap); the top screen has the device with the mon.
+ */
+#define DEX_CAUGHT_Y (AREA_Y + 2)
+#define DEX_CAUGHT_H 112
+#define DEX_CAUGHT_DESC_Y (DEX_CAUGHT_Y + DEX_CAUGHT_H + 4)
+#define DEX_CAUGHT_DESC_H (H - 6 - DEX_CAUGHT_DESC_Y)
+
+static void DrawDexCaught(const ViewState *s)
+{
+    const struct CtrDexView *v = &s->dx;
+    int y = DEX_CAUGHT_Y, x = AREA_X + 120, w = AREA_W - 120, oy, lines;
+
+    oy = Plate(AREA_X, HEAD_Y, AREA_W, HEAD_H, sDexRed, PLATE_STATE_NORMAL);
+    TextIn(gText_PokedexRegistration, AREA_X, oy, AREA_W, HEAD_H, &sNormal, 'c', STYLE_WHITE, 8);
+    DrawLens(AREA_X + 58, y + DEX_CAUGHT_H / 2, 54);
+    DrawDexPic(v->species, AREA_X + 58, y + DEX_CAUGHT_H / 2);
+    oy = Plate(x, y, w, DEX_CAUGHT_H, sCreamPlate, PLATE_STATE_NORMAL);
+    StyledStr(&sSmall, v->number, x + 8, oy + 7, STYLE_GRAY);
+    if (v->species)
+        StyledStr(FitFont(&sNormal, gSpeciesNames[v->species], w - 54), gSpeciesNames[v->species], x + 44, oy + 4,
+                  STYLE_INK);
+    StyledStr(FitFont(&sSmall, v->category, w - 16), v->category, x + 8, oy + 26, STYLE_GREEN);
+    StyledStr(&sSmall, gText_HTHeight, x + 8, oy + 49, STYLE_GRAY);
+    StyledStr(&sNormal, v->height, x + 60, oy + 46, STYLE_INK);
+    StyledStr(&sSmall, gText_WTWeight, x + 8, oy + 69, STYLE_GRAY);
+    StyledStr(&sNormal, v->weight, x + 60, oy + 66, STYLE_INK);
+    DrawFootprint(v->footprint, x + w - 34, oy + 54);
+    if (v->species)
+    {
+        DrawTypeIcon(gSpeciesInfo[v->species].types[0], x + 8, oy + 90);
+        if (gSpeciesInfo[v->species].types[1] != gSpeciesInfo[v->species].types[0])
+            DrawTypeIcon(gSpeciesInfo[v->species].types[1], x + 44, oy + 90);
+    }
+    /* The description in the middle of its plate, however many lines. */
+    oy = Plate(AREA_X, DEX_CAUGHT_DESC_Y, AREA_W, DEX_CAUGHT_DESC_H, sLight, PLATE_STATE_NORMAL);
+    if (v->description)
+    {
+        lines = DrawDexDescription(v->description, AREA_X + 10, 0, AREA_W - 20, FALSE);
+        DrawDexDescription(v->description, AREA_X + 10, oy + (DEX_CAUGHT_DESC_H - 4 - lines * 13) / 2,
+                           AREA_W - 20, TRUE);
+    }
+    AddHit(0, 0, W, H, HIT_OK);
+}
+
+/* The same page with the classic menus: the game's own in the window (the
+ * compositor's), the Pokédex's title over it and a CONTINUE under it in the
+ * dock's room. A tap anywhere goes on all the same. */
+static void DrawDexCaughtClassic(const ViewState *s)
+{
+    static const char *const title[7] = {"POKéDEX", "POKéDEX", "POKéDEX", "POKéDEX", "POKéDEX", "POKéDEX", "ずかん"};
+    static const char *const go[7] = {"CONTINUE", "CONTINUAR", "CONTINUER", "CONTINUA", "CONTINUAR", "WEITER", "つぎへ"};
+    bool8 pressed = s->pressed == HIT_OK;
+    int oy;
+
+    oy = Plate(GAME_WIN_X, HEAD_Y, GAME_WIN_W, HEAD_H, sDexRed, PLATE_STATE_NORMAL);
+    TextIn(Ascii(CTR_TEXT(title[0], title[1], title[2], title[3], title[4], title[5], title[6])), GAME_WIN_X, oy,
+           GAME_WIN_W, HEAD_H, &sNormal, 'c', STYLE_WHITE, 8);
+    oy = Plate(GAME_WIN_X, DOCK_TOP, GAME_WIN_W, DOCK_H, pressed ? sEmerald : sSlate,
+               pressed ? PLATE_STATE_PRESSED : PLATE_STATE_FOCUS);
+    TextIn(Ascii(CTR_TEXT(go[0], go[1], go[2], go[3], go[4], go[5], go[6])), GAME_WIN_X, oy, GAME_WIN_W, DOCK_H,
+           &sNormal, 'c', STYLE_WHITE, 8);
+    AddHit(0, 0, W, H, HIT_OK);
 }
 
 /* The list's START menu over the list, as the game's slides up over it: its
@@ -1748,6 +1877,7 @@ static void DrawGameDex(const ViewState *s)
     case CTR_DEX_VIEW_AREA: DrawDexArea(s); break;
     case CTR_DEX_VIEW_CRY: DrawDexCry(s); break;
     case CTR_DEX_VIEW_SIZE: DrawDexSize(s); break;
+    case CTR_DEX_VIEW_CAUGHT: DrawDexCaught(s); break;
     default: DrawDexList(s); break;
     }
 }

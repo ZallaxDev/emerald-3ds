@@ -18,6 +18,7 @@
 #include "3ds_data.h"
 #include "3ds_assets.h"
 #include "3ds_platform.h"
+#include "3ds_save_io.h"
 #include "../../include/constants/global.h"
 #include "3ds_audio.h"
 #include "gba/flash_internal.h"
@@ -113,7 +114,6 @@ void Port_SetAudioDebugEx(u16 tag, u16 a, u16 b, u16 c, u16 d)
         if (partStart != 0)
             parts[3] += now - partStart;
         partStart = 0;
-        CtrAudio_Stats()->mixMs = ms;
         mixStart = 0;
         /* Wherever it runs (a worker core or the game thread), its average
          * and worst in the log, every 600 mixed frames. */
@@ -125,6 +125,19 @@ void Port_SetAudioDebugEx(u16 tag, u16 a, u16 b, u16 c, u16 d)
                          "voices %.3f, psg waves %.3f)", sum / frames, peak,
                          CtrPlatform_TickMs(parts[0]) / frames, CtrPlatform_TickMs(parts[1]) / frames,
                          CtrPlatform_TickMs(parts[2]) / frames, CtrPlatform_TickMs(parts[3]) / frames);
+            {
+                /* What the speakers got over those frames: a run dry is heard. */
+                static uint32_t lastUnderruns, lastDrops;
+                CtrAudioStats *stats = CtrAudio_Stats();
+
+                CtrLog_Write(CTR_LOG_AUDIO, "queue: ran dry %lu, frames dropped %lu, fewest queued %lu, rate %.0f Hz",
+                             (unsigned long)(stats->underruns - lastUnderruns),
+                             (unsigned long)(stats->drops - lastDrops),
+                             (unsigned long)stats->lowest, stats->rateHz);
+                lastUnderruns = stats->underruns;
+                lastDrops = stats->drops;
+                stats->lowest = UINT32_MAX;
+            }
             sum = peak = 0.0f;
             frames = 0;
             memset(parts, 0, sizeof(parts));
@@ -372,18 +385,35 @@ void Port_PreloadLatinFonts(void)
 #define SAVE_TRAILER_MAX 512
 
 static bool sSaveAvailable;
+/* Where this session's save is read and written. */
+static const char *sSavePath = CTR_SAVE_PATH;
 
 static void MigrateOldSave(void)
 {
     FILE *probe = fopen(CTR_SAVE_PATH, "rb");
 
+    sSavePath = CTR_SAVE_PATH;
     if (probe != NULL)
     {
         fclose(probe);
         return;
     }
     if (rename(CTR_OLD_SAVE_PATH, CTR_SAVE_PATH) == 0)
+    {
         CtrLog_Write(CTR_LOG_FS, "save moved from %s", CTR_OLD_SAVE_PATH);
+        return;
+    }
+    /* It is there and would not move: played where it is. A new game was
+     * offered instead, and its first save at the new place hid the old one
+     * from every start after it. */
+    probe = fopen(CTR_OLD_SAVE_PATH, "rb");
+    if (probe != NULL)
+    {
+        fclose(probe);
+        sSavePath = CTR_OLD_SAVE_PATH;
+        CtrLog_Write(CTR_LOG_ERROR, "save at %s could not be moved (errno=%d); used where it is",
+                     CTR_OLD_SAVE_PATH, errno);
+    }
 }
 
 void Port_SaveInit(void)
@@ -392,13 +422,14 @@ void Port_SaveInit(void)
     long size, flashBytes;
     bool loaded;
     /* A measured scenario plays from the save it was recorded with. */
-    const char *path = CtrScenario_SavePath() ? CtrScenario_SavePath() : CTR_SAVE_PATH;
+    const char *path;
 
     memset(FLASH_BASE, 0xFF, sizeof(FLASH_BASE));
     sSaveAvailable = false;
 
     if (!CtrScenario_SavePath())
         MigrateOldSave();
+    path = CtrScenario_SavePath() ? CtrScenario_SavePath() : sSavePath;
     file = fopen(path, "rb");
     if (file == NULL)
     {
@@ -454,10 +485,6 @@ bool Port_SaveIsAvailable(void)
 
 u16 Port_WriteFlash(u32 offset, const void *data, u32 size)
 {
-    FILE *file;
-    long fileSize;
-    bool ok;
-
     if (!sSaveAvailable || data == NULL || offset > sizeof(FLASH_BASE)
      || size > sizeof(FLASH_BASE) - offset)
         return 1;
@@ -468,37 +495,9 @@ u16 Port_WriteFlash(u32 offset, const void *data, u32 size)
         return 0;
     }
 
-    file = fopen(CTR_SAVE_PATH, "r+b");
-    if (file == NULL && errno == ENOENT)
-        file = fopen(CTR_SAVE_PATH, "w+b");
-    if (file == NULL)
-        goto fail;
-
-    /* Writing past the end of a short file would leave a hole, so the image is
-     * grown from the mirror first and only then is the range written. */
-    ok = fseek(file, 0, SEEK_END) == 0;
-    fileSize = ok ? ftell(file) : -1;
-    /* longer than the flash: the trailer after it (Port_SaveInit) stays */
-    ok = fileSize >= 0 && (u32)fileSize <= sizeof(FLASH_BASE) + SAVE_TRAILER_MAX;
-    if (ok && (u32)fileSize < sizeof(FLASH_BASE))
-    {
-        u32 remaining = sizeof(FLASH_BASE) - (u32)fileSize;
-
-        ok = fwrite(FLASH_BASE + fileSize, 1, remaining, file) == remaining;
-    }
-    if (ok)
-        ok = fseek(file, (long)offset, SEEK_SET) == 0 && fwrite(data, 1, size, file) == size;
-    if (ok)
-        ok = fflush(file) == 0;
-    if (fclose(file) != 0)
-        ok = false;
-    if (!ok)
-        goto fail;
-
-    memmove(FLASH_BASE + offset, data, size);
-    return 0;
-
-fail:
+    if (CtrFlash_WriteRange(sSavePath, FLASH_BASE, sizeof(FLASH_BASE), SAVE_TRAILER_MAX,
+                            offset, data, size))
+        return 0;
     CtrLog_Write(CTR_LOG_ERROR, "save write failed: offset=%lu size=%lu errno=%d",
                  (unsigned long)offset, (unsigned long)size, errno);
     return 1;
@@ -506,13 +505,31 @@ fail:
 
 /* ── Entry points the excluded GBA link/multiboot units would provide ───── */
 
-u32 JoyBusRead(void) { return 0; }
-void JoyBusWrite(void) {}
 void CB2_InitBerryFixProgram(void) { CTR_STUB("BERRY_FIX", "GBA berry-fix program not applicable"); }
-void CreateEReaderTask(void) { CTR_STUB("EREADER", "e-Reader link not supported"); }
-void CB2_InitMysteryGift(void) { CTR_STUB("MYSTERY_GIFT", "link menu not supported"); }
-void CB2_InitEReader(void) { CTR_STUB("EREADER", "e-Reader menu not supported"); }
-void CB2_InitMysteryEventMenu(void) { CTR_STUB("MYSTERY_EVENT", "link menu not supported"); }
+
+/*
+ * The e-Reader screen talks to the card reader over the GBA cable, which the
+ * 3DS has not got. The Mystery Gift menu (mystery_gift_menu.c) still opens it
+ * as a task, so the task goes straight back to the title screen the way the
+ * game's own e-Reader screen leaves; with no task the menu would wait forever.
+ */
+/* The game's prototypes; this file does not see the game headers. */
+extern u8 CreateTask(void (*func)(u8), u8 priority);
+extern void DestroyTask(u8 taskId);
+extern void SetMainCallback2(void (*callback)(void));
+extern void MainCB_FreeAllBuffersAndReturnToInitTitleScreen(void);
+
+static void Task_CtrEReaderUnavailable(u8 taskId)
+{
+    DestroyTask(taskId);
+    SetMainCallback2(MainCB_FreeAllBuffersAndReturnToInitTitleScreen);
+}
+
+void CreateEReaderTask(void)
+{
+    CTR_STUB("EREADER", "e-Reader link not supported");
+    CreateTask(Task_CtrEReaderUnavailable, 0);
+}
 
 /*
  * Save-image verification. The GBA original relocated its comparison loop into

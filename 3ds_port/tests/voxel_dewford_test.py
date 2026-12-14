@@ -32,8 +32,12 @@ GLASS_COUNTS = {"dewford_house": 60, "dewford_hall": 60, "dewford_gym_exterior":
 
 def check_glass(model, night):
     width, height = model.art.size
-    mask = night.building_mask(model.art, model.name)
+    # as the generator calls it: with the model's faces, so a pane has to
+    # stand on a wall (no roof tiles) - and without them nothing is dropped
+    mask = night.building_mask(model.art, model.name, model.mesh.tris)
     assert len(mask) == width * height
+    loose = night.building_mask(model.art, model.name)
+    assert all(loose[index] >= value for index, value in enumerate(mask))
     if model.name not in GLASS:
         return
     expected = {(xpos, ypos) for left, top, right, bottom in GLASS[model.name]
@@ -116,7 +120,7 @@ def check_binary(path, models, layouts, generator):
     data = path.read_bytes()
     assert data[:4] == b"VXB9"
     pages, count, page_models, placements, height_bytes, masks, vertices, variants, decks, \
-        conditions, _ = struct.unpack_from("<HHHHHHIHHHH", data, 4)
+        conditions, spans = struct.unpack_from("<HHHHHHIHHHH", data, 4)
     assert count == len(models)
     pages_offset = 28                   # VXB9: the header grew by the conditions count
     records_offset = pages_offset + pages * 8
@@ -125,7 +129,7 @@ def check_binary(path, models, layouts, generator):
     heights_offset = placements_offset + placements * 16
     vertex_offset = heights_offset + height_bytes + height_bytes % 2
     vertex_offset += height_bytes * 2 + masks * 32 + height_bytes + height_bytes % 2
-    vertex_offset += variants * 6 + decks * 8 + conditions * 6
+    vertex_offset += variants * 6 + decks * 8 + conditions * 6 + spans * 12
     vertex_offset = (vertex_offset + 3) & ~3
     assert vertex_offset + vertices * 24 <= len(data)
     town_index = next(index + 1 for index, entry in enumerate(layouts)

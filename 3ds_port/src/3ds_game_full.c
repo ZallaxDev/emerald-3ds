@@ -24,6 +24,8 @@
 #include "scanline_effect.h"
 #include "item_menu.h"
 #include "party_menu.h"
+#include "battle.h"
+#include "constants/moves.h"
 #include "battle_main.h"
 #include "fldeff_misc.h"
 #include "field_effect.h"
@@ -39,6 +41,10 @@
 #ifdef CTR_TEST_BATTLE
 #include "battle_setup.h"
 #include "script_pokemon_util.h"
+#include "constants/species.h"
+#endif
+#ifdef CTR_TEST_EVOLUTION
+#include "evolution_scene.h"
 #include "constants/species.h"
 #endif
 #ifdef CTR_MEASURE_AID
@@ -70,17 +76,30 @@
 #include "script.h"
 #include "constants/maps.h"
 #endif
+#include "region_map.h"
+#include "script.h"
+#include "constants/region_map_sections.h"
+#include "event_data.h"
+#include "constants/flags.h"
 #include "port_platform.h"
 #include "port_log.h"
 #include "port_prof.h"
 
 #include "3ds_battle_hud.h"
 #include "3ds_platform.h"
+#include "3ds_input.h"
 #include "3ds_video.h"
+#include "3ds_fly_sky.h"
+
 #include "3ds_assets.h"
 #include "3ds_audio.h"
 #include "3ds_bottom.h"
+#ifdef CTR_STEREO_BATTLE
+#include "3ds_stereo_mon.h"
+#endif
 #include "3ds_dex_top.h"
+#include "3ds_extras.h"
+#include "3ds_field_terrain.h"
 #include "3ds_sprite_ids.h"
 
 #include <stdio.h>
@@ -179,6 +198,12 @@ void __attribute__((weak)) FollowerMon_ReleaseAll(void)
 {
 }
 
+static bool sFlyAsked; /* the Fly cinematic's (below) */
+static unsigned sFlyBusyFrames;
+/* The sky scene's music (FlyMusic): the old map's faded out, the new map's
+ * left to the scene to fade in. */
+static bool sFlyMusicOut, sFlyMusicLater;
+
 void CtrGame_SoftReset(void)
 {
     if (sGameAtStart == NULL)
@@ -189,6 +214,13 @@ void CtrGame_SoftReset(void)
     /* Port state that belongs to the running game lives outside the restored
      * sections: the bottom screen's would keep acting as if in the field. */
     CtrBottom_SoftReset();
+    /* A Fly under way is dropped with the game it belonged to: its cover,
+     * its sky scene and the landing's weather. */
+    CtrVideo_FlyCancel();
+    CtrFlySky_Reset();
+    sFlyAsked = false;
+    sFlyBusyFrames = 0;
+    sFlyMusicOut = sFlyMusicLater = false;
     /* The follower's buffers are malloc'd and only pointed to from the game's
      * data, which the copy below puts back to NULL: freed first, or leaked. */
     FollowerMon_ReleaseAll();
@@ -237,28 +269,6 @@ static void CheckAudioRate(void)
         CtrLog_Write(CTR_LOG_AUDIO, "mixer and DSP agree at %u Hz, %u samples per frame",
                      expected, (unsigned)info->pcmSamplesPerVBlank);
     }
-}
-
-/* What the overlay reports about the frame the mixer has just produced. */
-static void SampleAudioStats(void)
-{
-    const struct SoundInfo *info = SOUND_INFO_PTR;
-    /* One block of memory, two parallel declarations of it: m4a calls it a
-     * SoundInfo, the mixer a SoundMixerState. The channel array only has a
-     * name in the second one. */
-    const struct SoundMixerState *mixer = (const struct SoundMixerState *)info;
-    CtrAudioStats *stats = CtrAudio_Stats();
-    unsigned voices = 0;
-
-    if (info == NULL || info->ident != ID_NUMBER)
-        return;
-    for (unsigned i = 0; i < mixer->numChans && i < MAX_SAMPLE_CHANNELS; ++i)
-    {
-        if ((mixer->chans[i].status & 0xC7) != 0)
-            ++voices;
-    }
-    stats->voices = voices;
-    stats->song = GetCurrentMapMusic();
 }
 
 /*
@@ -328,6 +338,20 @@ void CtrStageZoomed_SetVBlankCallback(IntrCallback callback)
     SetVBlankCallback(callback);
 }
 
+/* A stage scaled to cover the screen (ctr_gba_stage.h). */
+void CtrStageCovered_SetVBlankCallback(IntrCallback callback)
+{
+    RememberCallback(&sStage, callback, 3);
+    SetVBlankCallback(callback);
+}
+
+/* The contest hall (ctr_gba_stage.h, ctr_contest_layout.h). */
+void CtrStageContest_SetVBlankCallback(IntrCallback callback)
+{
+    RememberCallback(&sStage, callback, 4);
+    SetVBlankCallback(callback);
+}
+
 static void SetCentredCallback(IntrCallback callback, unsigned screen)
 {
     RememberCallback(&sCentred, callback, screen);
@@ -394,6 +418,16 @@ void CtrCentredSlots_SetVBlankCallback(IntrCallback callback)
     SetCentredCallback(callback, CTR_CENTRED_SLOTS);
 }
 
+void CtrCentredHallOfFame_SetVBlankCallback(IntrCallback callback)
+{
+    SetCentredCallback(callback, CTR_CENTRED_HALL_OF_FAME);
+}
+
+void CtrCentredFactory_SetVBlankCallback(IntrCallback callback)
+{
+    SetCentredCallback(callback, CTR_CENTRED_FACTORY);
+}
+
 /* trade.c: the trade menu's VBlank callback; the trade's is the other. */
 IntrCallback CtrTrade_MenuVBlankCallback(void);
 
@@ -405,9 +439,9 @@ void CtrCentredTrade_SetVBlankCallback(IntrCallback callback)
 
 bool8 CtrBag_InWindow(void);
 
-/* The bag from the field, its party menu or a battle goes in the game
- * screen's window (or is drawn natively, 3ds_bottom_game.inc), from anywhere
- * else over the whole bottom screen. */
+/* The bag from the field, its party menu, a battle, the PC or a shop's SELL
+ * goes in the game screen's window (or is drawn natively,
+ * 3ds_bottom_game.inc), from anywhere else over the whole bottom screen. */
 void CtrCentredBag_SetVBlankCallback(IntrCallback callback)
 {
     SetCentredCallback(callback, CtrBag_InWindow() ? CTR_CENTRED_BAG : CTR_CENTRED_BAG_WHOLE);
@@ -430,6 +464,15 @@ bool8 CtrTrainerCard_FieldOpen(void);
 void CtrCentredCard_SetVBlankCallback(IntrCallback callback)
 {
     SetCentredCallback(callback, CtrTrainerCard_FieldOpen() ? CTR_CENTRED_CARD : CTR_CENTRED_PLAIN);
+}
+
+/* frontier_pass.c: the pass PLAYER opens with the classic menus, its map and
+ * the card it opens, in the bottom screen's window as the card. */
+bool8 CtrFrontierPass_FieldOpen(void);
+
+void CtrCentredPass_SetVBlankCallback(IntrCallback callback)
+{
+    SetCentredCallback(callback, CtrFrontierPass_FieldOpen() ? CTR_CENTRED_CARD : CTR_CENTRED_PLAIN);
 }
 
 IntrCallback CtrPokedex_VBlankCallback(void);
@@ -502,13 +545,18 @@ static void UpdateStage(void)
     CtrVideo_SetStage(!caughtMonPage && sStage.on);
     CtrVideo_SetStageFaded(!caughtMonPage && sStage.on && sStage.screen == 1);
     CtrVideo_SetStageZoomed(!caughtMonPage && sStage.on && sStage.screen == 2);
+    CtrVideo_SetStageCovered(!caughtMonPage && sStage.on && sStage.screen == 3);
+    CtrVideo_SetStageContest(!caughtMonPage && sStage.on && sStage.screen == 4);
     CtrVideo_SetCentred(caughtMonPage ? CTR_CENTRED_POKEDEX_CAUGHT
                                     : sCentred.on ? sCentred.screen : CTR_CENTRED_NONE);
     CtrVideo_SetBattle(!caughtMonPage && sBattle.on);
     CtrVideo_SetTransition(!caughtMonPage && TransitionOn());
     /* The battle's info boxes made ready on a worker while the transition
-     * plays, not in a frame of the battle (3ds_battle_hud.c). */
-    if (sTransition.on)
+     * plays, not in a frame of the battle (3ds_battle_hud.c). Any transition,
+     * the ones over the field's own callback too: a trainer's double battle
+     * comes in that way, and its first battle of a session read and traced
+     * them in its first frame (53 ms in Azahar). */
+    if (TransitionOn())
         CtrBattleHud_Warm();
 }
 
@@ -631,9 +679,15 @@ static void CaptureLineScroll(void)
     {
         CtrVideo_SetLineWindow(NULL, 0, false);
         CtrVideo_SetLineScroll(0, false, NULL, 0);
+        CtrVideo_SetLineAlpha(NULL, 0);
         return;
     }
     CtrVideo_SetFieldLight(false, 0, 0, 0);
+    /* Surf's and Muddy Water's wave: BLDALPHA line by line. */
+    if (active && effect->dmaDest == &REG_BLDALPHA && !wide)
+        CtrVideo_SetLineAlpha((const uint16_t *)effect->dmaSrcBuffers[effect->srcBuffer ^ 1], DISPLAY_HEIGHT);
+    else
+        CtrVideo_SetLineAlpha(NULL, 0);
     /* 32-bit: WIN0H and WIN1H together, as the condition graph writes them. */
     if (active && effect->dmaDest == &REG_WIN0H)
         CtrVideo_SetLineWindow(effect->dmaSrcBuffers[effect->srcBuffer ^ 1], 160, wide);
@@ -641,11 +695,62 @@ static void CaptureLineScroll(void)
         CtrVideo_SetLineWindow(NULL, 0, false);
     if (!active || reg >= 0x10 || (reg & 1) || (wide && reg + 4 > 0x10))
     {
+        /* Anything else line by line shows entry 0's value: counted. */
+        if (active && effect->dmaDest != &REG_WIN0H && !(effect->dmaDest == &REG_BLDALPHA && !wide))
+            CtrVideo_NoteLineDropped();
         CtrVideo_SetLineScroll(0, false, NULL, 0);
         return;
     }
     CtrVideo_SetLineScroll((unsigned)reg, wide,
                            effect->dmaSrcBuffers[effect->srcBuffer ^ 1], DISPLAY_HEIGHT);
+}
+
+/*
+ * A centred screen that moves its windows from an HBlank interrupt, and
+ * changes what they show (the Battle Dome's tourney tree: two narrow windows
+ * along the bracket's middle lines, hiding one layer or another): the
+ * interrupt is played through the lines as for a transition, and the windows'
+ * edges and WININ each line shows go to the compositor. Without it the
+ * windows stayed as the screen opened them, two black bars the whole height
+ * of the picture. Only when they differ from line to line: the trainer
+ * card's interrupt moves a layer, not its windows.
+ */
+static void CaptureLineWindows(void)
+{
+    static uint16_t across[CTR_GBA_LINES][2], inside[CTR_GBA_LINES];
+    static uint16_t saved[CTR_LINE_REGS];
+    uint16_t *regs = (uint16_t *)((uint8_t *)REG_BASE + CTR_LINE_REG_FIRST);
+    bool moved = false;
+
+    if (!sCentred.on || TransitionOn() || !(REG_IME && (REG_IE & INTR_FLAG_HBLANK)
+     && (REG_DISPSTAT & DISPSTAT_HBLANK_INTR) && gIntrTable[INTR_INDEX_HBLANK]))
+    {
+        CtrVideo_SetLineWindowInside(NULL);
+        return;
+    }
+    memcpy(saved, regs, sizeof(saved));
+    /* The interrupt also comes in the VBlank's lines: line 0 shows what it
+     * left at the last of them, not what the screen opened with. */
+    REG_VCOUNT = 227;
+    gIntrTable[INTR_INDEX_HBLANK]();
+    for (unsigned y = 0; y < CTR_GBA_LINES; ++y)
+    {
+        across[y][0] = REG_WIN0H;
+        across[y][1] = REG_WIN1H;
+        inside[y] = REG_WININ;
+        moved |= y > 0 && (across[y][0] != across[0][0] || across[y][1] != across[0][1] || inside[y] != inside[0]);
+        REG_VCOUNT = y;
+        gIntrTable[INTR_INDEX_HBLANK]();
+    }
+    memcpy(regs, saved, sizeof(saved));
+    REG_VCOUNT = 0;
+    if (!moved)
+    {
+        CtrVideo_SetLineWindowInside(NULL);
+        return;
+    }
+    CtrVideo_SetLineWindow(&across[0][0], CTR_GBA_LINES, true);
+    CtrVideo_SetLineWindowInside(inside);
 }
 
 void CtrGame_VBlank(void)
@@ -658,7 +763,15 @@ void CtrGame_VBlank(void)
      * must observe the same enable bits the game sets.
      */
     if (REG_IME && (REG_IE & INTR_FLAG_VBLANK) && gIntrTable[INTR_INDEX_VBLANK])
+    {
+        /* The field's 2D terrain, left undrawn while the voxel world was
+         * drawn alone, drawn again for a frame that may show it: the
+         * handler's DMA takes it to VRAM before this frame's present. Only
+         * when the handler runs: otherwise the terrain stays stale, and the
+         * present does not show it (FieldCamera_TerrainStale). */
+        FieldCamera_SyncTerrain();
         gIntrTable[INTR_INDEX_VBLANK]();
+    }
     /* The emulated Wireless Adapter's "interrupts" (3ds_rfu_adapter.c). */
     PortRfu_Frame();
     CtrEmu_EndVBlank();
@@ -666,10 +779,10 @@ void CtrGame_VBlank(void)
     UpdateStage();
     PORT_PROF_BEGIN(lines);
     CaptureLineScroll();
+    CaptureLineWindows();
     CaptureLineRegisters();
     PORT_PROF_END(lines, PORT_PROF_LINES);
     CheckAudioRate();
-    SampleAudioStats();
     ++sFrames;
 }
 
@@ -732,17 +845,14 @@ bool CtrGame_FieldPoison(void)
     return FldEffPoison_IsActive() != 0;
 }
 
-/* Called at AgbMain entry (cold boot and soft reset), and by the portable
- * new-game hook. The emulated GBA timer is not a running timer.
- * Scenarios retain their historical seed path so existing recordings replay.
- * This is a gameplay seed, not a cryptographic random number or a shiny boost.
- * A zero result and collisions are valid in the original 16-bit seed space. */
-u16 Port_RngSeed(u16 fallback)
+/* The console's timing folded into the original 16-bit seed space. The
+ * emulated GBA timer is not a running timer. This is a gameplay seed, not a
+ * cryptographic random number or a shiny boost. A zero result and collisions
+ * are valid in the original 16-bit seed space. */
+static u16 TimingSeed(void)
 {
     uint64_t seed;
 
-    if (CtrScenario_Active())
-        return fallback;
     seed = CtrPlatform_Ticks() ^ ((uint64_t)CtrPlatform_WallSeconds() + UINT64_C(0x9e3779b97f4a7c15));
     /* SplitMix64's finalizer folds high tick/time bits into the low seed bits. */
     seed = (seed ^ (seed >> 30)) * UINT64_C(0xbf58476d1ce4e5b9);
@@ -751,12 +861,24 @@ u16 Port_RngSeed(u16 fallback)
     return (u16)(seed ^ (seed >> 16) ^ (seed >> 32) ^ (seed >> 48));
 }
 
+/* Called at AgbMain entry (cold boot and soft reset). RANDOM BOOT SEED
+ * defaults to console timing. Turning it off restores Emerald's zero seed.
+ * Scenarios retain their historical seed so existing recordings replay. */
+u16 Port_RngSeed(u16 fallback)
+{
+    if (CtrScenario_Active() || CtrExtras_Get(CTR_BOOT_SEED_KEY) != 1)
+        return fallback;
+    return TimingSeed();
+}
+
 /* PORTABLE generates both trainer-ID halves from Random(). Reseed immediately
- * before that reachable path, but leave the existing scenario stream untouched. */
+ * before that reachable path, whatever the boot seed option says (the portable
+ * path has no GBA timer to take it from), but leave the existing scenario
+ * stream untouched. */
 void Port_ReseedForNewGame(void)
 {
     if (!CtrScenario_Active())
-        SeedRng(Port_RngSeed(0));
+        SeedRng(TimingSeed());
 }
 
 void CtrGame_Init(void)
@@ -834,10 +956,10 @@ void CtrGame_Init(void)
  */
 static void ReportTilemapFill(void)
 {
-    char text[128];
-    int used = 0;
+    char text[128] = "";
+    size_t used = 0;
 
-    for (unsigned bg = 1; bg <= 3 && used < (int)sizeof(text) - 24; ++bg)
+    for (unsigned bg = 1; bg <= 3 && used < sizeof(text) - 24; ++bg)
     {
         unsigned control = GetGpuReg(REG_OFFSET_BG0CNT + bg * 2);
         const u16 *map = (const u16 *)(VRAM_ + ((control >> 8) & 31) * 0x800);
@@ -848,7 +970,13 @@ static void ReportTilemapFill(void)
             if (map[i]) ++first;
             if (map[1024 + i]) ++second;
         }
-        used += snprintf(text + used, sizeof(text) - used, "BG%u %u/%u ", bg, first, second);
+        int written = snprintf(text + used, sizeof(text) - used, "BG%u %u/%u ", bg, first, second);
+        if (written < 0 || (size_t)written >= sizeof(text) - used)
+        {
+            text[used] = '\0';
+            break;
+        }
+        used += (size_t)written;
     }
     CtrLog_Write(CTR_LOG_VIDEO, "tilemap entries per screenblock: %s", text);
 }
@@ -1180,16 +1308,21 @@ static void MeasureAid(void)
     if (!sRead)
     {
         const char *save = CtrScenario_SavePath();
+        const char *slash = save == NULL ? NULL : strrchr(save, '/');
         char line[128];
         FILE *file = NULL;
         unsigned f, g, n, x, y;
 
         sRead = 1;
-        if (save != NULL && strlen(save) < sizeof(line) && strrchr(save, '/') != NULL)
+        if (slash != NULL && strlen(save) < sizeof(line))
         {
-            strcpy(line, save);
-            strcpy(strrchr(line, '/') + 1, "measure.txt");
-            file = fopen(line, "r");
+            size_t prefixSize = (size_t)(slash - save) + 1;
+            if (prefixSize <= sizeof(line) - sizeof("measure.txt"))
+            {
+                memcpy(line, save, prefixSize);
+                memcpy(line + prefixSize, "measure.txt", sizeof("measure.txt"));
+                file = fopen(line, "r");
+            }
         }
         if (file == NULL)
             file = fopen("sdmc:/3ds/emerald3ds/measure.txt", "r");
@@ -1226,8 +1359,8 @@ static void MeasureAid(void)
 
 /*
  * After a door or a warp the voxel field is black while it builds the new
- * map (3ds_video.c, CTR_ROUTE_BLANK; ctr_voxel.c, the warm-up), which can
- * outlast the game's fade in from black - and the exit through a door
+ * map (3ds_video.c, CtrVideoStats.warmupBlack; ctr_voxel.c, the warm-up),
+ * which can outlast the game's fade in from black - and the exit through a door
  * (field_screen_effect.c, Task_ExitDoor) waits for that fade alone: the door
  * had opened, the player stepped out and the door closed behind the black
  * before the first picture. While the frame just shown was that black, the
@@ -1247,6 +1380,12 @@ static void MeasureAid(void)
  * bound: fast-forward and real-time catch-up keep the fade held between
  * pictures. A fade out, a fast or hardware fade and a weather fade (rain:
  * field_weather.c, which does not use gPaletteFade) are not held.
+ *
+ * Only the warm-up's black: a frame whose voxel world was not drawn while
+ * the 2D terrain was left stale (FieldCamera_TerrainStale) is black too
+ * (CTR_ROUTE_BLANK), but held for it, the fade would move by a frame against
+ * the VBlank's Random() calls, and the game's timing would depend on whether
+ * the port had drawn the terrain.
  */
 #define FIELD_FADE_HOLD_MAX 240u
 
@@ -1260,13 +1399,260 @@ bool8 Port_HoldPaletteFade(void)
     return sFadeHeld && gPaletteFade.active && gPaletteFade.yDec;
 }
 
+/*
+ * The Fly cinematic (3ds_video.c, voxel_fly.c). The game's Fly asks, from
+ * the bird's swoop with the player on it (field_effect.c), whether the bird
+ * is to hover: the first ask of a flight starts the cinematic, with the way
+ * from this map's region-map place to the destination's, and the bird hangs
+ * on while the camera climbs into the cloud. Only Fly out: the bird of the
+ * landing (FLDEFF_FLY_IN) swoops in the same way and is never held. Then the
+ * landing asks whether to wait (Task_FlyIntoMap) while the camera comes down
+ * out of the cloud over the new map.
+ */
+static void FlyDirection(float *dirX, float *dirZ)
+{
+    const struct MapHeader *to = GetDestinationWarpMapHeader();
+    u8 from = gMapHeader.regionMapSectionId;
+    u8 dest = to != NULL ? to->regionMapSectionId : MAPSEC_NONE;
+
+    *dirX = 0.0f;
+    *dirZ = -1.0f;
+    if (from >= MAPSEC_NONE || dest >= MAPSEC_NONE)
+        return;
+    /* Region-map cells, x east and y south: the voxel world's +X and +Z. */
+    *dirX = ((float)gRegionMapEntries[dest].x + gRegionMapEntries[dest].width * 0.5f)
+          - ((float)gRegionMapEntries[from].x + gRegionMapEntries[from].width * 0.5f);
+    *dirZ = ((float)gRegionMapEntries[dest].y + gRegionMapEntries[dest].height * 0.5f)
+          - ((float)gRegionMapEntries[from].y + gRegionMapEntries[from].height * 0.5f);
+}
+
+bool8 Port_FlyHover(void)
+{
+    if (!FieldEffectActiveListContains(FLDEFF_USE_FLY) || FieldEffectActiveListContains(FLDEFF_FLY_IN))
+        return FALSE;
+    if (!sFlyAsked)
+    {
+        float dirX, dirZ;
+
+        sFlyAsked = true;
+        if (!FieldEffect_FlyEnhanced())
+            return FALSE; /* ENHANCED FLYING off, or the 2D field: the GBA's Fly */
+        FlyDirection(&dirX, &dirZ);
+        if (!CtrVideo_FlyBegin(dirX, dirZ))
+            return FALSE;
+    }
+    return CtrVideo_FlyHovers();
+}
+
+/* The landing waits on the camera, which the video steps as it draws: if
+ * that stopped (no picture made for that long), the game is not held for
+ * ever - the cinematic is dropped and the bird lands as the GBA's. Past the
+ * longest stay a flight can have (the sky scene, then the cloud's limit). */
+#define FLY_BUSY_MAX_FRAMES 1200u
+
+bool8 Port_FlyBusy(void)
+{
+    if (!CtrVideo_FlyBusy())
+    {
+        sFlyBusyFrames = 0;
+        return FALSE;
+    }
+    if (++sFlyBusyFrames < FLY_BUSY_MAX_FRAMES)
+        return TRUE;
+    CtrLog_Write(CTR_LOG_GAME, "fly: the landing waited %u frames, the cinematic is dropped", sFlyBusyFrames);
+    sFlyBusyFrames = 0;
+    CtrVideo_FlyCancel();
+    return FALSE;
+}
+
+/* The port's Fly (field_effect.c, asked once as the Fly begins): with the
+ * ENHANCED FLYING option on, and only where the cinematic can play - the
+ * voxel field, nothing else under way. Otherwise the GBA's Fly, all of it:
+ * the bird, westwards, the banner, the follower walking on. */
+bool8 Port_FlyEnhanced(void)
+{
+    return CtrFlySky_Cinematic() && CtrVideo_FlyPossible();
+}
+
+/* The destination lies east: the Pokemon and its rider go out to the right
+ * and come in from the left (the GBA's Fly always goes west). Asked as the
+ * flight out begins, while the destination warp is set. */
+bool8 Port_FlyEast(void)
+{
+    float dirX, dirZ;
+
+    FlyDirection(&dirX, &dirZ);
+    return dirX > 0.0f;
+}
+
+bool8 Port_FlyLanding(u8 *share)
+{
+    float s;
+
+    if (!CtrVideo_FlyLanding(&s))
+        return FALSE;
+    *share = (u8)(s * 255.0f + 0.5f);
+    return TRUE;
+}
+
+/*
+ * The sky scene's music: the old map's fades out into the middle of the
+ * flight and the new map's fades in from there, whenever in the scene the
+ * warp happens (the cloud is the load screen; the GBA's Fly cut from the one
+ * to the other as the new map was entered). m4a fades in 16 steps of `speed`
+ * frames. Where both maps have the same music it plays on.
+ */
+#define FLY_MUSIC_SPEED 4u
+#define FLY_MUSIC_FADE_FRAMES (16u * FLY_MUSIC_SPEED)
+
+/* Asked as the map flown to is entered (FieldCallback_FlyIntoMap). */
+bool8 Port_FlyMusicLater(void)
+{
+    unsigned frame, frames;
+
+    if (!CtrVideo_FlySky(&frame, &frames))
+        return FALSE;
+    sFlyMusicLater = true;
+    return TRUE;
+}
+
+/* The new map's music: faded in after the old one's fade, or, where that
+ * played on (the same music, or no fade yet), as the GBA's Fly starts it. */
+static void FlyMusicIn(void)
+{
+    if (GetCurrentMapMusic() == 0)
+        Overworld_FadeInSpecialMapMusic(FLY_MUSIC_SPEED);
+    else
+        Overworld_PlaySpecialMapMusic();
+}
+
+static void FlyMusic(void)
+{
+    unsigned frame, frames;
+
+    if (!CtrVideo_FlySky(&frame, &frames))
+    {
+        /* The scene over, or dropped, with the new map's music still owed:
+         * now, faded in from wherever the old one has got to. */
+        if (sFlyMusicLater)
+            FlyMusicIn();
+        sFlyMusicOut = sFlyMusicLater = false;
+        return;
+    }
+    if (!sFlyMusicOut && frame + FLY_MUSIC_FADE_FRAMES >= frames / 2u)
+    {
+        u16 playing = GetCurrentMapMusic();
+
+        /* Once a flight: after the fade the music playing is none. */
+        sFlyMusicOut = true;
+        if (playing != 0 && playing != GetWarpDestinationMusic() && FlagGet(FLAG_DONT_TRANSITION_MUSIC) != TRUE)
+        {
+            FadeOutMapMusic(FLY_MUSIC_SPEED);
+            CtrLog_Write(CTR_LOG_GAME, "fly: music %u fades out at sky frame %u", playing, frame);
+        }
+    }
+    if (sFlyMusicLater && frame >= frames / 2u)
+    {
+        sFlyMusicLater = false;
+        FlyMusicIn();
+        CtrLog_Write(CTR_LOG_GAME, "fly: new map's music in at sky frame %u", frame);
+    }
+}
+
+/* The flight's start as the port plays it (field_effect.c: the Pokemon out
+ * of its ball beside the player, the hop onto its back, the take-off) in
+ * place of the GBA's banner and bird out of the ball: with the port's Fly
+ * (field_effect.c asks it only then). */
+bool8 Port_FlyIntro(void)
+{
+    return TRUE;
+}
+
+
+/* settings.txt fly_demo=1: the game flies on its own, to two places in turn,
+ * a few seconds after each landing - for watching the start and the landing
+ * frame by frame from outside (no hands needed). */
+static void FlyDemo(void)
+{
+    static const u16 sPlaces[][2] = {{13, 0}, {10, 1}};
+    static unsigned sNext, sWait;
+    static int sOn = -1; /* the setting, read once */
+    u8 slot;
+
+    if (sOn < 0)
+        sOn = CtrSettings_GetInt("fly_demo", 0) != 0;
+    if (!sOn)
+        return;
+    /* Not in the field yet (the title, the menu): A, now and then, through
+     * to the saved game. */
+    if (gMain.callback2 != CB2_Overworld && !FieldEffectActiveListContains(FLDEFF_USE_FLY)
+     && !FieldEffectActiveListContains(FLDEFF_FLY_IN))
+    {
+        if (++sWait % 40 == 0)
+            CtrInput_Inject(1); /* A */
+        return;
+    }
+    if (gMain.callback2 != CB2_Overworld
+     || FieldEffectActiveListContains(FLDEFF_USE_FLY) || FieldEffectActiveListContains(FLDEFF_FLY_IN)
+     || gPaletteFade.active || ArePlayerFieldControlsLocked())
+    {
+        sWait = 0;
+        return;
+    }
+    if (++sWait < 240)
+        return;
+    sWait = 0;
+    for (slot = 0; slot < PARTY_SIZE; slot++)
+        if (MonKnowsMove(&gPlayerParty[slot], MOVE_FLY))
+            break;
+    if (slot >= PARTY_SIZE)
+        return;
+    CtrLog_Write(CTR_LOG_GAME, "fly demo: to %u (%u) by %u", sPlaces[sNext][0], sPlaces[sNext][1], slot);
+    CtrParty_Fly(slot, sPlaces[sNext][0], (u8)sPlaces[sNext][1]);
+    sNext = (sNext + 1) % ARRAY_COUNT(sPlaces);
+}
+
+static void FlyFrame(void)
+{
+    static bool sFlyInSeen;
+    bool flyIn = FieldEffectActiveListContains(FLDEFF_FLY_IN);
+
+    FlyDemo();
+
+    /* Asked once a flight: the next Fly asks again. The sky scene's files
+     * are read as the flight starts, under the field move's banner. */
+    {
+        static bool sUseFlySeen;
+        bool useFly = FieldEffectActiveListContains(FLDEFF_USE_FLY);
+
+        if (!useFly)
+            sFlyAsked = false;
+        else if (!sUseFlySeen && FieldEffect_FlyEnhanced())
+            CtrFlySky_Prefetch();
+        sUseFlySeen = useFly;
+    }
+
+    /* The landing's first frame: the region's weather over the new map,
+     * only after a sky that showed it - this flight's (the port's Fly; a
+     * GBA's never asks the video, whose answer is the last flight's). */
+    if (flyIn && !sFlyInSeen && FieldEffect_FlyEnhanced() && CtrVideo_FlySkyShown())
+        CtrFlySky_Arrive();
+    /* The landing over: files read for a scene that never played go too. */
+    if (!flyIn && sFlyInSeen && !CtrVideo_FlyActive())
+        CtrFlySky_Release();
+
+    sFlyInSeen = flyIn;
+    CtrFlySky_ArriveTick();
+    FlyMusic();
+}
+
+
 static void HoldFieldFade(void)
 {
     const CtrVideoStats *video = CtrVideo_GetStats();
     bool presented = video->frames != sFadeLastVideoFrame;
     sFadeLastVideoFrame = video->frames;
-    bool blank = video->mode == CTR_MODE_FIELD_VOXEL && video->route == CTR_ROUTE_BLANK
-              && CtrGame_IsOverworld();
+    bool blank = video->mode == CTR_MODE_FIELD_VOXEL && video->warmupBlack && CtrGame_IsOverworld();
     bool hold = FieldFadeHold(blank, gPaletteFade.active && gPaletteFade.yDec, sFadeHeldFrames);
 
     if (hold)
@@ -1288,6 +1674,31 @@ static void HoldFieldFade(void)
         sFadeHeldFrames = 0;
 }
 
+/* What the frame's record says of the game (3ds_prof.c): the battle animation
+ * playing, whether it is a double battle, and the sprites in use. */
+const u8 *const *Port_BattleAnimPlaying(u16 *id);
+extern const u8 *const gBattleAnims_Moves[], *const gBattleAnims_General[];
+extern const u8 *const gBattleAnims_Special[], *const gBattleAnims_StatusConditions[];
+
+static void ProfBattleFrame(void)
+{
+    const u8 *const *table;
+    unsigned sprites = 0, battle = 0, kind = PORT_ANIM_NONE;
+    u16 id;
+
+    if (!Port_ProfOn())
+        return;
+    table = Port_BattleAnimPlaying(&id);
+    if (table != NULL)
+        kind = table == gBattleAnims_Moves ? PORT_ANIM_MOVE : table == gBattleAnims_General ? PORT_ANIM_GENERAL
+             : table == gBattleAnims_Special ? PORT_ANIM_SPECIAL : PORT_ANIM_STATUS;
+    if (gMain.inBattle)
+        battle = PORT_BATTLE_IN | ((gBattleTypeFlags & BATTLE_TYPE_DOUBLE) ? PORT_BATTLE_DOUBLE : 0);
+    for (unsigned i = 0; i < MAX_SPRITES; ++i)
+        sprites += gSprites[i].inUse;
+    Port_ProfBattle(kind, table != NULL ? id : 0, battle, sprites);
+}
+
 void CtrGame_WaitFrame(void)
 {
     static MainCallback lastCallback;
@@ -1298,15 +1709,21 @@ void CtrGame_WaitFrame(void)
     if (sFrames < 4)
         CtrLog_Write(CTR_LOG_GAME, "frame %lu: game reached VBlank wait", (unsigned long)sFrames);
     Port_ProfScene((const void *)gMain.callback2);
+    ProfBattleFrame();
     /* The battle scene itself, not the bag, party or summary it opens: it has
      * its own speed and keys (3ds_platform.c). */
     CtrPlatform_SetBattleScene(gMain.inBattle && gMain.callback2 == BattleMainCB2);
     /* Before the frame is drawn: the copies made this frame get theirs. */
     CtrSprites_Track();
+#ifdef CTR_STEREO_BATTLE
+    /* Preserve the regular game frame when stereoscopic mons are disabled. */
+    if (CtrStereoBattle_Enabled()) CtrStereoMonGame_Frame();
+#endif
     CtrCycle_Frame();
     CtrPlatform_EndFrame();
     /* What the frame just shown was decides the game's next fade step. */
     HoldFieldFade();
+    FlyFrame();
     if (sFrames < 4)
     {
         CtrPlatform_ReportMemory("after present");
@@ -1378,6 +1795,20 @@ void CtrGame_WaitFrame(void)
         }
     }
 #endif
+#ifdef CTR_TEST_EVOLUTION
+    /* Azahar aid (-DCTR_TEST_EVOLUTION=frame): the first party member evolves
+     * into Ivysaur's scene (species swapped for the sprite only) once the
+     * field is up at that frame. */
+    {
+        static bool started;
+
+        if (!started && sFrames >= CTR_TEST_EVOLUTION && gMain.callback2 == CB2_Overworld)
+        {
+            started = true;
+            BeginEvolutionScene(&gPlayerParty[0], SPECIES_IVYSAUR, TRUE, 0);
+        }
+    }
+#endif
 #ifdef CTR_MEASURE_AID
     MeasureAid();
 #endif
@@ -1394,8 +1825,11 @@ void CtrGame_WaitFrame(void)
     }
 
     /* Which screen the game is on, and what the resource layer is doing for it.
-     * A callback change is the only unambiguous marker of progress in the log. */
-    if (gMain.callback2 != lastCallback || sFrames >= nextReport)
+     * A callback change is the only unambiguous marker of progress in the log.
+     * Only with a log to write it to: without one, mallinfo and the tilemaps'
+     * count still ran every 600 frames and at every callback change, for lines
+     * that went nowhere. */
+    if (CtrLog_Enabled() && (gMain.callback2 != lastCallback || sFrames >= nextReport))
     {
         const struct CtrAssetStats *stats = CtrAssets_GetStats();
 
@@ -1430,13 +1864,15 @@ void CtrGame_WaitFrame(void)
         const struct SaveBlock1 *save = gSaveBlock1Ptr;
 
         CtrLog_Write(CTR_LOG_GAME,
-                     "frame=%lu cb2=%08lx state=%u map=%d/%d assets=%lu/%lu %luKiB hit=%lu miss=%lu evict=%lu err=%lu",
+                     "frame=%lu cb2=%08lx state=%u map=%d/%d assets=%lu/%lu %luKiB hit=%lu miss=%lu evict=%lu err=%lu "
+                     "wait=%lu fail=%lu",
                      (unsigned long)sFrames, (unsigned long)(uintptr_t)gMain.callback2,
                      gMain.state, save ? save->location.mapGroup : -1,
                      save ? save->location.mapNum : -1,
                      (unsigned long)stats->loads, (unsigned long)stats->entries,
                      (unsigned long)(stats->bytes >> 10), (unsigned long)stats->hits,
                      (unsigned long)stats->misses, (unsigned long)stats->evictions,
-                     (unsigned long)stats->errors);
+                     (unsigned long)stats->errors, (unsigned long)stats->waits,
+                     (unsigned long)stats->failures);
     }
 }

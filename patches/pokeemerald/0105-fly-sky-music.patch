@@ -1,0 +1,148 @@
+Emerald 3DS changes to pret/pokeemerald 76463dac15cad36aca5e2b3f6366abf9e53f814f: Fly's sky scene crossfades the music
+The new map's music is the 3DS sky scene's to fade in (Port_FlyMusicLater,
+asked as the map flown to is entered): the old map's fades out into the
+middle of the flight and the new map's fades in from there
+(Overworld_FadeInSpecialMapMusic, FadeInNewMapMusicAfterStop).
+Applies after 0104-remote-pc.patch; apply with tools/bootstrap.py.
+
+diff --git a/include/field_effect.h b/include/field_effect.h
+index 1d809185e0d344a21021c0cd56ca1ef1f9d8c703..802b00ce103e888a2fcb62508163adaaa0ff9cf0 100644
+--- a/include/field_effect.h
++++ b/include/field_effect.h
+@@ -61,6 +61,9 @@ bool8 Port_FlyHover(void);
+ bool8 Port_FlyBusy(void);
+ bool8 Port_FlyEast(void);
+ bool8 Port_FlyLanding(u8 *share);
++// The new map's music is the 3DS sky scene's to fade in (asked as the map
++// flown to is entered): TRUE and Fly does not start it. Weak FALSE otherwise.
++bool8 Port_FlyMusicLater(void);
+ // The flight's start as the port plays it (the Pokemon out of its ball
+ // beside the player, the hop onto its back) in place of the field move's
+ // banner and the bird; asked as the Fly begins.
+diff --git a/include/overworld.h b/include/overworld.h
+index bde6896569d02460b2025a8fd12622db4f92d7c6..9055761299f1744b50595388dddfff2095bf5f0e 100644
+--- a/include/overworld.h
++++ b/include/overworld.h
+@@ -105,6 +105,11 @@ u16 GetCurrLocationDefaultMusic(void);
+ u16 GetWarpDestinationMusic(void);
+ void Overworld_ResetMapMusic(void);
+ void Overworld_PlaySpecialMapMusic(void);
++#ifdef PORT_BRIDGE
++// The same music, faded in once the music playing has stopped (the 3DS Fly's
++// sky scene fades the old map's out first).
++void Overworld_FadeInSpecialMapMusic(u8 speed);
++#endif
+ void Overworld_SetSavedMusic(u16 songNum);
+ void Overworld_ClearSavedMusic(void);
+ void Overworld_ChangeMusicToDefault(void);
+diff --git a/include/sound.h b/include/sound.h
+index b39a7306a63ebc66762d84e0c0bd58fcc69ba293..131e499f79e0ab70563cabf2d63e4d01f97e0d57 100644
+--- a/include/sound.h
++++ b/include/sound.h
+@@ -12,6 +12,11 @@ void StopMapMusic(void);
+ void FadeOutMapMusic(u8 speed);
+ void FadeOutAndPlayNewMapMusic(u16 songNum, u8 speed);
+ void FadeOutAndFadeInNewMapMusic(u16 songNum, u8 fadeOutSpeed, u8 fadeInSpeed);
++#ifdef PORT_BRIDGE
++// The 3DS Fly's sky scene: the map music fades in once the old one has
++// stopped, without fading that one again (it may still be fading out).
++void FadeInNewMapMusicAfterStop(u16 songNum, u8 fadeInSpeed);
++#endif
+ bool8 IsNotWaitingForBGMStop(void);
+ void PlayFanfareByFanfareNum(u8 fanfareNum);
+ bool8 WaitFanfare(bool8 stop);
+diff --git a/src/field_effect.c b/src/field_effect.c
+index 93785ac398eebeb243bf788c6cb3d56d26b874f0..bfefc1f1227ef44002f2f44199f8c9829ad65b8a 100644
+--- a/src/field_effect.c
++++ b/src/field_effect.c
+@@ -1469,6 +1469,9 @@ static void Task_UseFly(u8 taskId)
+ 
+ static void FieldCallback_FlyIntoMap(void)
+ {
++#ifdef PORT_BRIDGE
++    if (!Port_FlyMusicLater())
++#endif
+     Overworld_PlaySpecialMapMusic();
+     FadeInFromBlack();
+     CreateTask(Task_FlyIntoMap, 0);
+@@ -4671,6 +4674,11 @@ bool8 __attribute__((weak)) Port_FlyLanding(u8 *share)
+     return FALSE;
+ }
+ 
++bool8 __attribute__((weak)) Port_FlyMusicLater(void)
++{
++    return FALSE;
++}
++
+ bool8 __attribute__((weak)) Port_FlyBusy(void)
+ 
+ {
+diff --git a/src/overworld.c b/src/overworld.c
+index 4910c5494aad9c95998bc404723a910b22d68c8e..7b878b646abdde812c0db70b5f50538b7b2db1d8 100644
+--- a/src/overworld.c
++++ b/src/overworld.c
+@@ -1264,7 +1264,11 @@ void Overworld_ResetMapMusic(void)
+     ResetMapMusic();
+ }
+ 
++#ifdef PORT_BRIDGE
++static u16 SpecialMapMusic(void)
++#else
+ void Overworld_PlaySpecialMapMusic(void)
++#endif
+ {
+     u16 music = GetCurrLocationDefaultMusic();
+ 
+@@ -1278,10 +1282,31 @@ void Overworld_PlaySpecialMapMusic(void)
+             music = MUS_SURF;
+     }
+ 
++#ifdef PORT_BRIDGE
++    return music;
++}
++
++void Overworld_PlaySpecialMapMusic(void)
++{
++    u16 music = SpecialMapMusic();
++
+     if (music != GetCurrentMapMusic())
+         PlayNewMapMusic(music);
+ }
+ 
++void Overworld_FadeInSpecialMapMusic(u8 speed)
++{
++    u16 music = SpecialMapMusic();
++
++    if (music != GetCurrentMapMusic())
++        FadeInNewMapMusicAfterStop(music, speed);
++}
++#else
++    if (music != GetCurrentMapMusic())
++        PlayNewMapMusic(music);
++}
++#endif
++
+ void Overworld_SetSavedMusic(u16 songNum)
+ {
+     gSaveBlock1Ptr->savedMusic = songNum;
+diff --git a/src/sound.c b/src/sound.c
+index 9d8c85d5cd8c3b47465ee3e6498be9cd3e73bdb4..41903e22d6a4ee1fa1068b5a803d5dcb4ec3b2b4 100644
+--- a/src/sound.c
++++ b/src/sound.c
+@@ -156,6 +156,16 @@ void FadeOutAndFadeInNewMapMusic(u16 songNum, u8 fadeOutSpeed, u8 fadeInSpeed)
+     sMapMusicFadeInSpeed = fadeInSpeed;
+ }
+ 
++#ifdef PORT_BRIDGE
++void FadeInNewMapMusicAfterStop(u16 songNum, u8 fadeInSpeed)
++{
++    sCurrentMapMusic = 0;
++    sNextMapMusic = songNum;
++    sMapMusicState = 7;
++    sMapMusicFadeInSpeed = fadeInSpeed;
++}
++#endif
++
+ static void UNUSED FadeInNewMapMusic(u16 songNum, u8 speed)
+ {
+     FadeInNewBGM(songNum, speed);
