@@ -1,0 +1,138 @@
+Emerald 3DS changes to pret/pokeemerald 76463dac15cad36aca5e2b3f6366abf9e53f814f: the battle's YES/NO boxes as the bottom screen's buttons
+Applies after 0108-nature-stat-colors.patch; apply with tools/bootstrap.py.
+
+diff --git a/include/battle_script_commands.h b/include/battle_script_commands.h
+--- a/include/battle_script_commands.h
++++ b/include/battle_script_commands.h
+@@ -17,6 +17,10 @@ u8 GetBattlerTurnOrderNum(u8 battler);
+ void SetMoveEffect(bool8 primary, u8 certain);
+ void BattleDestroyYesNoCursorAt(u8 cursorPosition);
+ void BattleCreateYesNoCursorAt(u8 cursorPosition);
++#ifdef PLATFORM_3DS
++// The bottom screen's YES and NO for a battle's YES/NO box, the frames it waits.
++void CtrBattle_YesNoTouch(u8 *cursor);
++#endif
+ void BufferMoveToLearnIntoBattleTextBuff2(void);
+ void HandleBattleWindow(u8 xStart, u8 yStart, u8 xEnd, u8 yEnd, u8 flags);
+ bool8 UproarWakeUpCheck(u8 battler);
+diff --git a/src/battle_controller_player.c b/src/battle_controller_player.c
+--- a/src/battle_controller_player.c
++++ b/src/battle_controller_player.c
+@@ -1576,6 +1576,9 @@ static void DoHitAnimBlinkSpriteEffect(void)
+ 
+ static void PlayerHandleYesNoInput(void)
+ {
++#ifdef PLATFORM_3DS
++    CtrBattle_YesNoTouch(&gMultiUsePlayerCursor);
++#endif
+     if (JOY_NEW(DPAD_UP) && gMultiUsePlayerCursor != 0)
+     {
+         PlaySE(SE_SELECT);
+diff --git a/src/battle_main.c b/src/battle_main.c
+--- a/src/battle_main.c
++++ b/src/battle_main.c
+@@ -2532,6 +2532,9 @@ static void AskRecordBattle(void)
+         }
+         break;
+     case STATE_HANDLE_YES_NO:
++#ifdef PLATFORM_3DS
++        CtrBattle_YesNoTouch(&gBattleCommunication[CURSOR_POSITION]);
++#endif
+         if (JOY_NEW(DPAD_UP))
+         {
+             if (gBattleCommunication[CURSOR_POSITION] != 0)
+diff --git a/src/battle_script_commands.c b/src/battle_script_commands.c
+--- a/src/battle_script_commands.c
++++ b/src/battle_script_commands.c
+@@ -5557,6 +5557,9 @@ static void Cmd_yesnoboxlearnmove(void)
+         BattleCreateYesNoCursorAt(0);
+         break;
+     case 1:
++#ifdef PLATFORM_3DS
++        CtrBattle_YesNoTouch(&gBattleCommunication[CURSOR_POSITION]);
++#endif
+         if (JOY_NEW(DPAD_UP) && gBattleCommunication[CURSOR_POSITION] != 0)
+         {
+             PlaySE(SE_SELECT);
+@@ -5674,6 +5677,9 @@ static void Cmd_yesnoboxstoplearningmove(void)
+         BattleCreateYesNoCursorAt(0);
+         break;
+     case 1:
++#ifdef PLATFORM_3DS
++        CtrBattle_YesNoTouch(&gBattleCommunication[CURSOR_POSITION]);
++#endif
+         if (JOY_NEW(DPAD_UP) && gBattleCommunication[CURSOR_POSITION] != 0)
+         {
+             PlaySE(SE_SELECT);
+@@ -5970,6 +5976,9 @@ static void Cmd_yesnobox(void)
+         BattleCreateYesNoCursorAt(0);
+         break;
+     case 1:
++#ifdef PLATFORM_3DS
++        CtrBattle_YesNoTouch(&gBattleCommunication[CURSOR_POSITION]);
++#endif
+         if (JOY_NEW(DPAD_UP) && gBattleCommunication[CURSOR_POSITION] != 0)
+         {
+             PlaySE(SE_SELECT);
+@@ -10403,6 +10412,38 @@ void BattleDestroyYesNoCursorAt(u8 cursorPosition)
+     CopyBgTilemapBufferToVram(0);
+ }
+ 
++#ifdef PLATFORM_3DS
++void CtrMenu_Custom(u8 count, u8 cursor, const u8 *const *texts);
++void CtrMenu_CustomYesNo(void);
++bool8 CtrMenu_CustomTake(s8 *entry);
++extern const u8 gText_Yes[];
++extern const u8 gText_No[];
++
++/*
++ * A YES/NO box of the battle's (this file's, battle_main.c's, the player's
++ * controller's, the evolution scene's), every frame it waits for an answer,
++ * before its keys are read: the bottom screen shows YES and NO as buttons,
++ * and a tap on one moves the box's cursor there and answers as A would.
++ */
++void CtrBattle_YesNoTouch(u8 *cursor)
++{
++    static const u8 *const sTexts[2] = {gText_Yes, gText_No};
++    s8 entry;
++
++    CtrMenu_Custom(2, *cursor, sTexts);
++    CtrMenu_CustomYesNo();
++    if (!CtrMenu_CustomTake(&entry) || entry < 0)
++        return;
++    if (entry != *cursor)
++    {
++        BattleDestroyYesNoCursorAt(*cursor);
++        *cursor = entry;
++        BattleCreateYesNoCursorAt(entry);
++    }
++    gMain.newKeys = (gMain.newKeys & ~(DPAD_ANY | B_BUTTON)) | A_BUTTON;
++}
++#endif
++
+ #ifdef PLATFORM_3DS
+ void CtrBottom_NamingAhead(bool8 battle);
+ #endif
+@@ -10419,6 +10460,9 @@ static void Cmd_trygivecaughtmonnick(void)
+         BattleCreateYesNoCursorAt(0);
+         break;
+     case 1:
++#ifdef PLATFORM_3DS
++        CtrBattle_YesNoTouch(&gBattleCommunication[CURSOR_POSITION]);
++#endif
+         if (JOY_NEW(DPAD_UP) && gBattleCommunication[CURSOR_POSITION] != 0)
+         {
+             PlaySE(SE_SELECT);
+diff --git a/src/evolution_scene.c b/src/evolution_scene.c
+--- a/src/evolution_scene.c
++++ b/src/evolution_scene.c
+@@ -962,6 +962,9 @@ static void Task_EvolutionScene(u8 taskId)
+             // This Yes/No is used for both the initial "delete move?" prompt
+             // and for the "stop learning move?" prompt
+             // What Yes/No do next is determined by tLearnMoveYesState / tLearnMoveNoState
++#ifdef PLATFORM_3DS
++            CtrBattle_YesNoTouch(&sEvoCursorPos);
++#endif
+             if (JOY_NEW(DPAD_UP) && sEvoCursorPos != 0)
+             {
+                 // Moved onto YES
