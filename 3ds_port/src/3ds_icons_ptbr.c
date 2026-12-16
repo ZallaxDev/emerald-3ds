@@ -430,15 +430,16 @@ static void DrawPressStart(unsigned char *tiles)
  */
 static const char *const sStatusNames[] = {"ENV", "PAR", "DOR", "CON", "QUE", NULL, "DES"};
 
-static void DrawStatusIcon(unsigned char *tiles, int y0, const char *name)
+/* The letters of an icon `width` wide, their ground read at column bgX. */
+static void DrawStatusIconIn(unsigned char *tiles, int y0, int width, int bgX, const char *name)
 {
     int total = -1, x, y;
     const char *p;
 
     for (y = 1; y <= 6; y++)
     {
-        unsigned bg = SheetPixel(tiles, 8, y0 + y); /* left of the letters */
-        for (x = 0; x < 32; x++)
+        unsigned bg = SheetPixel(tiles, bgX, y0 + y); /* left of the letters */
+        for (x = 0; x < width; x++)
             if (SheetPixel(tiles, x, y0 + y) == TITLE_INK)
                 SetSheetPixel(tiles, x, y0 + y, bg);
     }
@@ -448,7 +449,7 @@ static void DrawStatusIcon(unsigned char *tiles, int y0, const char *name)
         GlyphInk(*p, 0, 0, &w);
         total += w + 1;
     }
-    x = (32 - total) / 2;
+    x = (width - total) / 2;
     for (p = name; *p; p++)
     {
         int w, t, c, dummy;
@@ -462,6 +463,45 @@ static void DrawStatusIcon(unsigned char *tiles, int y0, const char *name)
         }
         x += w + 1;
     }
+}
+
+static void DrawStatusIcon(unsigned char *tiles, int y0, const char *name)
+{
+    DrawStatusIconIn(tiles, y0, 32, 8, name);
+}
+
+/*
+ * The battle's info boxes (graphics/battle_interface/hpbar.4bpp and
+ * status.4bpp, in the table gHealthboxElementsGfxTable concatenates): the
+ * HP bar's "HP" label, tiles 1-2 of the bar's twelve, becomes PS, in the
+ * label's own colours - 7 on its top two rows, 8 and 9 on the next, the
+ * holes 6; and the status pills (element 21 on, three tiles each, 24x8, the
+ * letters in colour 2 in their first 20 columns) take the names of the
+ * party's icons. The 2D battle's HD boxes trace both from here
+ * (3ds_battle_hud.c, MakeLabels).
+ */
+#define HPBAR_TILES 12
+#define HEALTHBOX_PILLS_TILE 21
+
+static void DrawHpLabel(unsigned char *tiles)
+{
+    /* The label's 4x5 letters, x 11-15 and 17-21, rows 2-5: P as the
+     * English one, S drawn the same way. */
+    static const char *const sLetters[2][4] = {
+        {"#####", "###.#", "#####", "###.."},
+        {"#####", "###..", "#####", "..###"},
+    };
+    static const unsigned char sRowColour[4] = {7, 7, 8, 9};
+    int x, y, l;
+
+    for (y = 0; y < 4; y++)
+        for (x = 11; x <= 21; x++)
+            SetSheetPixel(tiles, x, 2 + y, 6);
+    for (l = 0; l < 2; l++)
+        for (y = 0; y < 4; y++)
+            for (x = 0; x < 5; x++)
+                if (sLetters[l][y][x] == '#')
+                    SetSheetPixel(tiles, 11 + l * 6 + x, 2 + y, sRowColour[y]);
 }
 
 /*
@@ -1091,6 +1131,15 @@ void Port_TransformAsset(const char *path, unsigned char *data, unsigned size)
             DrawGameLabel(grid, &sPokenavHeaders[i].label);
             SpritesToGrid(grid, data, main ? 8 : 4, main ? 4 : 2, main ? 2 : 4, 0);
         }
+    }
+    else if (EndsWith(path, "__gHealthboxElementsGfxTable.bin") && size >= (HEALTHBOX_PILLS_TILE + 15) * 32)
+    {
+        sTilesWide = HPBAR_TILES;
+        DrawHpLabel(data);
+        sTilesWide = 3;
+        for (i = 0; i < 5; i++)
+            DrawStatusIconIn(data + HEALTHBOX_PILLS_TILE * 32, (int)i * 8, 20, 2, sStatusNames[i]);
+        sTilesWide = SHEET_TILES_WIDE;
     }
     else if (EndsWith(path, "interface/status_icons.4bpp") && size >= 7 * 4 * 32)
     {
