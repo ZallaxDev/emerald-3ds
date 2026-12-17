@@ -4,13 +4,14 @@ Applies after 0108-nature-stat-colors.patch; apply with tools/bootstrap.py.
 diff --git a/include/battle_script_commands.h b/include/battle_script_commands.h
 --- a/include/battle_script_commands.h
 +++ b/include/battle_script_commands.h
-@@ -17,6 +17,10 @@ u8 GetBattlerTurnOrderNum(u8 battler);
+@@ -17,6 +17,11 @@ u8 GetBattlerTurnOrderNum(u8 battler);
  void SetMoveEffect(bool8 primary, u8 certain);
  void BattleDestroyYesNoCursorAt(u8 cursorPosition);
  void BattleCreateYesNoCursorAt(u8 cursorPosition);
 +#ifdef PLATFORM_3DS
 +// The bottom screen's YES and NO for a battle's YES/NO box, the frames it waits.
 +void CtrBattle_YesNoTouch(u8 *cursor);
++bool8 CtrBattle_YesNoOnBottom(void);
 +#endif
  void BufferMoveToLearnIntoBattleTextBuff2(void);
  void HandleBattleWindow(u8 xStart, u8 yStart, u8 xEnd, u8 yEnd, u8 flags);
@@ -41,6 +42,23 @@ diff --git a/src/battle_main.c b/src/battle_main.c
          if (JOY_NEW(DPAD_UP))
          {
              if (gBattleCommunication[CURSOR_POSITION] != 0)
+diff --git a/src/battle_message.c b/src/battle_message.c
+--- a/src/battle_message.c
++++ b/src/battle_message.c
+@@ -3143,6 +3143,13 @@ void BattlePutTextOnWindow(const u8 *text, u8 windowId)
+     struct TextPrinterTemplate printerTemplate;
+     u8 speed;
+ 
++#ifdef PLATFORM_3DS
++    // The YES/NO box's words are the bottom screen's buttons in a battle
++    // (CtrBattle_YesNoOnBottom).
++    if ((windowId & ~B_WIN_COPYTOVRAM) == B_WIN_YESNO && CtrBattle_YesNoOnBottom())
++        return;
++#endif
++
+     if (windowId & B_WIN_COPYTOVRAM)
+     {
+         windowId &= ~B_WIN_COPYTOVRAM;
 diff --git a/src/battle_script_commands.c b/src/battle_script_commands.c
 --- a/src/battle_script_commands.c
 +++ b/src/battle_script_commands.c
@@ -74,7 +92,49 @@ diff --git a/src/battle_script_commands.c b/src/battle_script_commands.c
          if (JOY_NEW(DPAD_UP) && gBattleCommunication[CURSOR_POSITION] != 0)
          {
              PlaySE(SE_SELECT);
-@@ -10403,6 +10412,38 @@ void BattleDestroyYesNoCursorAt(u8 cursorPosition)
+@@ -10316,6 +10325,13 @@ void HandleBattleWindow(u8 xStart, u8 yStart, u8 xEnd, u8 yEnd, u8 flags)
+     s32 destY, destX;
+     u16 var = 0;
+ 
++#ifdef PLATFORM_3DS
++    // The battle's own YES/NO box is the bottom screen's buttons
++    // (CtrBattle_YesNoTouch): the top screen keeps the message alone.
++    if (xStart == 24 && yStart == 8 && xEnd == 29 && yEnd == 13 && CtrBattle_YesNoOnBottom())
++        return;
++#endif
++
+     for (destY = yStart; destY <= yEnd; destY++)
+     {
+         for (destX = xStart; destX <= xEnd; destX++)
+@@ -10365,6 +10381,13 @@ void BattleCreateYesNoCursorAt(u8 cursorPosition)
+     src[0] = 1;
+     src[1] = 2;
+ 
++#ifdef PLATFORM_3DS
++    // The battle's own YES/NO box is the bottom screen's buttons
++    // (CtrBattle_YesNoTouch): the top screen keeps the message alone.
++    if (CtrBattle_YesNoOnBottom())
++        return;
++#endif
++
+ #if defined(PORT_BRIDGE) && GAME_LANGUAGE == LANGUAGE_GERMAN
+     CopyToBgTilemapBufferRect_ChangePalette(
+         0,
+@@ -10387,6 +10410,13 @@ void BattleDestroyYesNoCursorAt(u8 cursorPosition)
+     src[0] = 0x1016;
+     src[1] = 0x1016;
+ 
++#ifdef PLATFORM_3DS
++    // The battle's own YES/NO box is the bottom screen's buttons
++    // (CtrBattle_YesNoTouch): the top screen keeps the message alone.
++    if (CtrBattle_YesNoOnBottom())
++        return;
++#endif
++
+ #if defined(PORT_BRIDGE) && GAME_LANGUAGE == LANGUAGE_GERMAN
+     CopyToBgTilemapBufferRect_ChangePalette(
+         0,
+@@ -10403,6 +10433,49 @@ void BattleDestroyYesNoCursorAt(u8 cursorPosition)
      CopyBgTilemapBufferToVram(0);
  }
  
@@ -91,6 +151,17 @@ diff --git a/src/battle_script_commands.c b/src/battle_script_commands.c
 + * before its keys are read: the bottom screen shows YES and NO as buttons,
 + * and a tap on one moves the box's cursor there and answers as A would.
 + */
++/*
++ * TRUE where the bottom screen shows a YES/NO box of the battle's as its
++ * buttons (the battle's own screen, 3ds_bottom_mode.inc): there the box, its
++ * YES/NO and its cursor are not drawn on the top screen. The evolution
++ * scene's stays.
++ */
++bool8 CtrBattle_YesNoOnBottom(void)
++{
++    return gMain.callback2 == BattleMainCB2;
++}
++
 +void CtrBattle_YesNoTouch(u8 *cursor)
 +{
 +    static const u8 *const sTexts[2] = {gText_Yes, gText_No};
@@ -113,7 +184,7 @@ diff --git a/src/battle_script_commands.c b/src/battle_script_commands.c
  #ifdef PLATFORM_3DS
  void CtrBottom_NamingAhead(bool8 battle);
  #endif
-@@ -10419,6 +10460,9 @@ static void Cmd_trygivecaughtmonnick(void)
+@@ -10419,6 +10492,9 @@ static void Cmd_trygivecaughtmonnick(void)
          BattleCreateYesNoCursorAt(0);
          break;
      case 1:
