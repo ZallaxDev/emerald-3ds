@@ -780,10 +780,13 @@ static const struct GameLabel sAreaUnknownLabel = {6, 6, 76, 20, 11, 0x1, 0x2, 1
 /* graphics/trainer_card/tiles.4bpp (16 tiles to a row): the Hoenn card's
  * title, TRAINER CARD in bold letters of colour F on D (x 2-85, rows 69-74,
  * the strip D from row 67 to 76 and x 0 to 91), and the back's BADGES (1 on
- * A, x 49-89, rows 1-6). CARTAO DE TREINADOR fits the strip only in the
- * narrow font; INSIGNIAS its box in the small one. */
+ * A, x 49-89, rows 1-6). The card's tilemap ends the strip with its tile
+ * 139 (x 88-95) and starts it with the same tile mirrored: the words keep
+ * to x 0-87, or their end shows backwards at the start. CARTAO DE
+ * TREINADOR fits there only in the small font, its 88 pixels exactly;
+ * INSIGNIAS its box in the small one. */
 static const struct GameLabel sTrainerCardLabels[] = {
-    {0, 67, 92, 10, 68, 0xF, NO_SHADOW, 1, "CARTÃO DE TREINADOR", FONT_NARROW},
+    {0, 67, 88, 10, 69, 0xF, NO_SHADOW, 1, "CARTÃO DE TREINADOR", FONT_SMALL},
     {48, 0, 43, 7, 1, 0x1, NO_SHADOW, 1, "INSÍGNIAS", FONT_SMALL},
 };
 
@@ -1349,7 +1352,7 @@ void Port_TransformAsset(const char *path, unsigned char *data, unsigned size)
     else if (EndsWith(path, "trainer_card/tiles.4bpp") && strstr(path, "frlg") == NULL && size >= 160 * 32)
     {
         /* The title's letters have pixels of 8 at their corners: the strip all D. */
-        FillSheetBox(data, 0, 67, 91, 76, 0xD);
+        FillSheetBox(data, 0, 67, 87, 76, 0xD);
         for (i = 0; i < sizeof(sTrainerCardLabels) / sizeof(sTrainerCardLabels[0]); i++)
             DrawGameLabel(data, &sTrainerCardLabels[i]);
     }
