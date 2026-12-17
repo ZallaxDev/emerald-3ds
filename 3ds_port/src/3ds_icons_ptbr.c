@@ -505,6 +505,112 @@ static void DrawHpLabel(unsigned char *tiles)
 }
 
 /*
+ * A word in letters drawn by hand for a graphic whose own are not a font's:
+ * one string a row, '#' the ink, at (x0, y0) of the sheet, each row's ink
+ * its own colour (rowInk). With an outline colour (not 0), the pixels round
+ * the letters, diagonals too, take it; with a shadow colour (not 0), those
+ * right of, below and right-below the ink that are `ground`. The caller
+ * clears the English letters first.
+ */
+static void DrawPixelWord(unsigned char *tiles, int x0, int y0, const char *const *art, int rows,
+                          const unsigned char *rowInk, unsigned ground, unsigned outline, unsigned shadow)
+{
+    int x, y, dx, dy, w = (int)strlen(art[0]);
+
+#define PW_INK(c, r) ((r) >= 0 && (r) < rows && (c) >= 0 && (c) < w && art[r][c] == '#')
+    for (y = -1; y <= rows; y++)
+        for (x = -1; x <= w; x++)
+        {
+            if (PW_INK(x, y))
+            {
+                SetSheetPixel(tiles, x0 + x, y0 + y, rowInk[y]);
+                continue;
+            }
+            if (outline != 0)
+            {
+                int near = 0;
+                for (dy = -1; dy <= 1; dy++)
+                    for (dx = -1; dx <= 1; dx++)
+                        near |= PW_INK(x + dx, y + dy);
+                if (near)
+                    SetSheetPixel(tiles, x0 + x, y0 + y, outline);
+            }
+            else if (shadow != 0 && (PW_INK(x - 1, y) || PW_INK(x, y - 1) || PW_INK(x - 1, y - 1))
+                  && SheetPixel(tiles, x0 + x, y0 + y) == ground)
+                SetSheetPixel(tiles, x0 + x, y0 + y, shadow);
+        }
+#undef PW_INK
+}
+
+/* Every pixel of a box of the sheet in one colour. */
+static void FillSheetBox(unsigned char *tiles, int x0, int y0, int x1, int y1, unsigned value)
+{
+    int x, y;
+
+    for (y = y0; y <= y1; y++)
+        for (x = x0; x <= x1; x++)
+            SetSheetPixel(tiles, x, y, value);
+}
+
+/*
+ * graphics/bag/hm.4bpp (16x16): the HM tag of the bag's HMs, letters 5x5 in
+ * colour F with a shadow of B on 1, x 2-6 and 9-13, rows 5-9. MO, the
+ * Portuguese HM (MAQUINA OCULTA).
+ */
+static void DrawBagHmTag(unsigned char *tiles)
+{
+    static const char *const sMo[] = {
+        "#...#...###.", "##.##..#...#", "#.#.#..#...#", "#...#..#...#", "#...#...###.",
+    };
+    static const unsigned char sInk[] = {0xF, 0xF, 0xF, 0xF, 0xF};
+
+    FillSheetBox(tiles, 2, 5, 14, 10, 0x1);
+    DrawPixelWord(tiles, 2, 5, sMo, 5, sInk, 0x1, 0, 0xB);
+}
+
+/*
+ * graphics/shop/money.4bpp (32x16): the money box's MONEY, yellow letters
+ * five rows high (E, E, C, C, D from the top) outlined in 6, on clear 0,
+ * rows 3-9. DINHEIRO, its letters three pixels wide (I one, N four), fills
+ * x 3-30 as MONEY did.
+ */
+static void DrawMoneyLabel(unsigned char *tiles)
+{
+    static const char *const sDinheiro[] = {
+        "##..#.#..#.#.#.###.#.##..###",
+        "#.#.#.##.#.#.#.#...#.#.#.#.#",
+        "#.#.#.#.##.###.##..#.##..#.#",
+        "#.#.#.#..#.#.#.#...#.#.#.#.#",
+        "##..#.#..#.#.#.###.#.#.#.###",
+    };
+    static const unsigned char sInk[] = {0xE, 0xE, 0xC, 0xC, 0xD};
+
+    FillSheetBox(tiles, 2, 3, 31, 9, 0x0);
+    DrawPixelWord(tiles, 3, 4, sDinheiro, 5, sInk, 0x0, 0x6, 0);
+}
+
+/*
+ * graphics/party_menu/bg.4bpp (8 tiles to a row): the HP labels of the
+ * party's slots, two of them, 2-pixel strokes five rows high on D, E on
+ * their top two rows and F below; PS in their place.
+ */
+static void DrawPartyHpLabels(unsigned char *tiles)
+{
+    static const char *const sPs[] = {
+        "#####.#####", "##..#.##...", "#####.#####", "##.......##", "##....#####",
+    };
+    static const unsigned char sInk[] = {0xE, 0xE, 0xF, 0xF, 0xF};
+    static const unsigned char sAt[2][2] = {{35, 49}, {27, 58}};
+    int i;
+
+    for (i = 0; i < 2; i++)
+    {
+        FillSheetBox(tiles, sAt[i][0], sAt[i][1], sAt[i][0] + 10, sAt[i][1] + 4, 0xD);
+        DrawPixelWord(tiles, sAt[i][0], sAt[i][1], sPs, 5, sInk, 0xD, 0, 0);
+    }
+}
+
+/*
  * Words written with the game's own fonts (Port_LatinGlyph, 3ds_compat.c),
  * for the graphics whose letters are as big as the text's: each label is a
  * box of the sheet, the English ink and shadow in it cleared to the row's
@@ -662,6 +768,87 @@ static void DrawGameLabel(unsigned char *tiles, const struct GameLabel *label)
             x += w - tight;
         }
     }
+}
+
+/* graphics/pokedex/area_unknown.4bpp: AREA UNKNOWN, on the habitat map of a
+ * species seen nowhere, three 32x32 sprites side by side (a grid 12 tiles
+ * wide), the normal font's ink 1 and shadow 2 on A. AREA DESCONHECIDA does
+ * not fit in its 76 pixels but squeezed: DESCONHECIDA, under the page's
+ * own AREA tab. */
+static const struct GameLabel sAreaUnknownLabel = {6, 6, 76, 20, 11, 0x1, 0x2, 1, "DESCONHECIDA", 0};
+
+/* graphics/trainer_card/tiles.4bpp (16 tiles to a row): the Hoenn card's
+ * title, TRAINER CARD in bold letters of colour F on D (x 2-85, rows 69-74,
+ * the strip D from row 67 to 76 and x 0 to 91), and the back's BADGES (1 on
+ * A, x 49-89, rows 1-6). CARTAO DE TREINADOR fits the strip only in the
+ * narrow font; INSIGNIAS its box in the small one. */
+static const struct GameLabel sTrainerCardLabels[] = {
+    {0, 67, 92, 10, 68, 0xF, NO_SHADOW, 1, "CARTÃO DE TREINADOR", FONT_NARROW},
+    {48, 0, 43, 7, 1, 0x1, NO_SHADOW, 1, "INSÍGNIAS", FONT_SMALL},
+};
+
+/*
+ * graphics/pokemon_storage/menu.4bpp (16 tiles to a row): the PC's buttons,
+ * each two rows of tiles that its tilemap puts side by side (StripToGrid):
+ * CLOSE BOX lit and dimmed (close_box_button.bin), the party's CANCEL and
+ * PARTY POKEMON (party_menu.bin), and the PKMN DATA panel's title
+ * (display_menu.bin; its tile 9, at both ends, mirrored at the left, keeps
+ * no letter).
+ */
+static const struct
+{
+    unsigned char count, top[9], bottom[9];
+} sStorageStrips[] = {
+    {9, {76, 77, 78, 79, 112, 113, 114, 115, 116}, {92, 93, 94, 95, 128, 129, 130, 131, 132}},
+    {9, {117, 118, 119, 120, 121, 122, 123, 124, 125}, {133, 134, 135, 136, 137, 138, 139, 140, 141}},
+    {4, {73, 74, 75, 105}, {89, 90, 91, 106}},
+    {9, {40, 41, 42, 43, 44, 45, 46, 47, 102}, {56, 57, 58, 59, 60, 61, 62, 63, 103}},
+    {9, {1, 2, 3, 4, 5, 6, 7, 8, 9}, {17, 18, 19, 20, 21, 22, 23, 24, 25}},
+};
+
+/* The strips' words: CLOSE BOX's in the small font, E with a shadow of 9 on
+ * 8 lit, 9 alone dimmed; CANCEL's 8 and 7 on 6 (VOLTAR: CANCELAR does not
+ * fit); PARTY POKEMON's 8 and 7 on E. */
+static const struct GameLabel sStorageLabels[] = {
+    {4, 4, 64, 9, 5, 0xE, 0x9, 1, "FECHAR CAIXA", FONT_SMALL},
+    {4, 4, 64, 9, 5, 0x9, NO_SHADOW, 1, "FECHAR CAIXA", FONT_SMALL},
+    {1, 4, 30, 8, 4, 0x8, 0x7, 1, "VOLTAR", FONT_SMALL},
+    {4, 3, 64, 10, 4, 0x8, 0x7, 1, "EQUIPE", 0},
+};
+
+/* A strip's two rows of tiles to a grid `count` tiles wide, and back. */
+static void StripToGrid(unsigned char *grid, unsigned char *sheet, int strip, int toGrid)
+{
+    int c, r;
+
+    for (r = 0; r < 2; r++)
+        for (c = 0; c < sStorageStrips[strip].count; c++)
+        {
+            unsigned char *t = sheet + (r ? sStorageStrips[strip].bottom : sStorageStrips[strip].top)[c] * 32;
+            unsigned char *g = grid + (r * sStorageStrips[strip].count + c) * 32;
+            if (toGrid)
+                memcpy(g, t, 32);
+            else
+                memcpy(t, g, 32);
+        }
+}
+
+/* PKMN DATA's letters: six rows (E, E, E, A, A, 5) of 2-pixel strokes
+ * outlined in 3, on 2, x 6-58 and rows 4-13 of the strip. DADOS, centred. */
+static void DrawStorageDataTitle(unsigned char *grid)
+{
+    static const char *const sDados[] = {
+        "####...###...####...###...####",
+        "##.##.##.##..##.##.##.##.##...",
+        "##.##.##.##..##.##.##.##..###.",
+        "##.##.#####..##.##.##.##....##",
+        "##.##.##.##..##.##.##.##....##",
+        "####..##.##..####...###..####.",
+    };
+    static const unsigned char sInk[] = {0xE, 0xE, 0xE, 0xA, 0xA, 0x5};
+
+    FillSheetBox(grid, 5, 4, 61, 13, 0x2);
+    DrawPixelWord(grid, 18, 5, sDados, 6, sInk, 0x2, 0x3, 0);
 }
 
 /* graphics/pokedex/menu.4bpp, 16 tiles to a row: the tabs of a species'
@@ -1140,6 +1327,55 @@ void Port_TransformAsset(const char *path, unsigned char *data, unsigned size)
         for (i = 0; i < 5; i++)
             DrawStatusIconIn(data + HEALTHBOX_PILLS_TILE * 32, (int)i * 8, 20, 2, sStatusNames[i]);
         sTilesWide = SHEET_TILES_WIDE;
+    }
+    else if (EndsWith(path, "bag/hm.4bpp") && size >= 4 * 32)
+    {
+        sTilesWide = 2;
+        DrawBagHmTag(data);
+        sTilesWide = SHEET_TILES_WIDE;
+    }
+    else if (EndsWith(path, "shop/money.4bpp") && size >= 8 * 32)
+    {
+        sTilesWide = 4;
+        DrawMoneyLabel(data);
+        sTilesWide = SHEET_TILES_WIDE;
+    }
+    else if (EndsWith(path, "party_menu/bg.4bpp") && size >= 62 * 32)
+    {
+        sTilesWide = 8;
+        DrawPartyHpLabels(data);
+        sTilesWide = SHEET_TILES_WIDE;
+    }
+    else if (EndsWith(path, "trainer_card/tiles.4bpp") && strstr(path, "frlg") == NULL && size >= 160 * 32)
+    {
+        /* The title's letters have pixels of 8 at their corners: the strip all D. */
+        FillSheetBox(data, 0, 67, 91, 76, 0xD);
+        for (i = 0; i < sizeof(sTrainerCardLabels) / sizeof(sTrainerCardLabels[0]); i++)
+            DrawGameLabel(data, &sTrainerCardLabels[i]);
+    }
+    else if (EndsWith(path, "pokemon_storage/menu.4bpp") && size >= 142 * 32)
+    {
+        unsigned char grid[2 * 9 * 32];
+        for (i = 0; i < sizeof(sStorageStrips) / sizeof(sStorageStrips[0]); i++)
+        {
+            StripToGrid(grid, data, (int)i, 1);
+            sTilesWide = sStorageStrips[i].count;
+            if (i < sizeof(sStorageLabels) / sizeof(sStorageLabels[0]))
+                DrawGameLabel(grid, &sStorageLabels[i]);
+            else
+                DrawStorageDataTitle(grid);
+            sTilesWide = SHEET_TILES_WIDE;
+            StripToGrid(grid, data, (int)i, 0);
+        }
+    }
+    else if (EndsWith(path, "pokedex/area_unknown.4bpp") && size >= 3 * 16 * 32)
+    {
+        unsigned char grid[3 * 16 * 32];
+        SpritesToGrid(grid, data, 4, 4, 3, 1);
+        sTilesWide = 12;
+        DrawGameLabel(grid, &sAreaUnknownLabel);
+        sTilesWide = SHEET_TILES_WIDE;
+        SpritesToGrid(grid, data, 4, 4, 3, 0);
     }
     else if (EndsWith(path, "interface/status_icons.4bpp") && size >= 7 * 4 * 32)
     {
