@@ -425,6 +425,8 @@ class StartupLocaleTests(unittest.TestCase):
                     self.assertRegex(text, r"Appuie.*START.*quitter")
                 elif language == "it":
                     self.assertRegex(text, r"Premi.*START.*uscire")
+                elif language == "pt":
+                    self.assertEqual(text, "\n\n Aperte START para sair.")
                 else:
                     self.assertEqual(text, "\n\n Press START to exit.")
                 for line in text.splitlines():
