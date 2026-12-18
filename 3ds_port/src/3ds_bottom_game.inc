@@ -725,6 +725,24 @@ static const u8 *SummaryStatName(int i)
     return Ascii(CTR_TEXT("SPEED", "VELOC.", "VITESSE", "VELOCITÀ", "VELOC.", "TEMPO", "スピード"));
 }
 
+/*
+ * A stat label's style: the stat the nature raises in red, the one it lowers
+ * in blue, as the summary of the later games (HeartGold and SoulSilver on);
+ * the rest grey. i in the summary's order (HP, ATK, DEF, SP. ATK, SP. DEF,
+ * SPEED); gNatureStatTable's columns are Attack, Defense, Speed, Sp. Atk,
+ * Sp. Def.
+ */
+static u8 SummaryStatStyle(const struct CtrSummaryView *v, int i)
+{
+    static const s8 column[6] = {-1, 0, 1, 3, 4, 2};
+    s8 effect;
+
+    if (v->isEgg || column[i] < 0)
+        return STYLE_GRAY;
+    effect = gNatureStatTable[GetNatureFromPersonality(v->pid)][column[i]];
+    return effect > 0 ? STYLE_RED : effect < 0 ? STYLE_BLUE : STYLE_GRAY;
+}
+
 static void DrawSummarySkills(const ViewState *s, int x, int y, int w, int h)
 {
     const struct CtrSummaryView *v = &s->sv;
@@ -741,7 +759,8 @@ static void DrawSummarySkills(const ViewState *s, int x, int y, int w, int h)
         const u8 *value = i == 0 ? HpText(v->hp, v->maxHp) : Number(v->stats[i - 1], 3, STR_CONV_MODE_LEFT_ALIGN);
 
         ry = y + 4 + i * 16 + (extra ? 6 : 0);
-        StyledStr(FitFont(&sSmall, SummaryStatName(i), 80), SummaryStatName(i), x + 8, TextY(ry, 16, &sSmall), STYLE_GRAY);
+        StyledStr(FitFont(&sSmall, SummaryStatName(i), 80), SummaryStatName(i), x + 8, TextY(ry, 16, &sSmall),
+                  SummaryStatStyle(v, i));
         StyledRight(&sSmall, value, x + 120, TextY(ry, 16, &sSmall), STYLE_INK);
         if (extra)
         {
