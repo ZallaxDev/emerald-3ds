@@ -850,6 +850,33 @@ static void DrawSummaryMoveGrid(const ViewState *s, int x, int y, int w, int h)
     }
 }
 
+/*
+ * A description written for a narrower GBA window, for a wider box: its line
+ * breaks become spaces, so TextLines wraps it over the box's whole width
+ * instead of where the game's window ended. Japanese, which wraps without
+ * spaces, keeps its own breaks. Into a buffer of the caller's.
+ */
+static const u8 *Rewrapped(u8 *buffer, size_t size, const u8 *text)
+{
+    size_t i;
+
+    if (GAME_LANGUAGE == LANGUAGE_JAPANESE || text == NULL)
+        return text;
+    for (i = 0; i + 1 < size && text[i] != EOS; ++i)
+        buffer[i] = text[i] == CHAR_NEWLINE ? CHAR_SPACE : text[i];
+    buffer[i] = EOS;
+    return buffer;
+}
+
+/* TextLines, wrapped by the font itself while it fits in `max` lines, and
+ * only otherwise by its narrow cut (as the POKéDEX entry, DrawDexDescription). */
+static int TextLinesFit(const u8 *str, int x, int y, int w, int lineH, int max, const Font *font, u8 style, bool8 draw)
+{
+    if (TextLinesBy(str, x, y, w, lineH, max + 1, font, font, style, FALSE) <= max)
+        return TextLinesBy(str, x, y, w, lineH, max, font, font, style, draw);
+    return TextLines(str, x, y, w, lineH, max, font, style, draw);
+}
+
 /* Choosing, moving or replacing a move: the moves as rows, the one the
  * game's cursor is on glowing (the one being moved emerald), and the
  * cursor's details under them. */
@@ -861,6 +888,7 @@ static void DrawSummaryMoveRows(const ViewState *s, int x, int y, int w, int h)
     int pitch = rows == 5 ? 18 : 20, rh = pitch - 2, dy, oy, ph, descLines;
     u16 cursorMove = v->firstMove < 5 ? v->moves[v->firstMove] : MOVE_NONE;
     u8 cursor = v->movesMode == CTR_SUM_MOVES_SWITCH ? v->secondMove : v->firstMove;
+    u8 desc[256];
 
     if (v->movesMode == CTR_SUM_MOVES_SWITCH)
         cursorMove = v->secondMove < 5 ? v->moves[v->secondMove] : MOVE_NONE;
@@ -904,8 +932,8 @@ static void DrawSummaryMoveRows(const ViewState *s, int x, int y, int w, int h)
         StyledStr(&sSmall, Number(effect->appeal / 10, 1, STR_CONV_MODE_LEFT_ALIGN), x + 62, oy + 3, STYLE_INK);
         StyledStr(&sSmall, Ascii(CTR_TEXT("JAM", "INTERF.", "PERTURB.", "INTRALC.", "INTERF.", "STÖREN", "ぼうがい")), x + 90, oy + 3, STYLE_GRAY);
         StyledStr(&sSmall, Number(effect->jam / 10, 1, STR_CONV_MODE_LEFT_ALIGN), x + 150, oy + 3, STYLE_INK);
-        TextLines(gContestEffectDescriptionPointers[gContestMoves[cursorMove].effect], x + 10, oy + 16, w - 20, 12, descLines,
-                  &sSmall, STYLE_INK, TRUE);
+        TextLinesFit(Rewrapped(desc, sizeof(desc), gContestEffectDescriptionPointers[gContestMoves[cursorMove].effect]),
+                  x + 10, oy + 16, w - 20, 12, descLines, &sSmall, STYLE_INK, TRUE);
     }
     else
     {
@@ -917,7 +945,8 @@ static void DrawSummaryMoveRows(const ViewState *s, int x, int y, int w, int h)
         StyledStr(&sSmall, Ascii(CTR_TEXT("ACCURACY", "PRECISIÓN", "PRÉCISION", "PRECISIONE", "PRECISÃO", "GENAUIGK.", "めいちゅう")), x + 90, oy + 3,
                   STYLE_GRAY);
         StyledStr(&sSmall, acc ? Number(acc, 3, STR_CONV_MODE_LEFT_ALIGN) : gText_ThreeDashes, x + 150, oy + 3, STYLE_INK);
-        TextLines(gMoveDescriptionPointers[cursorMove - 1], x + 10, oy + 16, w - 20, 12, descLines, &sSmall, STYLE_INK, TRUE);
+        TextLinesFit(Rewrapped(desc, sizeof(desc), gMoveDescriptionPointers[cursorMove - 1]), x + 10, oy + 16, w - 20, 12,
+                  descLines, &sSmall, STYLE_INK, TRUE);
     }
 }
 
@@ -1079,7 +1108,10 @@ static void DrawBagDesc(const ViewState *s)
     int oy = PlateEx(AREA_X, BAG_FOOT_Y, descW, BAG_FOOT_H, sCreamPlate, PLATE_STATE_NORMAL, 0, 25, 4, 0);
 
     DrawItemIcon(v->item != ITEM_NONE ? v->item : ITEM_LIST_END, AREA_X + 8, oy + (BAG_FOOT_H - 24) / 2);
-    TextLines(v->text, AREA_X + 40, oy + 2, descW - 48, 13, 3, &sNormal, STYLE_INK, TRUE);
+    u8 joined[sizeof(v->text)];
+
+    TextLinesFit(Rewrapped(joined, sizeof(joined), v->text), AREA_X + 40, oy + 2, descW - 48, 13, 3, &sNormal, STYLE_INK,
+                 TRUE);
     if (s->liveBag)
     {
         int bx = AREA_X + descW + 4, bw = AREA_W - descW - 4;
