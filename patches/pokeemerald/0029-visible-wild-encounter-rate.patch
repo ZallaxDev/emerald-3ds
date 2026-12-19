@@ -4,7 +4,7 @@ Applies after 0014-visible-wild.patch and 0021-encounter-rate.patch; apply with 
 diff --git a/src/wild_encounter.c b/src/wild_encounter.c
 --- a/src/wild_encounter.c
 +++ b/src/wild_encounter.c
-@@ -501,6 +501,18 @@
+@@ -501,6 +501,18 @@ static bool8 EncounterOddsCheck(u16 encounterRate)
          return FALSE;
  }
  
@@ -23,7 +23,7 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
  // Returns true if it will try to create a wild encounter.
  static bool8 WildEncounterCheck(u32 encounterRate, bool8 ignoreAbility)
  {
-@@ -530,13 +542,7 @@
+@@ -530,13 +542,7 @@ static bool8 WildEncounterCheck(u32 encounterRate, bool8 ignoreAbility)
      // Wild encounter rate (OPTIONS, CHEATS): walking and surfing only; Rock
      // Smash (ignoreAbility), fishing and set encounters keep the game's.
      if (!ignoreAbility)
@@ -38,7 +38,7 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
  #endif
      if (encounterRate > MAX_ENCOUNTER_RATE)
          encounterRate = MAX_ENCOUNTER_RATE;
-@@ -882,7 +888,7 @@
+@@ -903,7 +909,7 @@ void VisibleWild_Update(void)
  {
      struct ObjectEvent *player;
      u16 headerId;
@@ -47,7 +47,7 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
      bool8 surfing, idle;
  
      if (!VISIBLE_MOST() || gMain.callback2 != CB2_Overworld)
-@@ -941,15 +947,17 @@
+@@ -963,15 +969,17 @@ void VisibleWild_Update(void)
          VisiblePlace(v);
      }
  

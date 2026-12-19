@@ -1,5 +1,11 @@
 #include <3ds.h>
+#include <malloc.h>
 #include <stdarg.h>
+#include <unistd.h>
+#include <arpa/inet.h>
+#include <sys/socket.h>
+#include <errno.h>
+#include <netinet/in.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/iosupport.h>
@@ -29,6 +35,17 @@ static const char *const sTags[] =
 #define LOG_FLUSH_MS 2000
 
 static FILE *sFile;
+/*
+ * A session started from the PC with 3dslink (the Homebrew Launcher's netloader,
+ * Y) sends the same lines to it as they are written, when 3dslink waits for
+ * them (-s): `3dslink -s emerald3ds.3dsx -- log-host=<the PC's address>`
+ * prints the log live, no debug.txt needed (the Homebrew Launcher tested did
+ * not pass the PC's address itself; ufw and the like must let port 17491 in).
+ * A session started any other way never opens the network.
+ */
+#define LINK_SOC_BYTES 0x40000
+static int sLink = -1;
+static u32 *sLinkSoc;
 static char sRing[LOG_RING];
 static unsigned sHead, sTail;   /* written at sHead, drained from sTail */
 static unsigned sDropped;
@@ -172,6 +189,23 @@ static void Drain(void)
             fclose(sFile);
             sFile = NULL;
         }
+        for (unsigned sent = 0; sLink >= 0 && sent < n;)
+        {
+            /* Never waits: a line the network cannot take now is lost
+             * rather than the writer (and the SD file with it) held. */
+            ssize_t done = send(sLink, chunk + sent, n - sent, MSG_DONTWAIT);
+
+            if (done < 0 && errno == EAGAIN)
+                break;
+            if (done <= 0)
+            {
+                /* The PC went away: the file, if any, goes on alone. */
+                close(sLink);
+                sLink = -1;
+                break;
+            }
+            sent += (unsigned)done;
+        }
     }
     if (sFile != NULL && fflush(sFile) != 0)
     {
@@ -311,6 +345,65 @@ static void ClearBottomScreen(void)
     gspWaitForVBlank();
 }
 
+/* The host is libctru's __3dslink_host, or "log-host=a.b.c.d" among the
+ * arguments (`3dslink -s emerald3ds.3dsx -- log-host=192.168.1.143`) for a
+ * launcher that does not pass it. A session started by 3dslink leaves what it
+ * found in sdmc:/3ds/emerald3ds/3dslink.txt, the only way to see why no line
+ * came. */
+extern int __system_argc;
+extern char **__system_argv;
+
+static void LinkOpen(void)
+{
+    struct sockaddr_in host = { .sin_family = AF_INET, .sin_port = htons(LINK3DS_COMM_PORT) };
+    bool fromLink = __system_argc > 0 && __system_argv[0] != NULL && strncmp(__system_argv[0], "3dslink:", 8) == 0;
+    Result soc = -1;
+    int connected = -1, err = 0;
+    FILE *note;
+
+    host.sin_addr = __3dslink_host;
+    for (int i = 1; i < __system_argc; i++)
+        if (__system_argv[i] != NULL && strncmp(__system_argv[i], "log-host=", 9) == 0)
+            inet_aton(__system_argv[i] + 9, &host.sin_addr);
+    if (host.sin_addr.s_addr == 0 && !fromLink)
+        return;
+    if (host.sin_addr.s_addr != 0)
+    {
+        sLinkSoc = memalign(0x1000, LINK_SOC_BYTES);
+        soc = sLinkSoc != NULL ? socInit(sLinkSoc, LINK_SOC_BYTES) : -2;
+        if (R_SUCCEEDED(soc))
+        {
+            sLink = socket(AF_INET, SOCK_STREAM, 0);
+            if (sLink >= 0)
+                connected = connect(sLink, (struct sockaddr *)&host, sizeof(host));
+            err = errno;
+            if (connected != 0 && sLink >= 0)
+            {
+                close(sLink);
+                sLink = -1;
+            }
+        }
+        if (sLink < 0)
+        {
+            if (R_SUCCEEDED(soc))
+                socExit();
+            free(sLinkSoc);
+            sLinkSoc = NULL;
+        }
+    }
+    note = fopen("sdmc:/3ds/emerald3ds/3dslink.txt", "w");
+    if (note != NULL)
+    {
+        fprintf(note, "argc %d\n", __system_argc);
+        for (int i = 0; i < __system_argc; i++)
+            fprintf(note, "argv[%d] %s\n", i, __system_argv[i] != NULL ? __system_argv[i] : "(null)");
+        fprintf(note, "libctru host %s\n", inet_ntoa(__3dslink_host));
+        fprintf(note, "host %s\nsocInit %08lx\nconnect %d errno %d\n", inet_ntoa(host.sin_addr),
+                (unsigned long)soc, connected, err);
+        fclose(note);
+    }
+}
+
 void CtrLog_Init(void)
 {
     s32 priority = 0x30;
@@ -348,13 +441,15 @@ void CtrLog_Init(void)
             sBinFile = sFile != NULL ? fopen("sdmc:/3ds/emerald3ds/perf.bin", "wb") : NULL;
         }
     }
+    LinkOpen();
     sBinHead = sBinTail = sBinDropped = 0;
     if (sBinFile)
         setvbuf(sBinFile, NULL, _IONBF, 0);
     if (sFile)
-    {
         /* The ring already batches; a second buffer would only copy twice. */
         setvbuf(sFile, NULL, _IONBF, 0);
+    if (sFile || sLink >= 0)
+    {
         svcGetThreadPriority(&priority, CUR_THREAD_HANDLE);
         sWriter = threadCreate(Writer, NULL, 8 * 1024,
                                priority + 2 <= 0x3F ? priority + 2 : 0x3F, -2, false);
@@ -364,11 +459,13 @@ void CtrLog_Init(void)
     CtrLog_Write(CTR_LOG_BOOT, "--- new session ---");
     CtrLog_Write(CTR_LOG_FS, "SD log %s", sFile == NULL ? "disabled (no debug.txt) or unavailable"
                                          : sWriter != NULL ? "ready" : "ready, written inline");
+    if (sLink >= 0)
+        CtrLog_Write(CTR_LOG_FS, "log sent to 3dslink");
 }
 
 bool CtrLog_Enabled(void)
 {
-    return sFile != NULL;
+    return sFile != NULL || sLink >= 0;
 }
 
 void CtrLog_Write(CtrLogCategory category, const char *format, ...)
@@ -381,7 +478,7 @@ void CtrLog_Write(CtrLogCategory category, const char *format, ...)
     /* Without debug.txt there is nowhere for the line to go: a player's
      * console skips the formatting (floats through vfprintf are slow on the
      * ARM11) and the debug-output SVC altogether. */
-    if (sFile == NULL)
+    if (sFile == NULL && sLink < 0)
         return;
     if (tag >= sizeof(sTags) / sizeof(sTags[0]))
         tag = CTR_LOG_ERROR;
@@ -400,8 +497,6 @@ void CtrLog_Write(CtrLogCategory category, const char *format, ...)
     /* The bottom screen no longer mirrors the log: only the debug output and
      * the SD file receive it, and the screen is left to the overlay. */
     svcOutputDebugString(line, length);
-    if (sFile == NULL)
-        return;
     LightLock_Lock(&sLock);
     RingPut(line, (unsigned)length);
     LightLock_Unlock(&sLock);
@@ -449,6 +544,15 @@ void CtrLog_Close(void)
     if (sBinFile)
         fclose(sBinFile);
     sBinFile = NULL;
+    if (sLink >= 0)
+        close(sLink);
+    sLink = -1;
+    if (sLinkSoc != NULL)
+    {
+        socExit();
+        free(sLinkSoc);
+        sLinkSoc = NULL;
+    }
 }
 
 /* With the log off the screen, a fatal error would otherwise leave it blank. */

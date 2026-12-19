@@ -5057,6 +5057,8 @@ static void BuildWorkerStart(void)
 {
     s32 priority = 0x30;
     u32 limit = 0;
+    bool newModel = false;
+    const char *where = "none";
 
     int share = CtrSettings_GetInt("voxel_core_share", 70);
 
@@ -5071,20 +5073,45 @@ static void BuildWorkerStart(void)
         return;
     LightEvent_Init(&sAway.wake, RESET_ONESHOT);
     svcGetThreadPriority(&priority, CUR_THREAD_HANDLE);
-    /* Only on the system core (StreamStart): on this one it would run in the
-     * waits the builds already use. */
-    if ((R_SUCCEEDED(APT_GetAppCpuTimeLimit(&limit)) && limit >= 30)
-        || R_SUCCEEDED(APT_SetAppCpuTimeLimit(30)))
+    /*
+     * A New 3DS: on its third core, the application's alone. On the system
+     * core, a worker caught in the middle of a build by Luma's Rosalina menu
+     * froze the whole console for a minute or two when the menu closed (on
+     * every console; neither its priority nor short runs changed it). The
+     * sound engine's mixer is on that core already (CtrAudio_StartWorker).
+     * Only a New 3DS asks: Azahar emulating an Old 3DS takes core 2 and
+     * crashes.
+     */
+    if (R_SUCCEEDED(APT_CheckNew3DS(&newModel)) && newModel)
+    {
+        sAway.thread = threadCreate(BuildWorker, NULL, VOXEL_WORKER_STACK, priority, 2, false);
+        if (sAway.thread != NULL)
+            where = "on the third core";
+    }
+    /*
+     * An Old 3DS: on the system core (StreamStart), where the builds kept up
+     * with the bike; on this one it would only run in the waits the builds
+     * already use. Rosalina still freezes the console here when its menu
+     * closes over a build: settings.txt voxel_build_core=0 for whoever needs
+     * that menu in the game.
+     */
+    if (sAway.thread == NULL
+     && ((R_SUCCEEDED(APT_GetAppCpuTimeLimit(&limit)) && limit >= 30)
+         || R_SUCCEEDED(APT_SetAppCpuTimeLimit(30))))
+    {
         sAway.thread = threadCreate(BuildWorker, NULL, VOXEL_WORKER_STACK, priority, 1, false);
-    /* settings.txt voxel_core_share: more of the system core for the
-     * application than the 30% the streams asked for (never less). */
-    if (sAway.thread != NULL && share > 30 && share <= 80 && (u32)share > limit
-     && R_SUCCEEDED(APT_SetAppCpuTimeLimit((u32)share)))
-        limit = (u32)share;
-    else if (limit == 0)
+        if (sAway.thread != NULL)
+            where = "on the system core";
+        /* settings.txt voxel_core_share: more of the system core for the
+         * application than the 30% the streams asked for (never less). */
+        if (sAway.thread != NULL && share > 30 && share <= 80 && (u32)share > limit
+         && R_SUCCEEDED(APT_SetAppCpuTimeLimit((u32)share)))
+            limit = (u32)share;
+    }
+    if (limit == 0)
         APT_GetAppCpuTimeLimit(&limit);
     CtrLog_Write(CTR_LOG_VIDEO, "VOXEL build worker: %s (system core share %lu%%, mode %d)",
-                 sAway.thread != NULL ? "on the system core" : "none", (unsigned long)limit, sBuildCore);
+                 where, (unsigned long)limit, sBuildCore);
 }
 
 static void BuildWorkerStop(void)

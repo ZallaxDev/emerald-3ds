@@ -305,6 +305,15 @@ static u8 CurrentMode(void)
         return MODE_PARTY_MENU;
     if (gMain.inBattle)
     {
+        /* A YES/NO box of the battle's (CtrBattle_YesNoTouch): its buttons,
+         * as a menu of the game's. */
+        if (gMain.callback2 == BattleMainCB2 && !gPaletteFade.active)
+        {
+            static struct CtrFieldMenuView menu;
+
+            if (CtrFieldMenu_GetView(&menu))
+                return MODE_PAD;
+        }
         if (gMain.callback2 == BattleMainCB2 && !gPaletteFade.active)
         {
             if (sAsked.kind == ASK_ACTION) return MODE_BATTLE_ACTION;

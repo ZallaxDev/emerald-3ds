@@ -26,7 +26,7 @@ diff --git a/src/pokemon.c b/src/pokemon.c
 diff --git a/src/wild_encounter.c b/src/wild_encounter.c
 --- a/src/wild_encounter.c
 +++ b/src/wild_encounter.c
-@@ -706,9 +706,11 @@
+@@ -724,9 +724,11 @@ static bool8 VisibleTileFits(s16 x, s16 y, bool8 water)
      return GetObjectEventIdByXY(x, y) == OBJECT_EVENTS_COUNT;
  }
  

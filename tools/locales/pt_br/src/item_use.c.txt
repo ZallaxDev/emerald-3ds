@@ -1,0 +1,8 @@
+# As perguntas da BOLSA na caixa de mensagem: outro REPELENTE quando o
+# efeito acaba (patch 0016) e um golpe de campo usado pela MO (patch 0019).
+
+[gText_UseAnotherRepel] 68b7fef80f
+Usar outro {STR_VAR_1}?
+
+[sText_UseFieldHmNow] d98fd2fc51 width=208
+Usar {STR_VAR_1} agora?

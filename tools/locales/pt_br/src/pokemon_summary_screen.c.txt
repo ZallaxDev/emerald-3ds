@@ -3,3 +3,12 @@
 
 [sText_Category] 762258cf78 width=48
 CATEG.
+
+# A página de IV e EV do resumo (patch 0015): IV e EV, como no espanhol,
+# no francês e no italiano; sem nome oficial no Brasil.
+
+[sText_SkillsIVs] 31137d2580
+IV  (0-31)
+
+[sText_SkillsEVs] e5d025e217
+EV  (0-255)

@@ -1,5 +1,48 @@
 # Changelog
 
+## Unreleased
+
+## 0.6.1 — 2026-12-19
+
+- Luma3DS's Rosalina menu no longer freezes a New 3DS when it closes: the
+  voxel world's builder runs on the console's third core. On an Old 3DS it
+  stays on the system core, where it keeps up with the bike, and closing
+  Rosalina still freezes the console for a minute or two before it comes
+  back; `voxel_build_core=0` in `settings.txt` avoids it (see Known issues in
+  the installation guide).
+- Field: standing still no longer drops the game to 30 fps on a fresh
+  install. The bottom screen's menus, prepared in idle frames, got stuck on
+  the naming keyboard and spent about 9 ms of every frame on it.
+- Field: an NPC of a neighbouring town seen before you walk into it now
+  stands where the town's own script puts it. Oldale Town's Poké Mart clerk
+  no longer walks you through the Mart and into the trees.
+- Title screen: Select + B (the berry program fix, sent to another GBA over
+  the link cable) no longer leaves a black screen: it does nothing on the 3DS.
+- A Pokémon from a Japanese game now shows its Japanese nickname and OT in
+  the battle info box and on the bottom screen (party, summary, battle menus)
+  instead of stray Latin symbols.
+- VISIBLE WILD: a Pokémon now only appears on the map you are on and never
+  walks out of it. Route 111's Trapinch and Sandshrew no longer turn up on
+  Route 112's grass next to it.
+- Bottom screen: the wild list shows Meteor Falls' Lunatone at night (20:00
+  to 5:00, where Solrock is by day) instead of Solrock, and a cave you can
+  escape from is named after itself on the header (Meteor Falls, not
+  Route 114).
+- Battles: a YES/NO question (learn a move, nickname, switch, record) is
+  answered with two buttons on the touch screen, and the GBA box is no
+  longer drawn on the top screen. On the HD summary the stat a Pokémon's
+  nature raises shows in red and the one it lowers in blue. A shop's BUY,
+  SELL and QUIT appear only on the bottom screen, and a PokéNav call's box
+  sits at the foot of the top screen. By @carlosmozart (pull request #337).
+- Bottom screen: item, move and contest move descriptions fill their box's
+  whole width instead of the GBA window's line breaks, and labels with º or
+  ª (Spanish and Portuguese "Nº ID") no longer show a "?". By @carlosmozart
+  (pull request #336).
+- Portuguese: the texts the 0.5 and 0.6 features brought, PS and the status
+  labels in the battle info boxes, and the English words drawn in the art
+  (bag, money box, party, Pokédex area, trainer card, PC) now in
+  Portuguese. By @carlosmozart (pull request #335).
+
 ## 0.6.0 — 2026-12-13
 
 The event legendaries come to Hoenn, the touch screen takes over the game's

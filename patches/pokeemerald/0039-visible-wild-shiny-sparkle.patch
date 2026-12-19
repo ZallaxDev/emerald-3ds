@@ -4,7 +4,7 @@ Applies after 0014-visible-wild.patch; apply with tools/bootstrap.py.
 diff --git a/src/wild_encounter.c b/src/wild_encounter.c
 --- a/src/wild_encounter.c
 +++ b/src/wild_encounter.c
-@@ -938,7 +938,9 @@ void VisibleWild_Update(void)
+@@ -960,7 +960,9 @@ void VisibleWild_Update(void)
              if (v->idle == 0xFFFF)
                  v->idle = 60;
              VisibleMove(v, player->currentCoords.x, player->currentCoords.y, surfing);

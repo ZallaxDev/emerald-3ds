@@ -1,0 +1,36 @@
+Emerald 3DS changes to pret/pokeemerald 76463dac15cad36aca5e2b3f6366abf9e53f814f: the shop's BUY/SELL/QUIT menu not put back on the top screen
+Applies after 0109-battle-yes-no-touch.patch; apply with tools/bootstrap.py.
+
+diff --git a/src/shop.c b/src/shop.c
+--- a/src/shop.c
++++ b/src/shop.c
+@@ -357,6 +357,10 @@ static const u8 sShopBuyMenuTextColors[][3] =
+     [COLORID_GRAY_CURSOR] = {0, 3, 2},
+ };
+ 
++#ifdef PLATFORM_3DS
++bool8 CtrMenu_ShownBelow(void);
++#endif
++
+ static u8 CreateShopMenu(u8 martType)
+ {
+     int numMenuItems;
+@@ -384,8 +388,16 @@ static u8 CreateShopMenu(u8 martType)
+     SetStandardWindowBorderStyle(sMartInfo.windowId, FALSE);
+     PrintMenuTable(sMartInfo.windowId, numMenuItems, sMartInfo.menuActions);
+     InitMenuInUpperLeftCornerNormal(sMartInfo.windowId, numMenuItems, 0);
+-    PutWindowTilemap(sMartInfo.windowId);
+-    CopyWindowToVram(sMartInfo.windowId, COPYWIN_MAP);
++#ifdef PLATFORM_3DS
++    // A menu the bottom screen shows as buttons is taken off the top screen as
++    // it is set up (menu.c, CtrMenu_NewMenu): putting its window back would
++    // show BUY, SELL and QUIT on both screens.
++    if (!CtrMenu_ShownBelow())
++#endif
++    {
++        PutWindowTilemap(sMartInfo.windowId);
++        CopyWindowToVram(sMartInfo.windowId, COPYWIN_MAP);
++    }
+ 
+     return CreateTask(Task_ShopMenu, 8);
+ }

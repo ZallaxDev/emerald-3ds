@@ -210,6 +210,7 @@ Os nomes dos POKéMON não se traduzem.
 | Pokémon Trainer's School | ESCOLA DE TREINADORES POKéMON | |
 | Fossil Regenerator / Shipyard | REGENERADOR DE FÓSSEIS / ESTALEIRO | |
 | Trade Center (CLUBE SEM FIO) | CENTRO DE TROCAS | `event_scripts.s`, 23/10; a CENTRAL DE TROCAS da FRONTEIRA é outra coisa (troca de Pontos de Batalha) |
+| IV / EV (Individual Values / Effort Values) | IV / EV | página do resumo (patch 0015), 05/12; sem nome oficial no Brasil, como no espanhol, no francês e no italiano |
 | Wallpaper “FRIENDS” (PC) | “AMIGOS” | o pai da WALDA cita o nome: o menu do PC (`gPCText_Friends`, em `strings.c`) deve usar o mesmo |
 
 ## Nomes de itens

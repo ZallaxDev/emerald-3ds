@@ -210,7 +210,7 @@ void CtrMenu_ForgetAll(void)
 static struct {
     u32 polled;
     u8 count, cursor;
-    bool8 noCancel, locked;
+    bool8 noCancel, locked, yesNo;
     const u8 *text[CTR_FM_MAX];
 } sCtrCustom;
 
@@ -301,6 +301,7 @@ void CtrMenu_Custom(u8 count, u8 cursor, const u8 *const *texts)
     sCtrCustom.cursor = cursor;
     sCtrCustom.noCancel = FALSE;
     sCtrCustom.locked = FALSE;
+    sCtrCustom.yesNo = FALSE;
     sCtrMenuLocked = FALSE;
     for (i = 0; i < count; i++)
         sCtrCustom.text[i] = texts[i];
@@ -310,6 +311,13 @@ void CtrMenu_Custom(u8 count, u8 cursor, const u8 *const *texts)
 void CtrMenu_CustomNoCancel(void)
 {
     sCtrCustom.noCancel = TRUE;
+}
+
+// The menu of this frame's CtrMenu_Custom is a YES/NO box (a battle's): drawn
+// as the game's yes/no boxes are, its NO the cancel, no CANCEL of its own.
+void CtrMenu_CustomYesNo(void)
+{
+    sCtrCustom.yesNo = TRUE;
 }
 
 // The entry tapped on a custom menu, TRUE with -1 for CANCEL (B), TRUE with
@@ -397,6 +405,7 @@ bool8 CtrFieldMenu_GetView(struct CtrFieldMenuView *view)
         view->cursor = sCtrCustom.cursor;
         view->noCancel = sCtrCustom.noCancel;
         view->locked = sCtrCustom.locked;
+        view->yesNo = sCtrCustom.yesNo;
         view->serial = sCtrMenuSerial;
         for (i = 0; i < sCtrCustom.count; i++)
         {

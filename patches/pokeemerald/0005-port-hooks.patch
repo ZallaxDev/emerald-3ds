@@ -921,6 +921,23 @@ index 94d0f9d5b67725b98ecc6cec3853c7f94e723875..f4c03bab10c26064ef27c4b74faa08ad
 +#endif
  
  #endif // GUARD_START_MENU_H
+diff --git a/include/wild_encounter.h b/include/wild_encounter.h
+index 6e72f6f123d4c998854896995ebc1d4fc7f14484..7d9c508ab0e2bf8efb93a33362082d284715082e 100644
+--- a/include/wild_encounter.h
++++ b/include/wild_encounter.h
+@@ -28,6 +28,12 @@ struct WildPokemonHeader
+ 
+ extern const struct WildPokemonHeader gWildMonHeaders[];
+ 
++#ifdef PLATFORM_3DS
++/* The species the tables of that map section are met as now (Meteor Falls'
++ * Solrock as Lunatone at night), before the randomizer. */
++u16 WildEncounter_NightSpecies(u16 species, u8 mapsec);
++#endif
++
+ void DisableWildEncounters(bool8 disabled);
+ bool8 StandardWildEncounter(u16 curMetatileBehavior, u16 prevMetatileBehavior);
+ bool8 SweetScentWildEncounter(void);
 diff --git a/src/apprentice.c b/src/apprentice.c
 index cb2ab96bc7065aafd0b4187ad05c024592a39f8e..1c209be9494bf62ef95844bc43aa6c6c738afcf1 100644
 --- a/src/apprentice.c
@@ -4881,7 +4898,7 @@ index 7cb260757c4267c4d9b1c1cf6cd460f5b99c2526..c66b4e9c9d17cb246ace0f2f42b119c1
      {
          return FALSE;
 diff --git a/src/event_object_movement.c b/src/event_object_movement.c
-index 6997f0b40aa0c43fd576454fa588fc68502f9fad..d922f37678bc035c89b40f909d98ce468e2588a0 100644
+index 6997f0b40aa0c43fd576454fa588fc68502f9fad..81ebfbc807bb1c6d99c9776a5ce5e3bd34eaf3a5 100644
 --- a/src/event_object_movement.c
 +++ b/src/event_object_movement.c
 @@ -22,6 +22,9 @@
@@ -5265,11 +5282,70 @@ index 6997f0b40aa0c43fd576454fa588fc68502f9fad..d922f37678bc035c89b40f909d98ce46
      const struct SubspriteTable *subspriteTables;
      const struct ObjectEventGraphicsInfo *graphicsInfo;
  
-@@ -2217,8 +2513,14 @@ static bool8 ObjectEventDoesElevationMatch(struct ObjectEvent *objectEvent, u8 e
+@@ -2214,11 +2510,73 @@ static bool8 ObjectEventDoesElevationMatch(struct ObjectEvent *objectEvent, u8 e
+     return TRUE;
+ }
+ 
++#if defined(PLATFORM_3DS)
++// The people of the map just entered that TrySpawnConnectedObjectEvents made
++// from its ROM templates, before its OnTransition script ran. That script may
++// have moved one (setobjectxyperm, as Oldale's mart employee), changed its
++// movement or its look, or hidden it: a person whose template the script
++// changed is let go, to be made again by TrySpawnObjectEvents from the map's
++// templates as they are now, as the GBA would have made it on this step.
++// Changes the person made itself (a trainer turned by a battle) stand.
++static void DropStaleConnectedObjectEvents(void)
++{
++    u8 i, j, count;
++    u8 mapNum = gSaveBlock1Ptr->location.mapNum;
++    u8 mapGroup = gSaveBlock1Ptr->location.mapGroup;
++
++    if (gMapHeader.events == NULL || CurrentBattlePyramidLocation() != PYRAMID_LOCATION_NONE || InTrainerHill())
++        return;
++    count = gMapHeader.events->objectEventCount;
++    if (count > OBJECT_EVENT_TEMPLATES_COUNT)
++        count = OBJECT_EVENT_TEMPLATES_COUNT;
++    for (i = 0; i < OBJECT_EVENTS_COUNT; i++)
++    {
++        struct ObjectEvent *objectEvent = &gObjectEvents[i];
++
++        if (!objectEvent->active || objectEvent->isPlayer || objectEvent->heldMovementActive
++         || objectEvent->mapNum != mapNum || objectEvent->mapGroup != mapGroup)
++            continue;
++        for (j = 0; j < count; j++)
++        {
++            const struct ObjectEventTemplate *template = &gSaveBlock1Ptr->objectEventTemplates[j];
++            const struct ObjectEventTemplate *rom = &gMapHeader.events->objectEvents[j];
++            bool8 stale;
++
++            if (template->localId != objectEvent->localId)
++                continue;
++            // Made where the template no longer stands, or before the script
++            // gave it another movement or look (one made since, on an earlier
++            // stay here, already has them).
++            stale = FlagGet(template->flagId)
++                 || objectEvent->initialCoords.x != template->x + MAP_OFFSET
++                 || objectEvent->initialCoords.y != template->y + MAP_OFFSET
++                 || (template->movementType != rom->movementType && objectEvent->movementType != template->movementType);
++            if (!stale && template->graphicsId != rom->graphicsId && template->graphicsId < OBJ_EVENT_GFX_VARS)
++                stale = objectEvent->graphicsId != template->graphicsId;
++            if (!stale && template->graphicsId >= OBJ_EVENT_GFX_VARS)
++                stale = objectEvent->graphicsId != VarGetObjectEventGraphicsId(template->graphicsId - OBJ_EVENT_GFX_VARS);
++            if (stale)
++                RemoveObjectEvent(objectEvent);
++            break;
++        }
++    }
++}
++#endif
++
  void UpdateObjectEventsForCameraUpdate(s16 x, s16 y)
  {
      UpdateObjectEventCoordsForCameraUpdate();
 +#if defined(PLATFORM_3DS)
++    // A step across a map's border (CameraMove).
++    if (gCamera.active)
++        DropStaleConnectedObjectEvents();
 +    // Those the step leaves behind first: their room goes to those it brings.
 +    RemoveObjectEventsOutsideView();
 +    TrySpawnObjectEvents(x, y);
@@ -5280,7 +5356,7 @@ index 6997f0b40aa0c43fd576454fa588fc68502f9fad..d922f37678bc035c89b40f909d98ce46
  }
  
  // The "CameraObject" functions below are responsible for an invisible sprite
-@@ -5024,6 +5326,13 @@ static u32 GetCopyDirection(u8 copyInitDir, u32 playerInitDir, u32 playerMoveDir
+@@ -5024,6 +5382,13 @@ static u32 GetCopyDirection(u8 copyInitDir, u32 playerInitDir, u32 playerMoveDir
  
  static void ObjectEventExecHeldMovementAction(struct ObjectEvent *objectEvent, struct Sprite *sprite)
  {
@@ -5294,7 +5370,7 @@ index 6997f0b40aa0c43fd576454fa588fc68502f9fad..d922f37678bc035c89b40f909d98ce46
      if (gMovementActionFuncs[objectEvent->movementActionId][sprite->sActionFuncId](objectEvent, sprite))
          objectEvent->heldMovementFinished = TRUE;
  }
-@@ -7372,10 +7681,14 @@ static void UpdateObjectEventOffscreen(struct ObjectEvent *objectEvent, struct S
+@@ -7372,10 +7737,14 @@ static void UpdateObjectEventOffscreen(struct ObjectEvent *objectEvent, struct S
      y2 = y;
      y2 += graphicsInfo->height;
  
@@ -5311,7 +5387,7 @@ index 6997f0b40aa0c43fd576454fa588fc68502f9fad..d922f37678bc035c89b40f909d98ce46
          objectEvent->offScreen = TRUE;
  }
  
-@@ -8580,9 +8893,11 @@ void UpdateObjectEventSpriteInvisibility(struct Sprite *sprite, bool8 invisible)
+@@ -8580,9 +8949,11 @@ void UpdateObjectEventSpriteInvisibility(struct Sprite *sprite, bool8 invisible)
      x2 = x - (sprite->centerToCornerVecX >> 1);
      y2 = y - (sprite->centerToCornerVecY >> 1);
  
@@ -5325,7 +5401,7 @@ index 6997f0b40aa0c43fd576454fa588fc68502f9fad..d922f37678bc035c89b40f909d98ce46
          sprite->invisible = TRUE;
  }
  
-@@ -8771,6 +9086,13 @@ static void DoShadowFieldEffect(struct ObjectEvent *objectEvent)
+@@ -8771,6 +9142,13 @@ static void DoShadowFieldEffect(struct ObjectEvent *objectEvent)
  {
      if (!objectEvent->hasShadow)
      {
@@ -26078,7 +26154,7 @@ index 595ba08a6f51bc8749b0010f92dbb5f429d92228..27e043c3b1cff1225439e8c1bfeb9a63
  }
  
 diff --git a/src/title_screen.c b/src/title_screen.c
-index 1d605d1fc056e63002b3f7a6c1fd9cb48c770531..59f40d9acf412dbe07e3b95a7071b5e0437b3af3 100644
+index 1d605d1fc056e63002b3f7a6c1fd9cb48c770531..8a32785a3222ffc2ac81aeeac27516efbbe3de25 100644
 --- a/src/title_screen.c
 +++ b/src/title_screen.c
 @@ -29,12 +29,26 @@ enum {
@@ -26293,7 +26369,22 @@ index 1d605d1fc056e63002b3f7a6c1fd9cb48c770531..59f40d9acf412dbe07e3b95a7071b5e0
          SetMainCallback2(CB2_GoToMainMenu);
      }
      else if (JOY_HELD(CLEAR_SAVE_BUTTON_COMBO) == CLEAR_SAVE_BUTTON_COMBO)
-@@ -806,6 +876,9 @@ static void Task_TitleScreenPhase3(u8 taskId)
+@@ -796,16 +866,24 @@ static void Task_TitleScreenPhase3(u8 taskId)
+         BeginNormalPaletteFade(PALETTES_ALL, 0, 0, 16, RGB_BLACK);
+         SetMainCallback2(CB2_GoToResetRtcScreen);
+     }
++#ifndef PLATFORM_3DS
++    // The berry fix program is sent to a GBA over the link cable: the 3DS has
++    // no cable nor a GBA to send it to, and the screen waiting for one never
++    // came up (a black screen for good).
+     else if (JOY_HELD(BERRY_UPDATE_BUTTON_COMBO) == BERRY_UPDATE_BUTTON_COMBO)
+     {
+         FadeOutBGM(4);
+         BeginNormalPaletteFade(PALETTES_ALL, 0, 0, 16, RGB_BLACK);
+         SetMainCallback2(CB2_GoToBerryFixScreen);
+     }
++#endif
+     else
      {
          SetGpuReg(REG_OFFSET_BG2Y_L, 0);
          SetGpuReg(REG_OFFSET_BG2Y_H, 0);
@@ -26303,7 +26394,7 @@ index 1d605d1fc056e63002b3f7a6c1fd9cb48c770531..59f40d9acf412dbe07e3b95a7071b5e0
          if (++gTasks[taskId].tCounter & 1)
          {
              gTasks[taskId].tBg1Y++;
-@@ -813,11 +886,13 @@ static void Task_TitleScreenPhase3(u8 taskId)
+@@ -813,11 +891,13 @@ static void Task_TitleScreenPhase3(u8 taskId)
              gBattle_BG1_X = 0;
          }
          UpdateLegendaryMarkingColor(gTasks[taskId].tCounter);
@@ -26317,7 +26408,7 @@ index 1d605d1fc056e63002b3f7a6c1fd9cb48c770531..59f40d9acf412dbe07e3b95a7071b5e0
      }
  }
  
-@@ -867,3 +942,18 @@ static void UpdateLegendaryMarkingColor(u8 frameNum)
+@@ -867,3 +947,18 @@ static void UpdateLegendaryMarkingColor(u8 frameNum)
          LoadPalette(&color, BG_PLTT_ID(14) + 15, sizeof(color));
     }
  }

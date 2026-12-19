@@ -1296,7 +1296,6 @@ index 91e4b6a63af1b9cd3bb35bebadcaf226e8ae3c10..d00fbe2d981d106b1326943a72efd5c2
 +    return FALSE;
 +}
 diff --git a/src/wild_encounter.c b/src/wild_encounter.c
-index 0ebe89992ae57d391041479ba88f8e12c4ea751f..add16ca26e9ab15ba2b843809af3a023068f1a5a 100644
 --- a/src/wild_encounter.c
 +++ b/src/wild_encounter.c
 @@ -2,6 +2,7 @@
@@ -1316,7 +1315,7 @@ index 0ebe89992ae57d391041479ba88f8e12c4ea751f..add16ca26e9ab15ba2b843809af3a023
  
  extern const u8 EventScript_RepelWoreOff[];
  
-@@ -80,6 +83,32 @@ static bool8 IsAbilityAllowingEncounter(u8 level);
+@@ -80,6 +83,46 @@ static bool8 IsAbilityAllowingEncounter(u8 level);
  EWRAM_DATA static u8 sWildEncountersDisabled = 0;
  EWRAM_DATA static u32 sFeebasRngValue = 0;
  
@@ -1336,20 +1335,34 @@ index 0ebe89992ae57d391041479ba88f8e12c4ea751f..add16ca26e9ab15ba2b843809af3a023
 +
 +// METEOR FALLS at night (20:00 to 5:00, the followers' night): every SOLROCK
 +// of its tables is met as LUNATONE, at the same rate and levels.
-+static u16 NightSpecies(u16 species)
++static u16 NightSpeciesIn(u16 species, u8 mapsec)
 +{
 +    u32 hour;
 +
-+    if (species != SPECIES_SOLROCK || gMapHeader.regionMapSectionId != MAPSEC_METEOR_FALLS)
++    if (species != SPECIES_SOLROCK || mapsec != MAPSEC_METEOR_FALLS)
 +        return species;
 +    hour = WildEncounterHour();
 +    return (hour >= 20 || hour < 5) ? SPECIES_LUNATONE : species;
 +}
 +
++static u16 NightSpecies(u16 species)
++{
++    return NightSpeciesIn(species, gMapHeader.regionMapSectionId);
++}
++
++#ifdef PLATFORM_3DS
++// The same for the wild list of the bottom screen (3ds_bottom_ui.c), which
++// may show another map's tables than the one the player is on.
++u16 WildEncounter_NightSpecies(u16 species, u8 mapsec)
++{
++    return NightSpeciesIn(species, mapsec);
++}
++#endif
++
  #ifdef PORT_BRIDGE
  // The species a wild Pokemon of the map's tables is met as (3ds_randomizer.h):
  // itself unless the randomizer's wild setting is on. The Battle Pike and the
-@@ -93,9 +122,9 @@ static u16 WildSpecies(u16 species)
+@@ -93,9 +136,9 @@ static u16 WildSpecies(u16 species)
          return species;
      return CtrRandomizer_Species(CTR_RANDOMIZE_WILD, species);
  }

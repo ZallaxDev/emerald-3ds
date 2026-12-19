@@ -40,7 +40,7 @@ APP_DESCRIPTION := Dual-screen port for Nintendo 3DS
 APP_AUTHOR := Zallax
 # The release this build is, shown under the title screen (3ds_bottom_ui.c);
 # tools/build_release.py refuses a --version that differs.
-APP_VERSION := 0.6.0
+APP_VERSION := 0.6.1
 # 1: this 3DSX carries its game data in its own RomFS (development builds).
 # The release target always builds an executable without it.
 EMBED_DATA ?= 1

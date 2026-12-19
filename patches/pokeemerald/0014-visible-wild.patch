@@ -25,7 +25,7 @@ diff --git a/src/overworld.c b/src/overworld.c
 diff --git a/src/wild_encounter.c b/src/wild_encounter.c
 --- a/src/wild_encounter.c
 +++ b/src/wild_encounter.c
-@@ -552,6 +552,403 @@
+@@ -552,6 +552,424 @@ static bool8 AreLegendariesInSootopolisPreventingEncounters(void)
      return FlagGet(FLAG_LEGENDARIES_IN_SOOTOPOLIS);
  }
  
@@ -73,6 +73,7 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
 +    s8 dx, dy;
 +    u16 species, idle, sparkle;
 +    s16 x, y;                    /* map coordinates (MAP_OFFSET included) */
++    s16 homeX0, homeY0, homeX1, homeY1;  /* the map it appeared on, [x0, x1) x [y0, y1) (VisibleOnHome) */
 +    u32 personality;
 +};
 +
@@ -155,6 +156,23 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
 +            return v;
 +    }
 +    return NULL;
++}
++
++/*
++ * Inside the map the player is on: the next map's tiles show around it, but
++ * its own table is not theirs (Route 111's Trapinch on Route 112's grass).
++ */
++static bool8 VisibleOnThisMap(s16 x, s16 y)
++{
++    return x >= MAP_OFFSET && x < MAP_OFFSET + (s16)gMapHeader.mapLayout->width
++        && y >= MAP_OFFSET && y < MAP_OFFSET + (s16)gMapHeader.mapLayout->height;
++}
++
++/* Inside the map it appeared on, which it never leaves: shifted with the
++ * camera into the next map (VisibleWild_CameraShift), as its tile is. */
++static bool8 VisibleOnHome(const struct VisibleWild *v, s16 x, s16 y)
++{
++    return x >= v->homeX0 && x < v->homeX1 && y >= v->homeY0 && y < v->homeY1;
 +}
 +
 +/* A tile one can stand on: of the right kind (grass or cave floor, or
@@ -246,7 +264,7 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
 +        y = player->currentCoords.y + (s16)(Random() % (2 * VW_RANGE_Y + 1)) - VW_RANGE_Y;
 +        if (VW_ABS(x - player->currentCoords.x) < VW_NEAREST && VW_ABS(y - player->currentCoords.y) < VW_NEAREST)
 +            continue;
-+        if (VisibleAt(x, y, NULL) != NULL)
++        if (!VisibleOnThisMap(x, y) || VisibleAt(x, y, NULL) != NULL)
 +            continue;
 +        water = MetatileBehavior_IsWaterWildEncounter(MapGridGetMetatileBehaviorAt(x, y));
 +        info = water ? gWildMonHeaders[headerId].waterMonsInfo : gWildMonHeaders[headerId].landMonsInfo;
@@ -274,6 +292,9 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
 +        v->water = water;
 +        v->x = x;
 +        v->y = y;
++        v->homeX0 = v->homeY0 = MAP_OFFSET;
++        v->homeX1 = MAP_OFFSET + gMapHeader.mapLayout->width;
++        v->homeY1 = MAP_OFFSET + gMapHeader.mapLayout->height;
 +        v->dx = v->dy = 0;
 +        v->progress = 0;
 +        v->idle = 30 + Random() % 90;
@@ -331,7 +352,7 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
 +            v->idle = 60;
 +        return;
 +    }
-+    if (!VisibleTileFits(tx, ty, v->water) || VisibleAt(tx, ty, v) != NULL)
++    if (!VisibleOnHome(v, tx, ty) || !VisibleTileFits(tx, ty, v->water) || VisibleAt(tx, ty, v) != NULL)
 +    {
 +        v->idle = 30;
 +        return;
@@ -429,7 +450,7 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
  bool8 StandardWildEncounter(u16 curMetatileBehavior, u16 prevMetatileBehavior)
  {
      u16 headerId;
-@@ -615,6 +1012,10 @@
+@@ -615,6 +1033,10 @@ bool8 StandardWildEncounter(u16 curMetatileBehavior, u16 prevMetatileBehavior)
              }
              else
              {
@@ -440,7 +461,7 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
                  if (DoMassOutbreakEncounterTest() == TRUE && SetUpMassOutbreakEncounter(WILD_CHECK_REPEL | WILD_CHECK_KEEN_EYE) == TRUE)
                  {
                      BattleSetup_StartWildBattle();
-@@ -654,6 +1055,10 @@
+@@ -654,6 +1076,10 @@ bool8 StandardWildEncounter(u16 curMetatileBehavior, u16 prevMetatileBehavior)
              }
              else // try a regular surfing encounter
              {

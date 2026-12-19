@@ -315,10 +315,18 @@ static void WarmChatView(ViewState *v, u8 at)
     c->col = cursors[at][0];
     c->row = cursors[at][1];
     v->pressed = held[at];
+    /* Every text ended (EOS): zero is the game's space, and a string left zeroed runs on through memory. */
+    c->text[0] = EOS;
+    c->prompt[0] = EOS;
+    for (int i = 0; i < CTR_CHAT_LINES; ++i)
+        c->lines[i][0] = EOS;
     for (int r = 0; r < CTR_CHAT_ROWS; ++r)
     {
         for (int k = 0; k < CTR_CHAT_COLS; ++k)
+        {
             c->keys[r][k][0] = CHAR_A + (r * CTR_CHAT_COLS + k) % 26;
+            c->keys[r][k][1] = EOS;
+        }
         c->registered[r][0] = CHAR_A + r;
         c->registered[r][1] = EOS;
     }

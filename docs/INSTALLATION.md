@@ -162,6 +162,18 @@ or use the source builder above.
 
 See the [builder documentation](../builder/README.md) for other source-builder commands.
 
+## Known issues
+
+- **Luma3DS's Rosalina menu on an Old 3DS.** Opening Rosalina (L + Down +
+  Select) while the game runs freezes the whole console for a minute or two
+  when the menu closes; it then comes back by itself, so there is no need to
+  turn the console off. It comes from the voxel world's builder, which runs on
+  the console's system core on an Old 3DS to keep up when you ride the bike.
+  If you need Rosalina in the game, add the line `voxel_build_core=0` to
+  `sdmc:/3ds/emerald3ds/settings.txt`: the builder then works on the game's
+  own core, and riding through the voxel world may stutter a little more. A
+  New 3DS is not affected.
+
 Emerald 3DS is an unofficial fan project, not affiliated
 with or endorsed by Nintendo, Game Freak, Creatures or The Pokémon Company.
 Pokémon and Pokémon Emerald are trademarks of their respective owners. See

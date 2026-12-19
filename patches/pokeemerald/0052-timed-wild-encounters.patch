@@ -12,10 +12,10 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
  #endif
  #include "wild_encounter.h"
  #include "pokemon.h"
-@@ -50,6 +51,17 @@
-
+@@ -50,6 +51,17 @@ enum {
+ 
  #define HEADER_NONE 0xFFFF
-
+ 
 +static const struct WildPokemonInfo *GetLandMonsInfo(u16 headerId)
 +{
 +    const struct WildPokemonHeader *header = &gWildMonHeaders[headerId];
@@ -30,8 +30,8 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
  static u16 FeebasRandom(void);
  static void FeebasSeedRng(u16 seed);
  static bool8 IsWildLevelAllowedByRepel(u8 level);
-@@ -792,7 +804,7 @@
-         if (VisibleAt(x, y, NULL) != NULL)
+@@ -810,7 +822,7 @@ static void VisibleTrySpawn(u16 headerId)
+         if (!VisibleOnThisMap(x, y) || VisibleAt(x, y, NULL) != NULL)
              continue;
          water = MetatileBehavior_IsWaterWildEncounter(MapGridGetMetatileBehaviorAt(x, y));
 -        info = water ? gWildMonHeaders[headerId].waterMonsInfo : gWildMonHeaders[headerId].landMonsInfo;
@@ -39,7 +39,7 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
          if (info == NULL || !VisibleTileFits(x, y, water))
              continue;
          if (water && AreLegendariesInSootopolisPreventingEncounters())
-@@ -1017,11 +1029,11 @@
+@@ -1039,11 +1051,11 @@ bool8 StandardWildEncounter(u16 curMetatileBehavior, u16 prevMetatileBehavior)
      {
          if (MetatileBehavior_IsLandWildEncounter(curMetatileBehavior) == TRUE)
          {
@@ -51,36 +51,36 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
 -            else if (WildEncounterCheck(gWildMonHeaders[headerId].landMonsInfo->encounterRate, FALSE) != TRUE)
 +            else if (WildEncounterCheck(GetLandMonsInfo(headerId)->encounterRate, FALSE) != TRUE)
                  return FALSE;
-
+ 
              if (TryStartRoamerEncounter() == TRUE)
-@@ -1046,7 +1058,7 @@
+@@ -1068,7 +1080,7 @@ bool8 StandardWildEncounter(u16 curMetatileBehavior, u16 prevMetatileBehavior)
                  }
-
+ 
                  // try a regular wild land encounter
 -                if (TryGenerateWildMon(gWildMonHeaders[headerId].landMonsInfo, WILD_AREA_LAND, WILD_CHECK_REPEL | WILD_CHECK_KEEN_EYE) == TRUE)
 +                if (TryGenerateWildMon(GetLandMonsInfo(headerId), WILD_AREA_LAND, WILD_CHECK_REPEL | WILD_CHECK_KEEN_EYE) == TRUE)
                  {
                      BattleSetup_StartWildBattle();
                      return TRUE;
-@@ -1159,7 +1171,7 @@
+@@ -1181,7 +1193,7 @@ bool8 SweetScentWildEncounter(void)
      {
          if (MetatileBehavior_IsLandWildEncounter(MapGridGetMetatileBehaviorAt(x, y)) == TRUE)
          {
 -            if (gWildMonHeaders[headerId].landMonsInfo == NULL)
 +            if (GetLandMonsInfo(headerId) == NULL)
                  return FALSE;
-
+ 
              if (TryStartRoamerEncounter() == TRUE)
-@@ -1171,7 +1183,7 @@
+@@ -1193,7 +1205,7 @@ bool8 SweetScentWildEncounter(void)
              if (DoMassOutbreakEncounterTest() == TRUE)
                  SetUpMassOutbreakEncounter(0);
              else
 -                TryGenerateWildMon(gWildMonHeaders[headerId].landMonsInfo, WILD_AREA_LAND, 0);
 +                TryGenerateWildMon(GetLandMonsInfo(headerId), WILD_AREA_LAND, 0);
-
+ 
              BattleSetup_StartWildBattle();
              return TRUE;
-@@ -1238,7 +1250,7 @@
+@@ -1260,7 +1272,7 @@ u16 GetLocalWildMon(bool8 *isWaterMon)
      headerId = GetCurrentMapWildMonHeaderId();
      if (headerId == HEADER_NONE)
          return SPECIES_NONE;
