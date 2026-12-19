@@ -4,12 +4,17 @@
 /* Snapshots                                                                */
 /* ------------------------------------------------------------------------ */
 
+/*
+ * Where the player's mark stands on the region map and the area's name. The
+ * mark is region_map.c's InitMapBasedOnPlayerLocation, without its UI state:
+ * in a cave one can escape from, on the map outside it (Meteor Falls' mark on
+ * Route 114). The name is the cave's own, as the game's map popup says.
+ */
 static u8 PlayerRegionPosition(u8 *outX, u8 *outY)
 {
-    /* region_map.c's InitMapBasedOnPlayerLocation, without its UI state. */
     const struct MapHeader *header = &gMapHeader;
     u16 mapWidth, mapHeight, x, y, scale;
-    u8 mapsec;
+    u8 mapsec, named = MAPSEC_NONE;
 
     switch (GetMapTypeByGroupAndId(gSaveBlock1Ptr->location.mapGroup, gSaveBlock1Ptr->location.mapNum))
     {
@@ -22,6 +27,7 @@ static u8 PlayerRegionPosition(u8 *outX, u8 *outY)
             x = gSaveBlock1Ptr->escapeWarp.x;
             y = gSaveBlock1Ptr->escapeWarp.y;
             mapsec = header->regionMapSectionId;
+            named = gMapHeader.regionMapSectionId;
         }
         else
         {
@@ -74,7 +80,7 @@ static u8 PlayerRegionPosition(u8 *outX, u8 *outY)
     /* 1 and 2 are region_map.c's MAPCURSOR_X_MIN / MAPCURSOR_Y_MIN. */
     *outX = gRegionMapEntries[mapsec].x + x + 1;
     *outY = gRegionMapEntries[mapsec].y + y + 2;
-    return mapsec;
+    return named < MAPSEC_NONE ? named : mapsec;
 }
 
 /*
@@ -666,7 +672,7 @@ static const u8 sEncSlots[ENC_METHODS] = {12, 5, 5, 2, 3, 5};
 
 /* The slots [first, first + count) as rows, one a species in slot order,
  * their chances added up and their levels' range; how many rows. */
-static u8 EncCollect(EncRow *rows, const struct WildPokemon *mons, u8 first, u8 count, const u8 *rates)
+static u8 EncCollect(EncRow *rows, const struct WildPokemon *mons, u8 first, u8 count, const u8 *rates, u8 mapsec)
 {
     u8 n = 0;
 
@@ -678,7 +684,7 @@ static u8 EncCollect(EncRow *rows, const struct WildPokemon *mons, u8 first, u8 
 
         if (mon->species == SPECIES_NONE)
             continue;
-        species = CtrEncounters_DisplaySpecies(mon->species);
+        species = CtrEncounters_DisplaySpecies(WildEncounter_NightSpecies(mon->species, mapsec));
         if (species == SPECIES_NONE)
             continue;
         while (k < n && rows[k].species != species)
@@ -747,7 +753,7 @@ typedef struct {
 } EncPage;
 
 /* Each method with a table, ENC_SHOWN rows a page: the page on show. */
-static void BuildEncounterPage(EncPage *s, bool8 uncaught, u8 group, u8 num)
+static void BuildEncounterPage(EncPage *s, bool8 uncaught, u8 group, u8 num, u8 mapsec)
 {
     const struct WildPokemonHeader *header = EncHeader(group, num);
     const struct WildPokemonInfo *info[ENC_METHODS] = {NULL};
@@ -768,7 +774,7 @@ static void BuildEncounterPage(EncPage *s, bool8 uncaught, u8 group, u8 num)
     {
         if (!info[m] || !info[m]->wildPokemon)
             continue;
-        totals[m] = EncCollect(rows[m], info[m]->wildPokemon, sEncFirst[m], sEncSlots[m], rates[m]);
+        totals[m] = EncCollect(rows[m], info[m]->wildPokemon, sEncFirst[m], sEncSlots[m], rates[m], mapsec);
         for (u8 i = 0; i < totals[m]; ++i)
         {
             EncRow row = rows[m][i];
@@ -829,6 +835,7 @@ static void SnapshotEncounters(ViewState *s)
         unsigned phase;
         unsigned randomSeed;
         bool8 randomized, uncaught;
+        u16 night;
         EncDexFlags flags;
         EncPage page;
     } cache;
@@ -838,6 +845,8 @@ static void SnapshotEncounters(ViewState *s)
     unsigned phase = CtrEncounters_LandPhase();
     bool8 randomized = CtrSettings_GetInt("rand_wild", 0) == 1;
     unsigned randomSeed = randomized ? (unsigned)CtrSettings_GetInt("rand_seed", 0) : 0;
+    u16 night;
+    u8 mapsec;
     EncDexFlags flags;
 
     /* Another Safari Zone area's, asked for on its panel. */
@@ -846,14 +855,18 @@ static void SnapshotEncounters(ViewState *s)
         group = MAP_GROUP(MAP_SAFARI_ZONE_NORTH);
         num = sSafariAreaMap[s->sz.listArea];
     }
+    mapsec = Overworld_GetMapHeaderByGroupAndId(group, num)->regionMapSectionId;
+    /* Meteor Falls' Solrock, met as Lunatone at night (wild_encounter.c). */
+    night = WildEncounter_NightSpecies(SPECIES_SOLROCK, mapsec);
     CaptureEncDexFlags(&flags);
-    if (!cache.valid || cache.group != group || cache.num != num || cache.requestedPage != sEncPage
+    if (!cache.valid || cache.night != night || cache.group != group || cache.num != num || cache.requestedPage != sEncPage
      || cache.caveSet != caveSet || cache.phase != phase || cache.randomized != randomized
      || cache.randomSeed != randomSeed || cache.uncaught != sEncUncaught
      || memcmp(&cache.flags, &flags, sizeof(flags)) != 0)
     {
         memset(&cache.page, 0, sizeof(cache.page));
-        BuildEncounterPage(&cache.page, sEncUncaught, group, num);
+        BuildEncounterPage(&cache.page, sEncUncaught, group, num, mapsec);
+        cache.night = night;
         cache.valid = TRUE;
         cache.group = group;
         cache.num = num;

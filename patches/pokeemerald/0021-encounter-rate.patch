@@ -4,7 +4,7 @@ Applies after 0009-optional-settings.patch; apply with tools/bootstrap.py.
 diff --git a/src/wild_encounter.c b/src/wild_encounter.c
 --- a/src/wild_encounter.c
 +++ b/src/wild_encounter.c
-@@ -526,6 +526,18 @@
+@@ -526,6 +526,18 @@ static bool8 WildEncounterCheck(u32 encounterRate, bool8 ignoreAbility)
          else if (ability == ABILITY_SAND_VEIL && gSaveBlock1Ptr->weather == WEATHER_SANDSTORM)
              encounterRate /= 2;
      }

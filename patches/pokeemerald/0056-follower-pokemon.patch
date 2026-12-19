@@ -2271,8 +2271,8 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
 +    s8 faceX, faceY;             /* the way it last walked */
      u16 species, idle, sparkle;
      s16 x, y;                    /* map coordinates (MAP_OFFSET included) */
-     u32 personality;
-@@ -631,10 +678,27 @@ struct VisibleWild
+     s16 homeX0, homeY0, homeX1, homeY1;  /* the map it appeared on, [x0, x1) x [y0, y1) (VisibleOnHome) */
+@@ -632,10 +679,27 @@ struct VisibleWild
  
  static struct VisibleWild sVisible[VW_MAX];
  static u8 sVisibleMapGroup = 0xFF, sVisibleMapNum = 0xFF;
@@ -2301,7 +2301,7 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
  static u32 VisibleOtId(void)
  {
      return gSaveBlock2Ptr->playerTrainerId[0]
-@@ -668,21 +732,59 @@ static bool8 VisibleLoadPalette(u16 species)
+@@ -669,21 +733,59 @@ static bool8 VisibleLoadPalette(u16 species)
      return IndexOfSpritePaletteTag(VisiblePaletteTag(species)) != 0xFF;
  }
  
@@ -2372,7 +2372,7 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
      v->active = FALSE;
  }
  
-@@ -694,6 +796,15 @@ static void VisibleRemoveAll(void)
+@@ -695,6 +797,15 @@ static void VisibleRemoveAll(void)
          VisibleRemove(&sVisible[i]);
  }
  
@@ -2388,8 +2388,8 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
  static struct VisibleWild *VisibleAt(s16 x, s16 y, const struct VisibleWild *except)
  {
      u32 i;
-@@ -710,18 +821,21 @@ static struct VisibleWild *VisibleAt(s16 x, s16 y, const struct VisibleWild *exc
-     return NULL;
+@@ -728,18 +839,21 @@ static bool8 VisibleOnHome(const struct VisibleWild *v, s16 x, s16 y)
+     return x >= v->homeX0 && x < v->homeX1 && y >= v->homeY0 && y < v->homeY1;
  }
  
 -/* A tile one can stand on: of the right kind (grass or cave floor, or
@@ -2416,7 +2416,7 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
  }
  
  u32 ShinyOdds_WildPersonality(void); // pokemon.c
-@@ -768,6 +882,521 @@ static void VisibleSparkle(const struct VisibleWild *v)
+@@ -786,6 +900,521 @@ static void VisibleSparkle(const struct VisibleWild *v)
      FieldEffectStart(FLDEFF_SPARKLE);
  }
  
@@ -2938,7 +2938,7 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
  static void VisiblePlace(struct VisibleWild *v)
  {
      struct Sprite *sprite = &gSprites[v->spriteId];
-@@ -776,10 +1405,126 @@ static void VisiblePlace(struct VisibleWild *v)
+@@ -794,10 +1423,126 @@ static void VisiblePlace(struct VisibleWild *v)
      SetSpritePosToMapCoords(v->x, v->y, &x, &y);
      sprite->x = x + 8 + v->dx * step;
      sprite->y = y + v->dy * step;
@@ -3065,7 +3065,7 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
  static void VisibleTrySpawn(u16 headerId)
  {
      struct ObjectEvent *player = &gObjectEvents[gPlayerAvatar.objectEventId];
-@@ -795,10 +1540,18 @@ static void VisibleTrySpawn(u16 headerId)
+@@ -813,10 +1558,18 @@ static void VisibleTrySpawn(u16 headerId)
              v = &sVisible[i];
      if (v == NULL)
          return;
@@ -3086,8 +3086,8 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
 +        }
          if (VW_ABS(x - player->currentCoords.x) < VW_NEAREST && VW_ABS(y - player->currentCoords.y) < VW_NEAREST)
              continue;
-         if (VisibleAt(x, y, NULL) != NULL)
-@@ -812,36 +1565,83 @@ static void VisibleTrySpawn(u16 headerId)
+         if (!VisibleOnThisMap(x, y) || VisibleAt(x, y, NULL) != NULL)
+@@ -830,21 +1583,18 @@ static void VisibleTrySpawn(u16 headerId)
          wild = &info->wildPokemon[water ? ChooseWildMonIndex_WaterRock() : ChooseWildMonIndex_Land()];
          v->level = ChooseWildMonLevel(wild);
          if (!IsWildLevelAllowedByRepel(v->level))
@@ -3115,6 +3115,9 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
 +        v->flies = VisibleFlier(v->species);
          v->x = x;
          v->y = y;
+         v->homeX0 = v->homeY0 = MAP_OFFSET;
+@@ -852,17 +1602,67 @@ static void VisibleTrySpawn(u16 headerId)
+         v->homeY1 = MAP_OFFSET + gMapHeader.mapLayout->height;
          v->dx = v->dy = 0;
          v->progress = 0;
 -        v->idle = 30 + Random() % 90;
@@ -3183,7 +3186,7 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
  }
  
  /* Touched: the battle with this Pokemon, as a random encounter starts one. */
-@@ -849,6 +1649,7 @@ static void VisibleStartBattle(struct VisibleWild *v)
+@@ -870,6 +1670,7 @@ static void VisibleStartBattle(struct VisibleWild *v)
  {
      ZeroEnemyPartyMons();
      CreateMon(&gEnemyParty[0], v->species, v->level, USE_RANDOM_IVS, TRUE, v->personality, OT_ID_PLAYER_ID, 0);
@@ -3191,7 +3194,7 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
      VisibleRemove(v);
      BattleSetup_StartWildBattle();
  }
-@@ -891,41 +1692,230 @@ static void VisibleMove(struct VisibleWild *v, s16 px, s16 py, bool8 surfing)
+@@ -912,41 +1713,234 @@ static void VisibleMove(struct VisibleWild *v, s16 px, s16 py, bool8 surfing)
          v->idle = 30;
          return;
      }
@@ -3215,6 +3218,10 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
 +    {
 +        sVisible[i].x -= dx;
 +        sVisible[i].y -= dy;
++        sVisible[i].homeX0 -= dx;
++        sVisible[i].homeX1 -= dx;
++        sVisible[i].homeY0 -= dy;
++        sVisible[i].homeY1 -= dy;
 +    }
 +    sVisibleShifted = TRUE;
 +}
@@ -3435,7 +3442,7 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
      for (i = 0; i < VW_MAX; i++)
      {
          struct VisibleWild *v = &sVisible[i];
-@@ -937,7 +1927,31 @@ void VisibleWild_Update(void)
+@@ -958,7 +1952,31 @@ void VisibleWild_Update(void)
              VisibleRemove(v);
              continue;
          }
@@ -3468,7 +3475,7 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
          {
              bool8 touched = v->idle == 0xFFFF
                  || (v->x == player->currentCoords.x && v->y == player->currentCoords.y && !v->progress);
-@@ -960,10 +1974,42 @@ void VisibleWild_Update(void)
+@@ -981,10 +1999,42 @@ void VisibleWild_Update(void)
              }
          }
          VisiblePlace(v);
@@ -3512,7 +3519,7 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
          return;
      if (sVisibleSpawnTimer)
      {
-@@ -973,14 +2019,10 @@ void VisibleWild_Update(void)
+@@ -994,14 +2044,10 @@ void VisibleWild_Update(void)
      /* One more every two seconds at the NORMAL encounter rate (1/2: every
       * four, 2X: every second), up to the setting's number. */
      sVisibleSpawnTimer = 120 * 100 / percent;
@@ -3531,7 +3538,7 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
  }
  #endif
  
-@@ -1049,7 +2091,7 @@ bool8 StandardWildEncounter(u16 curMetatileBehavior, u16 prevMetatileBehavior)
+@@ -1070,7 +2116,7 @@ bool8 StandardWildEncounter(u16 curMetatileBehavior, u16 prevMetatileBehavior)
              else
              {
  #ifdef PLATFORM_3DS
@@ -3540,7 +3547,7 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
                      return FALSE;
  #endif
                  if (DoMassOutbreakEncounterTest() == TRUE && SetUpMassOutbreakEncounter(WILD_CHECK_REPEL | WILD_CHECK_KEEN_EYE) == TRUE)
-@@ -1092,7 +2134,7 @@ bool8 StandardWildEncounter(u16 curMetatileBehavior, u16 prevMetatileBehavior)
+@@ -1113,7 +2159,7 @@ bool8 StandardWildEncounter(u16 curMetatileBehavior, u16 prevMetatileBehavior)
              else // try a regular surfing encounter
              {
  #ifdef PLATFORM_3DS

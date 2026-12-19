@@ -1,5 +1,32 @@
 # Changelog
 
+## Unreleased
+
+- Luma3DS's Rosalina menu no longer freezes a New 3DS when it closes: the
+  voxel world's builder runs on the console's third core. On an Old 3DS it
+  stays on the system core, where it keeps up with the bike, and closing
+  Rosalina still freezes the console for a minute or two before it comes
+  back; `voxel_build_core=0` in `settings.txt` avoids it (see Known issues in
+  the installation guide).
+- Field: standing still no longer drops the game to 30 fps on a fresh
+  install. The bottom screen's menus, prepared in idle frames, got stuck on
+  the naming keyboard and spent about 9 ms of every frame on it.
+- Field: an NPC of a neighbouring town seen before you walk into it now
+  stands where the town's own script puts it. Oldale Town's Poké Mart clerk
+  no longer walks you through the Mart and into the trees.
+- Title screen: Select + B (the berry program fix, sent to another GBA over
+  the link cable) no longer leaves a black screen: it does nothing on the 3DS.
+- A Pokémon from a Japanese game now shows its Japanese nickname and OT in
+  the battle info box and on the bottom screen (party, summary, battle menus)
+  instead of stray Latin symbols.
+- VISIBLE WILD: a Pokémon now only appears on the map you are on and never
+  walks out of it. Route 111's Trapinch and Sandshrew no longer turn up on
+  Route 112's grass next to it.
+- Bottom screen: the wild list shows Meteor Falls' Lunatone at night (20:00
+  to 5:00, where Solrock is by day) instead of Solrock, and a cave you can
+  escape from is named after itself on the header (Meteor Falls, not
+  Route 114).
+
 ## 0.6.0 — 2026-12-13
 
 The event legendaries come to Hoenn, the touch screen takes over the game's

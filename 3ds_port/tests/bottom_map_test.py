@@ -89,6 +89,7 @@ typedef bool bool8;
 #define MAPSEC_NONE 213
 #define CTR_TEXT(english, spanish, french, italian, portuguese, german, japanese) spanish
 #define SPECIES_NONE 0
+#define SPECIES_SOLROCK 3
 #define FLAG_GET_SEEN 0
 #define FLAG_GET_CAUGHT 1
 #define VAR_REPEL_STEP_COUNT 0x4021
@@ -217,6 +218,15 @@ static const struct WildPokemonInfo *CtrEncounters_Land(const struct WildPokemon
 }
 static unsigned sMapped;
 static u16 CtrEncounters_DisplaySpecies(u16 species) {return sMapped&&species==1?(sMapped==2?2:7):species;}
+/* Meteor Falls' night (wild_encounter.c): map 0/1 stands for it, its 3s met as 8s. */
+static bool sNight; static unsigned nightCalls;
+struct MapHeader { u8 regionMapSectionId; };
+static const struct MapHeader *Overworld_GetMapHeaderByGroupAndId(u16 g,u16 n) {
+    static struct MapHeader h; h.regionMapSectionId=g==0&&n==1?77:1; return &h;
+}
+static u16 WildEncounter_NightSpecies(u16 species,u8 mapsec) {
+    ++nightCalls; return sNight&&mapsec==77&&species==SPECIES_SOLROCK?8:species;
+}
 static struct { struct { u8 owned[256],seen[256]; } pokedex; } sSave2,*gSaveBlock2Ptr=&sSave2;
 #define sSeen sSave2.pokedex.seen
 #define sCaught sSave2.pokedex.owned
@@ -345,7 +355,7 @@ static void TestTables(void) {
     ViewState s;
     int total=0;
     /* Duplicate slots are one row: chances added up, levels' range, slot order. */
-    assert(EncCollect(rows,routeLand,0,12,sEncLandRates)==6);
+    assert(EncCollect(rows,routeLand,0,12,sEncLandRates,1)==6);
     assert(rows[0].species==1&&rows[0].percent==40&&rows[0].minLevel==2&&rows[0].maxLevel==4);
     assert(rows[1].species==2&&rows[1].percent==30&&rows[1].minLevel==2&&rows[1].maxLevel==2);
     assert(rows[2].species==3&&rows[2].percent==10&&rows[4].species==5&&rows[4].percent==8);
@@ -374,6 +384,12 @@ static void TestTables(void) {
      assert(landCalls==builds&&dexCalls==reads);
      sEncUncaught=0;sSeen[101]=sCaught[101]=0;}
     assert(landGroup==0&&landNum==1);
+    /* Night in Meteor Falls: its Solrock rows are Lunatone's, the list built again. */
+    {unsigned builds=landCalls; ViewState next={0};
+     sNight=true;SnapshotEncounters(&next);
+     assert(landCalls==builds+1&&next.enc[2].species==8&&next.enc[2].percent==10);
+     sNight=false;memset(&next,0,sizeof(next));SnapshotEncounters(&next);
+     assert(landCalls==builds+2&&next.enc[2].species==3&&nightCalls);}
     /* The timed tables: the grass page is what CtrEncounters_Land gives. */
     sTimed=true;memset(&s,0,sizeof(s));SnapshotEncounters(&s);
     assert(s.encMethod==ENC_LAND&&s.enc[0].species==7&&s.enc[0].percent==40);

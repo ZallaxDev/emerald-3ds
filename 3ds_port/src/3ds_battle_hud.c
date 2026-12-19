@@ -669,14 +669,24 @@ static void MakeLabels(const uint16_t *boxTileVram)
 #define HUD_GLYPHS gFontNormalLatinGlyphs
 #endif
 
-static const u16 *FontGlyphs(void)
+static const u16 *ResolveGlyphs(const u16 *glyphs)
 {
-    const void *resolved = Port_ResolveFontPointer(HUD_GLYPHS);
+    const void *resolved = Port_ResolveFontPointer(glyphs);
 
-    if (resolved == (const void *)HUD_GLYPHS)
-        resolved = Port_ResolveAssetPointer(HUD_GLYPHS);
+    if (resolved == (const void *)glyphs)
+        resolved = Port_ResolveAssetPointer(glyphs);
     return resolved;
 }
+
+static const u16 *FontGlyphs(void)
+{
+    return ResolveGlyphs(HUD_GLYPHS);
+}
+
+/* NextGlyph's mark on a glyph from a Japanese span of a Latin game's string
+ * (a Japanese Pokémon's nickname, between EXT_CTRL_CODE_JPN and _ENG): it is
+ * drawn from the Japanese sheet. */
+#define GLYPH_JAPANESE 0x200
 
 static int GlyphWidth(unsigned glyph)
 {
@@ -684,22 +694,32 @@ static int GlyphWidth(unsigned glyph)
     (void)glyph;
     return 8;
 #else
-    return gFontNormalLatinGlyphWidths[glyph];
+    return (glyph & GLYPH_JAPANESE) ? 8 : gFontNormalLatinGlyphWidths[glyph];
 #endif
 }
 
 /* The 2bpp bits of one 8-pixel half of a glyph's row. */
 static u16 GlyphRow(const u16 *glyphs, unsigned glyph, int row, int half)
 {
-#if GAME_LANGUAGE == LANGUAGE_JAPANESE
-    return half ? 0 : glyphs[0x100 * (glyph >> 4) + 8 * (glyph & 0xF) + (row >= 8 ? 0x80 : 0) + (row & 7)];
-#else
-    return glyphs[glyph * 0x20 + (row >= 8 ? 0x10 : 0) + half * 8 + (row & 7)];
+#if GAME_LANGUAGE != LANGUAGE_JAPANESE
+    if (glyph & GLYPH_JAPANESE)
+    {
+        static const u16 *japanese;
+
+        if (!japanese)
+            japanese = ResolveGlyphs(gFontNormalJapaneseGlyphs);
+        glyphs = japanese;
+        glyph &= 0xFF;
+    }
+    else
+        return glyphs[glyph * 0x20 + (row >= 8 ? 0x10 : 0) + half * 8 + (row & 7)];
 #endif
+    return half || !glyphs ? 0 : glyphs[0x100 * (glyph >> 4) + 8 * (glyph & 0xF) + (row >= 8 ? 0x80 : 0) + (row & 7)];
 }
 
-/* A game string's next glyph, past its control codes; -1 at its end. */
-static int NextGlyph(const uint8_t **str)
+/* A game string's next glyph, past its control codes; -1 at its end.
+ * *japanese follows the string's EXT_CTRL_CODE_JPN/_ENG spans. */
+static int NextGlyph(const uint8_t **str, bool *japanese)
 {
     for (;;)
     {
@@ -713,6 +733,12 @@ static int NextGlyph(const uint8_t **str)
         case EXT_CTRL_CODE_BEGIN:
             if (**str == EOS)
                 return -1;
+#if GAME_LANGUAGE != LANGUAGE_JAPANESE
+            if (**str == EXT_CTRL_CODE_JPN)
+                *japanese = true;
+            else if (**str == EXT_CTRL_CODE_ENG)
+                *japanese = false;
+#endif
             *str += GetExtCtrlCodeLength(**str);
             break;
         case PLACEHOLDER_BEGIN:
@@ -731,7 +757,7 @@ static int NextGlyph(const uint8_t **str)
         case CHAR_PROMPT_CLEAR:
             break;
         default:
-            return c;
+            return *japanese ? (GLYPH_JAPANESE | c) : c;
         }
     }
 }
@@ -739,8 +765,9 @@ static int NextGlyph(const uint8_t **str)
 static int TextWidth(const uint8_t *str)
 {
     int width = 0;
+    bool japanese = false;
 
-    for (int g; (g = NextGlyph(&str)) >= 0;)
+    for (int g; (g = NextGlyph(&str, &japanese)) >= 0;)
         width += GlyphWidth(g);
     return width;
 }
@@ -772,6 +799,7 @@ static int DrawGlyph(uint32_t *pic, const u16 *glyphs, unsigned glyph, int x, in
 static int DrawText(uint32_t *pic, const uint8_t *str, int x, int y, uint32_t fg)
 {
     const u16 *glyphs;
+    bool japanese = false;
 
     /* Outside the rows being drawn again (Compose): only where it ends. */
     if (y + 16 <= sRowTop || y >= sRowBottom)
@@ -780,7 +808,7 @@ static int DrawText(uint32_t *pic, const uint8_t *str, int x, int y, uint32_t fg
 
     if (!glyphs)
         return x;
-    for (int g; (g = NextGlyph(&str)) >= 0;)
+    for (int g; (g = NextGlyph(&str, &japanese)) >= 0;)
         x += DrawGlyph(pic, glyphs, g, x, y, fg, TEXT_SHADOW);
     return x;
 }

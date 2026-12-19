@@ -79,10 +79,9 @@ index 309e75f62..923cd54f5 100644
  {
      if (gApproachingTrainerId == 0)
 diff --git a/src/wild_encounter.c b/src/wild_encounter.c
-index add16ca26..5775c83d9 100644
 --- a/src/wild_encounter.c
 +++ b/src/wild_encounter.c
-@@ -668,6 +668,7 @@ static bool8 AreLegendariesInSootopolisPreventingEncounters(void)
+@@ -682,6 +682,7 @@ static bool8 AreLegendariesInSootopolisPreventingEncounters(void)
  #include "port_platform.h"
  #include "script.h"
  #include "sound.h"
@@ -90,7 +89,7 @@ index add16ca26..5775c83d9 100644
  #include "constants/field_effects.h"
  #include "constants/pokemon_icon.h"
  #include "constants/songs.h"
-@@ -683,6 +684,22 @@ static u32 VisibleSetting(void)
+@@ -697,6 +698,22 @@ static u32 VisibleSetting(void)
  }
  
  #define VISIBLE_MOST() sVisibleMost[VisibleSetting()]
@@ -113,7 +112,7 @@ index add16ca26..5775c83d9 100644
  /* MANY: they are the only wild Pokemon met by walking or surfing. */
  #define VISIBLE_REPLACES_RANDOM() (VisibleSetting() == ARRAY_COUNT(sVisibleMost) - 1)
  
-@@ -703,6 +720,12 @@ struct VisibleWild
+@@ -723,6 +740,12 @@ struct VisibleWild
      bool8 active, water, shiny;
      bool8 hgss;                  /* on HGSS's overworld sprite (follower_mon.c), else its icon */
      bool8 vanishing;             /* shrinking away, gone at the end */
@@ -126,7 +125,7 @@ index add16ca26..5775c83d9 100644
      u8 spriteId;                 /* VW_NONE: none now (a field reset took it), made again on its tile */
      u8 matrix;                   /* its OAM matrix while it grows or shrinks, else 0xFF */
      u8 scaleTime, scaleFrames;   /* how far into growing or shrinking */
-@@ -719,6 +742,7 @@ static struct VisibleWild sVisible[VW_MAX];
+@@ -747,6 +770,7 @@ static struct VisibleWild sVisible[VW_MAX];
  static u8 sVisibleMapGroup = 0xFF, sVisibleMapNum = 0xFF;
  static bool8 sVisibleShifted;    /* the camera crossed into the next map (VisibleWild_CameraShift) */
  static u16 sVisibleSpawnTimer, sVisibleRetry;
@@ -134,7 +133,7 @@ index add16ca26..5775c83d9 100644
  static u32 sVisibleFrames, sVisibleLastFail, sVisibleLastOut;
  static const char *sVisibleFailReason;
  
-@@ -1124,6 +1148,9 @@ static void VisibleVanish(struct VisibleWild *v)
+@@ -1587,6 +1611,9 @@ static void VisibleVanish(struct VisibleWild *v)
          return;
      }
      v->vanishing = TRUE;
@@ -144,7 +143,7 @@ index add16ca26..5775c83d9 100644
      v->dx = v->dy = 0;
      v->progress = 0;
      VisibleStartScale(v, VW_VANISH);
-@@ -1144,6 +1171,8 @@ static void VisiblePlace(struct VisibleWild *v)
+@@ -1607,6 +1634,8 @@ static void VisiblePlace(struct VisibleWild *v)
          if (v->scaleFrames == 0)
              FollowerMon_WildFace(sprite, v->faceX, v->faceY, v->progress != 0 || v->flies);
      }
@@ -153,7 +152,7 @@ index add16ca26..5775c83d9 100644
      /* Further down the screen, drawn over: by the objects' own rule, so the
       * grass it stands in (VisibleGrass) is drawn over its feet as over theirs,
       * and it goes behind or in front of the player as an object would. */
-@@ -1247,6 +1276,11 @@ static void VisibleTrySpawn(u16 headerId)
+@@ -1792,6 +1821,11 @@ static void VisibleTrySpawn(u16 headerId)
          v->dx = v->dy = 0;
          v->progress = 0;
          v->vanishing = FALSE;
@@ -165,7 +164,7 @@ index add16ca26..5775c83d9 100644
          v->idle = VW_GROW + 30 + Random() % 90;
          v->sparkle = 0;
          if (!VisibleMakeSprite(v, VW_GROW))
-@@ -1325,20 +1359,48 @@ static void VisibleMove(struct VisibleWild *v, s16 px, s16 py, bool8 inWater)
+@@ -1873,20 +1907,49 @@ static void VisibleMove(struct VisibleWild *v, s16 px, s16 py, bool8 inWater)
  
      if (v->progress)
      {
@@ -208,7 +207,8 @@ index add16ca26..5775c83d9 100644
 +        dir = first;
 +        tx = v->x + sSteps[dir][0];
 +        ty = v->y + sSteps[dir][1];
-+        if (!(tx == px && ty == py) && (!VisibleTileFits(tx, ty, v->water) || VisibleAt(tx, ty, v) != NULL))
++        if (!(tx == px && ty == py)
++         && (!VisibleOnHome(v, tx, ty) || !VisibleTileFits(tx, ty, v->water) || VisibleAt(tx, ty, v) != NULL))
 +            dir = second;
 +    }
 +    else
@@ -218,16 +218,16 @@ index add16ca26..5775c83d9 100644
      tx = v->x + sSteps[dir][0];
      ty = v->y + sSteps[dir][1];
      if (tx == px && ty == py)
-@@ -1352,7 +1414,7 @@ static void VisibleMove(struct VisibleWild *v, s16 px, s16 py, bool8 inWater)
+@@ -1901,7 +1964,7 @@ static void VisibleMove(struct VisibleWild *v, s16 px, s16 py, bool8 inWater)
      }
-     if (!VisibleTileFits(tx, ty, v->water) || VisibleAt(tx, ty, v) != NULL)
+     if (!VisibleOnHome(v, tx, ty) || !VisibleTileFits(tx, ty, v->water) || VisibleAt(tx, ty, v) != NULL)
      {
 -        v->idle = 30;
 +        v->idle = v->chasing ? 8 : 30;
          return;
      }
      v->dx = v->faceX = sSteps[dir][0];
-@@ -1362,6 +1424,75 @@ static void VisibleMove(struct VisibleWild *v, s16 px, s16 py, bool8 inWater)
+@@ -1911,6 +1974,75 @@ static void VisibleMove(struct VisibleWild *v, s16 px, s16 py, bool8 inWater)
      VisibleGrass(v, tx, ty, FALSE);
  }
  
@@ -303,7 +303,7 @@ index add16ca26..5775c83d9 100644
  /*
   * Into the next map (event_object_movement.c, as the objects' coordinates
   * shift with the camera): they keep walking where they were, in the new
-@@ -1548,6 +1679,26 @@ void VisibleWild_Update(void)
+@@ -2132,6 +2264,26 @@ static void VisibleWildUpdate(void)
          if (sVisible[i].active && !sVisible[i].vanishing)
              VisibleVanish(&sVisible[i]);
  
@@ -330,7 +330,7 @@ index add16ca26..5775c83d9 100644
      if (sVisibleRetry)
          sVisibleRetry--;
      for (i = 0; i < VW_MAX; i++)
-@@ -1585,19 +1736,22 @@ void VisibleWild_Update(void)
+@@ -2169,19 +2321,22 @@ static void VisibleWildUpdate(void)
                  continue;
              }
          }

@@ -28,6 +28,9 @@ static bool8 sWarmSeenOk[NATIVE_BLANK], sWarmSeenBattleOk[NATIVE_BLANK];
 enum { WARM_POKEMON, WARM_BAG, WARM_SUMMARY, WARM_DEX, WARM_CARD, WARM_SAVE, WARM_OPTION, WARM_NUZLOCKE, WARM_NAMING, WARM_CHAT,
        WARM_COUNT };
 static bool8 sWarmScreenDone[WARM_COUNT], sWarmBattleDone[WARM_COUNT];
+/* Walks in a row of a screen that overran their slice and made nothing (WarmScreens). */
+#define WARM_FRUITLESS_MAX 8
+static u8 sWarmFruitless[WARM_COUNT];
 static u8 sWarmNext;
 static u32 sWarmEvicted = 0xFFFFFFFF;
 
@@ -238,6 +241,8 @@ static void WarmScreens(bool8 battle, u8 first, u8 last)
     {
         u8 which = sWarmNext;
         bool8 ready;
+        int jobRow;
+        uint64_t start;
 
         sWarmNext = (sWarmNext + 1) % WARM_COUNT;
         if (done[which] || which < first || which > last)
@@ -247,7 +252,28 @@ static void WarmScreens(bool8 battle, u8 first, u8 last)
             done[which] = TRUE;
             continue;
         }
+        jobRow = sPlateJob.active ? sPlateJob.row : -1;
+        start = CtrPlatform_Ticks();
         ready = WarmWalk(WarmScreenDraw, &v, slice, "screen", v.screen);
+        /* A walk that overran its slice and moved no plate on would run again
+         * every idle frame for nothing (its plate's rows start only within the
+         * slice): after a few, its screen is left to be made when shown. */
+        if (!ready && !sPlateWarmBuilt && (sPlateJob.active ? sPlateJob.row : -1) == jobRow
+            && CtrPlatform_TickMs(CtrPlatform_Ticks() - start) > slice)
+        {
+            if (++sWarmFruitless[which] >= WARM_FRUITLESS_MAX)
+            {
+                CtrLog_Write(CTR_LOG_VIDEO, "bottom screen: walk of screen %u given up (%.2f ms, slice %.2f ms)",
+                             which, CtrPlatform_TickMs(CtrPlatform_Ticks() - start), slice);
+                if (sPlateJob.active)
+                    PlateJobDrop();
+                sWarmFruitless[which] = 0;
+                done[which] = TRUE;
+                break;
+            }
+        }
+        else
+            sWarmFruitless[which] = 0;
         /* A plate still being made keeps the walk on its screen. */
         if (sPlateJob.active)
             sWarmNext = which;

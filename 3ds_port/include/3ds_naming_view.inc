@@ -327,6 +327,12 @@ bool8 CtrNaming_GetView(struct CtrNamingView *view)
 bool8 CtrNaming_WarmView(struct CtrNamingView *view, u8 page)
 {
     memset(view, 0, sizeof(*view));
+    // Zero is the game's space, not its end (EOS): left zeroed, the title ran
+    // on through memory every walk - ~8 ms a frame of the idle field in
+    // Azahar, a frame in two on an Old 3DS, until its plates were all made.
+    memset(view->text, EOS, sizeof(view->text));
+    view->title[0] = EOS;
+    view->msg[0] = EOS;
     if (page >= KBPAGE_COUNT)
         return FALSE;
     view->state = CTR_NAMING_VIEW_KEYS;

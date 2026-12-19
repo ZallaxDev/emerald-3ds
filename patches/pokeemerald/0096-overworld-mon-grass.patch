@@ -198,7 +198,7 @@ diff --git a/src/follower_mon.c b/src/follower_mon.c
 diff --git a/src/wild_encounter.c b/src/wild_encounter.c
 --- a/src/wild_encounter.c
 +++ b/src/wild_encounter.c
-@@ -953,6 +953,75 @@ static void VisibleRustle(const struct VisibleWild *v)
+@@ -987,6 +987,75 @@ static void VisibleRustle(const struct VisibleWild *v)
      FieldEffectStart(effect);
  }
  
@@ -274,7 +274,7 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
  /* Growing (or shrinking): its size this frame, on its OAM matrix. Done, the
   * sprite is an ordinary one again. Eased: fast at first, settling at the end. */
  static void VisibleScaleStep(struct VisibleWild *v)
-@@ -1046,8 +1115,15 @@ static void VisiblePlace(struct VisibleWild *v)
+@@ -1495,8 +1564,15 @@ static void VisiblePlace(struct VisibleWild *v)
          if (v->scaleFrames == 0)
              FollowerMon_WildFace(sprite, v->faceX, v->faceY, v->progress != 0 || v->flies);
      }
@@ -292,7 +292,7 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
  }
  
  /* Its sprite, on HGSS's picture if the pack has one, else its icon; it grows
-@@ -1087,6 +1163,9 @@ static bool8 VisibleMakeSprite(struct VisibleWild *v, u8 grow)
+@@ -1538,6 +1614,9 @@ static bool8 VisibleMakeSprite(struct VisibleWild *v, u8 grow)
      VisiblePlace(v);
      VisibleStartScale(v, grow);
      VisiblePlace(v);
@@ -302,7 +302,7 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
      return TRUE;
  }
  
-@@ -1250,6 +1329,8 @@ static void VisibleMove(struct VisibleWild *v, s16 px, s16 py, bool8 inWater)
+@@ -1785,6 +1864,8 @@ static void VisibleMove(struct VisibleWild *v, s16 px, s16 py, bool8 inWater)
      v->dx = v->faceX = sSteps[dir][0];
      v->dy = v->faceY = sSteps[dir][1];
      v->progress = 1;

@@ -8,9 +8,14 @@ typedef struct
 {
     const u16 *glyphs;
     const u8 *widths;
+    const u16 *japaneseGlyphs; /* the same size's Japanese sheet */
     u8 height, lineHeight;
     bool8 japanese;
 } Font;
+
+/* NextGlyph's mark on a glyph from a Japanese span of a Latin game's string
+ * (a Japanese Pokémon's name or OT, between EXT_CTRL_CODE_JPN and _ENG). */
+#define GLYPH_JAPANESE 0x200
 
 /* The game's two fonts, and their narrow cuts for long translations. */
 static Font sSmall, sNormal, sSmallNarrow, sNarrow;
@@ -21,6 +26,11 @@ static Font sSmall, sNormal, sSmallNarrow, sNarrow;
  * further on (text.c's DecompressGlyph_*). */
 static inline u16 GlyphBits(const Font *font, u16 glyph, int row, int half)
 {
+    if (glyph & GLYPH_JAPANESE)
+    {
+        glyph &= 0xFF;
+        return half ? 0 : font->japaneseGlyphs[0x100 * (glyph >> 4) + 8 * (glyph & 0xF) + (row >= 8 ? 0x80 : 0) + (row & 7)];
+    }
     if (font->japanese)
         return half ? 0 : font->glyphs[0x100 * (glyph >> 4) + 8 * (glyph & 0xF) + (row >= 8 ? 0x80 : 0) + (row & 7)];
     return font->glyphs[glyph * 0x20 + (row >= 8 ? 0x10 : 0) + half * 8 + (row & 7)];
@@ -29,7 +39,7 @@ static inline u16 GlyphBits(const Font *font, u16 glyph, int row, int half)
 /* Japanese glyphs are all 8 pixels wide, as the game draws them. */
 static inline int GlyphWidth(const Font *font, u16 glyph)
 {
-    return font->japanese ? 8 : font->widths[glyph];
+    return font->japanese || (glyph & GLYPH_JAPANESE) ? 8 : font->widths[glyph];
 }
 
 static const u16 *ResolveFontBase(const u16 *glyphs)
@@ -55,6 +65,8 @@ static void ResolveFonts(void)
     sNormal.lineHeight = 16;
     sNormal.japanese = TRUE;
     /* No narrow fonts there: its glyphs are all 8 pixels wide. */
+    sSmall.japaneseGlyphs = sSmall.glyphs;
+    sNormal.japaneseGlyphs = sNormal.glyphs;
     sSmallNarrow = sSmall;
     sNarrow = sNormal;
 #else
@@ -74,13 +86,23 @@ static void ResolveFonts(void)
     sNarrow.widths = gFontNarrowLatinGlyphWidths;
     sNarrow.height = 16;
     sNarrow.lineHeight = 16;
+    sSmall.japaneseGlyphs = sSmallNarrow.japaneseGlyphs = ResolveFontBase(gFontSmallJapaneseGlyphs);
+    sNormal.japaneseGlyphs = sNarrow.japaneseGlyphs = ResolveFontBase(gFontNormalJapaneseGlyphs);
 #endif
 }
 
+/* Where the last walk inside a Japanese span stopped: a walk that goes on
+ * from there is the same string's, any other starts outside one. */
+static const u8 *sJapaneseSpanAt;
+
 /* Walks a game string: returns the next glyph, 0xFFFE for a line break or
- * 0xFFFF at the end. */
+ * 0xFFFF at the end. A glyph between EXT_CTRL_CODE_JPN and _ENG is marked
+ * GLYPH_JAPANESE (in the Japanese game every glyph is already Japanese). */
 static u16 NextGlyph(const u8 **str)
 {
+    bool8 japanese = *str && *str == sJapaneseSpanAt;
+    u16 g = 0xFFFF;
+
     for (;;)
     {
         u8 c = *(*str)++;
@@ -89,14 +111,21 @@ static u16 NextGlyph(const u8 **str)
         {
         case EOS:
             --*str;
-            return 0xFFFF;
+            goto done;
         case CHAR_NEWLINE:
         case CHAR_PROMPT_SCROLL:
         case CHAR_PROMPT_CLEAR:
-            return 0xFFFE;
+            g = 0xFFFE;
+            goto done;
         case EXT_CTRL_CODE_BEGIN:
             if (**str == EOS)
-                return 0xFFFF;
+                goto done;
+#if GAME_LANGUAGE != LANGUAGE_JAPANESE
+            if (**str == EXT_CTRL_CODE_JPN)
+                japanese = TRUE;
+            else if (**str == EXT_CTRL_CODE_ENG)
+                japanese = FALSE;
+#endif
             *str += GetExtCtrlCodeLength(**str);
             break;
         case PLACEHOLDER_BEGIN:
@@ -107,12 +136,17 @@ static u16 NextGlyph(const u8 **str)
             break;
         case CHAR_EXTRA_SYMBOL:
             if (**str == EOS)
-                return 0xFFFF;
-            return 0x100 | *(*str)++;
+                goto done;
+            g = 0x100 | *(*str)++;
+            goto done;
         default:
-            return c;
+            g = japanese ? GLYPH_JAPANESE | c : c;
+            goto done;
         }
     }
+done:
+    sJapaneseSpanAt = japanese ? *str : NULL;
+    return g;
 }
 
 static int StrWidth(const Font *font, const u8 *str)
@@ -507,6 +541,7 @@ typedef struct
     u16 row;
     u16 strAt;          /* SJ_GLYPHS: the next glyph's byte in the key (0: the first step) */
     int glyphX;         /* ... and where it goes */
+    bool8 strJapanese;  /* ... and whether it is in a Japanese span */
     int w4, h4, ringRadius, shadowRadius;
     u8 *glyph, *ring, *shadow, *tmp;
     int *sums;
@@ -573,6 +608,9 @@ static void StepSmoothJob(void)
         const u8 *str = t->key + sJob.strAt;
         int x = sJob.strAt ? sJob.glyphX : SMOOTH_PAD;
 
+        /* Going on from the glyph it stopped at, in or out of its span. */
+        sJapaneseSpanAt = sJob.strAt && sJob.strJapanese ? str : NULL;
+
         for (int n = 0;; ++n)
         {
             const u8 *at = str;
@@ -585,6 +623,7 @@ static void StepSmoothJob(void)
                 /* The rest next step, from this glyph on. */
                 sJob.strAt = (u16)(at - t->key);
                 sJob.glyphX = x;
+                sJob.strJapanese = (g & GLYPH_JAPANESE) != 0;
                 return;
             }
             int width = GlyphWidth(font, g) > 16 ? 16 : GlyphWidth(font, g);

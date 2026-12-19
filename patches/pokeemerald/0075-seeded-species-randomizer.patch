@@ -1,21 +1,20 @@
 diff --git a/src/wild_encounter.c b/src/wild_encounter.c
 --- a/src/wild_encounter.c
 +++ b/src/wild_encounter.c
-@@ -2,6 +2,9 @@
- #ifdef PLATFORM_3DS
+@@ -3,6 +3,9 @@
  #include "3ds_extras.h" // optional settings (OPTIONS pages)
  #include "3ds_encounters.h"
-+#endif
+ #endif
 +#ifdef PORT_BRIDGE
 +#include "3ds_randomizer.h" // seeded species randomizer (off by default)
- #endif
++#endif
  #include "wild_encounter.h"
  #include "pokemon.h"
-@@ -76,6 +79,24 @@
-
+ #include "metatile_behavior.h"
+@@ -77,6 +80,24 @@ static bool8 IsAbilityAllowingEncounter(u8 level);
  EWRAM_DATA static u8 sWildEncountersDisabled = 0;
  EWRAM_DATA static u32 sFeebasRngValue = 0;
-+
+ 
 +#ifdef PORT_BRIDGE
 +// The species a wild Pokemon of the map's tables is met as (3ds_randomizer.h):
 +// itself unless the randomizer's wild setting is on. The Battle Pike and the
@@ -33,33 +32,33 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
 +#else
 +#define WILD_SPECIES(species) (species)
 +#endif
-
++
  #include "data/wild_encounters.h"
-
-@@ -466,7 +487,7 @@
+ 
+ static const struct WildPokemon sWildFeebas = {20, 25, SPECIES_FEEBAS};
+@@ -466,7 +487,7 @@ static bool8 TryGenerateWildMon(const struct WildPokemonInfo *wildMonInfo, u8 ar
      if (gMapHeader.mapLayoutId != LAYOUT_BATTLE_FRONTIER_BATTLE_PIKE_ROOM_WILD_MONS && flags & WILD_CHECK_KEEN_EYE && !IsAbilityAllowingEncounter(level))
          return FALSE;
-
+ 
 -    CreateWildMon(wildMonInfo->wildPokemon[wildMonIndex].species, level);
 +    CreateWildMon(WILD_SPECIES(wildMonInfo->wildPokemon[wildMonIndex].species), level);
      return TRUE;
  }
-
-@@ -474,9 +495,10 @@
+ 
+@@ -474,9 +495,10 @@ static u16 GenerateFishingWildMon(const struct WildPokemonInfo *wildMonInfo, u8
  {
      u8 wildMonIndex = ChooseWildMonIndex_Fishing(rod);
      u8 level = ChooseWildMonLevel(&wildMonInfo->wildPokemon[wildMonIndex]);
--
++    u16 species = WILD_SPECIES(wildMonInfo->wildPokemon[wildMonIndex].species);
+ 
 -    CreateWildMon(wildMonInfo->wildPokemon[wildMonIndex].species, level);
 -    return wildMonInfo->wildPokemon[wildMonIndex].species;
-+    u16 species = WILD_SPECIES(wildMonInfo->wildPokemon[wildMonIndex].species);
-+
 +    CreateWildMon(species, level);
 +    return species;
  }
-
+ 
  static bool8 SetUpMassOutbreakEncounter(u8 flags)
-@@ -1061,7 +1083,8 @@
+@@ -1587,7 +1609,8 @@ static void VisibleTrySpawn(u16 headerId)
              VisibleLogFail("kept away by a repel", wild->species);
              return;
          }
@@ -69,10 +68,10 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
          v->personality = VisibleRollPersonality();
          v->shiny = GET_SHINY_VALUE(VisibleOtId(), v->personality) < SHINY_ODDS;
          v->faceX = 0;
-@@ -1670,7 +1693,7 @@
+@@ -2296,7 +2319,7 @@ void FishingWildEncounter(u8 rod)
      {
          u8 level = ChooseWildMonLevel(&sWildFeebas);
-
+ 
 -        species = sWildFeebas.species;
 +        species = WILD_SPECIES(sWildFeebas.species);
          CreateWildMon(species, level);
