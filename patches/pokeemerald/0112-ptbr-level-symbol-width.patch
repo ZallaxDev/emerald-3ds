@@ -1,0 +1,112 @@
+Emerald 3DS changes to pret/pokeemerald 76463dac15cad36aca5e2b3f6366abf9e53f814f: the Portuguese level symbol's width from the port
+Applies after 0111-match-call-box-low.patch; apply with tools/bootstrap.py.
+
+diff --git a/src/text.c b/src/text.c
+--- a/src/text.c
++++ b/src/text.c
+@@ -12,6 +12,15 @@
+ #include "menu.h"
+ #include "dynamic_placeholder_text_util.h"
+ #include "fonts.h"
++#if defined(PLATFORM_3DS) && CTR_LANG_PT_BR
++// The Portuguese build draws the level symbols (Lv) as Nv, a pixel wider in
++// every font but the normal one (3ds_compat.c): the glyphs' widths come from
++// the port, not straight from fonts.c's tables.
++u8 CtrFont_LatinWidth(const u8 *widths, u16 glyphId);
++#define LATIN_WIDTH(widths, glyphId) CtrFont_LatinWidth(widths, glyphId)
++#else
++#define LATIN_WIDTH(widths, glyphId) ((widths)[glyphId])
++#endif
+ #ifdef PORT_BRIDGE
+ #include "port_platform.h"
+ #endif
+@@ -1835,7 +1844,7 @@ static void DecompressGlyph_Small(u16 glyphId, bool32 isJapanese)
+         glyphs = gFontSmallLatinGlyphs;
+ #endif
+         glyphs += (0x20 * glyphId);
+-        gCurGlyph.width = gFontSmallLatinGlyphWidths[glyphId];
++        gCurGlyph.width = LATIN_WIDTH(gFontSmallLatinGlyphWidths, glyphId);
+ 
+         if (gCurGlyph.width <= 8)
+         {
+@@ -1859,7 +1868,7 @@ static u32 GetGlyphWidth_Small(u16 glyphId, bool32 isJapanese)
+     if (isJapanese == TRUE)
+         return 8;
+     else
+-        return gFontSmallLatinGlyphWidths[glyphId];
++        return LATIN_WIDTH(gFontSmallLatinGlyphWidths, glyphId);
+ }
+ 
+ static void DecompressGlyph_Narrow(u16 glyphId, bool32 isJapanese)
+@@ -1887,7 +1896,7 @@ static void DecompressGlyph_Narrow(u16 glyphId, bool32 isJapanese)
+         glyphs = gFontNarrowLatinGlyphs;
+ #endif
+         glyphs += (0x20 * glyphId);
+-        gCurGlyph.width = gFontNarrowLatinGlyphWidths[glyphId];
++        gCurGlyph.width = LATIN_WIDTH(gFontNarrowLatinGlyphWidths, glyphId);
+ 
+         if (gCurGlyph.width <= 8)
+         {
+@@ -1911,7 +1920,7 @@ static u32 GetGlyphWidth_Narrow(u16 glyphId, bool32 isJapanese)
+     if (isJapanese == TRUE)
+         return 8;
+     else
+-        return gFontNarrowLatinGlyphWidths[glyphId];
++        return LATIN_WIDTH(gFontNarrowLatinGlyphWidths, glyphId);
+ }
+ 
+ static void DecompressGlyph_SmallNarrow(u16 glyphId, bool32 isJapanese)
+@@ -1939,7 +1948,7 @@ static void DecompressGlyph_SmallNarrow(u16 glyphId, bool32 isJapanese)
+         glyphs = gFontSmallNarrowLatinGlyphs;
+ #endif
+         glyphs += (0x20 * glyphId);
+-        gCurGlyph.width = gFontSmallNarrowLatinGlyphWidths[glyphId];
++        gCurGlyph.width = LATIN_WIDTH(gFontSmallNarrowLatinGlyphWidths, glyphId);
+ 
+         if (gCurGlyph.width <= 8)
+         {
+@@ -1963,7 +1972,7 @@ static u32 GetGlyphWidth_SmallNarrow(u16 glyphId, bool32 isJapanese)
+     if (isJapanese == TRUE)
+         return 8;
+     else
+-        return gFontSmallNarrowLatinGlyphWidths[glyphId];
++        return LATIN_WIDTH(gFontSmallNarrowLatinGlyphWidths, glyphId);
+ }
+ 
+ static void DecompressGlyph_Short(u16 glyphId, bool32 isJapanese)
+@@ -1993,7 +2002,7 @@ static void DecompressGlyph_Short(u16 glyphId, bool32 isJapanese)
+         glyphs = gFontShortLatinGlyphs;
+ #endif
+         glyphs += (0x20 * glyphId);
+-        gCurGlyph.width = gFontShortLatinGlyphWidths[glyphId];
++        gCurGlyph.width = LATIN_WIDTH(gFontShortLatinGlyphWidths, glyphId);
+ 
+         if (gCurGlyph.width <= 8)
+         {
+@@ -2017,7 +2026,7 @@ static u32 GetGlyphWidth_Short(u16 glyphId, bool32 isJapanese)
+     if (isJapanese == TRUE)
+         return gFontShortJapaneseGlyphWidths[glyphId];
+     else
+-        return gFontShortLatinGlyphWidths[glyphId];
++        return LATIN_WIDTH(gFontShortLatinGlyphWidths, glyphId);
+ }
+ 
+ static void DecompressGlyph_Normal(u16 glyphId, bool32 isJapanese)
+@@ -2045,7 +2054,7 @@ static void DecompressGlyph_Normal(u16 glyphId, bool32 isJapanese)
+         glyphs = gFontNormalLatinGlyphs;
+ #endif
+         glyphs += (0x20 * glyphId);
+-        gCurGlyph.width = gFontNormalLatinGlyphWidths[glyphId];
++        gCurGlyph.width = LATIN_WIDTH(gFontNormalLatinGlyphWidths, glyphId);
+ 
+         if (gCurGlyph.width <= 8)
+         {
+@@ -2069,7 +2078,7 @@ static u32 GetGlyphWidth_Normal(u16 glyphId, bool32 isJapanese)
+     if (isJapanese == TRUE)
+         return 8;
+     else
+-        return gFontNormalLatinGlyphWidths[glyphId];
++        return LATIN_WIDTH(gFontNormalLatinGlyphWidths, glyphId);
+ }
+ 
+ static void DecompressGlyph_Bold(u16 glyphId)
