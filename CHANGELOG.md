@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.6.1 — 2026-12-19
+
 - Luma3DS's Rosalina menu no longer freezes a New 3DS when it closes: the
   voxel world's builder runs on the console's third core. On an Old 3DS it
   stays on the system core, where it keeps up with the bike, and closing
