@@ -1363,7 +1363,7 @@ static void PlateBounds(int x, int y, int w, int h, int *x0, int *y0, int *x1, i
  * font (FitFont); a label that still does not fit is cut at its room's edge.
  */
 enum { STYLE_WHITE, STYLE_INK, STYLE_GREEN, STYLE_GRAY, STYLE_RED, STYLE_SOFT, STYLE_MALE, STYLE_FEMALE, STYLE_GOLD,
-       STYLE_STRIP, STYLE_COUNT };
+       STYLE_STRIP, STYLE_BLUE, STYLE_COUNT };
 typedef struct { u16 fg, shadow; bool8 outlined; } TextStyle;
 static TextStyle sStyle[STYLE_COUNT];
 
@@ -1384,6 +1384,8 @@ static void InitStyles(void)
     /* The contest's curtain label, and the strip under its boxes. */
     sStyle[STYLE_GOLD] = (TextStyle){PackRgb(248, 232, 120), PackRgb(96, 16, 16), TRUE};
     sStyle[STYLE_STRIP] = (TextStyle){PackRgb(184, 232, 200), PackRgb(18, 52, 40), FALSE};
+    /* The stat a nature lowers (the raised one is STYLE_RED), as the later games' summary. */
+    sStyle[STYLE_BLUE] = (TextStyle){PackRgb(40, 96, 208), PackRgb(184, 200, 240), FALSE};
     BuildPhi();
 }
 

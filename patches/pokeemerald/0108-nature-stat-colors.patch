@@ -1,0 +1,84 @@
+Emerald 3DS changes to pret/pokeemerald 76463dac15cad36aca5e2b3f6366abf9e53f814f: the summary marks the stats the nature raises (red) and lowers (blue)
+Applies after 0107-bag-window-everywhere.patch; apply with tools/bootstrap.py.
+
+diff --git a/src/pokemon_summary_screen.c b/src/pokemon_summary_screen.c
+--- a/src/pokemon_summary_screen.c
++++ b/src/pokemon_summary_screen.c
+@@ -3762,6 +3762,38 @@ static void PrintAOrBButtonIcon(u8 windowId, bool8 bButton, u32 x)
+     BlitBitmapToWindow(windowId, button, x, 0, 16, 16);
+ }
+ 
++#ifdef PLATFORM_3DS
++/*
++ * The stat labels of the skills page, the ones the Pokemon's nature raises
++ * and lowers marked as the later games mark them (HeartGold and SoulSilver
++ * on): the raised one in red, the lowered one in blue - the colours of the
++ * summary's own female and male signs (sTextColors 4 and 3). The GBA printed
++ * the labels once; they are printed again for every Pokemon shown.
++ */
++static void PrintSkillsStatLabels(void)
++{
++    // The labels as the page lists them, and the column of gNatureStatTable
++    // (Attack, Defense, Speed, Sp. Atk, Sp. Def) each is in; HP has none.
++    static const s8 sNatureColumn[NUM_STATS] = {-1, 0, 1, 3, 4, 2};
++    const u8 *labels[NUM_STATS] = {gText_HP4, gText_Attack3, gText_Defense3, gText_SpAtk4, gText_SpDef4, gText_Speed2};
++    u8 nature = GetNatureFromPersonality(sMonSummaryScreen->summary.pid);
++    u8 i;
++
++    FillWindowPixelBuffer(PSS_LABEL_WINDOW_POKEMON_SKILLS_STATS_LEFT, PIXEL_FILL(0));
++    FillWindowPixelBuffer(PSS_LABEL_WINDOW_POKEMON_SKILLS_STATS_RIGHT, PIXEL_FILL(0));
++    for (i = 0; i < NUM_STATS; i++)
++    {
++        bool8 left = i < 3;
++        u8 window = left ? PSS_LABEL_WINDOW_POKEMON_SKILLS_STATS_LEFT : PSS_LABEL_WINDOW_POKEMON_SKILLS_STATS_RIGHT;
++        int x = left ? 6 + GetStringCenterAlignXOffset(FONT_NORMAL, labels[i], 42)
++                     : 2 + GetStringCenterAlignXOffset(FONT_NORMAL, labels[i], 36);
++        s8 effect = sNatureColumn[i] < 0 ? 0 : gNatureStatTable[nature][sNatureColumn[i]];
++
++        PrintTextOnWindow(window, labels[i], x, 1 + (i % 3) * 16, 0, effect > 0 ? 4 : effect < 0 ? 3 : 1);
++    }
++}
++#endif
++
+ static void PrintPageNamesAndStats(void)
+ {
+     int stringXPos;
+@@ -3796,6 +3828,10 @@ static void PrintPageNamesAndStats(void)
+ 
+     PrintTextOnWindow(PSS_LABEL_WINDOW_POKEMON_INFO_RENTAL, gText_RentalPkmn, 0, 1, 0, 1);
+     PrintTextOnWindow(PSS_LABEL_WINDOW_POKEMON_INFO_TYPE, gText_TypeSlash, 0, 1, 0, 0);
++#ifdef PLATFORM_3DS
++    PrintSkillsStatLabels();
++    (void)statsXPos;
++#else
+     statsXPos = 6 + GetStringCenterAlignXOffset(FONT_NORMAL, gText_HP4, 42);
+     PrintTextOnWindow(PSS_LABEL_WINDOW_POKEMON_SKILLS_STATS_LEFT, gText_HP4, statsXPos, 1, 0, 1);
+     statsXPos = 6 + GetStringCenterAlignXOffset(FONT_NORMAL, gText_Attack3, 42);
+@@ -3808,6 +3844,7 @@ static void PrintPageNamesAndStats(void)
+     PrintTextOnWindow(PSS_LABEL_WINDOW_POKEMON_SKILLS_STATS_RIGHT, gText_SpDef4, statsXPos, 17, 0, 1);
+     statsXPos = 2 + GetStringCenterAlignXOffset(FONT_NORMAL, gText_Speed2, 36);
+     PrintTextOnWindow(PSS_LABEL_WINDOW_POKEMON_SKILLS_STATS_RIGHT, gText_Speed2, statsXPos, 33, 0, 1);
++#endif
+     PrintTextOnWindow(PSS_LABEL_WINDOW_POKEMON_SKILLS_EXP, gText_ExpPoints, 6, 1, 0, 1);
+     PrintTextOnWindow(PSS_LABEL_WINDOW_POKEMON_SKILLS_EXP, gText_NextLv, 6, 17, 0, 1);
+     PrintTextOnWindow(PSS_LABEL_WINDOW_POKEMON_SKILLS_STATUS, gText_Status, 2, 1, 0, 1);
+@@ -4259,6 +4296,9 @@ static void PrintSkillsPageText(void)
+ {
+     PrintHeldItemName();
+     PrintRibbonCount();
++#ifdef PLATFORM_3DS
++    PrintSkillsStatLabels();
++#endif
+     BufferLeftColumnStats();
+     PrintLeftColumnStats();
+     BufferRightColumnStats();
+@@ -4279,6 +4319,9 @@ static void Task_PrintSkillsPage(u8 taskId)
+         PrintRibbonCount();
+         break;
+     case 3:
++#ifdef PLATFORM_3DS
++        PrintSkillsStatLabels();
++#endif
+         BufferLeftColumnStats();
+         break;
+     case 4:

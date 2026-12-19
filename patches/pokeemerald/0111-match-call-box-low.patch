@@ -1,0 +1,58 @@
+Emerald 3DS changes to pret/pokeemerald 76463dac15cad36aca5e2b3f6366abf9e53f814f: the PokeNav call's box at the foot of the top screen
+Applies after 0110-shop-menu-off-top.patch; apply with tools/bootstrap.py.
+
+diff --git a/src/match_call.c b/src/match_call.c
+--- a/src/match_call.c
++++ b/src/match_call.c
+@@ -1240,11 +1240,23 @@ static void ExecuteMatchCall(u8 taskId)
+     }
+ }
+ 
++#ifdef PLATFORM_3DS
++// The call's box at the foot of the 240-line top screen, as the standard text
++// box is (menu.c), not halfway down it where the GBA's foot was: rows 23-26,
++// its frame 22-27 (176-223), the Pokenav icon at its left. Row 23, not the
++// text box's 24: the box slides in from 32 lines lower (BG0 scrolled), and
++// its frame's last row, 32 lines lower, must stay inside BG0's 256 lines
++// rather than wrap round to the top of the screen.
++#define MC_WINDOW_TOP 23
++#else
++#define MC_WINDOW_TOP 15
++#endif
++
+ static const struct WindowTemplate sMatchCallTextWindow =
+ {
+     .bg = 0,
+     .tilemapLeft = 1,
+-    .tilemapTop = 15,
++    .tilemapTop = MC_WINDOW_TOP,
+     .width = 28,
+     .height = 4,
+     .paletteNum = 15,
+@@ -1314,7 +1326,7 @@ static bool32 MatchCall_DrawWindow(u8 taskId)
+ 
+     PutWindowTilemap(tWindowId);
+     DrawMatchCallTextBoxBorder_Internal(tWindowId, TILE_MC_WINDOW, 14);
+-    WriteSequenceToBgTilemapBuffer(0, (0xF << 12) | TILE_POKENAV_ICON, 1, 15, 4, 4, 17, 1);
++    WriteSequenceToBgTilemapBuffer(0, (0xF << 12) | TILE_POKENAV_ICON, 1, MC_WINDOW_TOP, 4, 4, 17, 1);
+     tIconTaskId = CreateTask(Task_SpinPokenavIcon, 10);
+     CopyWindowToVram(tWindowId, COPYWIN_GFX);
+     CopyBgTilemapBufferToVram(0);
+@@ -1381,7 +1393,7 @@ static bool32 MatchCall_SlideWindowOut(u8 taskId)
+     s16 *data = gTasks[taskId].data;
+     if (ChangeBgY(0, 0x600, BG_COORD_SUB) <= -0x2000)
+     {
+-        FillBgTilemapBufferRect_Palette0(0, 0, 0, 14, 30, 6);
++        FillBgTilemapBufferRect_Palette0(0, 0, 0, MC_WINDOW_TOP - 1, 30, 6);
+         DestroyTask(tIconTaskId);
+         RemoveWindow(tWindowId);
+         CopyBgTilemapBufferToVram(0);
+@@ -1481,7 +1493,7 @@ static void Task_SpinPokenavIcon(u8 taskId)
+             tSpinStage = 0;
+ 
+         tTileNum = (tSpinStage * 16) + TILE_POKENAV_ICON;
+-        WriteSequenceToBgTilemapBuffer(0, tTileNum | ~0xFFF, 1, 15, 4, 4, 17, 1);
++        WriteSequenceToBgTilemapBuffer(0, tTileNum | ~0xFFF, 1, MC_WINDOW_TOP, 4, 4, 17, 1);
+         CopyBgTilemapBufferToVram(0);
+     }
+ }
