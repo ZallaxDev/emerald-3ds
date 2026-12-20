@@ -77,7 +77,7 @@ part by what the thing is:
 - **Hip-roofed houses**: `pitched_house` (Oldale's method: courses laid
   parallel to each eave, sides from the plaster column).
 - **Smooth round things**: the projected surfaces below (`ProjDome`,
-  `ProjLathe`, `ProjHull`, `ProjCanopy`, `ProjSection`).
+  `ProjLathe`, `ProjHull`, `ProjSpindle`, `ProjCanopy`, `ProjSection`).
 - **Organic things** (statues, rockets, bushes, a tent's cloth): a rough
   `Volume` (dome, drum, tube, box) read off the drawing, cut to it pixel
   column by pixel column by `HeightSolid`. The volume must never stand past
@@ -272,6 +272,11 @@ column, which is what left steps and fins on `HeightSolid` flanks:
 - `ProjHull`: a boat - outside, then a deck along its sheer, or open with
   its rim, inside, floor and boxes standing in it (the sailboats' hulls,
   now exact; the rowboat, 272 smooth triangles for 682 in steps).
+- `ProjSpindle`: a thing turned about an axis lying along x from an (x,
+  radius) profile on an elliptical section, its hidden half `~behind` (for
+  `Grown`): Team Aqua's submarine in the Seafloor Cavern, its blunt round
+  bow (a dome standing on the floor there had read as a lump; 428
+  triangles with its cabin, periscope and fins, exact).
 - `ProjCanopy`: a parasol's canopy, a shallow cone on a round plan closed
   underneath. The drawing's rings are flatter than deep, so a round rim
   stands past the drawing at the front; the rim's front half is lifted
@@ -527,7 +532,7 @@ fixed it:
   either side of its facade, a curb's lawn, a path's edge in the fan club's
   last row) is lost unless it is the map's: `keep` leaves only the model's
   own pixels, and the patches lay the rest as the map paints it.
-- `clip_art`: projected shapes (ProjDome, ProjLathe, ProjHull, cards) standing
+- `clip_art`: projected shapes (ProjDome, ProjLathe, ProjHull, ProjSpindle, cards) standing
   past their drawing read, on the console, the next model's texels on the
   page; the generator cuts them to the drawing's opaque box.
 - `voxel_cells.NOT_POSTS`: a blocked cell open on three sides with no sign

@@ -62,8 +62,15 @@ VoxelVisualShape VoxelWorld_ClassifyTile(int x,int y)
 }
 /* (never the same twice: the belt keeps nothing from one case to the next) */
 unsigned VoxelWorld_InstanceBuilds(void) { static unsigned builds; return ++builds; }
-int VoxelWorld_BorderMetatile(int x,int y) { (void)x; (void)y; return -1; }
-bool VoxelAtlas_IsVoid(const VoxelMapInstance *inst, int metatile) { (void)inst; (void)metatile; return false; }
+/* The border: none, or one metatile all round, black (void) or not. */
+static int sBorder=-1;
+static bool sBorderBlack;
+int VoxelWorld_BorderMetatile(int x,int y) { (void)x; (void)y; return sBorder; }
+bool VoxelAtlas_IsVoid(const VoxelMapInstance *inst, int metatile)
+{
+    (void)inst;
+    return sBorderBlack && metatile>=0 && metatile==sBorder;
+}
 bool VoxelWorld_BorderIsWater(int x, int y) { (void)x; (void)y; return false; }
 void VoxelWorld_GetPlayerWorldCoords(float *x,float *z) { *x=7+sMap.originX; *z=7+sMap.originY; }
 void VoxelAtlas_SlotUV(unsigned slot,float *u,float *v,float *ue,float *ve)
@@ -156,6 +163,27 @@ int main(void)
     for(int y=0;y<8;++y) VoxelMesh_EmitGroundRow(&part,&sMap,0,8,y);
     assert(whole.count>0 && part.count==whole.count);
     assert(!memcmp(sWhole,sChunks,whole.count*sizeof(*sWhole)));
+    /* The border round a map the game does not file as indoors: a drawn
+     * one stands up round it; the black filler round underground and
+     * underwater rooms (the Abandoned Ship's) does not - stood up, the
+     * south one was a black wall hiding the room's last rows (#199). */
+    {
+        static VoxelVertex border[4000];
+        VoxelBuilder b;
+        sBorder=5;
+        sBorderBlack=false;
+        VoxelBuilder_Init(&b,border,4000); VoxelBuilder_SetAtlas(&b,&sAtlas);
+        VoxelMesh_BeginWindow(-2,-2,10,10);
+        VoxelMesh_EmitBorder(&b,-2,8,10,10);
+        assert(b.count>0);
+        sBorderBlack=true;
+        VoxelBuilder_Init(&b,border,4000); VoxelBuilder_SetAtlas(&b,&sAtlas);
+        VoxelMesh_BeginWindow(-2,-2,10,10);
+        VoxelMesh_EmitBorder(&b,-2,-2,10,10);
+        assert(b.count==0);
+        sBorder=-1;
+        sBorderBlack=false;
+    }
     /* The modelled buildings, a few dozen triangles a slice as the renderer
      * spreads them over frames, come out exactly as in one go. */
     if(VoxelBuildings_Init())
@@ -215,6 +243,6 @@ int main(void)
     }
     else
         puts("NOTE ground: " VOXEL_BUILDINGS_PATH " absent, sliced models not checked");
-    puts("PASS ground: flat cells, flush water, chunks, negative origins, row-by-row builds, cell drafts, whole quads, sliced models, ground variants");
+    puts("PASS ground: flat cells, flush water, chunks, negative origins, row-by-row builds, cell drafts, whole quads, sliced models, ground variants, void border");
     return 0;
 }
