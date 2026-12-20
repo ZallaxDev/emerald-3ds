@@ -1,0 +1,726 @@
+Emerald 3DS changes to pret/pokeemerald 76463dac15cad36aca5e2b3f6366abf9e53f814f: the PC boxes drawn natively on the bottom screen (taps, view, option switch)
+Applies after 0111-match-call-box-low.patch; apply with tools/bootstrap.py.
+
+diff --git a/src/pokemon_storage_system.c b/src/pokemon_storage_system.c
+--- a/src/pokemon_storage_system.c
++++ b/src/pokemon_storage_system.c
+@@ -43,6 +43,7 @@
+ #endif
+ #ifdef PLATFORM_3DS
+ #include "3ds_assets.h"
++#include "3ds_game_views.h"
+ #endif
+ #include "constants/rgb.h"
+ #include "constants/songs.h"
+@@ -631,6 +632,12 @@
+ // the cursor goes to the slot or button tapped and what A does there is
+ // done, a menu entry is chosen, a message goes on. The buttons work as ever.
+ static bool8 sCtrSelect; // HandleInput's handler takes A as pressed
++// ... and does what its menu's first entry does, as with the cursor's
++// auto action on (SELECT): the native layout's drag and drop (CTR_STORAGE_TAP_QUICK).
++static bool8 sCtrQuick;
++// The message window is up (PrintMessage until ClearBottomWindow).
++static bool8 sCtrMessageUp;
++static void Task_CtrSwitchOption(u8 taskId);
+ static bool8 CtrStorage_TakeTap(s16 *x, s16 *y);
+ static bool8 CtrStorage_TakeAck(void);
+ static u8 CtrStorage_TouchInput(void);
+@@ -641,9 +648,13 @@
+ static void CtrStorage_Prefetch(void);
+ #define STORAGE_A_PRESSED() (JOY_NEW(A_BUTTON) || sCtrSelect)
+ #define STORAGE_ACK(keys) (JOY_NEW(keys) || CtrStorage_TakeAck())
++#define STORAGE_AUTO_ACTION() (sAutoActionOn || sCtrQuick)
++#define STORAGE_QUICK() sCtrQuick
+ #else
+ #define STORAGE_A_PRESSED() JOY_NEW(A_BUTTON)
+ #define STORAGE_ACK(keys) JOY_NEW(keys)
++#define STORAGE_AUTO_ACTION() sAutoActionOn
++#define STORAGE_QUICK() FALSE
+ #define StorageYesNoInput Menu_ProcessInputNoWrapClearOnChoose
+ #endif
+ static void AddBoxOptionsMenu(void);
+@@ -4428,6 +4439,9 @@
+     }
+ 
+     DynamicPlaceholderTextUtil_ExpandPlaceholders(sStorage->messageText, sMessages[id].text);
++#ifdef PLATFORM_3DS
++    sCtrMessageUp = TRUE;
++#endif
+     FillWindowPixelBuffer(WIN_MESSAGE, PIXEL_FILL(1));
+     AddTextPrinterParameterized(WIN_MESSAGE, FONT_NORMAL, sStorage->messageText, 0, 1, TEXT_SKIP_DRAW, NULL);
+     DrawTextBorderOuter(WIN_MESSAGE, 2, 14);
+@@ -4444,6 +4458,9 @@
+ 
+ static void ClearBottomWindow(void)
+ {
++#ifdef PLATFORM_3DS
++    sCtrMessageUp = FALSE;
++#endif
+     ClearStdWindowAndFrameToTransparent(WIN_MESSAGE, FALSE);
+     ScheduleBgCopyTilemapToVram(0);
+ }
+@@ -7148,24 +7165,139 @@
+     u32 frame;
+ } sCtrTap;
+ 
+-// A slot tapped that the cursor is still on its way to.
++// A slot tapped that the cursor is still on its way to, and what is done
++// there once it is: nothing more, A, or the quick action (CTR_STORAGE_TAP_*).
+ static struct {
+     bool8 active;
+-    bool8 leftParty; // the party was asked to go away for it
++    bool8 leftParty;  // the party was asked to go away for it
++    bool8 shownParty; // ... or to come up for it
++    u8 action;
+     s8 area, position;
+ } sCtrTarget;
++
++// The native layout's taps (3ds_bottom_storage.inc, CtrStorage_NativeTap),
++// in order. The first is taken by what waits for input, if it is what that
++// is for; if not, it and those after it are dropped (a drag whose pick-up
++// the game refused does not go on to place). None is kept two seconds.
++#define CTR_STORAGE_QUEUE 4
++#define CTR_STORAGE_QUEUE_FRAMES 120
++static struct {
++    u8 kind;
++    s8 a, b;
++    u32 frame;
++} sCtrQueue[CTR_STORAGE_QUEUE];
++static u8 sCtrQueueHead, sCtrQueueCount;
++// A box scroll asked for with the party up: the party was asked to go first.
++static bool8 sCtrScrollHid;
++// The option the boxes are opened again in (CTR_STORAGE_TAP_MODE).
++static u8 sCtrSwitchTo;
+ 
++// What waited for input last, and in which frame (CtrStorage_GetView).
++enum {
++    CTR_WAIT_INPUT,
++    CTR_WAIT_MESSAGE,
++    CTR_WAIT_MENU,
++    CTR_WAIT_YESNO,
++    CTR_WAIT_CHOOSE_BOX,
++    CTR_WAIT_MARKINGS,
++};
++static u8 sCtrWait;
++static u32 sCtrWaitFrame;
++
+ // menu.c and mon_markings.c, for the taps on their menus.
+ s8 CtrMenu_EntryAt(s16 x, s16 y);
+ s8 CtrMenu_Choose(s8 entry, bool8 sound);
+ bool8 CtrMonMarkings_Menu(s8 *cursor, s16 *x, s16 *y);
+ bool8 CtrMonMarkings_Choose(s8 cursor);
+ 
++static void CB2_CtrSwitchOption(void);
++
+ bool8 CtrStorage_IsOpen(void)
+ {
+-    return sStorage != NULL && gMain.callback2 == CB2_PokeStorage;
++    return sStorage != NULL && (gMain.callback2 == CB2_PokeStorage || gMain.callback2 == CB2_CtrSwitchOption);
+ }
+ 
++void CtrStorage_NativeTap(u8 kind, s8 a, s8 b)
++{
++    u8 slot;
++
++    if (sCtrQueueCount == CTR_STORAGE_QUEUE)
++    {
++        sCtrQueueHead = (sCtrQueueHead + 1) % CTR_STORAGE_QUEUE;
++        sCtrQueueCount--;
++    }
++    slot = (sCtrQueueHead + sCtrQueueCount) % CTR_STORAGE_QUEUE;
++    sCtrQueue[slot].kind = kind;
++    sCtrQueue[slot].a = a;
++    sCtrQueue[slot].b = b;
++    sCtrQueue[slot].frame = gMain.vblankCounter1;
++    sCtrQueueCount++;
++}
++
++// Taps still to be taken: TRUE while there are (the bottom screen keeps
++// showing what was dropped where until then).
++bool8 CtrStorage_NativePending(void)
++{
++    return sCtrQueueCount != 0 || sCtrTarget.active;
++}
++
++static bool8 CtrStorage_Peek(u8 *kind, s8 *a, s8 *b)
++{
++    while (sCtrQueueCount != 0)
++    {
++        if (gMain.vblankCounter1 - sCtrQueue[sCtrQueueHead].frame <= CTR_STORAGE_QUEUE_FRAMES)
++        {
++            *kind = sCtrQueue[sCtrQueueHead].kind;
++            *a = sCtrQueue[sCtrQueueHead].a;
++            *b = sCtrQueue[sCtrQueueHead].b;
++            return TRUE;
++        }
++        sCtrQueueHead = (sCtrQueueHead + 1) % CTR_STORAGE_QUEUE;
++        sCtrQueueCount--;
++    }
++    return FALSE;
++}
++
++static void CtrStorage_Pop(void)
++{
++    if (sCtrQueueCount != 0)
++    {
++        sCtrQueueHead = (sCtrQueueHead + 1) % CTR_STORAGE_QUEUE;
++        sCtrQueueCount--;
++    }
++}
++
++// Every tap still to come dropped, and the slot the cursor was going to.
++static void CtrStorage_DropNative(void)
++{
++    sCtrQueueCount = 0;
++    sCtrTarget.active = FALSE;
++    sCtrScrollHid = FALSE;
++}
++
++static void CtrStorage_Waiting(u8 wait)
++{
++    sCtrWait = wait;
++    sCtrWaitFrame = gMain.vblankCounter1;
++}
++
++// The first tap, for something that only takes `kind`: taken; another is
++// dropped with all after it.
++static bool8 CtrStorage_TakeNative(u8 kind, s8 *a, s8 *b)
++{
++    u8 first;
++
++    if (!CtrStorage_Peek(&first, a, b))
++        return FALSE;
++    if (first != kind)
++    {
++        CtrStorage_DropNative();
++        return FALSE;
++    }
++    CtrStorage_Pop();
++    return TRUE;
++}
++
+ void CtrStorage_Tap(s16 x, s16 y)
+ {
+     sCtrTap.pending = TRUE;
+@@ -7190,7 +7322,11 @@
+ static bool8 CtrStorage_TakeAck(void)
+ {
+     s16 x, y;
++    s8 a, b;
+ 
++    CtrStorage_Waiting(CTR_WAIT_MESSAGE);
++    if (CtrStorage_TakeNative(CTR_STORAGE_TAP_ACK, &a, &b))
++        return TRUE;
+     return CtrStorage_TakeTap(&x, &y);
+ }
+ 
+@@ -7256,15 +7392,137 @@
+     return CTR_TOUCH_NONE;
+ }
+ 
++// Whether the Pokémon at the cursor offers its summary in its menu, as the
++// menu would be made now (Task_OnSelectedMon's MENU_SUMMARY).
++static bool8 CtrStorage_CanShowSummary(void)
++{
++    u8 i;
++
++    if (sStorage->boxOption == OPTION_MOVE_ITEMS || !SetSelectionMenuTexts())
++        return FALSE;
++    for (i = 0; i < sStorage->menuItemsCount; i++)
++    {
++        if (sStorage->menuItems[i].textId == MENU_SUMMARY)
++            return TRUE;
++    }
++    return FALSE;
++}
++
++// The native layout's first tap, in the main view: a slot to go to (the
++// cursor then goes there below), a box scroll, the summary, another option,
++// CLOSE BOX. One for a menu, a question or a message left from before is
++// dropped. Nothing is taken while the cursor is still on its way to a slot.
++static u8 CtrStorage_NativeInput(void)
++{
++    u8 kind;
++    s8 a, b;
++
++    if (sCtrTarget.active || !CtrStorage_Peek(&kind, &a, &b))
++        return INPUT_NONE;
++    switch (kind)
++    {
++    case CTR_STORAGE_TAP_SELECT:
++    case CTR_STORAGE_TAP_OPEN:
++    case CTR_STORAGE_TAP_QUICK:
++        CtrStorage_Pop();
++        // Selecting or moving several Pokémon needs A held: buttons only.
++        if (sStorage->inBoxMovingMode != MOVE_MODE_NORMAL)
++        {
++            CtrStorage_DropNative();
++            return INPUT_NONE;
++        }
++        if ((a == CURSOR_AREA_IN_BOX && (b < 0 || b >= IN_BOX_COUNT))
++         || (a == CURSOR_AREA_IN_PARTY && (b < 0 || b > PARTY_SIZE))
++         || (a == CURSOR_AREA_BOX_TITLE && b != 0)
++         || (a == CURSOR_AREA_BUTTONS && (b < 0 || b > 1)) || a < 0 || a > CURSOR_AREA_BUTTONS)
++            return INPUT_NONE;
++        sCtrTarget.active = TRUE;
++        sCtrTarget.leftParty = FALSE;
++        sCtrTarget.shownParty = FALSE;
++        sCtrTarget.action = kind;
++        sCtrTarget.area = a;
++        sCtrTarget.position = b;
++        return INPUT_NONE;
++    case CTR_STORAGE_TAP_SCROLL:
++        if (sStorage->inBoxMovingMode == MOVE_MODE_MULTIPLE_SELECTING)
++        {
++            CtrStorage_DropNative();
++            return INPUT_NONE;
++        }
++        // From the party the box is out of reach: the party goes first,
++        // as the D-pad would take the cursor out of it; once, for the game
++        // may refuse (a Pokémon holding mail), and never in DEPOSIT, whose
++        // cursor stays in the party.
++        if (sCursorArea == CURSOR_AREA_IN_PARTY)
++        {
++            if (!sCtrScrollHid
++             && (sStorage->boxOption == OPTION_MOVE_MONS || sStorage->boxOption == OPTION_MOVE_ITEMS))
++            {
++                sCtrScrollHid = TRUE;
++                return INPUT_HIDE_PARTY;
++            }
++            CtrStorage_DropNative();
++            return INPUT_NONE;
++        }
++        CtrStorage_Pop();
++        sCtrScrollHid = FALSE;
++        if (sCursorArea == CURSOR_AREA_BOX_TITLE)
++            AnimateBoxScrollArrows(FALSE);
++        return a > 0 ? INPUT_SCROLL_RIGHT : INPUT_SCROLL_LEFT;
++    case CTR_STORAGE_TAP_SUMMARY:
++        CtrStorage_Pop();
++        if (sStorage->inBoxMovingMode == MOVE_MODE_NORMAL && CtrStorage_CanShowSummary())
++        {
++            PlaySE(SE_SELECT);
++            SetPokeStorageTask(Task_ShowMonSummary);
++        }
++        else
++        {
++            PlaySE(SE_FAILURE);
++        }
++        return INPUT_NONE;
++    case CTR_STORAGE_TAP_MODE:
++        CtrStorage_Pop();
++        // As the PC's own menu allows it, and with nothing in hand.
++        if (a < OPTION_WITHDRAW || a > OPTION_MOVE_ITEMS || a == sStorage->boxOption
++         || sStorage->inBoxMovingMode != MOVE_MODE_NORMAL || IsMonBeingMoved() || IsMovingItem()
++         || (a == OPTION_WITHDRAW && CountPartyMons() == PARTY_SIZE)
++         || (a == OPTION_DEPOSIT && CountPartyMons() == 1))
++        {
++            PlaySE(SE_FAILURE);
++            return INPUT_NONE;
++        }
++        sCtrSwitchTo = a;
++        PlaySE(SE_SELECT);
++        SetPokeStorageTask(Task_CtrSwitchOption);
++        return INPUT_NONE;
++    case CTR_STORAGE_TAP_CLOSE:
++        CtrStorage_Pop();
++        if (sStorage->inBoxMovingMode != MOVE_MODE_NORMAL)
++            return INPUT_NONE;
++        return INPUT_CLOSE_BOX;
++    default:
++        CtrStorage_DropNative();
++        return INPUT_NONE;
++    }
++}
++
+ // Called first by HandleInput. The cursor goes straight to a slot tapped, as
+ // the D-pad would take it there one step at a time; once it is there, the
+-// handler of that area does what A does (sCtrSelect).
++// handler of that area does what A does (sCtrSelect), or the menu's first
++// entry (sCtrQuick), or nothing more (a slot only chosen).
+ static u8 CtrStorage_TouchInput(void)
+ {
+     s16 x, y;
+     s8 area, position;
++    u8 native;
+ 
+     sCtrSelect = FALSE;
++    sCtrQuick = FALSE;
++    CtrStorage_Waiting(CTR_WAIT_INPUT);
++    native = CtrStorage_NativeInput();
++    if (native != INPUT_NONE)
++        return native;
+     if (CtrStorage_TakeTap(&x, &y))
+     {
+         sCtrTarget.active = FALSE;
+@@ -7284,6 +7542,8 @@
+         case CTR_TOUCH_SLOT:
+             sCtrTarget.active = TRUE;
+             sCtrTarget.leftParty = FALSE;
++            sCtrTarget.shownParty = FALSE;
++            sCtrTarget.action = CTR_STORAGE_TAP_OPEN;
+             sCtrTarget.area = area;
+             sCtrTarget.position = position;
+             break;
+@@ -7294,6 +7554,23 @@
+     if (!sCtrTarget.active)
+         return INPUT_NONE;
+ 
++    // Into the party, which is not up: it comes up first, as PARTY POKéMON
++    // brings it (in MOVE POKéMON and MOVE ITEMS only, once).
++    if (sCtrTarget.area == CURSOR_AREA_IN_PARTY && sCursorArea != CURSOR_AREA_IN_PARTY)
++    {
++        if (!sCtrTarget.shownParty && !sInPartyMenu
++         && (sStorage->boxOption == OPTION_MOVE_MONS || sStorage->boxOption == OPTION_MOVE_ITEMS))
++        {
++            sCtrTarget.shownParty = TRUE;
++            return INPUT_SHOW_PARTY;
++        }
++        if (!sInPartyMenu)
++        {
++            sCtrTarget.active = FALSE;
++            return INPUT_NONE;
++        }
++    }
++
+     if (sCtrTarget.area != CURSOR_AREA_IN_PARTY && sCursorArea == CURSOR_AREA_IN_PARTY)
+     {
+         // Out of the party, as right or B takes the cursor to the box; once,
+@@ -7319,7 +7596,10 @@
+         return INPUT_MOVE_CURSOR;
+     }
+     sCtrTarget.active = FALSE;
++    if (sCtrTarget.action == CTR_STORAGE_TAP_SELECT)
++        return INPUT_NONE;
+     sCtrSelect = TRUE;
++    sCtrQuick = sCtrTarget.action == CTR_STORAGE_TAP_QUICK;
+     return INPUT_NONE;
+ }
+ 
+@@ -7327,8 +7607,22 @@
+ static bool8 CtrStorage_MenuTap(s16 *input)
+ {
+     s16 x, y;
+-    s8 entry;
++    s8 entry, b;
+ 
++    CtrStorage_Waiting(CTR_WAIT_MENU);
++    if (CtrStorage_TakeNative(CTR_STORAGE_TAP_ENTRY, &entry, &b))
++    {
++        if (entry >= 0 && entry < sStorage->menuItemsCount)
++        {
++            *input = CtrMenu_Choose(entry, FALSE);
++        }
++        else
++        {
++            PlaySE(SE_SELECT);
++            *input = MENU_B_PRESSED;
++        }
++        return TRUE;
++    }
+     if (!CtrStorage_TakeTap(&x, &y))
+         return FALSE;
+     entry = CtrMenu_EntryAt(x, y);
+@@ -7348,7 +7642,34 @@
+ static u8 CtrStorage_ChooseBoxTap(void)
+ {
+     s16 x, y;
++    s8 a, b;
+ 
++    CtrStorage_Waiting(CTR_WAIT_CHOOSE_BOX);
++    // The native chooser: its arrows (a = -1, 1), a box chosen (a = 0, the
++    // one shown, or box b), CANCEL (a = 2).
++    if (CtrStorage_TakeNative(CTR_STORAGE_TAP_BOX, &a, &b))
++    {
++        PlaySE(SE_SELECT);
++        if (a < 0)
++        {
++            ChooseBoxMenu_MoveLeft();
++        }
++        else if (a == 1)
++        {
++            ChooseBoxMenu_MoveRight();
++        }
++        else if (a == 0)
++        {
++            if (b >= 0 && b < TOTAL_BOXES_COUNT)
++                sChooseBoxMenu->curBox = b;
++            return sChooseBoxMenu->curBox;
++        }
++        else
++        {
++            return BOXID_CANCELED;
++        }
++        return BOXID_NONE_CHOSEN;
++    }
+     if (!CtrStorage_TakeTap(&x, &y))
+         return BOXID_NONE_CHOSEN;
+     PlaySE(SE_SELECT);
+@@ -7367,8 +7688,23 @@
+ static bool8 CtrStorage_MarkingsTap(bool8 *open)
+ {
+     s16 x, y, left, top;
+-    s8 cursor;
++    s8 cursor, row, b;
+ 
++    CtrStorage_Waiting(CTR_WAIT_MARKINGS);
++    // The native rows: a marking, OK, CANCEL; -1 away from them, as B.
++    if (CtrStorage_TakeNative(CTR_STORAGE_TAP_MARK, &row, &b))
++    {
++        if (row >= 0 && row < NUM_MON_MARKINGS + 2)
++        {
++            *open = CtrMonMarkings_Choose(row);
++        }
++        else
++        {
++            PlaySE(SE_SELECT);
++            *open = FALSE;
++        }
++        return TRUE;
++    }
+     if (!CtrStorage_TakeTap(&x, &y) || !CtrMonMarkings_Menu(&cursor, &left, &top))
+         return FALSE;
+     // The markings, then OK and CANCEL.
+@@ -7465,8 +7801,21 @@
+ static s8 StorageYesNoInput(void)
+ {
+     s16 x, y;
+-    s8 entry;
++    s8 entry, b;
+ 
++    CtrStorage_Waiting(CTR_WAIT_YESNO);
++    if (CtrStorage_TakeNative(CTR_STORAGE_TAP_ENTRY, &entry, &b))
++    {
++        if (entry == 0 || entry == 1)
++        {
++            entry = CtrMenu_Choose(entry, TRUE);
++            EraseYesNoWindow();
++            return entry;
++        }
++        PlaySE(SE_SELECT);
++        EraseYesNoWindow();
++        return MENU_B_PRESSED;
++    }
+     if (CtrStorage_TakeTap(&x, &y) && (entry = CtrMenu_EntryAt(x, y)) >= 0)
+     {
+         entry = CtrMenu_Choose(entry, TRUE);
+@@ -7474,7 +7823,197 @@
+         return entry;
+     }
+     return Menu_ProcessInputNoWrapClearOnChoose();
++}
++
++//------------------------------------------------------------------------------
++//  The native layout (3ds_bottom_storage.inc): what the PC is doing, read
++//  here every frame, and the boxes opened again in another option.
++//------------------------------------------------------------------------------
++
++bool8 CtrStorage_GetView(struct CtrStorageView *view)
++{
++    TaskFunc func;
++    u8 i;
++
++    memset(view, 0, sizeof(*view));
++    if (!CtrStorage_IsOpen())
++        return FALSE;
++    func = gTasks[sStorage->taskId].func;
++    view->option = sStorage->boxOption;
++    view->box = StorageGetCurrentBox();
++    if (gMain.callback2 != CB2_PokeStorage || func == Task_InitPokeStorage || func == Task_ChangeScreen
++     || func == Task_CtrSwitchOption || !gTasks[sStorage->taskId].isActive)
++    {
++        view->state = CTR_STORAGE_VIEW_LOADING;
++        return TRUE;
++    }
++    // Where the cursor is, or is on its way to.
++    if (sStorage->cursorMoveSteps != 0)
++    {
++        view->cursorArea = sStorage->newCursorArea;
++        view->cursorPos = sStorage->newCursorPosition;
++    }
++    else
++    {
++        view->cursorArea = sCursorArea;
++        view->cursorPos = sCursorPosition;
++    }
++    view->partyShown = sInPartyMenu;
++    view->holdingMon = sIsMonBeingMoved && sStorage->inBoxMovingMode == MOVE_MODE_NORMAL;
++    view->heldItem = IsMovingItem() ? sStorage->movingItemId : ITEM_NONE;
++    view->autoAction = sAutoActionOn;
++    view->multi = sStorage->inBoxMovingMode;
++    view->displaySpecies = sStorage->displayMonSpecies;
++    view->displayPersonality = sStorage->displayMonPersonality;
++    view->displayItem = sStorage->displayMonItemId;
++    view->displayMarkings = sStorage->displayMonMarkings;
++    view->message = sCtrMessageUp;
++    if (sCtrMessageUp)
++        StringCopyN(view->msg, sStorage->messageText, sizeof(sStorage->messageText));
++    view->msg[sizeof(view->msg) - 1] = EOS;
++
++    if (func == Task_ShowItemInfo && sStorage->state >= 2 && sStorage->state <= 4)
++    {
++        view->state = CTR_STORAGE_VIEW_ITEM_INFO;
++        view->infoItem = IsMovingItem() ? sStorage->movingItemId : sStorage->displayMonItemId;
++        return TRUE;
++    }
++    if (gMain.vblankCounter1 - sCtrWaitFrame > 1)
++    {
++        view->state = CTR_STORAGE_VIEW_BUSY;
++        return TRUE;
++    }
++    switch (sCtrWait)
++    {
++    case CTR_WAIT_INPUT:
++        view->state = CTR_STORAGE_VIEW_IDLE;
++        break;
++    case CTR_WAIT_MESSAGE:
++        view->state = CTR_STORAGE_VIEW_MESSAGE;
++        break;
++    case CTR_WAIT_MENU:
++        view->state = CTR_STORAGE_VIEW_MENU;
++        view->numEntries = sStorage->menuItemsCount;
++        if (view->numEntries > CTR_STORAGE_ENTRIES)
++            view->numEntries = CTR_STORAGE_ENTRIES;
++        for (i = 0; i < view->numEntries; i++)
++            view->entries[i] = sStorage->menuItems[i].text;
++        view->entryCursor = Menu_GetCursorPos();
++        break;
++    case CTR_WAIT_YESNO:
++        view->state = CTR_STORAGE_VIEW_YESNO;
++        view->entryCursor = Menu_GetCursorPos();
++        break;
++    case CTR_WAIT_CHOOSE_BOX:
++        view->state = CTR_STORAGE_VIEW_CHOOSE_BOX;
++        view->chooseBox = sChooseBoxMenu != NULL ? sChooseBoxMenu->curBox : view->box;
++        break;
++    case CTR_WAIT_MARKINGS:
++    {
++        s16 x, y;
++
++        view->state = CTR_STORAGE_VIEW_MARKINGS;
++        if (!CtrMonMarkings_Menu(&view->markCursor, &x, &y))
++            view->markCursor = 0;
++        for (i = 0; i < NUM_MON_MARKINGS; i++)
++        {
++            if (sStorage->markMenu.markingsArray[i])
++                view->markings |= 1 << i;
++        }
++        break;
++    }
++    }
++    return TRUE;
+ }
++
++// The Pokémon the display shows: the one in hand, else the one under the
++// cursor (where it is going); a boxed one as a whole Pokémon, its stats
++// worked out as the summary works them out.
++bool8 CtrStorage_DisplayMon(struct Pokemon *mon)
++{
++    u8 area, pos;
++
++    if (!CtrStorage_IsOpen() || gMain.callback2 != CB2_PokeStorage)
++        return FALSE;
++    if (sIsMonBeingMoved && sStorage->inBoxMovingMode == MOVE_MODE_NORMAL)
++    {
++        *mon = sStorage->movingMon;
++        return GetMonData(mon, MON_DATA_SPECIES) != SPECIES_NONE;
++    }
++    area = sStorage->cursorMoveSteps != 0 ? sStorage->newCursorArea : sCursorArea;
++    pos = sStorage->cursorMoveSteps != 0 ? sStorage->newCursorPosition : sCursorPosition;
++    if (area == CURSOR_AREA_IN_PARTY && pos < PARTY_SIZE)
++        *mon = gPlayerParty[pos];
++    else if (area == CURSOR_AREA_IN_BOX && pos < IN_BOX_COUNT)
++        BoxMonAtToMon(StorageGetCurrentBox(), pos, mon);
++    else
++        return FALSE;
++    return GetMonData(mon, MON_DATA_SPECIES) != SPECIES_NONE;
++}
++
++// A box's wallpaper, as LoadWallpaperGfx loads it: its tiles, its 20x18
++// tilemap, its two palettes; for Walda's, the colours put into them (two at
++// colour 1 and two at colour 17) and the icon put at tile 64.
++bool8 CtrStorage_Wallpaper(u8 boxId, const u32 **tiles, const u32 **tilemap, const u16 **palettes,
++                           const u16 **waldaColors, const u32 **waldaIcon)
++{
++    u8 wallpaperId;
++    const struct Wallpaper *wallpaper;
++
++    if (gPokemonStoragePtr == NULL || boxId >= TOTAL_BOXES_COUNT)
++        return FALSE;
++    wallpaperId = GetBoxWallpaper(boxId);
++    *waldaColors = NULL;
++    *waldaIcon = NULL;
++    if (wallpaperId != WALLPAPER_FRIENDS)
++    {
++        if (wallpaperId >= ARRAY_COUNT(sWallpapers))
++            return FALSE;
++        wallpaper = &sWallpapers[wallpaperId];
++    }
++    else
++    {
++        wallpaper = &sWaldaWallpapers[GetWaldaWallpaperPatternId()];
++        *waldaColors = GetWaldaWallpaperColorsPtr();
++        *waldaIcon = sWaldaWallpaperIcons[GetWaldaWallpaperIconId()];
++    }
++    *tiles = wallpaper->tiles;
++    *tilemap = wallpaper->tilemap;
++    *palettes = wallpaper->palettes;
++    return TRUE;
++}
++
++// The boxes again in another option (CTR_STORAGE_TAP_MODE), as the PC's own
++// menu opens them: out of this frame's tasks first.
++static void CB2_CtrSwitchOption(void)
++{
++    u8 lastUsed = sLastUsedBox;
++
++    FreePokeStorageData();
++    EnterPokeStorage(sCtrSwitchTo);
++    // The box the PC was opened on, for the box to send caught Pokémon to.
++    sLastUsedBox = lastUsed;
++}
++
++static void Task_CtrSwitchOption(u8 taskId)
++{
++    (void)taskId;
++    switch (sStorage->state)
++    {
++    case 0:
++        CtrStorage_DropNative();
++        BeginNormalPaletteFade(PALETTES_ALL, 0, 0, 16, RGB_BLACK);
++        sStorage->state++;
++        break;
++    case 1:
++        if (!UpdatePaletteFade())
++        {
++            sStorage->state++;
++            SetMainCallback2(CB2_CtrSwitchOption);
++        }
++        break;
++    }
++}
+ #endif // PLATFORM_3DS
+ 
+ 
+@@ -7579,10 +8118,10 @@
+ 
+         if ((STORAGE_A_PRESSED()) && SetSelectionMenuTexts())
+         {
+-            if (!sAutoActionOn)
++            if (!STORAGE_AUTO_ACTION())
+                 return INPUT_IN_MENU;
+ 
+-            if (sStorage->boxOption != OPTION_MOVE_MONS || sIsMonBeingMoved == TRUE)
++            if (sStorage->boxOption != OPTION_MOVE_MONS || sIsMonBeingMoved == TRUE || STORAGE_QUICK())
+             {
+                 switch (GetMenuItemTextId(0))
+                 {
+@@ -7862,7 +8401,7 @@
+             }
+             else if (SetSelectionMenuTexts())
+             {
+-                if (!sAutoActionOn)
++                if (!STORAGE_AUTO_ACTION())
+                     return INPUT_IN_MENU;
+ 
+                 switch (GetMenuItemTextId(0))
