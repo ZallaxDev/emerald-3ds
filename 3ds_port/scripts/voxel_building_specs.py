@@ -9831,6 +9831,17 @@ SPECS += [{"name": "sky_pillar_%s%s" % (f.lower(), clean.lower()),
           for f in SKY_PILLAR_FLOORS for clean in ("", "_CLEAN")]
 
 
+# Its top (27 x 24, under the open sky, drawn with the floors' tiles): the
+# terraces (relief_fixes.json, the `_CLEAN` layout its twin) raise the roof
+# behind its wall and the ledge before it; on them lies the floors' rubble,
+# each tile the piece the floors model, found again (reuse_everywhere) - the
+# boulders, the stones, the boulders under the wall. The cracked floor, the
+# stairs up the wall and the doorway down to 5F stay drawn, as they do on
+# the floors.
+SPECS += [{"name": "sky_pillar_top%s" % clean.lower(), "furnish": "LAYOUT_SKY_PILLAR_TOP%s" % clean}
+          for clean in ("", "_CLEAN")]
+
+
 # The Abandoned Ship (#179): the S.S. Tidal's twin, wrecked. Its cabins are
 # the Tidal's, cabin for cabin - the beds, tables and bins are the Tidal's
 # pieces found again (reuse_pieces); the chairs, not blocked, stay drawn as

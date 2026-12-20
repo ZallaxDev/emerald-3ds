@@ -166,6 +166,11 @@ The rule for every room, now and in the future:
    stands there - the workshop's girder and submarine are 1F's, and stood at
    2F's level they would rise out of a painting of the floor below. The pit
    stays drawn.
+6. A place under the open sky drawn with a room's tiles (the Sky Pillar's
+   top, with its floors' rubble) is outdoors, and nothing is found again in
+   an outdoor map unless a `furnish` spec names it: `{"name": ...,
+   "furnish": LAYOUT}`. Its known pieces then stand as in a room nobody
+   modelled, each lifted onto the terrace its cell lies on.
 
 This way Pokemon Center 2F uses the 1F stools, May's house uses Brendan's
 fridge, sink, TVs, cabinet and chair seats (on her pink rug), the lab with the table uses the whole lab minus the

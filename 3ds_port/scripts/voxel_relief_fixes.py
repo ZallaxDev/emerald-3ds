@@ -107,7 +107,10 @@ EDGE_TOP, EDGE_WATER_SHIFT = 2, 4
 # own - Route 111 without its Mirage Tower is Route 111, and its marks (its
 # edge fills too: they stood at the edge's level on a save past the tower)
 # were lost the day the tower fell. voxel_terraces reads its hand marks so.
-TWINS = {"LAYOUT_ROUTE111_NO_MIRAGE_TOWER": "LAYOUT_ROUTE111"}
+TWINS = {"LAYOUT_ROUTE111_NO_MIRAGE_TOWER": "LAYOUT_ROUTE111",
+         # the Sky Pillar's top until Rayquaza has left for Sootopolis: the
+         # same roof, less rubble and no cracks
+         "LAYOUT_SKY_PILLAR_TOP_CLEAN": "LAYOUT_SKY_PILLAR_TOP"}
 # "UNDR", after "EDGE": u16 count, u16 0, count x (u16 layout, u8 x, u8 y, u16
 # the metatile it is drawn with, u16 the metatile of its walls or 0xFFFF, s16
 # heights[25] in pixels over the base), by layout, y, x - the ground under a
