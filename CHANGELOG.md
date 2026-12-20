@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- PC boxes: without CLASSIC MENUS the boxes use the whole touch screen. The
+  box's 6x5 grid in big cells over its wallpaper, the party always beside it,
+  big box arrows, and MOVE / ITEMS / SUMMARY / CLOSE at the foot. Tap a
+  Pokémon to see it on the top screen (picture, level, item, ability, nature,
+  stats, markings, moves), tap it again for its menu; drag it to move it
+  between the box and the party (or onto an arrow to carry it to another
+  box), or tap where to put what is in hand. The game still does every move,
+  with its own messages and rules; the buttons work as before. CLASSIC MENUS
+  keeps the original screen.
 - Luma3DS's Rosalina menu no longer freezes a New 3DS when it closes: the
   voxel world's builder runs on the console's third core. On an Old 3DS it
   stays on the system core, where it keeps up with the bike, and closing

@@ -465,6 +465,11 @@ verify-rng-seeding:
 VERIFY_HOST_CHECKS += verify-bottom-taps
 verify-bottom-taps:
 	"$(PYTHON)" tests/bottom_taps_test.py --cc "$(HOSTCC)"
+
+.PHONY: verify-storage-native
+VERIFY_HOST_CHECKS += verify-storage-native
+verify-storage-native:
+	"$(PYTHON)" tests/storage_native_test.py --cc "$(HOSTCC)"
 .PHONY: verify-field-view
 verify-field-view: build/field_view_test$(EXESUFFIX)
 	./build/field_view_test$(EXESUFFIX)

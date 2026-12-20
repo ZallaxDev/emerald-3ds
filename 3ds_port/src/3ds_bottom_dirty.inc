@@ -250,6 +250,9 @@ static bool8 DirtyRect(const ViewState *now, const ViewState *shown, Rect *r)
         return now->chat == shown->chat && (now->chat ? ChatDirty(now, shown, r) : NamingDirty(now, shown, r));
     if (now->mode == MODE_PAD)
         return now->bl.state ? BlenderDirty(now, shown, r) : ContestDirty(now, shown, r);
+    /* The PC's boxes: the cursor, a press, a dragged icon (3ds_bottom_storage.inc). */
+    if (now->native == NATIVE_STORAGE || shown->native == NATIVE_STORAGE)
+        return now->native == shown->native && StorageDirty(now, shown, r);
     if (!battle && !now->dock)
         return FALSE;
     probe = *now;

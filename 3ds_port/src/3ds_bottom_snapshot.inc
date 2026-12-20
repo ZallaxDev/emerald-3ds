@@ -1137,6 +1137,8 @@ static void Snapshot(ViewState *s, u8 mode, u8 pressed)
     }
 
     SnapshotNative(s);
+    if (s->mode == MODE_STORAGE)
+        SnapshotStorage(s);
     switch (s->mode)
     {
     case MODE_FIELD:
@@ -1236,6 +1238,8 @@ static u16 FacPicSpecies(u16 species, u32 personality);
 static bool8 Prefetch(const ViewState *s)
 {
     sIconBudget = TRUE;
+    if (s->native == NATIVE_STORAGE)
+        StoragePrefetch(s);
     for (int i = 0; i < PARTY_SIZE && sIconBudget; ++i)
         if (s->party[i].species)
             MonIcon(s->party[i].iconSpecies, s->party[i].deoxys);
