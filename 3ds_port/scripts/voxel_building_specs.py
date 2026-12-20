@@ -9676,18 +9676,48 @@ SPECS += [{"name": n, "interior": {"layout": lid, "ground": [g], "pieces": own_s
 # corner posts (x 0-6 and 74-80, their feet on row 86, sand drawn under
 # them), the door in the middle's foot, its last row 95. As deep as it is wide and as tall as the Battle
 # Tower, its sides and roof laid with the brick beside its windows.
-SPECS += [{
-    "name": "sky_pillar_tower",
-    "layout": "LAYOUT_SKY_PILLAR_OUTSIDE",
-    "rect": (12, 0, 5, 6),
-    "ground": [0x121, 0x2b7, 0x2ba],
-    # under the corner posts, beside the middle's foot, the tiles draw sand
-    "keep": [(0, 0, 80, 86), (6, 86, 74, 96)],
-    "parts_art": flat(lambda: [
-        PlanPrism("tower", [(0, 16), (80, 16), (80, 86), (74, 86), (74, 96), (6, 96), (6, 86),
-                            (0, 86)], 0, 320, (8, 16, 96), top=Tile(8, 8, 16, 24))]),
-    "exact": [(0, 0, 80, 96)],
-}]
+#
+# The door (cells 14,4 and 14,5) is drawn shut in the layout; once Wallace
+# has gone up (FLAG_WALLACE_GOES_TO_SKY_PILLAR) the map's OnLoad paints it
+# open (setmetatile: 0x2AA, its foot 0x2B2). The tower is drawn with its door in
+# both ways, one model each, and each stands only while the door's top cell
+# holds its own metatile (`when`, voxel_building.c PlacementLive): the
+# console reads the live grid, so a save loaded with the door open, or the
+# door opened in front of the player, shows the open tower.
+SKY_PILLAR_DOOR = {(14, 4): 0x2C2, (14, 5): 0x2CA}
+SKY_PILLAR_DOOR_OPEN = {(14, 4): 0x2AA, (14, 5): 0x2B2}
+
+
+def sky_pillar_outside(cells):
+    """The Sky Pillar's outside with its door drawn in these metatiles."""
+    layout = LayoutArt("LAYOUT_SKY_PILLAR_OUTSIDE")
+    layout.blocks = list(layout.blocks)
+    for (x, y), mt in cells.items():
+        k = y * layout.w + x
+        layout.blocks[k] = (layout.blocks[k] & ~0x3FF) | mt
+    return layout
+
+
+def sky_pillar_tower(name, door):
+    return {
+        "name": name,
+        "layout": "LAYOUT_SKY_PILLAR_OUTSIDE",
+        "layout_art": sky_pillar_outside(door),
+        "placed": [("LAYOUT_SKY_PILLAR_OUTSIDE", 12, 0, 0x2BA)],
+        "rect": (12, 0, 5, 6),
+        "ground": [0x121, 0x2b7, 0x2ba],
+        "when": (2, 4, door[(14, 4)]),
+        # under the corner posts, beside the middle's foot, the tiles draw sand
+        "keep": [(0, 0, 80, 86), (6, 86, 74, 96)],
+        "parts_art": flat(lambda: [
+            PlanPrism("tower", [(0, 16), (80, 16), (80, 86), (74, 86), (74, 96), (6, 96), (6, 86),
+                                (0, 86)], 0, 320, (8, 16, 96), top=Tile(8, 8, 16, 24))]),
+        "exact": [(0, 0, 80, 96)],
+    }
+
+
+SPECS += [sky_pillar_tower("sky_pillar_tower", SKY_PILLAR_DOOR),
+          sky_pillar_tower("sky_pillar_tower_open", SKY_PILLAR_DOOR_OPEN)]
 
 
 # Its floors (224 x 224): the back wall, the stairs' doorways painted on it,
@@ -9799,6 +9829,17 @@ SPECS += [{"name": "sky_pillar_%s%s" % (f.lower(), clean.lower()),
                         "ground": [SKY_PILLAR_GROUND[f]],
                         "pieces": own_shell(sky_pillar_floor(None if clean else f))}}
           for f in SKY_PILLAR_FLOORS for clean in ("", "_CLEAN")]
+
+
+# Its top (27 x 24, under the open sky, drawn with the floors' tiles): the
+# terraces (relief_fixes.json, the `_CLEAN` layout its twin) raise the roof
+# behind its wall and the ledge before it; on them lies the floors' rubble,
+# each tile the piece the floors model, found again (reuse_everywhere) - the
+# boulders, the stones, the boulders under the wall. The stairs up the wall
+# are the relief's steps (gen_voxel_relief fine_riser_mask); the cracked
+# floor and the doorway down to 5F stay drawn, as they do on the floors.
+SPECS += [{"name": "sky_pillar_top%s" % clean.lower(), "furnish": "LAYOUT_SKY_PILLAR_TOP%s" % clean}
+          for clean in ("", "_CLEAN")]
 
 
 # The Abandoned Ship (#179): the S.S. Tidal's twin, wrecked. Its cabins are

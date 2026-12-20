@@ -48,9 +48,13 @@ FOLIAGE = 0.5
 # (gen_voxel_buildings). As signs they stood up as boards: Slateport's curb
 # ends (0x2b9, 0x2c7) by the beach steps and the Contest Hall, its harbour
 # bollard (0x32d), the market's goods (0x20c, 0x26b, 0x26c), a moored
-# sailboat's cell (0x338).
+# sailboat's cell (0x338). The Sky Pillar's rubble on its open top: the
+# boulder (0x20f), the boulder under the wall (0x207) and the one on the
+# roof's far edge (0x2ad), each the floors' rubble piece found again; as
+# signs they stood up as boards of their drawing, a level tall.
 NOT_POSTS = {
     "gTileset_Slateport": {0x2b9, 0x2c7, 0x32d, 0x20c, 0x26b, 0x26c, 0x338},
+    "gTileset_Pacifidlog": {0x20f, 0x207, 0x2ad},
 }
 # Trees voxel_tree.c stands up whose drawing does not read as leaves: the
 # ashen trees of Jagged Pass and Mt Chimney (no green), and the trunk row of

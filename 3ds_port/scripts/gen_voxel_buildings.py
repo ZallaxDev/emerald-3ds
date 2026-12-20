@@ -935,10 +935,14 @@ _REUSED_PIXELS = {}
 
 
 def reuse_everywhere():
-    """The known furniture in every indoor room no spec models."""
+    """The known furniture in every indoor room no spec models, and in the
+    outdoor layouts a `furnish` spec names: a place under the open sky
+    drawn with a room's tiles (the Sky Pillar's top, its floors' rubble),
+    whose terraces the relief raises and the furniture stands on."""
     import voxel_cells as vc
     modelled = {s["interior"]["layout"] for s in specs.SPECS if "interior" in s}
-    outdoor = vc.MapEvents().outdoor
+    furnished = {s["furnish"] for s in specs.SPECS if "furnish" in s}
+    outdoor = vc.MapEvents().outdoor - furnished
     entries = json.load(open(os.path.join(vb.ROOT, "data", "layouts", "layouts.json"),
                              encoding="utf-8"))["layouts"]
     for entry in entries:
@@ -3063,6 +3067,8 @@ def expand_model_specs(layouts, prepared_rooms=None):
             expanded += interior_specs(spec, room)
         elif "bridge" in spec:
             expanded += voxel_bridge.block_specs(spec)
+        elif "furnish" in spec:
+            continue        # (reuse_everywhere: no model of its own)
         else:
             expanded.append(spec)
     return expanded
