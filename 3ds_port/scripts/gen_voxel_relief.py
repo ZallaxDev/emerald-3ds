@@ -4868,6 +4868,14 @@ def upright_cells(relief):
 # the lightest riser row (STEP_GAP). Real stairs: spread 0-8, agreement 0, gap
 # 37-55; the tiles that fail (stripes of period 4, bridges, ladders, ramps
 # with a rail across) are at least 16 away from one of those limits.
+#
+# A tile that draws four steps instead (the Sky Pillar's stairs up its top's
+# wall, Pacifidlog 0x29d/0x29e: tread 2 rows, riser 2, period 4) is read the
+# same way with the rows folded modulo 4 and the two darkest the risers
+# (fine_riser_mask), and only when the period-8 reading finds nothing, so no
+# stair already stood up changes. Its figures: spread 0, agreement 16, gap
+# 26. Over every map only that flight qualifies besides the stairs already
+# found (the STEP table gains its 4 cells in each of the top's two layouts).
 STEP_TAG = b"STEP"
 STEP_EDGE = 3           # columns left out at each side of the drawing
 STEP_UNIFORM = 20       # most a row's luminance may vary across the middle columns (std. dev.)
@@ -4917,6 +4925,25 @@ def riser_mask(img):
     return (mask if clean else 0), (round(spread, 1), round(agree, 1), round(gap, 1))
 
 
+def fine_riser_mask(img):
+    """riser_mask for a tile of four steps (period 4, two riser rows): (mask,
+    statistics), the mask 0 when it does not draw that pattern cleanly."""
+    cols = range(STEP_EDGE, 16 - STEP_EDGE)
+    pixels = image_pixels(img)
+    lum = [[0.3 * pixels[r * 16 + c][0] + 0.59 * pixels[r * 16 + c][1] + 0.11 * pixels[r * 16 + c][2]
+            for c in cols] for r in range(16)]
+    mean = [sum(row) / len(row) for row in lum]
+    spread = max((sum((v - mean[r]) ** 2 for v in lum[r]) / len(lum[r])) ** 0.5 for r in range(16))
+    agree = max(abs(mean[r] - mean[r + 4 * k]) for r in range(4) for k in (1, 2, 3))
+    fold = [sum(mean[r + 4 * k] for k in range(4)) / 4 for r in range(4)]
+    start = min(range(4), key=lambda s: (fold[s] + fold[(s + 1) % 4], s))
+    risers = [start, (start + 1) % 4]
+    gap = min(fold[r] for r in range(4) if r not in risers) - max(fold[r] for r in risers)
+    mask = sum(1 << (r + 4 * p) for r in risers for p in range(4))
+    clean = spread <= STEP_UNIFORM and agree <= STEP_AGREE and gap >= STEP_GAP
+    return (mask if clean else 0), (round(spread, 1), round(agree, 1), round(gap, 1))
+
+
 def step_cells(relief, upright):
     """{(layout index, x, y): riser mask} of a parsed relief.bin
     (voxel_relief_fixes.parse); `upright` is its "UPRT" cells."""
@@ -4940,7 +4967,10 @@ def step_cells(relief, upright):
             m = roles.metatile(x, y)
             key = (art.primary, art.secondary, m, reading(art))
             if key not in _STEP_MASKS:
-                _STEP_MASKS[key] = riser_mask(art.cell_image(m).convert("RGB"))
+                img = art.cell_image(m).convert("RGB")
+                _STEP_MASKS[key] = riser_mask(img)
+                if not _STEP_MASKS[key][0]:
+                    _STEP_MASKS[key] = fine_riser_mask(img)
             mask = _STEP_MASKS[key][0]
             if mask:
                 found[(index, x, y)] = mask

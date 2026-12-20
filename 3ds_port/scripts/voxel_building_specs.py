@@ -9835,9 +9835,9 @@ SPECS += [{"name": "sky_pillar_%s%s" % (f.lower(), clean.lower()),
 # terraces (relief_fixes.json, the `_CLEAN` layout its twin) raise the roof
 # behind its wall and the ledge before it; on them lies the floors' rubble,
 # each tile the piece the floors model, found again (reuse_everywhere) - the
-# boulders, the stones, the boulders under the wall. The cracked floor, the
-# stairs up the wall and the doorway down to 5F stay drawn, as they do on
-# the floors.
+# boulders, the stones, the boulders under the wall. The stairs up the wall
+# are the relief's steps (gen_voxel_relief fine_riser_mask); the cracked
+# floor and the doorway down to 5F stay drawn, as they do on the floors.
 SPECS += [{"name": "sky_pillar_top%s" % clean.lower(), "furnish": "LAYOUT_SKY_PILLAR_TOP%s" % clean}
           for clean in ("", "_CLEAN")]
 
