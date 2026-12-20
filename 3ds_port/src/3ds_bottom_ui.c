@@ -8,7 +8,9 @@
  * between them; everything happens here while the top screen keeps the
  * world. The game's party menu, summary, bag and Pokédex are drawn here from
  * the game's own state (3ds_bottom_game.inc, the views of 3ds_game_views.h),
- * never as their picture. With CLASSIC MENUS on, and for the PokéNav, the
+ * never as their picture; so are the PC's boxes, over the whole screen, with
+ * the Pokémon chosen on the top screen (3ds_bottom_storage.inc,
+ * _storage_top.inc). With CLASSIC MENUS on, and for the PokéNav, the
  * boxes and the game's trainer card, it is the game's 240x160 picture 1:1 in
  * a window in the middle (CtrVideo_BottomInUse, CTR_BOTTOM_WIN_X/Y), drawn by
  * the compositor; a tap on it goes to the game in pixels of that picture
@@ -71,6 +73,9 @@
  *       the battle menus, their plates' pictures and their warm-up;
  *   render, rects, keys_dirty, dirty
  *       the whole redraw, and the part of it a change needs;
+ *   storage, storage_top
+ *       the PC's boxes drawn here (after rects, for their part redraws) and
+ *       their Pokémon on the top screen;
  *   plans, nav, taps, actions, focus
  *       input: buttons pressed for the player, the PokéNav, what a tap does,
  *       the touch itself, the dock walked with the buttons;
@@ -123,6 +128,7 @@
 #include "pokedex.h"
 #include "pokemon.h"
 #include "pokemon_icon.h"
+#include "pokemon_storage_system.h"
 #include "pokemon_summary_screen.h"
 #include "pokenav.h"
 #include "region_map.h"
@@ -457,6 +463,36 @@ typedef struct
     u8 flash[CTR_BLENDER_PLAYERS];          /* 0 none, else frames into it */
 } BlendAnim;
 
+/* A slot of the PC's boxes or of the party, as the native boxes draw it
+ * (3ds_bottom_storage.inc): SPECIES_NONE for an empty one. */
+typedef struct
+{
+    u16 iconSpecies;
+    u16 item;
+    u32 personality;
+    u8 level, egg, fainted, unused;
+} StorageSlot;
+
+/* The PC's boxes drawn here: the game's view of them and what is on show. */
+struct StorageState
+{
+    struct CtrStorageView v;
+    StorageSlot box[IN_BOX_COUNT];
+    StorageSlot party[PARTY_SIZE];
+    u8 boxName[BOX_NAME_LENGTH + 1], boxCount;
+    u8 chooseName[BOX_NAME_LENGTH + 1], chooseCount;
+    u8 canSummary;          /* the dock's SUMMARY is offered */
+    u16 heldIcon;           /* the Pokémon in hand's icon */
+    u32 heldPersonality;
+    u32 wallKey;            /* the box's wallpaper */
+    /* A drag going on (from a slot's hit, the finger), and a drop the game
+     * is still carrying out (from, to, what). */
+    u8 dragFrom, dropFrom, dropTo;
+    s16 dragX, dragY;
+    u16 dropIcon;
+    u32 dropPersonality;
+};
+
 /* Everything a redraw reads. Zeroed before every snapshot: memcmp-safe. */
 typedef struct
 {
@@ -583,11 +619,20 @@ typedef struct
     struct CtrEasyChatView ec;
     /* The Rental Pokemon screens, over the controller (3ds_bottom_factory.inc). */
     struct CtrFactoryView fac;
+    /* The PC's boxes, over the whole screen (3ds_bottom_storage.inc). */
+    struct StorageState sto;
 } ViewState;
 
 /* NATIVE_BLANK: one of those whose view is not there yet: the section's
  * backdrop alone, never the game's picture. */
-enum { NATIVE_NONE, NATIVE_PARTY, NATIVE_SUMMARY, NATIVE_BAG, NATIVE_DEX, NATIVE_BLANK };
+enum { NATIVE_NONE, NATIVE_PARTY, NATIVE_SUMMARY, NATIVE_BAG, NATIVE_DEX, NATIVE_BLANK, NATIVE_STORAGE };
+
+/* The PC's boxes drawn here (3ds_bottom_storage.inc, _storage_top.inc), for
+ * the pieces before them. */
+static void SnapshotStorage(ViewState *s);
+static void StoragePrefetch(const ViewState *s);
+static void DrawStorage(const ViewState *s);
+static void StorageTopFrame(const ViewState *s);
 
 /* Which of the game's bag is on show. */
 enum { BAG_VIEW_NONE, BAG_VIEW_SECTION, BAG_VIEW_WHOLE };
@@ -864,6 +909,8 @@ static u8 HitTest(int x, int y)
 #include "3ds_bottom_battlewarm.inc"
 #include "3ds_bottom_render.inc"
 #include "3ds_bottom_rects.inc"
+#include "3ds_bottom_storage.inc"
+#include "3ds_bottom_storage_top.inc"
 #include "3ds_bottom_keys_dirty.inc"
 #include "3ds_bottom_dirty.inc"
 #include "3ds_bottom_plans.inc"
@@ -1379,7 +1426,7 @@ void CtrBottom_Frame(void)
         /* A native view's icons are all in its area (an item described, a
          * mon's): that drawn again, unless the header's Y waited too. */
         if (sState.native && sState.native == sShown.native && !sHeaderYMissing && !sForceRedraw
-         && sShown.mode != 0xFF && !CtrVideo_BottomWhole())
+         && sShown.mode != 0xFF && !CtrVideo_BottomWhole() && sState.native != NATIVE_STORAGE)
             sAreaRedraw = TRUE;
         else
             sForceRedraw = TRUE;
@@ -1388,6 +1435,8 @@ void CtrBottom_Frame(void)
         sIconsReady = sIconsIn = TRUE;
     /* The Rental Pokemon's panel on the top screen. */
     FactoryTopFrame(&sState);
+    /* The boxes' Pokémon on the top screen. */
+    StorageTopFrame(&sState);
     /* The main menu's saved game, as its trainer card on the top screen. */
     TitleTopFrame();
 

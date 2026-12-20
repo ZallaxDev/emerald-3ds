@@ -71,30 +71,36 @@ static void FacTopPlain(u16 *dst)
  * one; if there is no memory for the buffer nothing is kept and the panel
  * paints the plain one straight, trying again at the next call.
  */
-static void FactoryTopWarm(void)
+/* The top screen's backdrop (400x240), read into dst; the plain one if the
+ * file is missing. Also the boxes' panel's (3ds_bottom_storage_top.inc). */
+static void TopBackdropRead(u16 *dst)
 {
     FILE *f;
     u8 head[20];
     bool8 ok = FALSE;
 
-    if (sFacTopBack)
-        return;
-    sFacTopBack = malloc(sizeof(u16) * FTOP_W * FTOP_H);
-    if (!sFacTopBack)
-        return;
     f = fopen("romfs:/bottom/menu_top.bin", "rb");
     if (f)
     {
         ok = fread(head, 1, sizeof(head), f) == sizeof(head) && memcmp(head, "EM3DMNU1", 8) == 0
           && (head[16] | (head[17] << 8)) == FTOP_W && (head[18] | (head[19] << 8)) == FTOP_H
-          && fread(sFacTopBack, 1, sizeof(u16) * FTOP_W * FTOP_H, f) == sizeof(u16) * FTOP_W * FTOP_H;
+          && fread(dst, 1, sizeof(u16) * FTOP_W * FTOP_H, f) == sizeof(u16) * FTOP_W * FTOP_H;
         fclose(f);
     }
     if (!ok)
     {
         CtrLog_Write(CTR_LOG_ERROR, "bottom: romfs/bottom/menu_top.bin missing or bad, plain backdrop");
-        FacTopPlain(sFacTopBack);
+        FacTopPlain(dst);
     }
+}
+
+static void FactoryTopWarm(void)
+{
+    if (sFacTopBack)
+        return;
+    sFacTopBack = malloc(sizeof(u16) * FTOP_W * FTOP_H);
+    if (sFacTopBack)
+        TopBackdropRead(sFacTopBack);
 }
 
 /* The backdrop under everything, into the canvas. */
