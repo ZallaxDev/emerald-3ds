@@ -43,7 +43,7 @@ from PIL import Image
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import voxel_fortree  # noqa: E402
 
-from voxel_building import (Band, Banded, ProjCanopy, ProjDome, ProjHull, ProjLathe, ProjSection, BakedLathe, VoxelLathe, Card, Grown, PlanHip, PlanPrism, PlanPyramid, PlatePrism, SectionPrism, Cylinder, Frustum, HeightSolid, HipRoof, Mound, PlainWall, Prism, Proj,
+from voxel_building import (Band, Banded, ProjCanopy, ProjDome, ProjHull, ProjLathe, ProjSection, ProjSpindle, BakedLathe, VoxelLathe, Card, Grown, PlanHip, PlanPrism, PlanPyramid, PlatePrism, SectionPrism, Cylinder, Frustum, HeightSolid, HipRoof, Mound, PlainWall, Prism, Proj,
                             Strip, Tile, Vault, Volume, Walls, clip, own_bands, _unit, strip_face,
                             LayoutArt, anim_frame,
                             SHADE_ART, SHADE_BACK, SHADE_EAST, SHADE_WEST)
@@ -9995,12 +9995,25 @@ ABANDONED_SHIP_ROOMS = [
      lambda: [piece("locker", [(0, 47, 16, 80)], 20),
               piece("wall", [(0, 0, 144, 32)], 32, fill=16, foot=32, side=(32, 0, 48, 32))]),
     ("abandoned_ship_deck", "LAYOUT_ABANDONED_SHIP_DECK", 0x228, ship_deck),
-    # the flooded rooms the player dives to: their back walls (Underwater 2's
-    # hole through to Underwater 1 painted on); the breaches stay drawn
+    # the flooded rooms the player dives to, and the hold under Room B1F
+    # (reached through its cracked floor after the League), in Underwater
+    # 2's tiles: their back walls (Underwater 2's hole through to
+    # Underwater 1 painted on). On their floors stay drawn:
+    # - the breaches (blocked): holes the drawing shows going down into the
+    #   dark, its lit rim the far edge; the console's floor has no opening
+    #   for them (the ground pass lays every cell, as under Stern's
+    #   Shipyard 2F's balcony), and sinking their cells as terrain would
+    #   sink the floor drawn round each hole with them, its faces drawn
+    #   nowhere;
+    # - the lighter floor (0x2c9): light from above - flat, its edge a
+    #   stair of whole cells with no rim, face or shadow, round the bright
+    #   way through to Underwater 2 (0x2ca, 0x2cb, a warp) in Underwater 1.
     ("abandoned_ship_underwater1", "LAYOUT_ABANDONED_SHIP_UNDERWATER1", 0x2c9,
      lambda: [piece("wall", [(0, 0, 128, 32)], 32, fill=16, foot=32, side=(16, 0, 32, 32))]),
     ("abandoned_ship_underwater2", "LAYOUT_ABANDONED_SHIP_UNDERWATER2", 0x2cf,
      lambda: [piece("wall", [(0, 0, 336, 32)], 32, fill=16, foot=32, side=(16, 0, 32, 32))]),
+    ("abandoned_ship_flooded_hold", "LAYOUT_ABANDONED_SHIP_FLOODED_HOLD", 0x2cf,
+     lambda: [piece("wall", [(0, 0, 240, 32)], 32, fill=16, foot=32, side=(16, 0, 32, 32))]),
 ]
 SPECS += [{"name": n, "interior": {"layout": lid, "ground": [g], "pieces": own_shell(f())}}
           for (n, lid, g, f) in ABANDONED_SHIP_ROOMS]
@@ -10229,3 +10242,119 @@ SPECS += [{"name": "magma_hideout_%s" % f.lower(),
                                          ht, leave=MAGMA_FLOOR)
                                    for (k, x, y, w, h, ht) in machines]}}
           for f, machines in MAGMA_MACHINES.items()]
+
+
+
+# Team Aqua's stolen submarine, moored in the Seafloor Cavern's entrance
+# chamber under the sea (LAYOUT_UNDERWATER_SEAFLOOR_CAVERN, cells 5-8,3-4:
+# metatiles 2e0-2e7, art 64x32 over the rock wall behind it). In Slateport's
+# harbor and the Aqua Hideout the game shows it only as a shadow sprite
+# (OBJ_EVENT_GFX_SUBMARINE_SHADOW): this drawing is its one appearance.
+#
+# The drawing (u across, v down): the hull a long body lit on top (v 7-24)
+# with a row of portholes along its side (v 24-31), its nose round at
+# u 0-9, its stern ending at u 51 under the propeller shaft; the cabin a
+# dome on its back (u 18-37, v 0-18), the periscope a post (u 7-16,
+# v 0-13); the tail fins and the shaft edge on past the stern (u 51-64).
+# The hull is turned about an axis along x (ProjSpindle), its nose blunt
+# and round: from the game's camera and the sides a submarine's bow (a
+# dome standing on the floor there, taller than the hull, read as a lump,
+# and stretched the drawing down its far flank). Its axis 8.5 up and 28.1
+# deep puts its outline at 45 degrees on v 7-32; lying on the floor its
+# belly runs 5 px past the cells' last row, as a body round in section
+# must to reach the drawing's bottom row.
+SUB_AXIS_Y, SUB_AXIS_Z, SUB_R = 8.5, 28.1, 8.8
+# the nose a blunt superellipse's quarter (exponent 2.7) 9.5 long in five
+# rings, a submarine's bow (more, its tip was a fan of slivers); the stern
+# tapering to its lid under the shaft
+SUB_HULL = ([(9.0 - 9.5 * (1 - t / 5.0), SUB_R * (1 - (1 - t / 5.0) ** 2.7) ** (1 / 2.7))
+             for t in range(6)]
+            + [(46.0, SUB_R), (50.0, 8.5), (51.5, 7.6)])
+
+
+class SubTailCard:
+    """The submarine's tail fins and propeller shaft, drawn edge on: a flat
+    card standing in the plane z = `cz` (the fins' middle, the shaft's
+    height, a little above and behind the hull's axis: the lower fin stays
+    over the floor), over `box` of its art (u0, v0, u1, v1). Its back
+    faces the same drawing ('~behind'), cut by its transparency as the
+    front is: grown, it stood as a plate round the fins."""
+
+    def __init__(self, name, cz, box):
+        self.name, self.cz, self.box = name, cz, box
+
+    def emit(self, mesh):
+        u0, v0, u1, v1 = self.box
+        z = self.cz
+        quad = [(x, z - v, z, x, v) for (x, v) in ((u0, v1), (u1, v1), (u1, v0), (u0, v0))]
+        PlanPrism._tri(mesh, (quad[0], quad[1], quad[2]), (0.0, 0.0, 1.0), 1.0, self.name + "~proj")
+        PlanPrism._tri(mesh, (quad[0], quad[2], quad[3]), (0.0, 0.0, 1.0), 1.0, self.name + "~proj")
+        PlanPrism._tri(mesh, (quad[0], quad[2], quad[1]), (0.0, 0.0, -1.0), 1.0,
+                       self.name + ".back~behind~proj")
+        PlanPrism._tri(mesh, (quad[0], quad[3], quad[2]), (0.0, 0.0, -1.0), 1.0,
+                       self.name + ".back~behind~proj")
+
+
+def drop_specks(art):
+    """The drawing's opaque pixels apart from its body (not joined to its
+    largest 4-connected group) made clear: specks of the floor drawn in its
+    own tiles, no ground metatile's."""
+    px = art.load()
+    W, H = art.size
+    seen, best = set(), []
+    for v0 in range(H):
+        for u0 in range(W):
+            if (u0, v0) in seen or px[u0, v0][3] < 128:
+                continue
+            group, todo = [], [(u0, v0)]
+            seen.add((u0, v0))
+            while todo:
+                u, v = todo.pop()
+                group.append((u, v))
+                for (a, b) in ((u + 1, v), (u - 1, v), (u, v + 1), (u, v - 1)):
+                    if 0 <= a < W and 0 <= b < H and (a, b) not in seen and px[a, b][3] >= 128:
+                        seen.add((a, b))
+                        todo.append((a, b))
+            best = max(best, group, key=len)
+    keep = set(best)
+    out = art.copy()
+    opx = out.load()
+    for v in range(H):
+        for u in range(W):
+            if opx[u, v][3] and (u, v) not in keep:
+                opx[u, v] = (0, 0, 0, 0)
+    return out
+
+
+def stolen_submarine(art):
+    """The hull a ProjSpindle (its hidden half reading the drawing grown,
+    Mound.with_ring: no hole where the outline is tighter than the body),
+    the cabin a squat turned dome on its back, a low dome over the stern,
+    the periscope a turned post, the fins a card. The floor drawn under its
+    nose and stern in its own tiles (seven specks) is dropped: the ground
+    laid there shows."""
+    art = drop_specks(art)
+    H = art.size[1]
+    tex = Mound.with_ring(art, ())
+    return [Grown(ProjSpindle("hull", SUB_HULL, SUB_AXIS_Y, SUB_AXIS_Z, seg=16), 2 * H),
+            # the cabin a squat turned dome, its sides near upright as drawn
+            ProjLathe("cabin", 27.5, SUB_AXIS_Z,
+                      [(14.0, 12.6), (21.0, 12.2), (24.5, 10.6), (26.8, 7.5), (28.0, 0.0)],
+                      squash=0.52, seg=12),
+            # the stern's housing behind it, a low dome (u 40-51, v 4-14)
+            ProjDome("stern", 45.5, 24.0, 6.5, 5.0, 8.5, y0=11.5, seg=10, rings=2),
+            ProjLathe("periscope", 12.0, 24.5, [(14.0, 5.0), (24.6, 5.0)], seg=8),
+            SubTailCard("tail", 24.5, (50, 4, 64, 25))], tex
+
+
+SPECS += [{
+    "name": "stolen_submarine",
+    "clip_art": True,
+    "layout": "LAYOUT_UNDERWATER_SEAFLOOR_CAVERN",
+    "rect": (5, 3, 4, 2),
+    # the rock wall drawn round it, pixel by pixel, is the map's
+    "ground": [0x21e, 0x206, 0x207, 0x21f, 0x21c, 0x21a, 0x21d, 0x213, 0x228],
+    "ground_px": True,
+    "parts_art": stolen_submarine,
+    "exact": [(0, 0, 64, 32)],
+}]
