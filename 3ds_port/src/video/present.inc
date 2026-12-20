@@ -66,6 +66,7 @@ typedef struct
     bool field, overworld, voxel, blank, warmupBlack, battleUpdated;
     bool voxelStereoWanted, voxelStereo, battleStereo, worldStereo;
     bool stereo, planes, planesMissing, planesDenied, dexTop;
+    bool panelTop; /* the bottom screen's panel over the held top (the PC's boxes) */
     float fade2d, blur2d;
 } PresentFrame;
 
@@ -87,8 +88,10 @@ VIDEO_PIECE void FrameEntry(PresentFrame *f)
     /* The Pokédex drawn natively down there still has its device up here:
      * the top screen is drawn as with its picture down there (down), the
      * bottom one's picture is not. */
-    f->down = f->bottom || (f->wanted && f->native && CtrDexTop_Active());
-    bool dexUp = f->down && CtrDexTop_Active();
+    /* So does a screen drawn natively down there with its own panel up here
+     * (the PC's boxes, 3ds_bottom_storage_top.inc): drawn over the held top. */
+    f->down = f->bottom || (f->wanted && f->native && (CtrDexTop_Active() || CtrTopPanel_Active()));
+    bool dexUp = f->down && (CtrDexTop_Active() || (f->wanted && f->native && CtrTopPanel_Active()));
     sBottomInUse = f->bottom;
     if (dexUp)
     {
@@ -633,6 +636,8 @@ VIDEO_PIECE void FrameStereo(PresentFrame *f)
     f->dexTop = f->down && CtrDexTop_Active();
     if (f->dexTop) f->stereo = sTopRight && f->slider > 0.02f;
     else CtrDexTop_Idle();
+    /* The bottom screen's panel there instead: flat, one eye. */
+    f->panelTop = f->down && !f->dexTop && !f->bottom && f->wanted && f->native && CtrTopPanel_Active();
 #ifdef CTR_STEREO_BATTLE
     /* Use the latched, effective slider after the render route is known.
      * Flat frames clear previous matches without composing any textures. */
@@ -770,9 +775,10 @@ VIDEO_PIECE void FrameDraw(const PresentFrame *f)
          * unless the Pokédex is open down there. */
         if (f->bottom) RenderEye(sBottom, f->clear, 0.0f);
         if (f->dexTop) RenderDexTop(f->stereo, f->slider);
+        else if (f->panelTop) RenderTopPanel(false);
         else if (sHeldTop.kept && sHoldTop) HeldTopPutBack();
         /* Drawn afresh: darkened again below if it is to be. */
-        if (f->dexTop) sTopDark = false;
+        if (f->dexTop || f->panelTop) sTopDark = false;
     }
     else if (sTransition && !f->blank) RenderTransition(f->voxel, f->clear);
     else if (f->voxel)
@@ -943,7 +949,7 @@ VIDEO_PIECE void FrameOverlays(const PresentFrame *f)
 #if CTR_SHOW_FPS
     if (CtrSettings_ShowFps())
     {
-        if (!f->down || f->dexTop) DrawFps(sTop);
+        if (!f->down || f->dexTop || f->panelTop) DrawFps(sTop);
         if (f->stereo) DrawFps(sTopRight);
     }
 #endif
