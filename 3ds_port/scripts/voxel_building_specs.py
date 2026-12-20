@@ -5840,10 +5840,18 @@ def fortree_gym():
 # walls' gaps (setmetatile): both lie on the floor, and stay drawn, as do the
 # two holes in it. B1F: the ice cave's rock walls, the same way. The floor's
 # white is the walls' tops' too: only its blues are left round them.
+# Along the room's sides the bands fall a row north of the tiers' (the
+# outer floors' edges): there a band's face, a row tall, is a block of its
+# own on the floor below it (relief_fixes.json lays that floor at the
+# face's foot), and the floor in the wall's shadow under it (0x220) is
+# floor, not wall - but under the 1F's lowest band, whose face falls two
+# levels to the entrance's, where it is the face's lower half; a row of
+# rock top that a tier's cut would leave standing alone over the tier (B1F)
+# is the map's, flat at its level.
 
 SOOTOPOLIS_GYM_ICE = ("5abdd5", "83cdde", "acdee6", "d5eeee")
 SOOTOPOLIS_GYM_1F_WALLS = [
-    [(0, 0, 25), (1, 0, 11), (1, 18, 20), (2, 0, 11), (2, 18, 20)],
+    [(0, 0, 25), (1, 0, 10), (1, 18, 20), (2, 0, 10), (2, 18, 20)],
     [(3, 0, 1), (3, 4, 5), (3, 10, 15), (3, 18, 25), (4, 0, 2), (4, 4, 5), (4, 10, 15),
      (4, 18, 25), (5, 0, 2), (5, 4, 5), (5, 10, 11), (5, 15, 21)],
     [(6, 0, 1), (6, 4, 5), (6, 10, 11), (6, 15, 21), (7, 0, 1), (7, 4, 5), (7, 10, 11),
@@ -5851,29 +5859,33 @@ SOOTOPOLIS_GYM_1F_WALLS = [
     [(9, 0, 1), (9, 4, 5), (9, 10, 11), (9, 15, 16), (9, 20, 21), (10, 0, 1), (10, 4, 5),
      (10, 10, 11), (10, 15, 21), (11, 0, 2), (11, 4, 5), (11, 10, 11), (11, 15, 21)],
     [(12, 0, 2), (12, 4, 5), (12, 10, 15), (12, 18, 25), (13, 0, 1), (13, 4, 5), (13, 10, 15),
-     (13, 18, 25), (14, 0, 11), (14, 18, 20)],
-    [(15, 0, 11), (15, 18, 20), (16, 2, 3), (16, 9, 11), (16, 14, 15), (16, 18, 20)],
+     (13, 18, 25), (14, 0, 10), (14, 18, 20)],
+    [(15, 0, 10), (15, 18, 20), (16, 3, 3), (16, 10, 10), (16, 15, 15), (16, 18, 20)],
 ]
 SOOTOPOLIS_GYM_ROCKS = [(4, 8), (6, 13), (7, 8), (9, 7), (9, 19), (10, 13), (11, 9), (12, 7)]
 SOOTOPOLIS_GYM_B1F_WALLS = [
-    [(0, 4, 11), (0, 14, 16), (0, 18, 20), (1, 4, 11), (1, 14, 16), (1, 18, 20), (2, 4, 5),
+    [(0, 4, 11), (0, 15, 16), (0, 18, 20), (1, 4, 11), (1, 15, 16), (1, 18, 20), (2, 4, 5),
      (2, 10, 16), (2, 18, 20)],
-    [(3, 4, 5), (3, 10, 16), (3, 18, 25), (4, 4, 5), (4, 10, 11), (4, 15, 25), (5, 4, 5),
-     (5, 10, 11), (5, 15, 16), (5, 19, 21)],
+    [(3, 4, 5), (3, 10, 16), (3, 18, 25), (4, 4, 5), (4, 10, 11), (4, 15, 18), (4, 20, 25),
+     (5, 4, 5), (5, 10, 11), (5, 15, 16), (5, 20, 21)],
     [(6, 4, 5), (6, 10, 11), (6, 15, 21), (7, 4, 5), (7, 10, 11), (7, 15, 16), (7, 20, 21),
      (8, 4, 5)],
     [(9, 4, 5), (9, 10, 11), (9, 15, 16), (9, 20, 21), (10, 4, 5), (10, 10, 11), (10, 15, 21),
      (11, 4, 5), (11, 10, 11), (11, 15, 16), (11, 19, 20)],
-    [(12, 4, 5), (12, 10, 11), (12, 15, 25), (13, 4, 5), (13, 10, 16), (13, 18, 25),
-     (14, 4, 5), (14, 10, 16), (14, 18, 20)],
-    [(15, 4, 11), (15, 14, 16), (15, 18, 20), (16, 4, 11), (16, 14, 16), (16, 18, 20)],
+    [(12, 4, 5), (12, 10, 11), (12, 15, 25), (13, 4, 5), (13, 10, 16),
+     (13, 18, 25), (14, 4, 5), (14, 10, 16), (14, 18, 20)],
+    [(15, 4, 11), (15, 15, 16), (15, 18, 20), (16, 4, 11), (16, 15, 16), (16, 18, 20)],
 ]
 
 
 # The 1F's tiers rise to the north, a level (16 px) each, from the entrance
 # to the leader (relief_fixes.json): its walls stand on the tier each
 # reaches down to, so a run of them is cut where the floor beside it changes
-# level - the first rows of the tiers above the entrance's.
+# level - the first rows of the tiers above the entrance's. The walls are the
+# tiers' edges, their tops the tiers' own levels: they lean with the relief
+# (`lean`), or upright each top stood south of the tier it meets by the lean
+# times its height - a doubled band and the void through the gap at every
+# tier's edge, at the console's default lean.
 SOOTOPOLIS_GYM_1F_TIERS = (4, 10, 15, 20)
 SOOTOPOLIS_GYM_B1F_TIERS = (10, 15, 20)
 
@@ -5912,7 +5924,7 @@ def sootopolis_gym_1f():
     ice = SOOTOPOLIS_GYM_ICE
     walls = rect_pieces("walls", cut_runs([r for runs in SOOTOPOLIS_GYM_1F_WALLS for r in runs],
                                           SOOTOPOLIS_GYM_1F_TIERS), 16, leave=ice,
-                        whole=True, per=tier_tops(SOOTOPOLIS_GYM_1F_TIERS))
+                        whole=True, per=tier_tops(SOOTOPOLIS_GYM_1F_TIERS), lean=True)
     rocks = [piece("rock_%d_%d" % c, cells_rects([c]), 10, leave=ice)
              for c in SOOTOPOLIS_GYM_ROCKS]
     return walls + rocks
@@ -5928,7 +5940,7 @@ def sootopolis_gym_b1f():
                                         SOOTOPOLIS_GYM_B1F_TIERS), 16,
                        leave=("acdee6", "d5eeee", "ffffff", "000000"), solid=True,
                        side=lambda x0, y0, x1, y1: "cell", whole=True,
-                       per=tier_tops(SOOTOPOLIS_GYM_B1F_TIERS))
+                       per=tier_tops(SOOTOPOLIS_GYM_B1F_TIERS), lean=True)
 
 
 
