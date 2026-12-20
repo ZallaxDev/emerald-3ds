@@ -13,7 +13,9 @@ The passes, repeated until nothing new is found:
   records of another size, strings stored back to back instead of pointed to;
 - rewritten functions: paired in order inside a gap, their literal pools
   aligned between known pointers;
-- runs of adjacent strings, checked and filled with the order they keep.
+- runs of adjacent strings, checked and filled with the order they keep;
+  strings between two placed neighbours the chain joins exactly take the
+  chain's strings, whatever the votes say.
 Votes decide conflicts. Nothing of either ROM is written out.
 """
 from __future__ import annotations
@@ -704,6 +706,53 @@ class Matcher:
         print('chain repair: %d corrected, %d filled' % (fixed, filled), flush=True)
         return fixed + filled
 
+    def bracketed_runs(self, skip=()):
+        """Strings between two placed neighbours that the chain joins exactly.
+
+        Inside a run of adjacent EN strings, when the BPEJ chain from a placed
+        string, followed string by string (jp_after), lands exactly on the next
+        placed string, the strings between them are those of the chain: the
+        other game keeps the run's order, and the gap holds exactly as many
+        strings. Votes cannot outweigh that: a table laid out differently in
+        BPEJ (a list of menus) votes, through its pointers, for strings of
+        another menu, and repair_chains' links lose to several such votes
+        together - CAVE OF ORIGIN, MT. PYRE, SKY PILLAR and "Don't remember"
+        (strings.c, Wallace's question in the Cave of Origin) were placed on a
+        trade menu's labels 600 bytes away, the chain from SLATEPORT CITY
+        running on into exactly the four right ones. A string whose placement
+        already holds the chain's bytes keeps it (a shared copy elsewhere)."""
+        jp = self.jp
+        fixed = 0
+        for run in self.text_runs():
+            if any(o[0] in skip for o in run):
+                continue
+            placed = [self.placed.get(o[0]) for o in run]
+            for i in range(1, len(run)):
+                if placed[i - 1] is None:
+                    continue
+                path, pred = [], placed[i - 1]
+                for j in range(i, len(run)):
+                    pred = self.jp_after(pred, run[j][0])
+                    if pred is None:
+                        break
+                    if placed[j] == pred:
+                        # the chain lands on a placed neighbour: fill what lies between
+                        for k, b in zip(range(i, j), path):
+                            old = placed[k]
+                            if old == b:
+                                continue
+                            if old is not None:
+                                e_old, e_new = jp.find(b'\xff', old), jp.find(b'\xff', b)
+                                if jp[old:e_old] == jp[b:e_new]:
+                                    continue    # the same string, a copy elsewhere
+                            self.placed[run[k][0]] = placed[k] = b
+                            self.how[run[k][0]] = 'bracket'
+                            fixed += 1
+                        break
+                    path.append(pred)
+        print('bracketed runs: %d corrected' % fixed, flush=True)
+        return fixed
+
     def pool_align(self):
         """Rewritten functions: align the EN function's pointer constants, in order,
         with the pointer-like words of its BPEJ body; anchors are pointers whose
@@ -851,6 +900,7 @@ def run(elf, en: bytes, jp: bytes) -> "Matcher":
         if not m.repair_chains(skip=rowt):
             break
         m.propagate()
+    m.bracketed_runs(skip=rowt)
     m.text_chains(fill=False)
     m.report()
     return m
