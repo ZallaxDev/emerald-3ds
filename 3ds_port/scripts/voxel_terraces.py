@@ -2025,63 +2025,157 @@ def cave_bands(c, pieces, flat):
             pieces[cell] = ("F", top)
 
 
-def drawn_sides(c, pieces, flat):
-    """The sides of a rock drawn as whole bands and faces (gr.CAVE_DRAWN_SIDES:
-    the sea floor's plateaus round the trenches swum in): each stands at its
-    rock's level and takes the piece the levels round it make (auto_piece: a
-    face over lower ground south, a band west or east, a corner where the
-    wall turns), as the General's walls are drawn. Its rock's level is the
-    highest of its own top, a flat top of rock west, east, north of it or
-    across a north corner (a diagonal's convex step under the plateau's
-    corner; south of it is the next plateau, its lip drawn), and the foot of
-    the side it hangs from (a face from the cell north of it, a band from
-    its high side: a ring nested inside another stands a level under it). A
-    trench's wall stepping down a diagonal is a stair of convex corners
-    (285, 21c: a face's end, the band over it) under concave ones (207, 206:
-    the band's foot), as are the corners of the rings round a well. Read as
-    the caves' strips (cave_bands), the corners were faces and blocks, the
-    steps' sides walls standing in the trench. A lump of rock the reading
-    left loose (a well's corner drawn on its own) is a side too."""
-    sides = [cell for cell in sorted(pieces)
-             if c.kind.get(cell) in (ROCK, UNKNOWN) and cell not in c.keep and gr.is_cave(c.src[cell][0])
-             and c.art(cell).secondary in gr.CAVE_DRAWN_SIDES and not c.walked(cell) and not c.water(cell)]
-    if not sides:
+def drawn_levels(c, pieces, flat):
+    """The levels of a map whose tileset draws every wall as a whole piece
+    (gr.CAVE_DRAWN_PIECES: the sea floor's plateaus, trenches, rings and
+    slopes of contour strips), counted from the pieces themselves: two cells
+    side by side meet along their shared edge, so the edge ties their levels
+    (a band's foot to the floor beside it, a ring's face to the terrace under
+    it, a strip to the next strip one level down). The ties are taken in the
+    order the drawing is surest of - floor beside floor, wall beside wall (the
+    rings counted across), a wall's foot on the floor, a wall beside a top,
+    top beside top - and one that contradicts those taken before is dropped,
+    as the votes are: where two rings meet on a diagonal the drawing says two
+    things, and the ring counted across wins (a rim is tied last: it is its
+    own terrace's edge). A rim drawn along a plateau's
+    north edge is its back, tied to nothing north of it; a rim drawn over a
+    band's top (or a convex corner's) is the band's rounded head. Each cell then takes the piece the
+    levels round it make (auto_piece) - whole pieces only; the walked floor
+    and the water swum in lie flat. The map keeps the level its floor had."""
+    import collections as _col
+    corners_of = {v: k for k, v in BY_CORNERS.items()}     # a piece's corners, levels under its top
+    members = {lid for lid, _, _ in c.members
+               if gr.is_cave(lid) and gr.CAVE_DRAWN_PIECES.get(c.arts[lid].secondary)}
+    if not members:
         return
-    level = {cell: p[1] for cell, p in pieces.items()}
-    rock = set(sides) | {n for n in pieces if c.kind.get(n) in (ROCK, TOP) and not c.walked(n)
-                         and not c.water(n)}
+    cells = [cell for cell in pieces if c.src[cell][0] in members and cell not in c.keep]
+    mine = set(cells)
 
-    def facing(cell):
-        # the way a side falls as drawn: a band west or east, else a face
-        return c.band.get(cell, "S") if c.kind.get(cell) == ROCK else "S"
+    def tile(cell):
+        lid, x, y = c.src[cell]
+        return c.arts[lid].own_metatile(x, y)
 
-    def hung(cell):
-        x, y = cell
-        owner = {"W": (x + 1, y), "E": (x - 1, y)}.get(facing(cell), (x, y - 1))
-        if owner not in rock or owner not in pieces:
+    def raw(cell):
+        if cell not in mine:
             return None
-        if owner not in sides:
-            return level[owner]
-        # (a side of the same way: the next ring in, a level under it; one
-        # turned the other way: the same wall turning its corner)
-        return level[owner] - LEVEL if facing(owner) == facing(cell) else level[owner]
-    for _ in range(3):
-        before = dict(pieces)
-        for cell in sides:
+        lid, x, y = c.src[cell]
+        art = c.arts[lid]
+        m = tile(cell)
+        if gr.CAVE_DRAWN_PIECES[art.secondary].get(m) == "S":
+            return "S"      # (a door in a face is the face's gap: the face)
+        if not gr._cave_blocked(art, x, y):
+            return "floor"
+        return "F" if m in gr.CAVE_DRAWN_RIMS.get(art.secondary, ()) else gr.CAVE_DRAWN_PIECES[art.secondary].get(m)
+
+    def rim(cell):
+        return cell in mine and tile(cell) in gr.CAVE_DRAWN_RIMS.get(c.arts[c.src[cell][0]].secondary, ())
+
+    def piece(cell):
+        p = raw(cell)
+        below = raw((cell[0], cell[1] + 1))
+        if p == "F" and rim(cell) and below in ("W", "E", "cSW", "cSE"):
+            # (over a convex corner: the band that corner's face ends in)
+            return {"cSW": "W", "cSE": "E"}.get(below, below)
+        return p
+    kinds = {cell: piece(cell) for cell in cells}
+    sides = {"W", "E", "S", "cSE", "cSW", "vSE", "vSW"}
+    ties = []
+    for cell in cells:
+        x, y = cell
+        for d, n in (("E", (x + 1, y)), ("S", (x, y + 1))):
+            pa, pb = kinds.get(cell), kinds.get(n)
+            if pa is None or pb is None:
+                continue
+            if d == "S" and (pa == "floor" and pb != "floor" or rim(n) and pb == "F"):
+                continue        # a plateau's back, unseen
+            ka, kb = corners_of.get(pa, (0, 0, 0, 0)), corners_of.get(pb, (0, 0, 0, 0))
+            mineo, theirs = ((1, 3), (0, 2)) if d == "E" else ((2, 3), (0, 1))
+            diffs = {ka[i] - kb[j] for i, j in zip(mineo, theirs)}
+            if len(diffs) != 1:
+                continue
+            # (a rim last: it is its own terrace's edge, the top beside it may
+            # be the next terrace, and a head drawn over a band may stand for
+            # more levels than its one tile; on the wall it tops first)
+            order = (0 if pa == pb == "floor" else (5 if d == "S" else 6) if rim(cell) or rim(n)
+                     else 1 if pa in sides and pb in sides
+                     else 2 if "floor" in (pa, pb) else 3 if pa in sides or pb in sides else 4)
+            ties.append((order, cell, n, -diffs.pop()))
+    parent, shift = {}, {}
+
+    def find(a):
+        s = 0
+        while parent.setdefault(a, a) != a:
+            s += shift[a]
+            a = parent[a]
+        return a, s
+    for _, a, b, d in sorted(ties):
+        ra, sa = find(a)
+        rb, sb = find(b)
+        if ra != rb:
+            parent[ra], shift[ra] = rb, d + sb - sa
+    # each component keeps the level its floor (or else its cells) had
+    comp = _col.defaultdict(list)
+    for cell in cells:
+        if kinds[cell] is not None:
+            comp[find(cell)[0]].append(cell)
+    level = {cell: p[1] for cell, p in pieces.items()}
+    for root, group in comp.items():
+        ground = [cl for cl in group if kinds[cl] == "floor"] or group
+        votes = _col.Counter(round(flat.get(cl, pieces[cl][1]) / LEVEL) - find(cl)[1] for cl in ground)
+        base = votes.most_common(1)[0][0]
+        for cl in group:
+            level[cl] = (base + find(cl)[1]) * LEVEL
+    # a blocked tile the table does not know (the submarine): at the
+    # highest wall or top beside it
+    for cell in cells:
+        if kinds[cell] is None:
             x, y = cell
-            beside = [level[n] for n in ((x - 1, y), (x + 1, y), (x, y - 1), (x - 1, y - 1), (x + 1, y - 1))
-                      if n in rock and n not in sides and pieces[n][0] == "F"]
-            h = hung(cell)
-            level[cell] = max([pieces[cell][1]] + beside + ([h] if h is not None else []))
-        for cell in sides:
-            piece = auto_piece(level, cell)
-            # (whole pieces only - a face or corner falling two levels in its
-            # tile would stretch it: there the drawing contradicts itself and
-            # the reading's piece stays)
-            if ":" not in piece[0]:
-                pieces[cell] = piece
-        if pieces == before:
-            break
+            near = [level[n] for n in ((x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1))
+                    if kinds.get(n) not in (None, "floor")]
+            if near:
+                level[cell] = max(near)
+                kinds[cell] = "F"
+    sideof = {"W": (0, 2), "E": (1, 3), "N": (0, 1), "S": (2, 3)}
+
+    def edge(cell, kind, d):
+        k = corners_of.get("F" if kind == "floor" else kind)
+        return tuple(level[cell] + LEVEL * k[i] for i in sideof[d])
+
+    def fits(cell):
+        # the drawn piece meets every drawn neighbour along their shared edge
+        # (a strip beside a strip at one level: a ridge or a valley between
+        # them, which the levels alone do not say)
+        x, y = cell
+        for d, n, back in (("W", (x - 1, y), "E"), ("E", (x + 1, y), "W"),
+                           ("N", (x, y - 1), "S"), ("S", (x, y + 1), "N")):
+            if kinds.get(n) is None or d == "N" and (rim(cell) or kinds[n] == "floor"):
+                continue
+            if d == "S" and (rim(n) or kinds[cell] == "floor"):
+                continue
+            mine_, theirs_ = edge(cell, kinds[cell], d), edge(n, kinds[n], back)
+            if d in ("W", "E") and mine_ != theirs_ or d in ("N", "S") and mine_ != theirs_:
+                return False
+        return True
+    for cell in cells:
+        if kinds[cell] is None:
+            continue
+        if kinds[cell] == "floor":
+            pieces[cell] = ("F", level[cell])
+            flat[cell] = level[cell]
+            continue
+        p = (kinds[cell], level[cell]) if kinds[cell] in sides and fits(cell) else auto_piece(level, cell)
+        if ":" in p[0]:
+            p = ("F", level[cell])
+        # at the canvas's west, east or south edge (no map past it) a piece
+        # sloping along that edge stood its cut open to the camera: it lies
+        # flat there (the north edge is a back, unseen)
+        x, y = cell
+        k = corners_of.get(p[0])
+        if k is not None and any((n not in c.src and k[i] != k[j])
+                                 for n, i, j in (((x - 1, y), 0, 2), ((x + 1, y), 1, 3),
+                                                 ((x, y + 1), 2, 3))):
+            p = ("F", level[cell])
+        pieces[cell] = p
 
 
 def split_kind(kind):
@@ -2932,9 +3026,29 @@ JOIN = (("LAYOUT_ROUTE115", "LAYOUT_ROUTE114"),)
 TWINS = vrf.TWINS
 
 
+_DRAWN_JOINS = []
+
+
+def drawn_joins():
+    """Pairs of connected maps whose tileset draws every wall as a whole
+    piece (gr.CAVE_DRAWN_PIECES: the sea floor), solved on one canvas as JOIN's
+    are: their rings and slopes run on across the seam, and counted apart
+    each map's levels met the next one's a terrace or more off."""
+    if not _DRAWN_JOINS:
+        def drawn_tiles(lid):
+            return gr.is_cave(lid) and gr._secondary(lid) in gr.CAVE_DRAWN_PIECES
+        out = set()
+        for lid, links in voxel_props.connections().items():
+            if drawn_tiles(lid):
+                out.update(tuple(sorted((lid, n))) for n, _, _ in links if drawn_tiles(n))
+        _DRAWN_JOINS.append(tuple(sorted(out)))
+    return _DRAWN_JOINS[0]
+
+
 def group_of(layout_id):
     """[(layout, x, y)]: the drawn group a layout is solved in, placed, with
-    the groups JOIN ties to it placed as their maps connect."""
+    the groups JOIN (and drawn_joins) ties to it placed as their maps
+    connect."""
     def drawn(lid):
         for name, members in gr.DRAWN.items():
             if lid in members:
@@ -2945,7 +3059,7 @@ def group_of(layout_id):
     grown = True
     while grown:
         grown = False
-        for a, b in JOIN:
+        for a, b in JOIN + drawn_joins():
             for have, other in ((a, b), (b, a)):
                 if have not in placed or other in placed:
                     continue
@@ -4645,7 +4759,7 @@ def solve_auto(layout_id, reference=None, *, topology=None, learn=None):
     rim_backs(c, pieces, flat, kept)
     rough_fields(c, pieces, flat, kept, links=topology[0])
     cave_bands(c, pieces, flat)
-    drawn_sides(c, pieces, flat)
+    drawn_levels(c, pieces, flat)
     if meets is not None:
         seam_edges(c, pieces, ref, meets, kept)
     # what the hand marks of every map say of the tiles drawn here: the

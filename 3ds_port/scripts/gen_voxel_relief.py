@@ -812,6 +812,27 @@ CAVE_SIDE_LIGHT = 30        # light, west half against east, that makes a tile a
 # tilesets keep the run's reading: there it would turn 517 cells of 16 caves,
 # faces down a column at a map's edge among them, to bands - not reviewed.)
 CAVE_DRAWN_SIDES = {"gTileset_Underwater"}
+# The piece each wall tile of such a tileset draws, whole (voxel_terraces.
+# drawn_levels counts the levels from them): a band falling west (light down
+# its east side) or east, a face, a convex corner (a face's end, the band over
+# it) or a concave one (the band's foot), and the tops - the plateau and the
+# rims drawn along a plateau's north edge (its back: the next terrace north
+# of it may stand lower, unseen); a boulder lying on a top (22f) is that top.
+# A tile not listed (the submarine) stands at the highest wall or top beside it.
+CAVE_DRAWN_PIECES = {"gTileset_Underwater": {
+    **{m: "W" for m in (0x212, 0x215, 0x28e, 0x210, 0x20a, 0x27d, 0x208, 0x238, 0x260, 0x230, 0x202)},
+    **{m: "E" for m in (0x214, 0x217, 0x28d, 0x211, 0x20c, 0x27e, 0x209, 0x239, 0x261, 0x231, 0x203)},
+    **{m: "S" for m in (0x21b, 0x21e, 0x284,
+                        # a cave's mouth in a face: its arch, its jambs, the
+                        # door at its foot (walked, the face's gap) and the
+                        # weed hung on a face
+                        0x265, 0x266, 0x267, 0x26d, 0x26e, 0x26f, 0x226, 0x22e, 0x270)},
+    **{m: "cSW" for m in (0x21d, 0x21a, 0x285, 0x218)},
+    **{m: "cSE" for m in (0x21f, 0x21c, 0x286, 0x219)},
+    0x206: "vSE", 0x207: "vSW",
+    0x213: "F", 0x22f: "F"}}
+CAVE_DRAWN_RIMS = {"gTileset_Underwater": {0x223, 0x222, 0x220, 0x221, 0x20b, 0x20e, 0x20d, 0x20f,
+                                           0x229, 0x22b, 0x22c, 0x22d, 0x27c}}
 _DRAWN_SIDES = {}
 
 
