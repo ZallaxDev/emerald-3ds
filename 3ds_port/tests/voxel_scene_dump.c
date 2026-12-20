@@ -13,7 +13,11 @@
  * u16 width, u16 height, u16 flags (1 indoor, 2 the General primary
  * tileset, 4 Dewford's secondary), width*height u16 metatile ids, then
  * width*height u8 visual shapes (voxel_world.c ClassifyTile as the script
- * reads the behaviours: VoxelVisualShape).
+ * reads the behaviours: VoxelVisualShape); optionally u16 n and n u8, one per
+ * layout id 1..n: bit 0 its primary tileset is this map's, bit 1 its
+ * secondary (voxel_world.c VariantFits: which ground variant of a metatile
+ * id is drawn from this map's tilesets - two tilesets can both have one of
+ * 0x20F less its upper layer).
  *
  * OUT: u32 chunks; per chunk: i16 cx, cy, u32 count, dropped, terrainCount,
  * buildingFirst, statics, i32 page; per static: u32 pageModel, u32 lit,
@@ -144,6 +148,18 @@ void VoxelAtlas_SolidUV(VoxelSolidColor c, float *u, float *v, float *ue, float 
 
 static void Put32(FILE *f, uint32_t v) { fwrite(&v, 4, 1, f); }
 
+/* the IN file's tilesets per layout (voxel_world.c VariantFits) */
+static uint8_t *sSameTilesets;
+static unsigned sSameCount;
+
+static bool DumpVariantFits(const VoxelMapInstance *inst, unsigned layout, unsigned metatile)
+{
+    (void)inst;
+    if (layout < 1 || layout > sSameCount)
+        return false;
+    return (sSameTilesets[layout - 1] & (metatile < 512u ? 1u : 2u)) != 0;
+}
+
 int main(int argc, char **argv)
 {
     static VoxelVertex verts[SCRATCH];
@@ -179,6 +195,18 @@ int main(int argc, char **argv)
     if (fread(sCells, 2, (size_t)head[1] * head[2], in) != (size_t)head[1] * head[2]
      || fread(sShapes, 1, (size_t)head[1] * head[2], in) != (size_t)head[1] * head[2])
         return 2;
+    {
+        uint16_t n;
+
+        if (fread(&n, 2, 1, in) == 1 && n > 0)
+        {
+            sSameTilesets = malloc(n);
+            if (sSameTilesets == NULL || fread(sSameTilesets, 1, n, in) != n)
+                return 2;
+            sSameCount = n;
+            VoxelBuildings_SetVariantFits(DumpVariantFits);
+        }
+    }
     fclose(in);
     for (unsigned i = 0; i < VOXEL_METATILE_IDS; ++i)
         sAtlas.slotOf[i] = (uint16_t)(i + 1);

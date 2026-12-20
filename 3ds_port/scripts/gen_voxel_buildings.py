@@ -2837,6 +2837,10 @@ def interior_specs(spec, prepared=None):
             extra["live_map"] = live_map
         if pc.get("found"):
             extra["found"] = True
+        if pc.get("lean"):
+            # the spec's "lean", for a room's piece (a wall that is the edge
+            # of a floor the relief raises: it leans with the relief, export)
+            extra["lean"] = True
         if room.get("draw"):
             extra["layout_art"] = layout
         out.append({"name": "%s_%s" % (spec["name"], pc["name"]), "layout": room["layout"],
@@ -3715,6 +3719,15 @@ def find_placements(model, layouts_json):
                            or same_building_pixels(model, entry["id"],
                                                    blocks[(py + j) * lw + px + i] & 0x3FF, i, j)
                            for i, j in core):
+                    continue
+                # `same_cells`: cells drawn whole as the reference draws them,
+                # not only its own pixels (a cave's ladder rests on the face
+                # its top is drawn on: the same ladder drawn on a plateau's
+                # top, no face behind it, is no copy)
+                if any((blocks[(py + j) * lw + px + i] & 0x3FF) != template[j * w + i]
+                       and _layout_art(entry["id"]).cell_image(blocks[(py + j) * lw + px + i] & 0x3FF)
+                       .tobytes() != ref.cell_image(template[j * w + i]).tobytes()
+                       for (i, j) in model.spec.get("same_cells", ())):
                     continue
                 if "owned" in model.spec and (px, py) not in model.spec.get("repeat_at", [(x, y)]):
                     continue
@@ -4679,11 +4692,16 @@ def export(models, path, *, placement_cache=None):
         # copied into a chunk (ctr_voxel.c StaticMeshPrepare) - vertexCount's top bit
         # and the heavy and the repeated (STATIC_TRIANGLES)
         tris = len(m.mesh.tris)
-        static = 0x80000000 if ((getattr(m, "spec", None) or {}).get("static")
-                                or tris > STATIC_TRIANGLES
-                                or (tris >= STATIC_REPEATED
-                                    and max(per_map[index].values() or [0]) >= STATIC_TIMES)) else 0
-        records.append(struct.pack("<BBHIII", w, h, m.ground_metatile, first, count | static,
+        # a model resting on a face (spec "lean": a cave's ladder) leans with
+        # the relief on the console (voxel_building.c) - bit 30; drawn in
+        # the chunk, where its points are placed one by one, never static
+        lean = 0x40000000 if (getattr(m, "spec", None) or {}).get("lean") else 0
+        static = 0x80000000 if not lean and ((getattr(m, "spec", None) or {}).get("static")
+                                             or tris > STATIC_TRIANGLES
+                                             or (tris >= STATIC_REPEATED
+                                                 and max(per_map[index].values() or [0]) >= STATIC_TIMES)) else 0
+        assert count < 0x40000000
+        records.append(struct.pack("<BBHIII", w, h, m.ground_metatile, first, count | static | lean,
                                    len(heights)))
         # 255: a cell of the rectangle the object does not own (a hedge's
         # rectangle holds the house it runs round)

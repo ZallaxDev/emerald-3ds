@@ -1540,6 +1540,107 @@ def space_center(art):
     return parts, tex
 
 
+LADDER_WALL = 16.25     # px: where a cave ladder's top rests, a quarter pixel off its face
+
+
+def cave_ladder(layout_id, x, y):
+    """A cave's ladder up a face (art 16x32): the ladder the Cave tileset
+    draws on the upper layer of a face's lowest cell (x, y) and of the floor
+    cell south of it, the warp walked onto to climb. Painted as it is drawn,
+    its upper half lay on the face and its feet flat on the floor, folded
+    at the face's foot; seen from the side, the ladder bent through a right
+    angle.
+
+    Its feet stand on the floor where the drawing ends its rails (the east
+    rail 4 rows lower than the west: the ladder stands turned a little, its
+    east foot further out), and its top rests on the face: one plane
+    (ProjPoly, Fortree's ladders' face) through the two feet and the west
+    rail's top on the face, the drawing projected on it - exact at 45
+    degrees, a ladder leaning on the rock from any other angle. It leans
+    with the face as the world leans (spec "lean").
+
+    Its pixels are the wood (the upper layer's two light colours of the
+    face's cell) and the dark outline round it; the rest of the upper layer
+    is its shadow, on the face (dropped with the ladder: the face's cell is
+    drawn without its upper layer, relief_bare) and on the floor (left on
+    the ground, patch_cells)."""
+    lay = LayoutArt(layout_id)
+    upper = {}
+    for j in range(2):
+        q = lay.subtiles(lay.metatile(x, y + j), 1)
+        for k in range(4):
+            for n, (rgb, idx) in enumerate(q[k]):
+                if idx:
+                    upper[((k & 1) * 8 + n % 8, j * 16 + (k >> 1) * 8 + n // 8)] = rgb
+
+    def lum(c):
+        return 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]
+    head = {c for p, c in upper.items() if p[1] < 16}
+    outline = min(head, key=lum)
+    wood = {p for p, c in upper.items() if c in head and c != outline}
+    ladder = wood | {p for p, c in upper.items() if c == outline and any(
+        (p[0] + dx, p[1] + dy) in wood for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)))}
+    tex = Image.new("RGBA", (16, 32), (0, 0, 0, 0))
+    tpx = tex.load()
+    for p in ladder:
+        tpx[p] = upper[p] + (255,)
+
+    us = [p[0] for p in ladder]
+    u0, u1 = min(us), max(us) + 1
+
+    def rail(cols):
+        rows = [p[1] for p in ladder if p[0] in cols]
+        return min(rows), max(rows) + 1
+    west_top, west_foot = rail(range(u0, u0 + 3))
+    _, east_foot = rail(range(u1 - 3, u1))
+
+    # the feet's line on the floor, moved out until no column's lowest
+    # pixel is under it (the floor would hide it)
+    bottoms = {}
+    for (u, v) in ladder:
+        bottoms[u] = max(bottoms.get(u, 0), v + 1)
+    slope = (east_foot - west_foot) / (u1 - u0)
+    out = max(0.0, max(b - (west_foot + slope * (u + k - u0))
+                       for u, b in bottoms.items() for k in (0, 1)))
+
+    def foot(u):            # z of the feet's line at y = 0
+        return west_foot + out + slope * (u - u0)
+    # the west rail's top on the face: z = LADDER_WALL where z - y = west_top
+    rise = LADDER_WALL - west_top
+    lean = (foot(u0) - LADDER_WALL) / rise
+
+    def at(u, v):           # the plane's point drawn at row v of column u
+        yy = (foot(u) - v) / (1.0 + lean)
+        return (u, yy, foot(u) - lean * yy)
+    # from a pixel under the floor (no slit at its feet) to its top row
+    bottom = [(u, -1.0, foot(u) + lean) for u in (u0, u1)]
+    top = [at(u, west_top) for u in (u1, u0)]
+    return [voxel_fortree.ProjPoly("ladder", bottom + top)], tex
+
+
+def cave_ladder_spec(name, layout_id, x, y, ground):
+    """The spec of a cave's ladder whose drawing is at (x, y) of a layout
+    (cave_ladder): one for each colouring the cave draws it in, each found
+    wherever the same two metatiles (or others drawing the same pixels)
+    stand in the tileset."""
+    return {
+        "name": name,
+        "layout": layout_id,
+        "rect": (x, y, 1, 2),
+        "ground": ground,
+        "parts_art": lambda art: cave_ladder(layout_id, x, y),
+        # the face it rests on stays the relief's, drawn without the ladder;
+        # only where its top is drawn on that face
+        "relief_bare": True,
+        "same_cells": [(0, 0)],
+        # its shadow on the floor, as the map paints it
+        "patch_cells": [(0, 1)],
+        # leant with the face behind it (voxel_relief.h's lean)
+        "lean": True,
+        "exact": [(0, 0, 16, 32)],
+    }
+
+
 HUT_THATCH = {(180, 189, 123), (222, 230, 164), (90, 98, 41), (156, 164, 98), (131, 139, 74)}
 
 
@@ -2995,7 +3096,8 @@ def piece(name, shape, height, base=0, fill=None, leave=(), side=None, solid=Non
           back=None, card=False, top=None, foot=None, walls=(), cells=(), against=None,
           claim=(), through=False, round=None, legs=None, run=(), plan=None, skip=(),
           when=None, at=(), tiles=None, anim=None, ribbon=None, found=False, flat=False,
-          variants=False, posts=None, squash=None, turn=None, stand=False, flank=False):
+          variants=False, posts=None, squash=None, turn=None, stand=False, flank=False,
+          lean=False):
     """`back`: the Z its top runs back to, where the cartridge's collision
     says it ends (or the wall it stands against); `against`: that wall's Z,
     where a top drawn deeper than the room in front of it stops, flat, the
@@ -3058,7 +3160,11 @@ def piece(name, shape, height, base=0, fill=None, leave=(), side=None, solid=Non
     a railing running down a column, drawn as its top line alone: its sides
     are one plane of bars down its middle, its `side` tile (vb.Relief
     flank_tile, as a town's railings), not its drawn edge carried along
-    them."""
+    them; `lean`: its model leans with the relief as a spec's "lean" does
+    (a cave's ladder) - a wall that is the edge of a floor the relief
+    raises, its top that floor's own level, meets the relief's tops at that
+    height; stood upright, its top lay south of theirs by the lean times its
+    height."""
     return {"name": name, "shape": shape, "height": height, "base": base,
             "fill": fill, "leave": leave, "side": side, "solid": solid,
             "back": back, "card": card, "top": top, "foot": foot, "walls": walls,
@@ -3066,7 +3172,7 @@ def piece(name, shape, height, base=0, fill=None, leave=(), side=None, solid=Non
             "round": round, "legs": legs, "run": run, "plan": plan, "skip": skip,
             "when": when, "at": at, "tiles": tiles, "anim": anim, "ribbon": ribbon,
             "found": found, "flat": flat, "variants": variants, "posts": posts,
-            "squash": squash, "turn": turn, "stand": stand, "flank": flank}
+            "squash": squash, "turn": turn, "stand": stand, "flank": flank, "lean": lean}
 
 
 def own_shell(pieces):
@@ -5734,10 +5840,18 @@ def fortree_gym():
 # walls' gaps (setmetatile): both lie on the floor, and stay drawn, as do the
 # two holes in it. B1F: the ice cave's rock walls, the same way. The floor's
 # white is the walls' tops' too: only its blues are left round them.
+# Along the room's sides the bands fall a row north of the tiers' (the
+# outer floors' edges): there a band's face, a row tall, is a block of its
+# own on the floor below it (relief_fixes.json lays that floor at the
+# face's foot), and the floor in the wall's shadow under it (0x220) is
+# floor, not wall - but under the 1F's lowest band, whose face falls two
+# levels to the entrance's, where it is the face's lower half; a row of
+# rock top that a tier's cut would leave standing alone over the tier (B1F)
+# is the map's, flat at its level.
 
 SOOTOPOLIS_GYM_ICE = ("5abdd5", "83cdde", "acdee6", "d5eeee")
 SOOTOPOLIS_GYM_1F_WALLS = [
-    [(0, 0, 25), (1, 0, 11), (1, 18, 20), (2, 0, 11), (2, 18, 20)],
+    [(0, 0, 25), (1, 0, 10), (1, 18, 20), (2, 0, 10), (2, 18, 20)],
     [(3, 0, 1), (3, 4, 5), (3, 10, 15), (3, 18, 25), (4, 0, 2), (4, 4, 5), (4, 10, 15),
      (4, 18, 25), (5, 0, 2), (5, 4, 5), (5, 10, 11), (5, 15, 21)],
     [(6, 0, 1), (6, 4, 5), (6, 10, 11), (6, 15, 21), (7, 0, 1), (7, 4, 5), (7, 10, 11),
@@ -5745,29 +5859,33 @@ SOOTOPOLIS_GYM_1F_WALLS = [
     [(9, 0, 1), (9, 4, 5), (9, 10, 11), (9, 15, 16), (9, 20, 21), (10, 0, 1), (10, 4, 5),
      (10, 10, 11), (10, 15, 21), (11, 0, 2), (11, 4, 5), (11, 10, 11), (11, 15, 21)],
     [(12, 0, 2), (12, 4, 5), (12, 10, 15), (12, 18, 25), (13, 0, 1), (13, 4, 5), (13, 10, 15),
-     (13, 18, 25), (14, 0, 11), (14, 18, 20)],
-    [(15, 0, 11), (15, 18, 20), (16, 2, 3), (16, 9, 11), (16, 14, 15), (16, 18, 20)],
+     (13, 18, 25), (14, 0, 10), (14, 18, 20)],
+    [(15, 0, 10), (15, 18, 20), (16, 3, 3), (16, 10, 10), (16, 15, 15), (16, 18, 20)],
 ]
 SOOTOPOLIS_GYM_ROCKS = [(4, 8), (6, 13), (7, 8), (9, 7), (9, 19), (10, 13), (11, 9), (12, 7)]
 SOOTOPOLIS_GYM_B1F_WALLS = [
-    [(0, 4, 11), (0, 14, 16), (0, 18, 20), (1, 4, 11), (1, 14, 16), (1, 18, 20), (2, 4, 5),
+    [(0, 4, 11), (0, 15, 16), (0, 18, 20), (1, 4, 11), (1, 15, 16), (1, 18, 20), (2, 4, 5),
      (2, 10, 16), (2, 18, 20)],
-    [(3, 4, 5), (3, 10, 16), (3, 18, 25), (4, 4, 5), (4, 10, 11), (4, 15, 25), (5, 4, 5),
-     (5, 10, 11), (5, 15, 16), (5, 19, 21)],
+    [(3, 4, 5), (3, 10, 16), (3, 18, 25), (4, 4, 5), (4, 10, 11), (4, 15, 18), (4, 20, 25),
+     (5, 4, 5), (5, 10, 11), (5, 15, 16), (5, 20, 21)],
     [(6, 4, 5), (6, 10, 11), (6, 15, 21), (7, 4, 5), (7, 10, 11), (7, 15, 16), (7, 20, 21),
      (8, 4, 5)],
     [(9, 4, 5), (9, 10, 11), (9, 15, 16), (9, 20, 21), (10, 4, 5), (10, 10, 11), (10, 15, 21),
      (11, 4, 5), (11, 10, 11), (11, 15, 16), (11, 19, 20)],
-    [(12, 4, 5), (12, 10, 11), (12, 15, 25), (13, 4, 5), (13, 10, 16), (13, 18, 25),
-     (14, 4, 5), (14, 10, 16), (14, 18, 20)],
-    [(15, 4, 11), (15, 14, 16), (15, 18, 20), (16, 4, 11), (16, 14, 16), (16, 18, 20)],
+    [(12, 4, 5), (12, 10, 11), (12, 15, 25), (13, 4, 5), (13, 10, 16),
+     (13, 18, 25), (14, 4, 5), (14, 10, 16), (14, 18, 20)],
+    [(15, 4, 11), (15, 15, 16), (15, 18, 20), (16, 4, 11), (16, 15, 16), (16, 18, 20)],
 ]
 
 
 # The 1F's tiers rise to the north, a level (16 px) each, from the entrance
 # to the leader (relief_fixes.json): its walls stand on the tier each
 # reaches down to, so a run of them is cut where the floor beside it changes
-# level - the first rows of the tiers above the entrance's.
+# level - the first rows of the tiers above the entrance's. The walls are the
+# tiers' edges, their tops the tiers' own levels: they lean with the relief
+# (`lean`), or upright each top stood south of the tier it meets by the lean
+# times its height - a doubled band and the void through the gap at every
+# tier's edge, at the console's default lean.
 SOOTOPOLIS_GYM_1F_TIERS = (4, 10, 15, 20)
 SOOTOPOLIS_GYM_B1F_TIERS = (10, 15, 20)
 
@@ -5806,7 +5924,7 @@ def sootopolis_gym_1f():
     ice = SOOTOPOLIS_GYM_ICE
     walls = rect_pieces("walls", cut_runs([r for runs in SOOTOPOLIS_GYM_1F_WALLS for r in runs],
                                           SOOTOPOLIS_GYM_1F_TIERS), 16, leave=ice,
-                        whole=True, per=tier_tops(SOOTOPOLIS_GYM_1F_TIERS))
+                        whole=True, per=tier_tops(SOOTOPOLIS_GYM_1F_TIERS), lean=True)
     rocks = [piece("rock_%d_%d" % c, cells_rects([c]), 10, leave=ice)
              for c in SOOTOPOLIS_GYM_ROCKS]
     return walls + rocks
@@ -5822,7 +5940,7 @@ def sootopolis_gym_b1f():
                                         SOOTOPOLIS_GYM_B1F_TIERS), 16,
                        leave=("acdee6", "d5eeee", "ffffff", "000000"), solid=True,
                        side=lambda x0, y0, x1, y1: "cell", whole=True,
-                       per=tier_tops(SOOTOPOLIS_GYM_B1F_TIERS))
+                       per=tier_tops(SOOTOPOLIS_GYM_B1F_TIERS), lean=True)
 
 
 
@@ -6874,6 +6992,15 @@ SPECS = [
         "parts": lambda: [ProjLathe("beacon", 8, BEACON_Z, BEACON, squash=0.5, seg=10)],
         "exact": [(0, 0, 16, 32)],
     },
+    # The caves' ladders up a face (cave_ladder): one drawing in three
+    # colourings of the Cave tileset (the Cave of Origin's grey, the brown of
+    # Victory Road, Shoal Cave and Artisan Cave, the Shoal Cave ice room's
+    # blue), and Meteor Falls' and Navel Rock's own copies of it
+    cave_ladder_spec("cave_ladder_grey", "LAYOUT_CAVE_OF_ORIGIN_B1F", 9, 2, [0x31B]),
+    cave_ladder_spec("cave_ladder_brown", "LAYOUT_VICTORY_ROAD_B1F", 8, 2, [0x201]),
+    cave_ladder_spec("cave_ladder_blue", "LAYOUT_SHOAL_CAVE_LOW_TIDE_ICE_ROOM", 17, 9, [0x385]),
+    cave_ladder_spec("cave_ladder_meteor_falls", "LAYOUT_METEOR_FALLS_B1F_1R", 5, 5, [0x201]),
+    cave_ladder_spec("cave_ladder_navel_rock", "LAYOUT_NAVEL_ROCK_FORK", 4, 5, [0x201]),
     {
         # Route 109's beach parasols (red, blue and green: found by their own
         # pixels from this one when the drawing matches)

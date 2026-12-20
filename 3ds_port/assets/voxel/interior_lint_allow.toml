@@ -162,6 +162,15 @@ under = "the crystal fountain's basin has a white rim, as the ice is white: insi
 [allow.sootopolis_gym_1f_walls_11_0]
 under = "the crystal fountain's basin has a white rim, as the ice is white: inside the basin's outline (the dark line under it), the fountain's"
 
+[allow.sootopolis_gym_1f_walls_16_3]
+backdrop = "the band's face along the room's east edge, a row tall: its top line is the face's own light lilac, the colour the room's walls are mostly drawn in, not the room behind it"
+
+[allow.sootopolis_gym_1f_walls_16_10]
+backdrop = "the band's face along the room's east edge, a row tall: its top line is the face's own light lilac, the colour the room's walls are mostly drawn in, not the room behind it"
+
+[allow.sootopolis_gym_1f_walls_16_15]
+backdrop = "the band's face along the room's east edge, a row tall: its top line is the face's own light lilac, the colour the room's walls are mostly drawn in, not the room behind it"
+
 [allow.frontier_pyramid_lobby_pillar_w]
 under = "the column is drawn in the floor's own stone colours, its bands and its base inside its outline: it is the column, not the floor under it"
 
