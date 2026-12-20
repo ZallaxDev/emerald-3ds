@@ -2835,7 +2835,7 @@ TCHAU!
 NOME:
 
 [gText_TrainerCardIDNo] 8b9d3d695a width=54
-Nº ID
+Nº ID 
 
 [gText_TrainerCardMoney] 6bfef49ec2 width=54
 DINHEIRO
