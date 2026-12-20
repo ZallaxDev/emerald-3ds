@@ -289,6 +289,16 @@ column, which is what left steps and fins on `HeightSolid` flanks:
   a sailboat's sails and mast (`SailCards`, the hull's `HeightSolid` told by
   `mask` that their pixels are not its own), an awning's or a stall's legs,
   the fan club's door posts.
+- A thing resting on a face of the relief leans with it: spec `"lean"`
+  (buildings.bin: vertexCount's bit 30) has the console place each of its
+  points as the relief's, `lean` of its height further north
+  (voxel_relief.h), so it stays against the face whatever the lean; never
+  static. The caves' ladders (`cave_ladder`): the ladder the Cave tileset
+  draws on the upper layer of a face's lowest cell and of the floor cell
+  south of it, one plane (Fortree's `ProjPoly`) from its feet on the floor
+  to its top on the face, the face's cell drawn without it (`relief_bare`)
+  and its shadow left on the floor (`patch_cells`). One spec a colouring
+  (`cave_ladder_spec`); each finds every copy in its tileset.
 
 A thing of several parts (a canopy over its pole) gives
 each part a band of its own pixels (`own_bands`, `offset` on the part), so
