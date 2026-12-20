@@ -3096,7 +3096,8 @@ def piece(name, shape, height, base=0, fill=None, leave=(), side=None, solid=Non
           back=None, card=False, top=None, foot=None, walls=(), cells=(), against=None,
           claim=(), through=False, round=None, legs=None, run=(), plan=None, skip=(),
           when=None, at=(), tiles=None, anim=None, ribbon=None, found=False, flat=False,
-          variants=False, posts=None, squash=None, turn=None, stand=False, flank=False):
+          variants=False, posts=None, squash=None, turn=None, stand=False, flank=False,
+          lean=False):
     """`back`: the Z its top runs back to, where the cartridge's collision
     says it ends (or the wall it stands against); `against`: that wall's Z,
     where a top drawn deeper than the room in front of it stops, flat, the
@@ -3159,7 +3160,11 @@ def piece(name, shape, height, base=0, fill=None, leave=(), side=None, solid=Non
     a railing running down a column, drawn as its top line alone: its sides
     are one plane of bars down its middle, its `side` tile (vb.Relief
     flank_tile, as a town's railings), not its drawn edge carried along
-    them."""
+    them; `lean`: its model leans with the relief as a spec's "lean" does
+    (a cave's ladder) - a wall that is the edge of a floor the relief
+    raises, its top that floor's own level, meets the relief's tops at that
+    height; stood upright, its top lay south of theirs by the lean times its
+    height."""
     return {"name": name, "shape": shape, "height": height, "base": base,
             "fill": fill, "leave": leave, "side": side, "solid": solid,
             "back": back, "card": card, "top": top, "foot": foot, "walls": walls,
@@ -3167,7 +3172,7 @@ def piece(name, shape, height, base=0, fill=None, leave=(), side=None, solid=Non
             "round": round, "legs": legs, "run": run, "plan": plan, "skip": skip,
             "when": when, "at": at, "tiles": tiles, "anim": anim, "ribbon": ribbon,
             "found": found, "flat": flat, "variants": variants, "posts": posts,
-            "squash": squash, "turn": turn, "stand": stand, "flank": flank}
+            "squash": squash, "turn": turn, "stand": stand, "flank": flank, "lean": lean}
 
 
 def own_shell(pieces):

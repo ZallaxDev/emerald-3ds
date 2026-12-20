@@ -2837,6 +2837,10 @@ def interior_specs(spec, prepared=None):
             extra["live_map"] = live_map
         if pc.get("found"):
             extra["found"] = True
+        if pc.get("lean"):
+            # the spec's "lean", for a room's piece (a wall that is the edge
+            # of a floor the relief raises: it leans with the relief, export)
+            extra["lean"] = True
         if room.get("draw"):
             extra["layout_art"] = layout
         out.append({"name": "%s_%s" % (spec["name"], pc["name"]), "layout": room["layout"],
