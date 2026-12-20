@@ -164,9 +164,11 @@ int main(void)
     assert(whole.count>0 && part.count==whole.count);
     assert(!memcmp(sWhole,sChunks,whole.count*sizeof(*sWhole)));
     /* The border round a map the game does not file as indoors: a drawn
-     * one stands up round it; the black filler round underground and
-     * underwater rooms (the Abandoned Ship's) does not - stood up, the
-     * south one was a black wall hiding the room's last rows (#199). */
+     * one stands up round it (here, no tree sprites: two courses); the
+     * black filler round underground and underwater rooms (the Abandoned
+     * Ship's, its Captain's Office's) does not - stood up, the south one
+     * was a black wall hiding the room's last rows (#199). Indoors no
+     * border is built at all. */
     {
         static VoxelVertex border[4000];
         VoxelBuilder b;
@@ -181,6 +183,13 @@ int main(void)
         VoxelMesh_BeginWindow(-2,-2,10,10);
         VoxelMesh_EmitBorder(&b,-2,-2,10,10);
         assert(b.count==0);
+        sBorderBlack=false;
+        sMap.indoor=true;
+        VoxelBuilder_Init(&b,border,4000); VoxelBuilder_SetAtlas(&b,&sAtlas);
+        VoxelMesh_BeginWindow(-2,-2,10,10);
+        VoxelMesh_EmitBorder(&b,-2,-2,10,10);
+        assert(b.count==0);
+        sMap.indoor=false;
         sBorder=-1;
         sBorderBlack=false;
     }
