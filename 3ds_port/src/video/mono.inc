@@ -80,7 +80,7 @@ static bool MonoCutUnsure(unsigned scenery)
     unsigned lines = LineBackgrounds() & scenery;
 
     for (unsigned bg = 1; bg < 4; ++bg)
-        if ((lines & (1u << bg)) && BattlePicture(bg)) return true;
+        if ((lines & (1u << bg)) && BattlePicture(bg) && !BattlePicturePeriod(bg)) return true;
     return false;
 }
 
