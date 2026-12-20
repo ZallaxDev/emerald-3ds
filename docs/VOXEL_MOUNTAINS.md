@@ -49,7 +49,10 @@ So heights are **counted, not solved**:
 7. Where two pieces differ on their shared edge the engine raises a wall; the
    ground behind a raised block goes on under every row it hides.
 
-Which maps use it: `voxel_terraces.GROUPS`. `VOXEL_TERRACES=all|none|LAYOUT_A,LAYOUT_B`
+Which maps use it: `voxel_terraces.GROUPS`, every cave (the maps the game
+types underground, read as the General's mountain: `gen_voxel_relief.CaveArt`)
+and the sea floor the player dives to (the maps typed underwater drawn with
+the Underwater tileset, read the same way). `VOXEL_TERRACES=all|none|LAYOUT_A,LAYOUT_B`
 tries others. Maps outside the groups keep the generic relief of
 `gen_voxel_relief.py`.
 
@@ -141,6 +144,25 @@ map or a cell. The current ones (`voxel_terraces.py`):
   them, not on the terrace their foot hides.
 - Ground patches of 4 cells or fewer with no vote take the level of the
   ground round them.
+
+**The sea floor** (the Underwater tileset: plateaus of rock round the
+trenches the diving player swims in)
+
+- Its rock is measured against the light of its plateau's top (213), not
+  against the floor's: the trenches are drawn darker than the rock, from near
+  black to mid purple depending on the map.
+- A tile drawn light down one side and dark down the other (214/217 falling
+  east, 212/215 falling west, 28d/28e, 210/211) is a band wherever it stands,
+  even with no floor beside it: slopes drawn strip after strip, rings nested
+  round a well.
+- Its walls take the piece the levels round them make, as the General's
+  walls: each stands at its rock's level (its own top, a flat top of rock
+  west, east, north or across a north corner, or the foot of the side it
+  hangs from) and falls to the lower ground round it - a face, a band, or a
+  corner where the wall turns (a diagonal wall: convex 285/21c under concave
+  207/206). The caves' strips stay as `cave_bands` lays them.
+- A trench's south edge is the next plateau's lip (its rim drawn): the
+  plateau stands higher, its back unseen. Dive spots are the floor, as drawn.
 
 **When the drawing contradicts itself**
 

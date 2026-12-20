@@ -2005,8 +2005,11 @@ def cave_bands(c, pieces, flat):
         if kind.split(":")[0] in CORNERS:
             # a face's end turning into a strip: the face, a vertical wall
             # (as a quarter of a cone it stood as a wedge at every end of a
-            # cave's faces)
-            pieces[cell] = ("S", top)
+            # cave's faces). Not where the tileset draws its sides as whole
+            # bands (gr.CAVE_DRAWN_SIDES: the sea floor's), whose corners
+            # turn as the General's do
+            if c.art(cell).secondary not in gr.CAVE_DRAWN_SIDES:
+                pieces[cell] = ("S", top)
             continue
         if kind not in ("W", "E", "W2", "E2"):
             continue
@@ -2020,6 +2023,65 @@ def cave_bands(c, pieces, flat):
             pieces[cell] = (kind[0], top - LEVEL)
         else:
             pieces[cell] = ("F", top)
+
+
+def drawn_sides(c, pieces, flat):
+    """The sides of a rock drawn as whole bands and faces (gr.CAVE_DRAWN_SIDES:
+    the sea floor's plateaus round the trenches swum in): each stands at its
+    rock's level and takes the piece the levels round it make (auto_piece: a
+    face over lower ground south, a band west or east, a corner where the
+    wall turns), as the General's walls are drawn. Its rock's level is the
+    highest of its own top, a flat top of rock west, east, north of it or
+    across a north corner (a diagonal's convex step under the plateau's
+    corner; south of it is the next plateau, its lip drawn), and the foot of
+    the side it hangs from (a face from the cell north of it, a band from
+    its high side: a ring nested inside another stands a level under it). A
+    trench's wall stepping down a diagonal is a stair of convex corners
+    (285, 21c: a face's end, the band over it) under concave ones (207, 206:
+    the band's foot), as are the corners of the rings round a well. Read as
+    the caves' strips (cave_bands), the corners were faces and blocks, the
+    steps' sides walls standing in the trench. A lump of rock the reading
+    left loose (a well's corner drawn on its own) is a side too."""
+    sides = [cell for cell in sorted(pieces)
+             if c.kind.get(cell) in (ROCK, UNKNOWN) and cell not in c.keep and gr.is_cave(c.src[cell][0])
+             and c.art(cell).secondary in gr.CAVE_DRAWN_SIDES and not c.walked(cell) and not c.water(cell)]
+    if not sides:
+        return
+    level = {cell: p[1] for cell, p in pieces.items()}
+    rock = set(sides) | {n for n in pieces if c.kind.get(n) in (ROCK, TOP) and not c.walked(n)
+                         and not c.water(n)}
+
+    def facing(cell):
+        # the way a side falls as drawn: a band west or east, else a face
+        return c.band.get(cell, "S") if c.kind.get(cell) == ROCK else "S"
+
+    def hung(cell):
+        x, y = cell
+        owner = {"W": (x + 1, y), "E": (x - 1, y)}.get(facing(cell), (x, y - 1))
+        if owner not in rock or owner not in pieces:
+            return None
+        if owner not in sides:
+            return level[owner]
+        # (a side of the same way: the next ring in, a level under it; one
+        # turned the other way: the same wall turning its corner)
+        return level[owner] - LEVEL if facing(owner) == facing(cell) else level[owner]
+    for _ in range(3):
+        before = dict(pieces)
+        for cell in sides:
+            x, y = cell
+            beside = [level[n] for n in ((x - 1, y), (x + 1, y), (x, y - 1), (x - 1, y - 1), (x + 1, y - 1))
+                      if n in rock and n not in sides and pieces[n][0] == "F"]
+            h = hung(cell)
+            level[cell] = max([pieces[cell][1]] + beside + ([h] if h is not None else []))
+        for cell in sides:
+            piece = auto_piece(level, cell)
+            # (whole pieces only - a face or corner falling two levels in its
+            # tile would stretch it: there the drawing contradicts itself and
+            # the reading's piece stays)
+            if ":" not in piece[0]:
+                pieces[cell] = piece
+        if pieces == before:
+            break
 
 
 def split_kind(kind):
@@ -4583,6 +4645,7 @@ def solve_auto(layout_id, reference=None, *, topology=None, learn=None):
     rim_backs(c, pieces, flat, kept)
     rough_fields(c, pieces, flat, kept, links=topology[0])
     cave_bands(c, pieces, flat)
+    drawn_sides(c, pieces, flat)
     if meets is not None:
         seam_edges(c, pieces, ref, meets, kept)
     # what the hand marks of every map say of the tiles drawn here: the

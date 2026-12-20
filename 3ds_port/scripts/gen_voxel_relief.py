@@ -624,7 +624,7 @@ def terrace_own_id(lid, m):
 #
 # The export writes the cave's own ids back (CaveArt.back: each piece as the
 # tile the map draws it with most), so the walls stand in the cave's rock.
-CAVE_TILESETS = {"gTileset_Cave", "gTileset_MeteorFalls"}
+CAVE_TILESETS = {"gTileset_Cave", "gTileset_MeteorFalls", "gTileset_Underwater"}
 # modelled by hand, cell by cell, in relief_fixes.json
 CAVE_BY_HAND = {"LAYOUT_METEOR_FALLS_1F_1R", "LAYOUT_RUSTURF_TUNNEL"}
 CAVE_TOP, CAVE_RIM, CAVE_FACE = 0x071, 0x06C, 0x07C
@@ -638,6 +638,9 @@ BRIDGE_ELEVATION = 15       # a cell walked over and under: a bridge's deck
 CAVE_WALLS = {0x07c, 0x0a9, 0x079, 0x091, 0x070, 0x072, 0x073, 0x075, 0x088, 0x08a,
               0x06b, 0x06d, 0x080, 0x082, 0x083, 0x084, 0x068, 0x06a, 0x0a2, 0x0a4}
 CAVE_DARK = 0.80           # darker than this share of the floor's light: the rock's side
+# the tilesets whose rock is measured against its top's light, not the floor's
+# (_cave_floor): the Underwater tileset's plateaus (213), round darker trenches
+CAVE_LIGHT = {"gTileset_Underwater": 0x213}
 _CAVE_SIDES = {}
 
 
@@ -649,16 +652,23 @@ def _secondary(lid):
 _UNDERGROUND = []
 
 
+# the map types read as caves: underground, and the sea floor the player dives
+# to (its rock plateaus round the trenches swum in are drawn as a cave's
+# terraces, with the same faces, sides and lips)
+CAVE_MAP_TYPES = {"MAP_TYPE_UNDERGROUND", "MAP_TYPE_UNDERWATER"}
+
+
 def _underground():
-    """The layouts of the maps the game calls underground (map.json's
-    map_type), and of no other: Route 130 is drawn with the Cave tileset too."""
+    """The layouts of the maps the game calls underground or underwater
+    (map.json's map_type, CAVE_MAP_TYPES), and of no other: Route 130 is
+    drawn with the Cave tileset too. (Each layout's maps all of one type.)"""
     if not _UNDERGROUND:
         import glob
         kinds = collections.defaultdict(set)
         for p in glob.glob(os.path.join(vb.ROOT, "data", "maps", "*", "map.json")):
             m = json.load(open(p, encoding="utf-8"))
             kinds[m.get("layout")].add(m.get("map_type"))
-        _UNDERGROUND.append({lid for lid, k in kinds.items() if k == {"MAP_TYPE_UNDERGROUND"}})
+        _UNDERGROUND.append({lid for lid, k in kinds.items() if len(k) == 1 and k <= CAVE_MAP_TYPES})
     return _UNDERGROUND[0]
 
 
@@ -677,7 +687,12 @@ def _light(img):
 
 
 def _cave_floor(art):
-    """The light of the map's floor: of its commonest walked tile (not water)."""
+    """The light of the map's floor: of its commonest walked tile (not water).
+    A tileset in CAVE_LIGHT draws its floor darker than its rock's top (the
+    sea floor, in the light of the depths: trenches from near black to mid
+    purple, by map), so the light it is measured against is its top's."""
+    if art.secondary in CAVE_LIGHT:
+        return _light(vb.LayoutArt.cell_image(art, CAVE_LIGHT[art.secondary]))
     import voxel_cells as vc
     beh = vc.behaviours()
     water = {beh.get(k) for k in ("MB_POND_WATER", "MB_INTERIOR_DEEP_WATER", "MB_DEEP_WATER",
@@ -783,7 +798,42 @@ def _cave_side(art, dark, x, y, dry, holds=lambda x, y: False):
             return CAVE_BAND_W
         if walked(eend) and not walked(wend):
             return CAVE_BAND_E
-    return CAVE_FACE
+    # no floor beside it to say: a tile drawn light down one side and dark
+    # down the other is a band wherever it stands, falling to its dark side
+    # (the sea floor's slopes of terraces, strip after strip with no floor
+    # between them, and its rings nested round a trench)
+    side = _cave_drawn_side(art, art.own_metatile(x, y)) if art.secondary in CAVE_DRAWN_SIDES else None
+    return side if side is not None else CAVE_FACE
+
+
+CAVE_SIDE_LIGHT = 30        # light, west half against east, that makes a tile a band
+# the tilesets read so (_cave_drawn_side): the Underwater tileset draws its
+# slopes as fields of band tiles with no floor between them. (The caves'
+# tilesets keep the run's reading: there it would turn 517 cells of 16 caves,
+# faces down a column at a map's edge among them, to bands - not reviewed.)
+CAVE_DRAWN_SIDES = {"gTileset_Underwater"}
+_DRAWN_SIDES = {}
+
+
+def _cave_drawn_side(art, m):
+    """CAVE_BAND_W or CAVE_BAND_E for a tile drawn light along one side (the
+    top it falls from) and dark along the other - far more across than down
+    (a face is dark under its lip) - or None."""
+    key = (art.primary, art.secondary, m)
+    if key not in _DRAWN_SIDES:
+        img = vb.LayoutArt.cell_image(art, m).convert("RGB")
+        px = [0.299 * r + 0.587 * g + 0.114 * b for r, g, b in image_pixels(img)]
+
+        def mean(xs, ys):
+            return sum(px[j * 16 + i] for j in ys for i in xs) / (len(xs) * len(ys))
+        west, east = mean(range(5), range(16)), mean(range(11, 16), range(16))
+        north, south = mean(range(16), range(5)), mean(range(16), range(11, 16))
+        across = west - east
+        side = None
+        if abs(across) >= CAVE_SIDE_LIGHT and abs(across) >= 2 * abs(north - south):
+            side = CAVE_BAND_E if across > 0 else CAVE_BAND_W
+        _DRAWN_SIDES[key] = side
+    return _DRAWN_SIDES[key]
 
 
 class CaveArt(vb.LayoutArt):
