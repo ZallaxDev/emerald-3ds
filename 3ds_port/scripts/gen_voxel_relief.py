@@ -661,14 +661,18 @@ CAVE_MAP_TYPES = {"MAP_TYPE_UNDERGROUND", "MAP_TYPE_UNDERWATER"}
 def _underground():
     """The layouts of the maps the game calls underground or underwater
     (map.json's map_type, CAVE_MAP_TYPES), and of no other: Route 130 is
-    drawn with the Cave tileset too. (Each layout's maps all of one type.)"""
+    drawn with the Cave tileset too. (Each layout's maps all of one type.)
+    The layouts the fixes' "flat" list names are left out: their rock is not
+    read, and they stay as the generic reading lays them."""
     if not _UNDERGROUND:
         import glob
         kinds = collections.defaultdict(set)
         for p in glob.glob(os.path.join(vb.ROOT, "data", "maps", "*", "map.json")):
             m = json.load(open(p, encoding="utf-8"))
             kinds[m.get("layout")].add(m.get("map_type"))
-        _UNDERGROUND.append({lid for lid, k in kinds.items() if len(k) == 1 and k <= CAVE_MAP_TYPES})
+        flat = set(voxel_relief_fixes.flat_layouts(voxel_relief_fixes.load_fixes()))
+        _UNDERGROUND.append({lid for lid, k in kinds.items()
+                             if len(k) == 1 and k <= CAVE_MAP_TYPES and lid not in flat})
     return _UNDERGROUND[0]
 
 
