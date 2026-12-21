@@ -49,7 +49,10 @@ So heights are **counted, not solved**:
 7. Where two pieces differ on their shared edge the engine raises a wall; the
    ground behind a raised block goes on under every row it hides.
 
-Which maps use it: `voxel_terraces.GROUPS`. `VOXEL_TERRACES=all|none|LAYOUT_A,LAYOUT_B`
+Which maps use it: `voxel_terraces.GROUPS`, every cave (the maps the game
+types underground, read as the General's mountain: `gen_voxel_relief.CaveArt`)
+and the sea floor the player dives to (the maps typed underwater drawn with
+the Underwater tileset, read the same way). `VOXEL_TERRACES=all|none|LAYOUT_A,LAYOUT_B`
 tries others. Maps outside the groups keep the generic relief of
 `gen_voxel_relief.py`.
 
@@ -141,6 +144,50 @@ map or a cell. The current ones (`voxel_terraces.py`):
   them, not on the terrace their foot hides.
 - Ground patches of 4 cells or fewer with no vote take the level of the
   ground round them.
+
+**The sea floor** (the Underwater tileset: plateaus of rock round the
+trenches the diving player swims in, rings nested round its wells, slopes
+drawn as fields of contour strips)
+
+- Its rock is measured against the light of its plateau's top (213), not
+  against the floor's: the trenches are drawn darker than the rock, from near
+  black to mid purple depending on the map.
+- Every wall tile draws one whole piece (`gen_voxel_relief.CAVE_DRAWN_PIECES`):
+  a band falling west (light down its east side: 212, 215, 28e, 210...) or
+  east (214, 217, 28d, 211...), a face (21b, 21e, 284, a cave's mouth in a
+  face), a convex corner (21d, 21a, 285 / 21f, 21c, 286: a face's end, the
+  band over it) or a concave one (207 / 206: the band's foot). The rims
+  (223, 222, 20b...) are tops drawn along a plateau's north edge.
+- The levels are counted from the pieces (`voxel_terraces.drawn_levels`):
+  two cells side by side meet along their shared edge, and that ties their
+  levels - a band's foot to the floor beside it, a ring's face to the
+  terrace under it, a strip to the next one down. The ties are taken in the
+  order the drawing is surest of (floor beside floor, wall beside wall - the
+  rings counted across -, a wall's foot on the floor, a wall beside a top, top
+  beside top, and last the rims, on the wall they top first); one that
+  contradicts those taken before is dropped, as the votes are. Where two
+  rings meet on a diagonal (a chevron) the ring counted across wins.
+- A rim is a plateau's back: nothing north of it is tied to it. A rim drawn
+  over a band (or over a convex corner) is that band's rounded head - a
+  mound's cap ends so.
+- Each cell keeps the piece its tile draws where that piece meets its
+  neighbours (two strips side by side at one level: a ridge or a valley),
+  else takes the piece the levels round it make (`auto_piece`), whole pieces
+  only. At the west, east or south edge of the maps a piece sloping along the
+  edge lies flat (its cut stood open to the camera).
+- Connected maps of the tileset are solved on one canvas (`drawn_joins`):
+  their slopes run on across the seams.
+- The walked floor and the water swum in lie flat; dive spots are floor, as
+  drawn; a door in a face is the face's gap.
+- The rock lying on a plateau (22f, drawn on the lower layer with the
+  plateau's top round it) is a model (`voxel_props` `underwater_rock`, a
+  dome off its drawing as the caves' rocks); its cell is the plateau's top,
+  laid under it.
+- A map the fixes file lists as `"flat"` is not read: it stays as the
+  generic reading lays it. Route 105 is, for now: its field of strips
+  climbs 15 levels east of the trench under the rim of the plateau south of
+  it, and its south trench is drawn 4 levels deep by one bank and 6 by the
+  other (`docs/VOXEL_STATUS.md`).
 
 **When the drawing contradicts itself**
 

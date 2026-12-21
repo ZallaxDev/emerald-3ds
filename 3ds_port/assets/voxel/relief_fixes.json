@@ -1,4 +1,5 @@
 {
+ "flat": ["LAYOUT_UNDERWATER_ROUTE105"],
  "furniture": {},
  "layouts": {
   "LAYOUT_ALTERING_CAVE": {
@@ -242252,6 +242253,658 @@
     "9,4": {
      "level": 1,
      "piece": "cSE"
+    }
+   }
+  },
+  "LAYOUT_UNDERWATER_ROUTE127": {
+   "terraces": {
+    "57,79": {
+     "level": 5,
+     "piece": "W"
+    },
+    "58,79": {
+     "level": 5,
+     "piece": "F"
+    }
+   }
+  },
+  "LAYOUT_UNDERWATER_ROUTE128": {
+   "terraces": {
+    "19,34": {
+     "level": 2,
+     "piece": "E"
+    },
+    "20,34": {
+     "level": 1,
+     "piece": "F"
+    },
+    "56,0": {
+     "level": 5,
+     "piece": "F"
+    },
+    "57,0": {
+     "level": 5,
+     "piece": "F"
+    },
+    "58,0": {
+     "level": 5,
+     "piece": "F"
+    },
+    "61,31": {
+     "level": 2,
+     "piece": "W"
+    }
+   }
+  },
+  "LAYOUT_UNDERWATER_ROUTE129": {
+   "terraces": {
+    "44,0": {
+     "level": 3,
+     "piece": "E"
+    },
+    "44,1": {
+     "level": 3,
+     "piece": "E"
+    },
+    "44,2": {
+     "level": 3,
+     "piece": "E"
+    },
+    "45,0": {
+     "level": 4,
+     "piece": "W"
+    },
+    "45,1": {
+     "level": 4,
+     "piece": "cSW"
+    },
+    "45,2": {
+     "level": 3,
+     "piece": "W"
+    },
+    "46,0": {
+     "level": 4,
+     "piece": "F"
+    },
+    "46,1": {
+     "level": 4,
+     "piece": "vSW"
+    },
+    "47,0": {
+     "level": 5,
+     "piece": "W"
+    },
+    "47,1": {
+     "level": 5,
+     "piece": "cSW"
+    },
+    "48,0": {
+     "level": 5,
+     "piece": "F"
+    },
+    "48,1": {
+     "level": 5,
+     "piece": "vSW"
+    },
+    "49,0": {
+     "level": 6,
+     "piece": "W"
+    },
+    "49,1": {
+     "level": 6,
+     "piece": "W"
+    },
+    "50,0": {
+     "level": 6,
+     "piece": "F"
+    },
+    "50,1": {
+     "level": 6,
+     "piece": "F"
+    },
+    "51,0": {
+     "level": 6,
+     "piece": "F"
+    },
+    "51,1": {
+     "level": 6,
+     "piece": "F"
+    },
+    "52,0": {
+     "level": 6,
+     "piece": "F"
+    },
+    "52,1": {
+     "level": 6,
+     "piece": "F"
+    },
+    "53,0": {
+     "level": 6,
+     "piece": "F"
+    },
+    "53,1": {
+     "level": 6,
+     "piece": "F"
+    },
+    "54,0": {
+     "level": 6,
+     "piece": "F"
+    },
+    "54,1": {
+     "level": 6,
+     "piece": "F"
+    },
+    "55,0": {
+     "level": 6,
+     "piece": "F"
+    },
+    "55,1": {
+     "level": 6,
+     "piece": "F"
+    },
+    "56,0": {
+     "level": 6,
+     "piece": "F"
+    },
+    "56,1": {
+     "level": 6,
+     "piece": "F"
+    },
+    "57,0": {
+     "level": 6,
+     "piece": "F"
+    },
+    "57,1": {
+     "level": 6,
+     "piece": "F"
+    }
+   }
+  },
+  "LAYOUT_UNDERWATER_ROUTE134": {
+   "terraces": {
+    "0,7": {
+     "level": 4,
+     "piece": "E"
+    },
+    "0,8": {
+     "level": 4,
+     "piece": "E"
+    },
+    "0,9": {
+     "level": 4,
+     "piece": "F"
+    },
+    "1,7": {
+     "level": 3,
+     "piece": "E"
+    },
+    "1,8": {
+     "level": 3,
+     "piece": "E"
+    },
+    "1,9": {
+     "level": 3,
+     "piece": "F"
+    },
+    "10,9": {
+     "level": 1,
+     "piece": "F"
+    },
+    "11,9": {
+     "level": 1,
+     "piece": "F"
+    },
+    "12,7": {
+     "level": 1,
+     "piece": "W"
+    },
+    "12,8": {
+     "level": 1,
+     "piece": "W"
+    },
+    "12,9": {
+     "level": 1,
+     "piece": "F"
+    },
+    "13,7": {
+     "level": 1,
+     "piece": "F"
+    },
+    "13,8": {
+     "level": 1,
+     "piece": "F"
+    },
+    "13,9": {
+     "level": 1,
+     "piece": "F"
+    },
+    "14,7": {
+     "level": 2,
+     "piece": "W"
+    },
+    "14,8": {
+     "level": 2,
+     "piece": "W"
+    },
+    "14,9": {
+     "level": 2,
+     "piece": "F"
+    },
+    "15,7": {
+     "level": 3,
+     "piece": "W"
+    },
+    "15,8": {
+     "level": 3,
+     "piece": "W"
+    },
+    "15,9": {
+     "level": 3,
+     "piece": "F"
+    },
+    "16,7": {
+     "level": 4,
+     "piece": "W"
+    },
+    "16,8": {
+     "level": 4,
+     "piece": "W"
+    },
+    "16,9": {
+     "level": 4,
+     "piece": "F"
+    },
+    "17,7": {
+     "level": 4,
+     "piece": "F"
+    },
+    "17,8": {
+     "level": 4,
+     "piece": "F"
+    },
+    "17,9": {
+     "level": 4,
+     "piece": "F"
+    },
+    "2,7": {
+     "level": 2,
+     "piece": "E"
+    },
+    "2,8": {
+     "level": 2,
+     "piece": "E"
+    },
+    "2,9": {
+     "level": 2,
+     "piece": "F"
+    },
+    "3,7": {
+     "level": 1,
+     "piece": "F"
+    },
+    "3,8": {
+     "level": 1,
+     "piece": "F"
+    },
+    "3,9": {
+     "level": 1,
+     "piece": "F"
+    },
+    "4,7": {
+     "level": 1,
+     "piece": "E"
+    },
+    "4,8": {
+     "level": 1,
+     "piece": "F"
+    },
+    "4,9": {
+     "level": 1,
+     "piece": "F"
+    },
+    "5,8": {
+     "level": 1,
+     "piece": "E"
+    },
+    "5,9": {
+     "level": 1,
+     "piece": "F"
+    },
+    "6,9": {
+     "level": 1,
+     "piece": "F"
+    },
+    "7,9": {
+     "level": 1,
+     "piece": "F"
+    },
+    "8,9": {
+     "level": 1,
+     "piece": "F"
+    },
+    "9,9": {
+     "level": 1,
+     "piece": "F"
+    }
+   }
+  },
+  "LAYOUT_UNDERWATER_SEAFLOOR_CAVERN": {
+   "terraces": {
+    "0,6": {
+     "level": 3,
+     "piece": "E"
+    },
+    "0,7": {
+     "level": 3,
+     "piece": "E"
+    },
+    "0,8": {
+     "level": 3,
+     "piece": "F"
+    },
+    "1,6": {
+     "level": 2,
+     "piece": "E"
+    },
+    "1,7": {
+     "level": 2,
+     "piece": "E"
+    },
+    "1,8": {
+     "level": 2,
+     "piece": "F"
+    },
+    "10,6": {
+     "level": 1,
+     "piece": "W"
+    },
+    "10,7": {
+     "level": 1,
+     "piece": "W"
+    },
+    "10,8": {
+     "level": 1,
+     "piece": "F"
+    },
+    "11,6": {
+     "level": 1,
+     "piece": "F"
+    },
+    "11,7": {
+     "level": 1,
+     "piece": "F"
+    },
+    "11,8": {
+     "level": 1,
+     "piece": "F"
+    },
+    "12,6": {
+     "level": 2,
+     "piece": "W"
+    },
+    "12,7": {
+     "level": 2,
+     "piece": "W"
+    },
+    "12,8": {
+     "level": 2,
+     "piece": "F"
+    },
+    "13,6": {
+     "level": 3,
+     "piece": "W"
+    },
+    "13,7": {
+     "level": 3,
+     "piece": "W"
+    },
+    "13,8": {
+     "level": 3,
+     "piece": "F"
+    },
+    "2,6": {
+     "level": 1,
+     "piece": "E"
+    },
+    "2,7": {
+     "level": 1,
+     "piece": "F"
+    },
+    "2,8": {
+     "level": 1,
+     "piece": "F"
+    },
+    "3,7": {
+     "level": 1,
+     "piece": "E"
+    },
+    "3,8": {
+     "level": 1,
+     "piece": "F"
+    },
+    "4,8": {
+     "level": 1,
+     "piece": "F"
+    },
+    "5,3": {
+     "level": 1,
+     "piece": "S"
+    },
+    "5,4": {
+     "level": 0,
+     "piece": "F"
+    },
+    "5,8": {
+     "level": 1,
+     "piece": "F"
+    },
+    "6,3": {
+     "level": 1,
+     "piece": "S"
+    },
+    "6,4": {
+     "level": 0,
+     "piece": "F"
+    },
+    "6,8": {
+     "level": 1,
+     "piece": "F"
+    },
+    "7,3": {
+     "level": 1,
+     "piece": "S"
+    },
+    "7,4": {
+     "level": 0,
+     "piece": "F"
+    },
+    "7,8": {
+     "level": 1,
+     "piece": "F"
+    },
+    "8,3": {
+     "level": 1,
+     "piece": "S"
+    },
+    "8,4": {
+     "level": 0,
+     "piece": "F"
+    },
+    "8,8": {
+     "level": 1,
+     "piece": "F"
+    },
+    "9,8": {
+     "level": 1,
+     "piece": "F"
+    }
+   }
+  },
+  "LAYOUT_UNDERWATER_SOOTOPOLIS_CITY": {
+   "terraces": {
+    "0,7": {
+     "level": 4,
+     "piece": "E"
+    },
+    "0,8": {
+     "level": 4,
+     "piece": "E"
+    },
+    "0,9": {
+     "level": 4,
+     "piece": "F"
+    },
+    "1,7": {
+     "level": 3,
+     "piece": "E"
+    },
+    "1,8": {
+     "level": 3,
+     "piece": "E"
+    },
+    "1,9": {
+     "level": 3,
+     "piece": "F"
+    },
+    "10,9": {
+     "level": 1,
+     "piece": "F"
+    },
+    "11,9": {
+     "level": 1,
+     "piece": "F"
+    },
+    "12,9": {
+     "level": 1,
+     "piece": "F"
+    },
+    "13,9": {
+     "level": 1,
+     "piece": "F"
+    },
+    "14,9": {
+     "level": 1,
+     "piece": "F"
+    },
+    "15,7": {
+     "level": 1,
+     "piece": "W"
+    },
+    "15,8": {
+     "level": 1,
+     "piece": "W"
+    },
+    "15,9": {
+     "level": 1,
+     "piece": "F"
+    },
+    "16,7": {
+     "level": 1,
+     "piece": "F"
+    },
+    "16,8": {
+     "level": 1,
+     "piece": "F"
+    },
+    "16,9": {
+     "level": 1,
+     "piece": "F"
+    },
+    "17,7": {
+     "level": 2,
+     "piece": "W"
+    },
+    "17,8": {
+     "level": 2,
+     "piece": "W"
+    },
+    "17,9": {
+     "level": 2,
+     "piece": "F"
+    },
+    "18,7": {
+     "level": 3,
+     "piece": "W"
+    },
+    "18,8": {
+     "level": 3,
+     "piece": "W"
+    },
+    "18,9": {
+     "level": 3,
+     "piece": "F"
+    },
+    "19,7": {
+     "level": 4,
+     "piece": "W"
+    },
+    "19,8": {
+     "level": 4,
+     "piece": "W"
+    },
+    "19,9": {
+     "level": 4,
+     "piece": "F"
+    },
+    "2,7": {
+     "level": 2,
+     "piece": "E"
+    },
+    "2,8": {
+     "level": 2,
+     "piece": "E"
+    },
+    "2,9": {
+     "level": 2,
+     "piece": "F"
+    },
+    "3,7": {
+     "level": 1,
+     "piece": "F"
+    },
+    "3,8": {
+     "level": 1,
+     "piece": "F"
+    },
+    "3,9": {
+     "level": 1,
+     "piece": "F"
+    },
+    "4,7": {
+     "level": 1,
+     "piece": "E"
+    },
+    "4,8": {
+     "level": 1,
+     "piece": "F"
+    },
+    "4,9": {
+     "level": 1,
+     "piece": "F"
+    },
+    "5,8": {
+     "level": 1,
+     "piece": "E"
+    },
+    "5,9": {
+     "level": 1,
+     "piece": "F"
+    },
+    "6,9": {
+     "level": 1,
+     "piece": "F"
+    },
+    "7,9": {
+     "level": 1,
+     "piece": "F"
+    },
+    "8,9": {
+     "level": 1,
+     "piece": "F"
+    },
+    "9,9": {
+     "level": 1,
+     "piece": "F"
     }
    }
   },
