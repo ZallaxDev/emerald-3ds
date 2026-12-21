@@ -761,6 +761,348 @@ static void DrawBlenderStart(unsigned char *tiles)
 }
 
 /*
+ * Letters drawn by hand for the graphics whose own are smaller, bolder or
+ * taller than the game's fonts: a glyph is its rows from the top, '#' the
+ * ink, with a '/' between them. In the six-row font the small letters are
+ * narrow capitals (e, v, a, r), and x, y, z the page key's a, b, c.
+ */
+struct HandGlyph
+{
+    char ch;
+    const char *rows;
+};
+
+struct HandFont
+{
+    const struct HandGlyph *glyphs;
+    int count, height, gap;
+};
+
+static const struct HandGlyph sHand5Glyphs[] = {
+    {' ', "../../../../.."},
+    {'-', "../../##/../.."},
+    {'.', "././././#"},
+    {'A', ".##./#..#/#..#/####/#..#"},
+    {'C', ".###/#.../#.../#.../.###"},
+    {'D', "###./#..#/#..#/#..#/###."},
+    {'E', "####/#.../###./#.../####"},
+    {'G', ".###/#.../#.##/#..#/.###"},
+    {'I', "#/#/#/#/#"},
+    {'L', "#../#../#../#../###"},
+    {'M', "#...#/##.##/#.#.#/#...#/#...#"},
+    {'N', "#..#/##.#/#.##/#..#/#..#"},
+    {'O', ".##./#..#/#..#/#..#/.##."},
+    {'P', "###./#..#/###./#.../#..."},
+    {'R', "###./#..#/###./#.#./#..#"},
+    {'T', "###/.#./.#./.#./.#."},
+    {'U', "#..#/#..#/#..#/#..#/.##."},
+    {'V', "#..#/#..#/#..#/#.#./.#.."},
+    {'X', "#..#/#..#/.##./#..#/#..#"},
+    {'Z', "####/..#./.#../#.../####"},
+};
+static const struct HandFont sHand5 = {sHand5Glyphs, sizeof(sHand5Glyphs) / sizeof(sHand5Glyphs[0]), 5, 1};
+
+static const struct HandGlyph sHand6Glyphs[] = {
+    {'!', "#/#/#/#/./#"},
+    {'1', ".#./##./.#./.#./.#./###"},
+    {'2', "###./...#/..#./.#../#.../####"},
+    {'3', "###./...#/.##./...#/...#/###."},
+    {'?', "##./..#/.#./.#./.../.#."},
+    {'A', ".##./#..#/#..#/#..#/####/#..#"},
+    {'B', "###./#..#/###./#..#/#..#/###."},
+    {'C', ".###/#.../#.../#.../#.../.###"},
+    {'D', "###./#..#/#..#/#..#/#..#/###."},
+    {'E', "####/#.../#.../###./#.../####"},
+    {'I', "#/#/#/#/#/#"},
+    {'L', "#../#../#../#../#../###"},
+    {'M', "#...#/##.##/##.##/#.#.#/#...#/#...#"},
+    {'N', "#..#/##.#/##.#/#.##/#..#/#..#"},
+    {'O', ".##./#..#/#..#/#..#/#..#/.##."},
+    {'R', "###./#..#/#..#/###./#.#./#..#"},
+    {'T', "###/.#./.#./.#./.#./.#."},
+    {'V', "#..#/#..#/#..#/#..#/#.#./.#.."},
+    {'a', ".#./#.#/#.#/###/#.#/#.#"},
+    {'e', "###/#../#../##./#../###"},
+    {'r', "##./#.#/#.#/##./#.#/#.#"},
+    {'v', "#.#/#.#/#.#/#.#/#.#/.#."},
+    {'x', "..../..../.###/#..#/#..#/.###"},
+    {'y', "#.../#.../###./#..#/#..#/###."},
+    {'z', "..../..../.###/#.../#.../.###"},
+};
+static const struct HandFont sHand6 = {sHand6Glyphs, sizeof(sHand6Glyphs) / sizeof(sHand6Glyphs[0]), 6, 1};
+
+static const struct HandGlyph sHand7Glyphs[] = {
+    {'A', ".##./#..#/#..#/####/#..#/#..#/#..#"},
+    {'I', "###/.#./.#./.#./.#./.#./###"},
+    {'L', "#.../#.../#.../#.../#.../#.../####"},
+    {'O', ".##./#..#/#..#/#..#/#..#/#..#/.##."},
+    {'P', "###./#..#/#..#/###./#.../#.../#..."},
+    {'R', "###./#..#/#..#/###./#.#./#..#/#..#"},
+    {'S', ".###/#.../#.../.##./...#/...#/###."},
+    {'T', "###/.#./.#./.#./.#./.#./.#."},
+    {'U', "#..#/#..#/#..#/#..#/#..#/#..#/.##."},
+    {'V', "#..#/#..#/#..#/#..#/#..#/.##./.##."},
+};
+static const struct HandFont sHand7 = {sHand7Glyphs, sizeof(sHand7Glyphs) / sizeof(sHand7Glyphs[0]), 7, 1};
+
+static const struct HandGlyph sHand7NarrowGlyphs[] = {
+    {'A', ".#./#.#/#.#/###/#.#/#.#/#.#"},
+    {'E', "###/#../#../##./#../#../###"},
+    {'G', ".##/#../#../#.#/#.#/#.#/.##"},
+    {'I', "#/#/#/#/#/#/#"},
+    {'L', "#../#../#../#../#../#../###"},
+    {'O', "###/#.#/#.#/#.#/#.#/#.#/###"},
+    {'R', "##./#.#/#.#/##./#.#/#.#/#.#"},
+    {'S', ".##/#../#../.#./..#/..#/##."},
+    {'T', "###/.#./.#./.#./.#./.#./.#."},
+    {'V', "#.#/#.#/#.#/#.#/#.#/#.#/.#."},
+};
+static const struct HandFont sHand7Narrow = {sHand7NarrowGlyphs, sizeof(sHand7NarrowGlyphs) / sizeof(sHand7NarrowGlyphs[0]), 7, 1};
+
+static const struct HandGlyph sHand9Glyphs[] = {
+    {'.', "../../../../../../../##/##"},
+    {'A', ".###./##.##/##.##/##.##/#####/##.##/##.##/##.##/##.##"},
+    {'B', "####./##.##/##.##/##.##/####./##.##/##.##/##.##/####."},
+    {'C', ".###./##.##/##.../##.../##.../##.../##.../##.##/.###."},
+    {'E', "####/##../##../##../###./##../##../##../####"},
+    {'F', "####/##../##../##../###./##../##../##../##.."},
+    {'I', "##/##/##/##/##/##/##/##/##"},
+    {'L', "##../##../##../##../##../##../##../##../####"},
+    {'O', ".###./##.##/##.##/##.##/##.##/##.##/##.##/##.##/.###."},
+    {'P', "####./##.##/##.##/##.##/####./##.../##.../##.../##..."},
+    {'R', "####./##.##/##.##/##.##/####./##.##/##.##/##.##/##.##"},
+    {'S', ".###./##.##/##.../##.../.###./...##/...##/##.##/.###."},
+    {'T', "####/.##./.##./.##./.##./.##./.##./.##./.##."},
+    {'U', "##.##/##.##/##.##/##.##/##.##/##.##/##.##/##.##/.###."},
+    {'V', "##.##/##.##/##.##/##.##/##.##/##.##/.###./.###./..#.."},
+    {'Z', "#####/...##/...##/..##./..##./.##../##.../##.../#####"},
+};
+static const struct HandFont sHand9 = {sHand9Glyphs, sizeof(sHand9Glyphs) / sizeof(sHand9Glyphs[0]), 9, 1};
+
+static const struct HandGlyph sHand13Glyphs[] = {
+    {' ', "././././././././././././."},
+    {'A', ".###./#####/##.##/##.##/##.##/##.##/##.##/#####/#####/##.##/##.##/##.##/##.##"},
+    {'B', "####./#####/##.##/##.##/##.##/#####/####./#####/##.##/##.##/##.##/#####/####."},
+    {'D', "####./#####/##.##/##.##/##.##/##.##/##.##/##.##/##.##/##.##/##.##/#####/####."},
+    {'E', "#####/#####/##.../##.../##.../##.../####./####./##.../##.../##.../#####/#####"},
+    {'F', "#####/#####/##.../##.../##.../##.../####./####./##.../##.../##.../##.../##..."},
+    {'H', "##.##/##.##/##.##/##.##/##.##/#####/#####/##.##/##.##/##.##/##.##/##.##/##.##"},
+    {'I', "##/##/##/##/##/##/##/##/##/##/##/##/##"},
+    {'L', "##.../##.../##.../##.../##.../##.../##.../##.../##.../##.../##.../#####/#####"},
+    {'N', "##..##/##..##/##..##/###.##/###.##/###.##/######/######/##.###/##.###/##..##/##..##/##..##"},
+    {'O', ".###./#####/##.##/##.##/##.##/##.##/##.##/##.##/##.##/##.##/##.##/#####/.###."},
+    {'P', "####./#####/##.##/##.##/##.##/##.##/#####/####./##.../##.../##.../##.../##..."},
+    {'R', "####./#####/##.##/##.##/##.##/##.##/#####/####./##.##/##.##/##.##/##.##/##.##"},
+    {'S', ".####/#####/##.../##.../##.../####./#####/.####/...##/...##/...##/#####/####."},
+    {'T', "######/######/..##../..##../..##../..##../..##../..##../..##../..##../..##../..##../..##.."},
+};
+static const struct HandFont sHand13 = {sHand13Glyphs, sizeof(sHand13Glyphs) / sizeof(sHand13Glyphs[0]), 13, 2};
+
+/* The title font set closer, for a longer title. */
+static const struct HandFont sHand13Tight = {sHand13Glyphs, sizeof(sHand13Glyphs) / sizeof(sHand13Glyphs[0]), 13, 1};
+
+/* A word in one of them, as DrawPixelWord, in one colour. */
+static void DrawHandWord(unsigned char *tiles, int x0, int y0, const struct HandFont *font, const char *text,
+                         unsigned ink, unsigned ground, unsigned outline, unsigned shadow)
+{
+    char art[13][132];
+    const char *rows[13];
+    unsigned char rowInk[13];
+    int i, y, w, x = 0;
+
+    for (; *text != 0; text++)
+    {
+        for (i = 0; i < font->count && font->glyphs[i].ch != *text; i++)
+            ;
+        if (i == font->count)
+            continue;
+        w = (int)strcspn(font->glyphs[i].rows, "/");
+        if (x + w + font->gap >= (int)sizeof(art[0]))
+            break;
+        for (y = 0; y < font->height; y++)
+        {
+            memcpy(&art[y][x], &font->glyphs[i].rows[y * (w + 1)], w);
+            memset(&art[y][x + w], '.', font->gap);
+        }
+        x += w + font->gap;
+    }
+    if (x == 0)
+        return;
+    for (y = 0; y < font->height; y++)
+    {
+        art[y][x - font->gap] = 0;
+        rows[y] = art[y];
+        rowInk[y] = (unsigned char)ink;
+    }
+    DrawPixelWord(tiles, x0, y0, rows, font->height, rowInk, ground, outline, shadow);
+}
+
+/*
+ * The words of these sheets, each a box cleared to its ground and the word
+ * in it (none: only cleared):
+ * - naming_screen: the page key's UPPER, lower and others, as the bottom
+ *   screen's own keyboard names them.
+ * - contest/interface: APPEAL and JAM (as gText_Appeal and gText_Jam), the
+ *   five categories (40x16 each; FORCA's cedilla is drawn after) and
+ *   APPLAUSE, also on its meter; nextturn: NEXT TURN, left of its number.
+ * - easy_chat: the mode signs, MODE over the mode's name, and the window's
+ *   MODE, DELETE and CANCEL; its BUTTON goes, the B stays.
+ * - union_room_chat: REGISTER. - battle_frontier: CANCEL and EXIT, lit and
+ *   not.
+ */
+static const struct HandLabel
+{
+    const char *file;
+    unsigned char tilesWide, x0, y0, x1, y1, ground, x, y, ink, outline, shadow;
+    const struct HandFont *font;
+    const char *text;
+} sHandLabels[] = {
+    {"naming_screen/page_swap_upper.4bpp", 5, 0, 0, 23, 7, 0x7, 5, 1, 0x1, 0x6, 0x0, &sHand6, "ABC"},
+    {"naming_screen/page_swap_lower.4bpp", 5, 0, 0, 23, 7, 0x9, 5, 1, 0x1, 0x8, 0x0, &sHand6, "xyz"},
+    {"naming_screen/page_swap_others.4bpp", 5, 0, 0, 23, 7, 0xb, 2, 1, 0x1, 0xa, 0x0, &sHand6, "123!?"},
+    {"contest/interface.4bpp", 16, 72, 8, 103, 15, 0x1, 74, 10, 0xa, 0x0, 0x0, &sHand5, "APELO"},
+    {"contest/interface.4bpp", 16, 72, 16, 103, 23, 0xc, 74, 18, 0xa, 0x0, 0x0, &sHand5, "ATRAP."},
+    {"contest/interface.4bpp", 16, 1, 33, 38, 46, 0x1, 5, 35, 0xd, 0x0, 0x2, &sHand9, "ESTILO"},
+    {"contest/interface.4bpp", 16, 41, 33, 78, 46, 0x4, 43, 35, 0xd, 0x0, 0x5, &sHand9, "BELEZA"},
+    {"contest/interface.4bpp", 16, 81, 33, 118, 46, 0x7, 83, 35, 0xd, 0x0, 0x8, &sHand9, "FOFURA"},
+    {"contest/interface.4bpp", 16, 81, 49, 118, 62, 0x9, 82, 51, 0xd, 0x0, 0xa, &sHand9, "ESPERT."},
+    {"contest/interface.4bpp", 16, 81, 65, 118, 78, 0xb, 85, 67, 0xd, 0x0, 0xc, &sHand9, "FORCA"},
+    {"contest/interface.4bpp", 16, 56, 80, 95, 86, 0x1, 56, 80, 0x6, 0x0, 0x0, &sHand7, "APLAUSOS"},
+    {"contest/applause.4bpp", 8, 8, 7, 47, 13, 0x4, 9, 7, 0x5, 0x0, 0x0, &sHand7, "APLAUSOS"},
+    {"contest/nextturn.4bpp", 8, 0, 1, 57, 6, 0x8, 2, 2, 0xf, 0x0, 0x0, &sHand5, "PROX. VEZ"},
+    {"easy_chat/mode.4bpp", 8, 31, 14, 52, 21, 0xe, 31, 15, 0xf, 0xc, 0x0, &sHand6, "MODO"},
+    {"easy_chat/mode.4bpp", 8, 35, 22, 44, 28, 0xe, 0, 0, 0x0, 0x0, 0x0, &sHand5, ""},
+    {"easy_chat/mode.4bpp", 8, 43, 22, 56, 28, 0xf, 44, 23, 0xc, 0x0, 0x0, &sHand5, "A-Z"},
+    {"easy_chat/mode.4bpp", 8, 29, 46, 54, 53, 0xe, 31, 47, 0xf, 0xc, 0x0, &sHand6, "MODO"},
+    {"easy_chat/mode.4bpp", 8, 31, 54, 56, 60, 0xf, 32, 55, 0xc, 0x0, 0x0, &sHand5, "GRUPO"},
+    {"easy_chat/button_window.4bpp", 8, 34, 16, 55, 21, 0x5, 35, 16, 0xf, 0xc, 0x0, &sHand5, "MODO"},
+    {"easy_chat/button_window.4bpp", 8, 24, 29, 55, 35, 0x5, 26, 30, 0xf, 0xc, 0x0, &sHand5, "APAGAR"},
+    {"easy_chat/button_window.4bpp", 8, 32, 41, 55, 45, 0x5, 0, 0, 0x0, 0x0, 0x0, &sHand5, ""},
+    {"easy_chat/button_window.4bpp", 8, 25, 47, 55, 53, 0x5, 28, 48, 0xf, 0xc, 0x0, &sHand5, "VOLTAR"},
+    {"union_room_chat/r_button_labels.4bpp", 4, 0, 52, 31, 59, 0xf, 1, 52, 0xe, 0x0, 0x0, &sHand7Narrow, "REGISTRO"},
+    {"battle_frontier/tourney_buttons.4bpp", 4, 4, 5, 27, 11, 0x6, 5, 5, 0x4, 0x0, 0x9, &sHand7Narrow, "VOLTAR"},
+    {"battle_frontier/tourney_buttons.4bpp", 4, 4, 21, 27, 27, 0x2, 5, 21, 0x4, 0x0, 0x8, &sHand7Narrow, "VOLTAR"},
+    {"battle_frontier/tourney_buttons.4bpp", 4, 4, 69, 27, 75, 0x6, 7, 69, 0x4, 0x0, 0x9, &sHand7, "SAIR"},
+    {"battle_frontier/tourney_buttons.4bpp", 4, 4, 85, 27, 91, 0x2, 7, 85, 0x4, 0x0, 0x8, &sHand7, "SAIR"},
+};
+
+/* graphics/naming_screen/back_button.4bpp (40x24): BACK, in C and 1 on D,
+ * over B BUTTON; VOLTAR over the B and an arrow, as START and SELECT have. */
+static void DrawNamingBackButton(unsigned char *tiles)
+{
+    static const char *const sKey[] = {"##....##..", "#.#...###.", "##....####", "#.#...###.", "##....##.."};
+    static const unsigned char sInk[] = {1, 1, 1, 1, 1};
+
+    FillSheetBox(tiles, 7, 4, 32, 12, 0xD);
+    FillSheetBox(tiles, 6, 5, 33, 11, 0xD);
+    DrawHandWord(tiles, 7, 5, &sHand7Narrow, "V", 0x1, 0xD, 0xC, 0);
+    DrawHandWord(tiles, 11, 5, &sHand7, "O", 0x1, 0xD, 0xC, 0);
+    DrawHandWord(tiles, 16, 5, &sHand7Narrow, "L", 0x1, 0xD, 0xC, 0);
+    DrawHandWord(tiles, 20, 5, &sHand7, "TAR", 0x1, 0xD, 0xC, 0);
+    FillSheetBox(tiles, 5, 4, 5, 12, 0x1);
+    FillSheetBox(tiles, 34, 4, 34, 12, 0x1);
+    FillSheetBox(tiles, 3, 16, 35, 22, 0x4);
+    DrawPixelWord(tiles, 15, 17, sKey, 5, sInk, 0x4, 0xF, 0);
+}
+
+/* Tiles scattered in a sheet, to a grid of their own and back. */
+static void TilesToGrid(unsigned char *grid, unsigned char *sheet, const unsigned char *tiles, int count, int toGrid)
+{
+    int i;
+
+    for (i = 0; i < count; i++)
+        memcpy(toGrid ? grid + i * 32 : sheet + tiles[i] * 32, toGrid ? sheet + tiles[i] * 32 : grid + i * 32, 32);
+}
+
+/* graphics/frontier_pass/bg.4bpp: FRONTIER PASS, ink 1 on E on rows 10-22,
+ * and CANCEL, 4 on 1 and lit D on 1, seven tiles by two each. */
+static void DrawFrontierPassWords(unsigned char *tiles)
+{
+    static const unsigned char sCancel[2][14] = {
+        {0x8C, 0x8D, 0x8E, 0x8F, 0xAC, 0xAD, 0xAE, 0x9C, 0x9D, 0x9E, 0x9F, 0xBC, 0xBD, 0xBE},
+        {0xCC, 0xCD, 0xCE, 0xCF, 0xEC, 0xED, 0xEE, 0xDC, 0xDD, 0xDE, 0xDF, 0xFC, 0xFD, 0xFE},
+    };
+    unsigned char grid[14 * 32];
+    int i;
+
+    FillSheetBox(tiles, 0, 8, 119, 23, 0xE);
+    DrawHandWord(tiles, 4, 10, &sHand13, "PASSE DA FRONTEIRA", 0x1, 0xE, 0, 0);
+    for (i = 0; i < 2; i++)
+    {
+        TilesToGrid(grid, tiles, sCancel[i], 14, 1);
+        sTilesWide = 7;
+        FillSheetBox(grid, 0, 3, 55, 11, 0x1);
+        DrawHandWord(grid, 4, 3, &sHand9, "VOLTAR", i ? 0xD : 0x4, 0x1, 0, 0);
+        sTilesWide = SHEET_TILES_WIDE;
+        TilesToGrid(grid, tiles, sCancel[i], 14, 0);
+    }
+}
+
+/* graphics/frontier_pass/map_screen.4bpp: BATTLE FRONTIER, as the pass's
+ * title, sixteen tiles by two. */
+static void DrawFrontierMapTitle(unsigned char *tiles)
+{
+    static const unsigned char sTitle[] = {
+        0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x30, 0x31,
+        0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1A, 0x1B, 0x1C, 0x1D, 0x1E, 0x1F, 0x40, 0x41,
+    };
+    unsigned char grid[sizeof(sTitle) * 32];
+
+    TilesToGrid(grid, tiles, sTitle, sizeof(sTitle), 1);
+    FillSheetBox(grid, 0, 0, 127, 15, 0xE);
+    DrawHandWord(grid, 2, 2, &sHand13Tight, "FRONTEIRA DE BATALHA", 0x1, 0xE, 0, 0);
+    TilesToGrid(grid, tiles, sTitle, sizeof(sTitle), 0);
+}
+
+/* graphics/union_room_chat/background.4bpp: the buttons along the chat's
+ * top, 23 tiles in a row: BACK, SWITCH and SEND, ink E on boxes of F. */
+static void DrawChatButtons(unsigned char *tiles)
+{
+    static const unsigned char sStrip[] = {
+        0x0F, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1A,
+        0x1B, 0x1C, 0x1D, 0x1E, 0x25, 0x1F, 0x20, 0x21, 0x22, 0x23, 0x24,
+    };
+    static const struct { unsigned char x0, x1, end; const char *text; } sWords[] = {
+        {38, 58, 66, "VOLTAR"}, {93, 124, 122, "TROCAR"}, {159, 178, 182, "eNvIar"},
+    };
+    unsigned char grid[sizeof(sStrip) * 32];
+    unsigned i;
+
+    TilesToGrid(grid, tiles, sStrip, sizeof(sStrip), 1);
+    sTilesWide = sizeof(sStrip);
+    for (i = 0; i < sizeof(sWords) / sizeof(sWords[0]); i++)
+    {
+        FillSheetBox(grid, sWords[i].x0, 0, sWords[i].x1, 6, 0x1);
+        FillSheetBox(grid, sWords[i].x0, 7, sWords[i].x1, 7, 0xD);
+        FillSheetBox(grid, sWords[i].x0, 0, sWords[i].end, 7, 0xF);
+        DrawHandWord(grid, sWords[i].x0 + 1, 1, &sHand6, sWords[i].text, 0xE, 0xF, 0, 0);
+    }
+    sTilesWide = SHEET_TILES_WIDE;
+    TilesToGrid(grid, tiles, sStrip, sizeof(sStrip), 0);
+}
+
+/* The labels of the table that the sheet has. */
+static void DrawHandLabels(const char *path, unsigned char *data, unsigned size)
+{
+    unsigned i;
+
+    for (i = 0; i < sizeof(sHandLabels) / sizeof(sHandLabels[0]); i++)
+    {
+        const struct HandLabel *label = &sHandLabels[i];
+        size_t n = strlen(path), m = strlen(label->file);
+
+        if (n < m || strcmp(path + n - m, label->file) != 0
+         || size < (label->y1 / 8 * label->tilesWide + label->x1 / 8 + 1u) * 32)
+            continue;
+        sTilesWide = label->tilesWide;
+        FillSheetBox(data, label->x0, label->y0, label->x1, label->y1, label->ground);
+        DrawHandWord(data, label->x, label->y, label->font, label->text, label->ink, label->ground, label->outline,
+                     label->shadow);
+        sTilesWide = SHEET_TILES_WIDE;
+    }
+}
+
+/*
  * graphics/party_menu/bg.4bpp (8 tiles to a row): the HP labels of the
  * party's slots, two of them, 2-pixel strokes five rows high on D, E on
  * their top two rows and F below; PS in their place.
@@ -1529,6 +1871,9 @@ void Port_TransformAsset(const char *path, unsigned char *data, unsigned size)
 {
     unsigned i;
 
+    /* The two contest sheets come below, for what follows their labels. */
+    if (!EndsWith(path, "contest/interface.4bpp") && !EndsWith(path, "contest/nextturn.4bpp"))
+        DrawHandLabels(path, data, size);
     if (EndsWith(path, "interface/menu_info.4bpp") && size >= 128 * 128 / 2)
     {
         for (i = 0; i < sizeof(sTypeNames) / sizeof(sTypeNames[0]); i++)
@@ -1681,6 +2026,33 @@ void Port_TransformAsset(const char *path, unsigned char *data, unsigned size)
     {
         sTilesWide = 8;
         DrawBlenderStart(data);
+        sTilesWide = SHEET_TILES_WIDE;
+    }
+    else if (EndsWith(path, "naming_screen/back_button.4bpp") && size >= 15 * 32)
+    {
+        sTilesWide = 5;
+        DrawNamingBackButton(data);
+        sTilesWide = SHEET_TILES_WIDE;
+    }
+    else if (EndsWith(path, "frontier_pass/bg.4bpp") && size >= 0xFF * 32)
+        DrawFrontierPassWords(data);
+    else if (EndsWith(path, "frontier_pass/map_screen.4bpp") && size >= 0x42 * 32)
+        DrawFrontierMapTitle(data);
+    else if (EndsWith(path, "union_room_chat/background.4bpp") && size >= 0x26 * 32)
+        DrawChatButtons(data);
+    else if (EndsWith(path, "contest/interface.4bpp") && strstr(path, "japanese") == NULL && size >= 96 * 32)
+    {
+        /* FORCA's cedilla, over the category's shadow. */
+        DrawHandLabels(path, data, size);
+        FillSheetBox(data, 104, 76, 105, 76, 0xD);
+        SetSheetPixel(data, 104, 77, 0xD);
+    }
+    else if (EndsWith(path, "contest/nextturn.4bpp") && size >= 8 * 32)
+    {
+        sTilesWide = 8;
+        DrawHandLabels(path, data, size);
+        sTilesWide = 8;
+        SetSheetPixel(data, 14, 1, 0xF); /* the O's accent */
         sTilesWide = SHEET_TILES_WIDE;
     }
     else if (EndsWith(path, "shop/money.4bpp") && size >= 8 * 32)
