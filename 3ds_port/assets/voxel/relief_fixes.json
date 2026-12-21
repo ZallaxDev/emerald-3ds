@@ -242256,6 +242256,170 @@
     }
    }
   },
+  "LAYOUT_UNDERWATER_ROUTE127": {
+   "terraces": {
+    "57,79": {
+     "level": 5,
+     "piece": "W"
+    },
+    "58,79": {
+     "level": 5,
+     "piece": "F"
+    }
+   }
+  },
+  "LAYOUT_UNDERWATER_ROUTE128": {
+   "terraces": {
+    "19,34": {
+     "level": 2,
+     "piece": "E"
+    },
+    "20,34": {
+     "level": 1,
+     "piece": "F"
+    },
+    "56,0": {
+     "level": 5,
+     "piece": "F"
+    },
+    "57,0": {
+     "level": 5,
+     "piece": "F"
+    },
+    "58,0": {
+     "level": 5,
+     "piece": "F"
+    },
+    "61,31": {
+     "level": 2,
+     "piece": "W"
+    }
+   }
+  },
+  "LAYOUT_UNDERWATER_ROUTE129": {
+   "terraces": {
+    "44,0": {
+     "level": 3,
+     "piece": "E"
+    },
+    "44,1": {
+     "level": 3,
+     "piece": "E"
+    },
+    "44,2": {
+     "level": 3,
+     "piece": "E"
+    },
+    "45,0": {
+     "level": 4,
+     "piece": "W"
+    },
+    "45,1": {
+     "level": 4,
+     "piece": "cSW"
+    },
+    "45,2": {
+     "level": 3,
+     "piece": "W"
+    },
+    "46,0": {
+     "level": 4,
+     "piece": "F"
+    },
+    "46,1": {
+     "level": 4,
+     "piece": "vSW"
+    },
+    "47,0": {
+     "level": 5,
+     "piece": "W"
+    },
+    "47,1": {
+     "level": 5,
+     "piece": "cSW"
+    },
+    "48,0": {
+     "level": 5,
+     "piece": "F"
+    },
+    "48,1": {
+     "level": 5,
+     "piece": "vSW"
+    },
+    "49,0": {
+     "level": 6,
+     "piece": "W"
+    },
+    "49,1": {
+     "level": 6,
+     "piece": "W"
+    },
+    "50,0": {
+     "level": 6,
+     "piece": "F"
+    },
+    "50,1": {
+     "level": 6,
+     "piece": "F"
+    },
+    "51,0": {
+     "level": 6,
+     "piece": "F"
+    },
+    "51,1": {
+     "level": 6,
+     "piece": "F"
+    },
+    "52,0": {
+     "level": 6,
+     "piece": "F"
+    },
+    "52,1": {
+     "level": 6,
+     "piece": "F"
+    },
+    "53,0": {
+     "level": 6,
+     "piece": "F"
+    },
+    "53,1": {
+     "level": 6,
+     "piece": "F"
+    },
+    "54,0": {
+     "level": 6,
+     "piece": "F"
+    },
+    "54,1": {
+     "level": 6,
+     "piece": "F"
+    },
+    "55,0": {
+     "level": 6,
+     "piece": "F"
+    },
+    "55,1": {
+     "level": 6,
+     "piece": "F"
+    },
+    "56,0": {
+     "level": 6,
+     "piece": "F"
+    },
+    "56,1": {
+     "level": 6,
+     "piece": "F"
+    },
+    "57,0": {
+     "level": 6,
+     "piece": "F"
+    },
+    "57,1": {
+     "level": 6,
+     "piece": "F"
+    }
+   }
+  },
   "LAYOUT_UNDERWATER_ROUTE134": {
    "terraces": {
     "0,7": {
