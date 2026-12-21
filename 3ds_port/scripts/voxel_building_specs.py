@@ -8493,6 +8493,11 @@ SPECS = [
                          ("cave_stone_front_dark", 0x2F5), ("cave_boulder_grey", 0x201),
                          ("cave_moss_mound", 0x201))
 ] + [
+    # the rock lying on the sea floor's plateaus (voxel_props: drawn on the
+    # lower layer over the plateau's top, 213, which is laid under it): a
+    # dome off its drawing, as the caves' rocks
+    {"name": "underwater_rock", "props": "underwater_rock", "ground": [0x213], "rise": 1.0, "step": 2},
+] + [
     {
         "name": "devon_corporation",
         "layout": "LAYOUT_RUSTBORO_CITY",

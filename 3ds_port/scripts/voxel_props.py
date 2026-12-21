@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Objects drawn as one block of upper-layer subtiles, wherever it lands.
+"""Objects drawn as one block of upper-layer subtiles, wherever it lands
+(or, for an object drawn on the lower layer, of lower-layer ones).
 
 The grey rock in the sea is four 8x8 tiles of the General tileset (141, 142
 over 157, 158, palette 1) drawn on the upper layer over the water. The
@@ -149,6 +150,16 @@ OBJECTS = {
             "land": True, "palette": 7, "grid": ((614, 615), (630, 631))},
     "fruit": {"tileset": "gTileset_General", "secondary": "gTileset_Slateport",
               "land": True, "palette": 7, "grid": ((736, 737), (738, 739))},
+    # The rock lying on the sea floor's plateaus, a cell (metatile 22f of
+    # the Underwater tileset). Unlike the others it is drawn on the lower
+    # layer, rock and plateau top in one (`layer` 0); what of it the
+    # plateau's own top (`floor`, 213) draws alike, reached from the tile's
+    # edge, is that top, not the rock. It stands on the terraces the relief
+    # reads (`terraces`): not in a map the fixes leave flat ("flat" in
+    # relief_fixes.json)
+    "underwater_rock": {"tileset": "gTileset_General", "secondary": "gTileset_Underwater",
+                        "land": True, "layer": 0, "floor": 0x213, "terraces": True,
+                        "palette": 11, "grid": ((696, 697), (712, 713))},
 }
 
 
@@ -167,8 +178,9 @@ def _pair(primary, secondary):
     return _PAIRS[(primary, secondary)]
 
 
-def upper_subtiles(pair, blocks, w, h):
-    """{(sx, sy): (tile, palette, flips)} of the upper layer, in subtiles."""
+def upper_subtiles(pair, blocks, w, h, layer=1):
+    """{(sx, sy): (tile, palette, flips)} of the upper layer (or, `layer`
+    0, the lower), in subtiles."""
     out = {}
     for y in range(h):
         for x in range(w):
@@ -176,7 +188,7 @@ def upper_subtiles(pair, blocks, w, h):
             if entries is None:
                 continue
             for q in range(4):
-                e = entries[4 + q]
+                e = entries[4 * layer + q]
                 if e & 0x3FF:
                     out[(x * 2 + (q & 1), y * 2 + (q >> 1))] = (e & 0x3FF, (e >> 12) & 0xF,
                                                                  (e >> 10) & 3)
@@ -220,17 +232,30 @@ def connections():
 _SUBS = {}
 
 
-def _subtiles_of(entry):
-    if entry["id"] not in _SUBS:
+def _subtiles_of(entry, layer=1):
+    key = (entry["id"], layer)
+    if key not in _SUBS:
         path = os.path.join(ROOT, entry["blockdata_filepath"])
         if not os.path.exists(path):
-            _SUBS[entry["id"]] = {}
+            _SUBS[key] = {}
         else:
             blocks = voxel_art.read_u16(path)
-            _SUBS[entry["id"]] = upper_subtiles(
+            _SUBS[key] = upper_subtiles(
                 _pair(entry["primary_tileset"], entry["secondary_tileset"]), blocks,
-                entry["width"], entry["height"])
-    return _SUBS[entry["id"]]
+                entry["width"], entry["height"], layer)
+    return _SUBS[key]
+
+
+_FLAT = []
+
+
+def _flat_layouts():
+    """The layouts relief_fixes.json leaves flat ("flat"): no terraces read
+    there for an object to stand on."""
+    if not _FLAT:
+        import voxel_relief_fixes
+        _FLAT.append(set(voxel_relief_fixes.flat_layouts(voxel_relief_fixes.load_fixes())))
+    return _FLAT[0]
 
 
 def beyond(layout_id, x, y):
@@ -263,14 +288,16 @@ def find(layout_entry, names=None):
     if not os.path.exists(path):
         return found
     entries = None
-    subs = None
     for name, obj in OBJECTS.items():
         if names and name not in names:
             continue
         if primary != obj["tileset"] or obj.get("secondary", secondary) != secondary:
             continue
-        if subs is None:
-            subs = _subtiles_of(layout_entry)
+        if obj.get("terraces") and layout_entry["id"] in _flat_layouts():
+            continue
+        layer = obj.get("layer", 1)
+        subs = _subtiles_of(layout_entry, layer)
+        if entries is None:
             entries = {e["id"]: e for e in _layouts()}
 
         def sub_at(sx, sy):
@@ -280,9 +307,9 @@ def find(layout_entry, names=None):
             if there is None:
                 return None
             other = entries[there[0]]
-            if other["primary_tileset"] != primary:
+            if other["primary_tileset"] != primary or obj.get("terraces") and there[0] in _flat_layouts():
                 return None
-            return _subtiles_of(other).get((there[1] * 2 + sx % 2, there[2] * 2 + sy % 2))
+            return _subtiles_of(other, layer).get((there[1] * 2 + sx % 2, there[2] * 2 + sy % 2))
         grid = obj["grid"]
         anchor = next((i, j, t) for j, row in enumerate(grid) for i, t in enumerate(row)
                       if t is not None and not isinstance(t, tuple))
