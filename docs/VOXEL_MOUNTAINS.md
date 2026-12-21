@@ -179,6 +179,15 @@ drawn as fields of contour strips)
   their slopes run on across the seams.
 - The walked floor and the water swum in lie flat; dive spots are floor, as
   drawn; a door in a face is the face's gap.
+- The rock lying on a plateau (22f, drawn on the lower layer with the
+  plateau's top round it) is a model (`voxel_props` `underwater_rock`, a
+  dome off its drawing as the caves' rocks); its cell is the plateau's top,
+  laid under it.
+- A map the fixes file lists as `"flat"` is not read: it stays as the
+  generic reading lays it. Route 105 is, for now: its field of strips
+  climbs 15 levels east of the trench under the rim of the plateau south of
+  it, and its south trench is drawn 4 levels deep by one bank and 6 by the
+  other (`docs/VOXEL_STATUS.md`).
 
 **When the drawing contradicts itself**
 
