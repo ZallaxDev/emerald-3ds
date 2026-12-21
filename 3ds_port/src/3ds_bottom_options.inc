@@ -100,6 +100,9 @@ static const OptRowDef sRowsField[] = {
     EXTRA_ROW("follower"),
     EXTRA_ROW("run_indoors"),
     EXTRA_ROW("field_hms"),
+#if GAME_LANGUAGE != LANGUAGE_JAPANESE
+    EXTRA_ROW("npc_names"),
+#endif
 };
 static const OptRowDef sRowsHelpers[] = {
     EXTRA_ROW("map_encounters"),

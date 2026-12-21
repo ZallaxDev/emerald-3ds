@@ -112,6 +112,10 @@ SOUND_WRAPPED := m4aSoundVSync m4aSoundMain m4aSoundInit m4aSoundMode m4aSoundVS
 	SetPokemonCryTone IsPokemonCryPlaying ClearPokemonCrySongs
 # The field map's changes, announced to the voxel world (src/3ds_map_events.c).
 BACKEND_SRCS += src/3ds_map_events.c
+# Who is talking, on a tag over the field's message box (src/3ds_npc_names.c).
+BACKEND_SRCS += src/3ds_npc_names.c
+TALK_WRAPPED := ShowFieldMessage ShowFieldMessageFromBuffer ShowFieldAutoScrollMessage AddTextPrinterForMessage \
+	HideFieldMessageBox
 # The Pokémon's idle animations and taunts at an untouched action menu, and
 # the slow faint (BATTLE_TAUNT=0 in the Makefile leaves them empty functions).
 BACKEND_SRCS += src/3ds_battle_taunt.c
@@ -126,7 +130,7 @@ MAP_WRAPPED := MapGridSetMetatileIdAt MapGridSetMetatileEntryAt MapGridSetMetati
 	GenerateTrainerHillFloorLayout CameraMove
 # A menu the bottom screen shows, kept off the top one (include/3ds_menu_view.inc).
 MENU_WRAPPED := DoScheduledBgTilemapCopiesToVram
-LDFLAGS += $(foreach f,$(PROF_WRAPPED) $(SOUND_WRAPPED) $(MAP_WRAPPED) $(MENU_WRAPPED),-Wl,--wrap=$(f))
+LDFLAGS += $(foreach f,$(PROF_WRAPPED) $(SOUND_WRAPPED) $(MAP_WRAPPED) $(TALK_WRAPPED) $(MENU_WRAPPED),-Wl,--wrap=$(f))
 BACKEND_OBJS := $(patsubst src/%.c,build/bridge/%.o,$(BACKEND_SRCS))
 
 # The voxel overworld is split along the same SDK boundary as the rest of the

@@ -230,6 +230,14 @@ static const OptHelp sOptHelp[] = {
         "Um Pokémon que possa aprender uma MO a usa fora de batalha sem saber o golpe. Ainda é preciso ter a MO e a insígnia.",
         "Ein Pokémon, das eine VM erlernen kann, setzt sie im Feld ein, ohne die Attacke zu kennen. VM und Orden sind weiter nötig.",
         "ひでんわざを おぼえられる ポケモンが わざを しらなくても フィールドで つかえます. ひでんマシンと バッジは ひつようです.")},
+    {"npc_names", 0, CTR_TEXT(
+        "Shows who is talking on a tag over the message box, instead of at the start of the text. Only characters the game gives a name.",
+        "Muestra quién habla en una etiqueta sobre el cuadro de texto, y no al principio del texto. Solo personajes a los que el juego da nombre.",
+        "Affiche qui parle sur une étiquette au-dessus du texte, et non au début du texte. Seulement les personnages que le jeu nomme.",
+        "Mostra chi parla su un'etichetta sopra il testo, invece che all'inizio del testo. Solo i personaggi a cui il gioco dà un nome.",
+        "Mostra quem está falando em uma etiqueta acima da caixa de texto, e não no começo da fala. Só os personagens que têm nome no jogo.",
+        "Zeigt auf einem Schild über dem Textfeld, wer spricht, statt am Anfang des Textes. Nur Figuren, die im Spiel einen Namen haben.",
+        "はなしている ひとの なまえを メッセージの うえに だします.")},
 
     /* WORLD > HELPERS */
     {"map_encounters", 0, CTR_TEXT(

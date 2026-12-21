@@ -548,6 +548,11 @@ build/randomizer_test$(EXESUFFIX): tests/randomizer_test.c src/3ds_randomizer_co
 	@mkdir -p build
 	$(HOSTCC) -std=c99 -O2 -Wall -Wextra -Werror -Iinclude tests/randomizer_test.c src/3ds_randomizer_core.c -o $@
 
+VERIFY_HOST_CHECKS += verify-npc-names
+.PHONY: verify-npc-names
+verify-npc-names:
+	HOSTCC="$(HOSTCC)" "$(PYTHON)" -B tests/npc_names_test.py --tree "$(ROOT)"
+
 VERIFY_HOST_CHECKS += verify-pak
 .PHONY: verify-pak
 verify-pak: build/pak_test.exe tests/make_test_pak.py
