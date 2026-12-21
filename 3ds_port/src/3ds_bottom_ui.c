@@ -142,7 +142,9 @@
 #include "text_window.h"
 #include "util.h"
 #include "wild_encounter.h"
+#include "constants/abilities.h"
 #include "constants/battle_frontier.h"
+#include "constants/battle_move_effects.h"
 #include "constants/items.h"
 #include "constants/maps.h"
 #include "constants/moves.h"
@@ -391,8 +393,19 @@ typedef struct
     u16 species, iconSpecies, hp, maxHp;
     u8 deoxys;
     u8 level, gender, live;
+    u8 effect;        /* the chosen move against it, EFF_* (3ds_bottom_battleinfo.inc) */
     u8 nick[POKEMON_NAME_LENGTH + 1];
 } TargetView;
+
+/* A battler's stats raised or lowered in the battle, -6 to 6 each. */
+#define STAGE_STATS 7
+enum { STAGE_FOE_LEFT, STAGE_FOE_RIGHT, STAGE_OWN, STAGE_LINES };
+typedef struct
+{
+    u8 shown;
+    s8 stage[STAGE_STATS];
+    u8 nick[POKEMON_NAME_LENGTH + 1];
+} StageLine;
 
 enum { HELD_NONE, HELD_ITEM, HELD_MAIL };
 
@@ -549,6 +562,8 @@ typedef struct
     u8 safariBalls;
     u8 partyBalls[PARTY_SIZE];        /* PARTY_BALL_*, as the game's party indicator */
     struct ChooseMoveStruct moves4;
+    u8 moveEffect[MAX_MON_MOVES];     /* EFF_*, a move against the foe */
+    StageLine stages[STAGE_LINES];
     TargetView targets[MAX_BATTLERS_COUNT];   /* by target plate */
     u8 text[256];
     /* The game's screen drawn here from its state (3ds_bottom_game.inc),
@@ -844,6 +859,7 @@ static u8 HitTest(int x, int y)
 
 #include "3ds_bottom_mode.inc"
 #include "3ds_bottom_battlemenu.inc"
+#include "3ds_bottom_battleinfo.inc"
 #include "3ds_bottom_snapshot.inc"
 #include "3ds_bottom_shell.inc"
 #include "3ds_bottom_field.inc"

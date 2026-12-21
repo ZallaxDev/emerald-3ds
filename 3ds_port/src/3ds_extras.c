@@ -320,6 +320,9 @@ const CtrExtra gCtrExtras[] =
     {CTR_EXTRAS_ENHANCEMENTS, CTR_TEXT("INFINITE TMS", "MT INFINITAS", "CT INFINIES", "MT INFINITE", "MTS INFINITAS", "ENDLOSE TMS", "わざマシン むげん"), "infinite_tms", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},
     {CTR_EXTRAS_ENHANCEMENTS, CTR_TEXT("RUN INDOORS", "CORRER DENTRO", "COURSE INTÉR.", "CORRI DENTRO", "CORRER DENTRO", "DRINNEN RENNEN", "へやでも はしる"), "run_indoors", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},
     {CTR_EXTRAS_ENHANCEMENTS, CTR_TEXT("REMOTE PC", "PC A DISTANCIA", "PC À DISTANCE", "PC REMOTO", "PC REMOTO", "FERN-PC", "どこでもPC"), "remote_pc", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},
+    /* What the battle menus tell on top of the game's (3ds_bottom_battleinfo.inc). */
+    {CTR_EXTRAS_ENHANCEMENTS, CTR_TEXT("MOVE EFFECT", "EFICACIA", "EFFICACITÉ", "EFFICACIA", "EFICÁCIA", "EFFEKTIVITÄT", "わざの こうか"), "move_effect", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},
+    {CTR_EXTRAS_ENHANCEMENTS, CTR_TEXT("STAT CHANGES", "CAMBIOS CARACT.", "CHANG. STATS", "MODIF. STAT.", "MUDANÇAS ATRIB.", "STATUSÄNDER.", "のうりょく へんか"), "stat_changes", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},
     /* Moves physical or special by their own category, as from Gen IV on
      * (pokemon.c, MoveSplitEnabled). */
     {CTR_EXTRAS_ENHANCEMENTS, CTR_TEXT("PHYS/SPEC SPLIT", "FÍSICO / ESPECIAL", "PHYS./SPÉC.", "FIS./SPEC.", "FÍS./ESP.", "PHYS./SPEZ.", "ぶつり/とくしゅ"), "move_split", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},

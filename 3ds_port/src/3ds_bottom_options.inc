@@ -109,6 +109,8 @@ static const OptRowDef sRowsHelpers[] = {
     EXTRA_ROW("repel_steps"),
     EXTRA_ROW("repel_prompt"),
     EXTRA_ROW("remote_pc"),
+    EXTRA_ROW("move_effect"),
+    EXTRA_ROW("stat_changes"),
 };
 static const OptRowDef sRowsClock[] = {
     EXTRA_ROW("day_night"),

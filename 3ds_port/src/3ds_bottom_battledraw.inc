@@ -99,6 +99,90 @@ static void ActionRowBody(const ViewState *s, int k)
     DrawSmoothStr(&sNormal, label, x + 9, oy + ROW_H - 28, 6, PLATE_DARK(hues[k]), sCream, NULL);
 }
 
+static const u8 *StageText(int stage)
+{
+    static u8 text[8];
+
+    text[0] = stage > 0 ? CHAR_PLUS : CHAR_HYPHEN;
+    StringCopy(text + 1, Number(stage > 0 ? stage : -stage, 1, STR_CONV_MODE_LEFT_ALIGN));
+    return text;
+}
+
+static int StageWidth(const Font *font, int stage)
+{
+    return StrWidth(font, StageText(stage));
+}
+
+/*
+ * STAT CHANGES: a battler's name and each stat that is not at its start, on
+ * a shaded line: raised in red, lowered in blue, as the summary's nature
+ * colours. Too long for the screen, it goes narrow, then loses the name,
+ * then the last stats.
+ */
+static void DrawStageLine(const StageLine *line, int y)
+{
+    static const char *const labels[STAGE_STATS] = {
+        CTR_TEXT("ATK", "ATQ", "ATQ", "ATT", "AT.", "ANG", "こうげき"),
+        CTR_TEXT("DEF", "DEF", "DÉF", "DIF", "DEF.", "VER", "ぼうぎょ"),
+        CTR_TEXT("SP.ATK", "AT.ESP", "ATQ SP", "ATT.SP", "AT.ESP.", "SP.ANG", "とくこう"),
+        CTR_TEXT("SP.DEF", "DEF.ESP", "DÉF SP", "DIF.SP", "DEF.ESP.", "SP.VER", "とくぼう"),
+        CTR_TEXT("SPEED", "VEL", "VIT", "VEL", "VELOC.", "INIT", "すばやさ"),
+        CTR_TEXT("ACC", "PREC", "PRÉC", "PREC", "PREC.", "GEN", "めいちゅう"),
+        CTR_TEXT("EVA", "EVAS", "ESQ", "ELUS", "EVAS.", "FLU", "かいひ"),
+    };
+    const u16 white = PackRgb(255, 255, 255), dark = PackRgb(40, 40, 48);
+    const Font *font = &sSmall;
+    int width = 0, x;
+    bool8 name = TRUE;
+
+    if (!line->shown)
+        return;
+    /* 0: whole, 1: narrow, 2: narrow and nameless. */
+    for (int fit = 0; fit < 3; ++fit)
+    {
+        font = fit ? &sSmallNarrow : &sSmall;
+        if (fit == 2)
+            name = FALSE;
+        width = name ? StrWidth(font, line->nick) + 8 : 0;
+        for (int i = 0; i < STAGE_STATS; ++i)
+            if (line->stage[i])
+                width += StrWidth(font, Ascii(labels[i])) + 2 + StageWidth(font, line->stage[i]) + 7;
+        width -= 7;
+        if (width <= 304)
+            break;
+    }
+    if (width > 304)
+        width = 304;
+    x = 160 - width / 2;
+    ShadeRect(x - 5, y, width + 10, 13);
+    ShadeRect(x - 4, y, width + 8, 13);
+    if (name)
+        x = DrawStr(font, line->nick, x, y, white, dark) + 8;
+    for (int i = 0; i < STAGE_STATS; ++i)
+    {
+        const u8 *label = Ascii(labels[i]);
+        int stage = line->stage[i];
+
+        if (!stage)
+            continue;
+        if (x + StrWidth(font, label) + 2 + StageWidth(font, stage) > 160 + 153)
+            break;
+        x = DrawStr(font, label, x, y, white, dark) + 2;
+        x = DrawStr(font, StageText(stage), x, y, stage > 0 ? PackRgb(255, 144, 120) : PackRgb(136, 200, 255), dark) + 7;
+    }
+}
+
+/* The foes' over the plates, the chooser's between the two rows. The menus
+ * made ahead (WarmView) have none. */
+static void DrawStages(const ViewState *s)
+{
+    bool8 two = s->stages[STAGE_FOE_RIGHT].shown;
+
+    DrawStageLine(&s->stages[STAGE_FOE_LEFT], two ? 0 : 7);
+    DrawStageLine(&s->stages[STAGE_FOE_RIGHT], 14);
+    DrawStageLine(&s->stages[STAGE_OWN], 117);
+}
+
 static void DrawBattleActions(const ViewState *s)
 {
     static const s16 rowX[3] = {6, 110, 214};
@@ -118,6 +202,7 @@ static void DrawBattleActions(const ViewState *s)
         DrawCached(CP_BAG + k, PlateState(s, HIT_ACTION + idx, s->cursor == idx), stamp, rowX[k], ROW_Y, BTA_BOTTOM,
                    ROW_W, ROW_H, HIT_ACTION + idx, ActionRowBody, s, k);
     }
+    DrawStages(s);
 }
 
 /* The PP's colour as the game warns: at 0 red, then orange to a quarter,
@@ -136,6 +221,31 @@ static void PpColours(u8 pp, u8 maxPp, u16 *fg, u16 *shadow)
 
 #define MOVE_W 150
 #define MOVE_H 80
+
+/* MOVE EFFECT: what a move's damage is multiplied by, on a tag at the right
+ * of the plate's name: green over 1, red under it, grey for no effect. Over
+ * the kept picture of the plate, which knows no foe. */
+static void DrawEffectTag(u8 effect, int x, int y, u8 state)
+{
+    static const char *const texts[] = {"", "0", "1/4", "1/2", "1", "2", "4"};
+    u8 text[8] = {CHAR_MULT_SIGN};
+    const u16 white = PackRgb(255, 255, 255);
+    u16 colour;
+    int w;
+
+    if (effect == EFF_NONE || effect >= ARRAY_COUNT(texts))
+        return;
+    StringCopy(text + 1, Ascii(texts[effect]));
+    w = StrWidth(&sSmall, text) + 7;
+    x += MOVE_W - 9 - w;
+    y += 6 + (state == BTA_PRESSED ? BTA_SINK : 0);
+    colour = effect == EFF_IMMUNE ? PackRgb(72, 72, 80) : effect < EFF_ONE ? PackRgb(184, 48, 40)
+           : effect == EFF_ONE ? PackRgb(96, 104, 120) : PackRgb(16, 128, 64);
+    FillRect(x + 1, y - 1, w - 2, 16, white);
+    FillRect(x, y, w, 14, white);
+    FillRect(x + 1, y, w - 2, 14, colour);
+    DrawStr(&sSmall, text, x + 4, y + 1, white, PackRgb(40, 40, 48));
+}
 
 static void MoveBody(const ViewState *s, int i)
 {
@@ -190,6 +300,7 @@ static void DrawMovePlate(const ViewState *s, int i)
     else
         DrawCached(pid, PlateState(s, HIT_MOVE + i, s->cursor == i), stamp, x, y, BTA_MOVE, MOVE_W, MOVE_H,
                    HIT_MOVE + i, MoveBody, s, i);
+    DrawEffectTag(s->moveEffect[i], x, y, PlateState(s, HIT_MOVE + i, s->cursor == i));
 }
 
 static void CancelBody(const ViewState *s, int unused)
@@ -293,6 +404,9 @@ static void DrawBattleTarget(const ViewState *s)
         DrawCached(CP_TARGET0 + i, t->live ? PlateState(s, HIT_TARGET + i, s->cursor == i) : BTA_NORMAL, stamp,
                    i & 1 ? 164 : 6, i & 2 ? 106 : 20, BTA_MOVE, MOVE_W, MOVE_H, t->live ? HIT_TARGET + i : HIT_NONE,
                    TargetBody, s, i);
+        /* Under the bar, where a foe's plate has no figures; the nickname has the top. */
+        DrawEffectTag(t->effect, i & 1 ? 164 : 6, (i & 2 ? 106 : 20) + 49,
+                      t->live ? PlateState(s, HIT_TARGET + i, s->cursor == i) : BTA_NORMAL);
     }
     DrawCached(CP_CANCEL, PlateState(s, HIT_CANCEL, FALSE), 5, 84, 192, BTA_CANCEL, 152, 26, HIT_CANCEL, CancelBody,
                s, 0);

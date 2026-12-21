@@ -103,6 +103,7 @@ static inline uint8_t CtrLocale_Glyph(uint32_t c)
     case 0xdf: return 0x15;
     case 0xa1: return 0x52;
     case 0xbf: return 0x51;
+    case 0xd7: return 0xB9; /* × */
     /* º ª: the Spanish and Portuguese labels' Nº ID. */
     case 0xba: return 0x2A;
     case 0xaa: return 0x2B;

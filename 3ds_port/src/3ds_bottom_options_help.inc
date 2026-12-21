@@ -272,6 +272,22 @@ static const OptHelp sOptHelp[] = {
         "Abre as caixas do PC onde o menu puder ser aberto: aperte X, depois R. Não funciona em desafios como a Elite dos Quatro ou a Fronteira de Batalha.",
         "Öffnet die PC-Boxen überall, wo das Menü aufgeht: Drücke X, dann R. Nicht bei Herausforderungen wie den Top Vier oder der Kampfzone.",
         "メニューが ひらける ところなら どこでも パソコンの ボックスを ひらけます. X の あとに R です. してんのうや バトルフロンティアの ちょうせんちゅうは つかえません.")},
+    {"move_effect", 0, CTR_TEXT(
+        "Each move shows how it does against the foe: ×2 or ×4 is super effective, ×1/2 or ×1/4 not very, ×0 has no effect. Only for species you have caught.",
+        "Cada movimiento muestra su eficacia contra el rival: ×2 o ×4 es muy eficaz, ×1/2 o ×1/4 poco, ×0 no afecta. Solo con especies que hayas capturado.",
+        "Chaque capacité montre son effet sur l'ennemi: ×2 ou ×4 super efficace, ×1/2 ou ×1/4 peu efficace, ×0 aucun effet. Seulement pour les espèces capturées.",
+        "Ogni mossa mostra l'effetto sul nemico: ×2 o ×4 superefficace, ×1/2 o ×1/4 poco efficace, ×0 nessun effetto. Solo per le specie catturate.",
+        "Cada golpe mostra o efeito no inimigo: ×2 ou ×4 é super eficaz, ×1/2 ou ×1/4 é pouco eficaz, ×0 não afeta. Só com espécies que você já capturou.",
+        "Jede Attacke zeigt ihre Wirkung auf den Gegner: ×2 oder ×4 sehr effektiv, ×1/2 oder ×1/4 nicht sehr, ×0 keine. Nur bei Arten, die du gefangen hast.",
+        "わざが あいてに どれだけ きくか だします. ×2 と ×4 は ばつぐん, ×1/2 と ×1/4 は いまひとつ, ×0 は こうかなし. つかまえた ことの ある ポケモンだけです.")},
+    {"stat_changes", 0, CTR_TEXT(
+        "The battle menu shows the stats raised, in red, or lowered, in blue, in this battle: the foe's at the top, your Pokémon's in the middle.",
+        "El menú de combate muestra las características subidas, en rojo, o bajadas, en azul: arriba las del rival, en medio las de tu Pokémon.",
+        "Le menu de combat montre les stats montées, en rouge, ou baissées, en bleu: en haut celles de l'ennemi, au milieu celles de votre Pokémon.",
+        "Il menu di lotta mostra le statistiche aumentate, in rosso, o diminuite, in blu: in alto quelle del nemico, al centro quelle del tuo Pokémon.",
+        "O menu de batalha mostra os atributos que subiram, em vermelho, ou caíram, em azul: em cima os do inimigo, no meio os do seu Pokémon.",
+        "Das Kampfmenü zeigt erhöhte Statuswerte in Rot und gesenkte in Blau: oben die des Gegners, in der Mitte die deines Pokémon.",
+        "バトルの メニューに あがった のうりょくを あか, さがった のうりょくを あおで だします. うえが あいて, まんなかが じぶんの ポケモンです.")},
 
     /* WORLD > CLOCK */
     {"day_night", 0, CTR_TEXT(
