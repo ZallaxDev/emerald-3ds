@@ -239,6 +239,24 @@ static const OptHelp sOptHelp[] = {
         "Zeigt auf einem Schild über dem Textfeld, wer spricht, statt am Anfang des Textes. Nur Figuren, die im Spiel einen Namen haben.",
         "はなしている ひとの なまえを メッセージの うえに だします.")},
 
+    /* WORLD > MOVES */
+    {"relearn_moves", 0, CTR_TEXT(
+        "Adds RELEARN to a Pokémon's menu: the moves it learned by level and has forgotten, with no Heart Scale. Not in battle facilities.",
+        "Añade RECORDAR al menú de un Pokémon: los movimientos que aprendió por nivel y olvidó, sin Escama Corazón. No en las instalaciones de combate.",
+        "Ajoute RAPPELER au menu d'un Pokémon : les capacités apprises par niveau puis oubliées, sans Écaille Cœur. Pas dans les zones de combat.",
+        "Aggiunge RICORDA al menu di un Pokémon: le mosse imparate per livello e dimenticate, senza Squama Cuore. Non nelle strutture di lotta.",
+        "Põe RELEMBRAR no menu de um Pokémon: os golpes que ele aprendeu por nível e esqueceu, sem gastar Escama Coração. Não vale nos desafios de batalha.",
+        "Fügt dem Menü eines Pokémon ERINNERN hinzu: per Level erlernte, vergessene Attacken, ohne Herzschuppe. Nicht in Kampfeinrichtungen.",
+        "ポケモンの メニューに おもいだすが ふえます. レベルで おぼえて わすれた わざを ハートのウロコ なしで おもいだせます. バトルしせつでは つかえません.")},
+    {"forget_hms", 0, CTR_TEXT(
+        "Lets a new move replace an HM move, with no trip to the Move Deleter. The HM can teach it again.",
+        "Permite que un movimiento nuevo reemplace a uno de MO, sin ir al Borramovimientos. La MO puede enseñarlo otra vez.",
+        "Une nouvelle capacité peut remplacer celle d'une CS, sans passer par l'Effaceur. La CS peut l'enseigner à nouveau.",
+        "Una mossa nuova può sostituire quella di una MN, senza andare dall'Eliminamosse. La MN può insegnarla di nuovo.",
+        "Deixa um golpe novo entrar no lugar de um golpe de MO, sem ir ao Apagador de Golpes. A MO pode ensiná-lo de novo.",
+        "Eine neue Attacke kann eine VM-Attacke ersetzen, ohne den Attacken-Verlerner. Die VM kann sie erneut beibringen.",
+        "あたらしい わざを ひでんわざの かわりに おぼえられます. わざわすれじいさんは いりません. ひでんマシンで また おぼえられます.")},
+
     /* WORLD > HELPERS */
     {"map_encounters", 0, CTR_TEXT(
         "Tapping the name under the MAP shows this area's wild Pokémon, a page for each way to meet them. Unseen ones are ???, caught ones have a Poké Ball.",

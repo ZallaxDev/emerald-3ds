@@ -112,6 +112,10 @@ static const OptRowDef sRowsHelpers[] = {
     EXTRA_ROW("move_effect"),
     EXTRA_ROW("stat_changes"),
 };
+static const OptRowDef sRowsMoves[] = {
+    EXTRA_ROW("relearn_moves"),
+    EXTRA_ROW("forget_hms"),
+};
 static const OptRowDef sRowsClock[] = {
     EXTRA_ROW("day_night"),
     EXTRA_ROW("clock_speed"),
@@ -180,6 +184,7 @@ static const OptGroupDef sGroups3d[] = {
 static const OptGroupDef sGroupsWorld[] = {
     GROUP(CTR_TEXT("FIELD", "CAMPO", "TERRAIN", "CAMPO", "CAMPO", "FELD", "フィールド"), sRowsField),
     GROUP(CTR_TEXT("HELPERS", "AYUDAS", "AIDES", "AIUTI", "AJUDAS", "HILFEN", "べんり"), sRowsHelpers),
+    GROUP(CTR_TEXT("MOVES", "MOVIM.", "CAPACITÉS", "MOSSE", "GOLPES", "ATTACKEN", "わざ"), sRowsMoves),
     GROUP(CTR_TEXT("CLOCK", "RELOJ", "HORLOGE", "OROLOGIO", "RELÓGIO", "UHR", "とけい"), sRowsClock),
 };
 static const OptGroupDef sGroupsGame[] = {

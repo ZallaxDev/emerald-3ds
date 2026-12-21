@@ -1,0 +1,183 @@
+Emerald 3DS changes to pret/pokeemerald 76463dac15cad36aca5e2b3f6366abf9e53f814f: the Move Relearner's list from the party menu, and HMs that can be forgotten
+Applies after 0111-match-call-box-low.patch; apply with tools/bootstrap.py.
+
+diff --git a/src/move_relearner.c b/src/move_relearner.c
+--- a/src/move_relearner.c
++++ b/src/move_relearner.c
+@@ -369,9 +369,25 @@ static void VBlankCB_MoveRelearner(void)
+     TransferPlttBuffer();
+ }
+ 
++#ifdef PLATFORM_3DS
++// Opened from the party menu (RELEARN MOVES), where it goes back to: NULL in
++// the relearner's house, whose script goes on in the field.
++static MainCallback sCtrReturnTo;
++
++void CtrRelearner_Open(u8 partyMon, MainCallback returnTo)
++{
++    sCtrReturnTo = returnTo;
++    gSpecialVar_0x8004 = partyMon;
++    SetMainCallback2(CB2_InitLearnMove);
++}
++#endif
++
+ // Script arguments: The Pokémon to teach is in VAR_0x8004
+ void TeachMoveRelearnerMove(void)
+ {
++#ifdef PLATFORM_3DS
++    sCtrReturnTo = NULL;
++#endif
+     LockPlayerFieldControls();
+     CreateTask(Task_WaitForFadeOut, 10);
+     // Fade to black
+@@ -679,6 +695,11 @@ static void DoMoveRelearnerMain(void)
+         if (!gPaletteFade.active)
+         {
+             FreeMoveRelearnerResources();
++#ifdef PLATFORM_3DS
++            if (sCtrReturnTo != NULL)
++                SetMainCallback2(sCtrReturnTo);
++            else
++#endif
+             SetMainCallback2(CB2_ReturnToField);
+         }
+         break;
+diff --git a/src/party_menu.c b/src/party_menu.c
+--- a/src/party_menu.c
++++ b/src/party_menu.c
+@@ -525,8 +525,17 @@ static const u8 *sCtrMessageSrc;
+ static u8 sCtrDesc[PARTY_SIZE];
+ static void CtrParty_CopyText(u8 *dst, const u8 *src, u16 size);
+ s16 CtrText_PrinterPage(u8 windowId, const u8 *str);
++// RELEARN MOVES: the Move Relearner's list, from the menu of a mon that has
++// forgotten moves. It has no entry in sCursorOptions, which the Japanese pack
++// builds from its ROM; its number is over the field moves', and it is drawn
++// as one.
++#define CTR_MENU_RELEARN 0xFF
++static const u8 *CtrParty_ActionText(u8 action);
++static void CtrParty_RunAction(u8 action, u8 taskId);
+ #else
+ #define PARTY_AB_NEW() JOY_NEW(A_BUTTON | B_BUTTON)
++#define CtrParty_ActionText(action) (sCursorOptions[action].text)
++#define CtrParty_RunAction(action, taskId) (sCursorOptions[action].func(taskId))
+ #endif
+ 
+ // code
+@@ -1569,7 +1578,7 @@ bool8 CtrParty_GetView(struct CtrPartyView *view)
+                                                                              : CTR_VIEW_ENTRIES;
+         for (i = 0; i < view->numEntries; i++)
+         {
+-            view->entries[i] = sCursorOptions[sPartyMenuInternal->actions[i]].text;
++            view->entries[i] = CtrParty_ActionText(sPartyMenuInternal->actions[i]);
+             if (sPartyMenuInternal->actions[i] >= MENU_FIELD_MOVES)
+                 view->fieldMove |= 1 << i;
+             else if (sPartyMenuInternal->actions[i] == MENU_CANCEL1 || sPartyMenuInternal->actions[i] == MENU_CANCEL2)
+@@ -2982,7 +2991,7 @@ static u8 DisplaySelectionWindow(u8 windowType)
+     for (i = 0; i < sPartyMenuInternal->numActions; i++)
+     {
+         u8 fontColorsId = (sPartyMenuInternal->actions[i] >= MENU_FIELD_MOVES) ? 4 : 3;
+-        AddTextPrinterParameterized4(sPartyMenuInternal->windowId[0], FONT_NORMAL, cursorDimension, (i * 16) + 1, letterSpacing, 0, sFontColorTable[fontColorsId], 0, sCursorOptions[sPartyMenuInternal->actions[i]].text);
++        AddTextPrinterParameterized4(sPartyMenuInternal->windowId[0], FONT_NORMAL, cursorDimension, (i * 16) + 1, letterSpacing, 0, sFontColorTable[fontColorsId], 0, CtrParty_ActionText(sPartyMenuInternal->actions[i]));
+     }
+ 
+     InitMenuInUpperLeftCorner(sPartyMenuInternal->windowId[0], sPartyMenuInternal->numActions, 0, TRUE);
+@@ -3037,6 +3046,44 @@ static void SetPartyMonSelectionActions(struct Pokemon *mons, u8 slotId, u8 acti
+     }
+ }
+ 
++#ifdef PLATFORM_3DS
++bool8 CtrMoves_RelearnHere(void);           // 3ds_bottom_mode.inc
++const u8 *CtrMoves_RelearnLabel(void);
++bool8 CtrMoves_RelearnToField(void);
++void CtrRelearner_Open(u8 partyMon, MainCallback returnTo); // move_relearner.c
++
++static const u8 *CtrParty_ActionText(u8 action)
++{
++    return action == CTR_MENU_RELEARN ? CtrMoves_RelearnLabel() : sCursorOptions[action].text;
++}
++
++// The menu again, on the mon it was on.
++static void CB2_CtrReturnFromRelearner(void)
++{
++    gPaletteFade.bufferTransferDisabled = TRUE;
++    InitPartyMenu(gPartyMenu.menuType, KEEP_PARTY_LAYOUT, gPartyMenu.action, TRUE, PARTY_MSG_DO_WHAT_WITH_MON, Task_TryCreateSelectionWindow, gPartyMenu.exitCallback);
++}
++
++static void CB2_CtrOpenRelearner(void)
++{
++    // With the menu in the bottom screen's window the top has shown the
++    // relearner over the world: the field is what puts the world back.
++    CtrRelearner_Open(gPartyMenu.slotId, CtrMoves_RelearnToField() ? gPartyMenu.exitCallback : CB2_CtrReturnFromRelearner);
++}
++
++static void CtrParty_RunAction(u8 action, u8 taskId)
++{
++    if (action != CTR_MENU_RELEARN)
++    {
++        sCursorOptions[action].func(taskId);
++        return;
++    }
++    PlaySE(SE_SELECT);
++    sPartyMenuInternal->exitCallback = CB2_CtrOpenRelearner;
++    Task_ClosePartyMenu(taskId);
++}
++#endif
++
+ static void SetPartyMonFieldSelectionActions(struct Pokemon *mons, u8 slotId)
+ {
+     u8 i, j;
+@@ -3066,6 +3113,12 @@ static void SetPartyMonFieldSelectionActions(struct Pokemon *mons, u8 slotId)
+         else
+             AppendToList(sPartyMenuInternal->actions, &sPartyMenuInternal->numActions, MENU_ITEM);
+     }
++#ifdef PLATFORM_3DS
++    // Where there is room for it before CANCEL: not under four field moves.
++    if (sPartyMenuInternal->numActions < ARRAY_COUNT(sPartyMenuInternal->actions) - 1
++     && CtrMoves_RelearnHere() && GetNumberOfRelearnableMoves(&mons[slotId]) != 0)
++        AppendToList(sPartyMenuInternal->actions, &sPartyMenuInternal->numActions, CTR_MENU_RELEARN);
++#endif
+     AppendToList(sPartyMenuInternal->actions, &sPartyMenuInternal->numActions, MENU_CANCEL1);
+ }
+ 
+@@ -3205,11 +3258,11 @@ static void Task_HandleSelectionMenuInput(u8 taskId)
+         case MENU_B_PRESSED:
+             PlaySE(SE_SELECT);
+             PartyMenuRemoveWindow(&sPartyMenuInternal->windowId[2]);
+-            sCursorOptions[sPartyMenuInternal->actions[sPartyMenuInternal->numActions - 1]].func(taskId);
++            CtrParty_RunAction(sPartyMenuInternal->actions[sPartyMenuInternal->numActions - 1], taskId);
+             break;
+         default:
+             PartyMenuRemoveWindow(&sPartyMenuInternal->windowId[2]);
+-            sCursorOptions[sPartyMenuInternal->actions[input]].func(taskId);
++            CtrParty_RunAction(sPartyMenuInternal->actions[input], taskId);
+             break;
+         }
+     }
+@@ -5156,6 +5209,12 @@ bool8 IsMoveHm(u16 move)
+ {
+     u8 i;
+ 
++#ifdef PLATFORM_3DS
++    // Asked only of a move about to be forgotten (FORGET HMS).
++    if (CtrExtras_Get("forget_hms"))
++        return FALSE;
++#endif
++
+     for (i = 0; i < NUM_HIDDEN_MACHINES; i++)
+     {
+         if (sTMHMMoves[i + NUM_TECHNICAL_MACHINES] == move)
+diff --git a/src/pokemon.c b/src/pokemon.c
+--- a/src/pokemon.c
++++ b/src/pokemon.c
+@@ -6684,6 +6684,11 @@ const struct CompressedSpritePalette *GetMonSpritePalStructFromOtIdPersonality(u
+ bool32 IsHMMove2(u16 move)
+ {
+     int i = 0;
++#ifdef PLATFORM_3DS
++    // Asked only of a move about to be forgotten (FORGET HMS).
++    if (CtrExtras_Get("forget_hms"))
++        return FALSE;
++#endif
+     while (sHMMoves[i] != HM_MOVES_END)
+     {
+         if (sHMMoves[i++] == move)

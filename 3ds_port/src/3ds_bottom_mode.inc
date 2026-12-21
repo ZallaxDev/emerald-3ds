@@ -12,25 +12,14 @@ static bool8 FieldIdle(void)
         && gPlayerAvatar.tileTransitionState == T_NOT_MOVING && !gPaletteFade.active && !CtrStartMenu_Busy();
 }
 
-/* These interiors commit the party to a challenge. Keep the normal lobbies
- * and Pokémon Centers available, including after a challenge has ended. */
-static bool8 RemotePcChallengeMap(void)
+/* A battle facility's own rooms, past its lobby: the party is the
+ * challenge's there. */
+static bool8 ChallengeRoom(void)
 {
     u16 map = (u8)gSaveBlock1Ptr->location.mapGroup << 8 | (u8)gSaveBlock1Ptr->location.mapNum;
 
     switch (map)
     {
-    case MAP_EVER_GRANDE_CITY_SIDNEYS_ROOM:
-    case MAP_EVER_GRANDE_CITY_PHOEBES_ROOM:
-    case MAP_EVER_GRANDE_CITY_GLACIAS_ROOM:
-    case MAP_EVER_GRANDE_CITY_DRAKES_ROOM:
-    case MAP_EVER_GRANDE_CITY_CHAMPIONS_ROOM:
-    case MAP_EVER_GRANDE_CITY_HALL1:
-    case MAP_EVER_GRANDE_CITY_HALL2:
-    case MAP_EVER_GRANDE_CITY_HALL3:
-    case MAP_EVER_GRANDE_CITY_HALL4:
-    case MAP_EVER_GRANDE_CITY_HALL5:
-    case MAP_EVER_GRANDE_CITY_HALL_OF_FAME:
     case MAP_BATTLE_FRONTIER_BATTLE_TOWER_ELEVATOR:
     case MAP_BATTLE_FRONTIER_BATTLE_TOWER_CORRIDOR:
     case MAP_BATTLE_FRONTIER_BATTLE_TOWER_BATTLE_ROOM:
@@ -59,10 +48,61 @@ static bool8 RemotePcChallengeMap(void)
     }
 }
 
+/* These interiors commit the party to a challenge. Keep the normal lobbies
+ * and Pokémon Centers available, including after a challenge has ended. */
+static bool8 RemotePcChallengeMap(void)
+{
+    u16 map = (u8)gSaveBlock1Ptr->location.mapGroup << 8 | (u8)gSaveBlock1Ptr->location.mapNum;
+
+    switch (map)
+    {
+    case MAP_EVER_GRANDE_CITY_SIDNEYS_ROOM:
+    case MAP_EVER_GRANDE_CITY_PHOEBES_ROOM:
+    case MAP_EVER_GRANDE_CITY_GLACIAS_ROOM:
+    case MAP_EVER_GRANDE_CITY_DRAKES_ROOM:
+    case MAP_EVER_GRANDE_CITY_CHAMPIONS_ROOM:
+    case MAP_EVER_GRANDE_CITY_HALL1:
+    case MAP_EVER_GRANDE_CITY_HALL2:
+    case MAP_EVER_GRANDE_CITY_HALL3:
+    case MAP_EVER_GRANDE_CITY_HALL4:
+    case MAP_EVER_GRANDE_CITY_HALL5:
+    case MAP_EVER_GRANDE_CITY_HALL_OF_FAME:
+        return TRUE;
+    default:
+        return ChallengeRoom();
+    }
+}
+
 static bool8 RemotePcAvailable(void)
 {
     return CtrExtras_Get("remote_pc") && FlagGet(FLAG_SYS_POKEMON_GET)
         && FieldIdle() && CtrStartMenu_Available() && !RemotePcChallengeMap() && !GetSafariZoneFlag();
+}
+
+/* party_menu.c: whether a mon's menu offers the Move Relearner's list
+ * (RELEARN MOVES). Not in a facility's challenge, whose party is given back
+ * as it was or shared, nor where another player has been told of the party. */
+bool8 CtrMoves_RelearnHere(void)
+{
+    return CtrExtras_Get("relearn_moves") && !ChallengeRoom() && !InBattlePike()
+        && CurrentBattlePyramidLocation() == PYRAMID_LOCATION_NONE && !InMultiPartnerRoom()
+        && !InUnionRoom() && !gReceivedRemoteLinkPlayers;
+}
+
+/* Where that list goes back to: the field when the party menu is in this
+ * screen's window, with the top held. Held again after the list, the top
+ * would keep the list's last frame, faded to black. */
+bool8 CtrMoves_RelearnToField(void)
+{
+    return CtrVideo_TopHeld();
+}
+
+const u8 *CtrMoves_RelearnLabel(void)
+{
+    static u8 label[16];
+
+    CtrLocale_ToGame(label, sizeof(label), CTR_TEXT("RELEARN", "RECORDAR", "RAPPELER", "RICORDA", "RELEMBRAR", "ERINNERN", "おもいだす"));
+    return label;
 }
 
 /* A field message box is up (field_message_box.c), as when a person talks. */
