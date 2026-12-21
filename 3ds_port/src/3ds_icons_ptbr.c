@@ -679,6 +679,88 @@ static void DrawRouletteCredit(unsigned char *tiles)
 }
 
 /*
+ * graphics/pokeblock/use_screen/updown.4bpp (32x16 twice): what a POKéBLOCK
+ * did to a condition, UP outlined in 2 and DOWN in 3, ink 1 on clear 0.
+ * SUBIU and CAIU, 2-pixel strokes nine rows high as UP's.
+ */
+static void DrawPokeblockUpDown(unsigned char *tiles)
+{
+    static const char *const sSubiu[] = {
+        ".####.##..##.#####..##.##..##",
+        "##....##..##.##..##.##.##..##",
+        "##....##..##.##..##.##.##..##",
+        "##....##..##.##..##.##.##..##",
+        ".###..##..##.#####..##.##..##",
+        "...##.##..##.##..##.##.##..##",
+        "...##.##..##.##..##.##.##..##",
+        "...##.######.##..##.##.######",
+        "####...####..#####..##..####.",
+    };
+    static const char *const sCaiu[] = {
+        ".####...####..##.##..##",
+        "##..##.##..##.##.##..##",
+        "##.....##..##.##.##..##",
+        "##.....##..##.##.##..##",
+        "##.....######.##.##..##",
+        "##.....##..##.##.##..##",
+        "##.....##..##.##.##..##",
+        "##..##.##..##.##.######",
+        ".####..##..##.##..####.",
+    };
+    static const unsigned char sInk[] = {1, 1, 1, 1, 1, 1, 1, 1, 1};
+
+    FillSheetBox(tiles, 0, 0, 31, 31, 0x0);
+    DrawPixelWord(tiles, 1, 3, sSubiu, 9, sInk, 0x0, 0x2, 0);
+    DrawPixelWord(tiles, 4, 19, sCaiu, 9, sInk, 0x0, 0x3, 0);
+}
+
+/*
+ * graphics/berry_blender/start.4bpp (64x32): START, after the blender's
+ * 3, 2, 1: ink C, a line of 1 round it and one of F round that, on clear 0.
+ */
+static void DrawBlenderStart(unsigned char *tiles)
+{
+    static const char *const sJa[] = {
+        "..........................####.............",
+        ".........................#####.............",
+        "........................#####.........#####",
+        ".......................#####..........#####",
+        "......................#####...........#####",
+        "......................................#####",
+        "......................................#####",
+        "......................................#####",
+        "........#####..........#####..........#####",
+        "........#####..........#####..........#####",
+        "........#####.........#######.........#####",
+        "........#####.........#######..........###.",
+        "........#####........#########.........###.",
+        "........#####........####.####.........###.",
+        "........#####........####.####.........###.",
+        "........#####.......####...####........###.",
+        "........#####.......###########........###.",
+        "........#####......#############.......###.",
+        "#####...#####......#############...........",
+        "#####...#####......####.....####...........",
+        "############......####.......####.....#####",
+        ".###########......####.......####.....#####",
+        "..#########......#####.......#####....#####",
+        "...#######.......####.........####....#####",
+    };
+    unsigned char ink[sizeof(sJa) / sizeof(sJa[0])];
+    int x, y;
+
+    memset(ink, 0xC, sizeof(ink));
+    FillSheetBox(tiles, 0, 0, 63, 31, 0x0);
+    DrawPixelWord(tiles, 32 - (int)strlen(sJa[0]) / 2, 4, sJa, (int)sizeof(ink), ink, 0x0, 0x1, 0);
+    for (y = 1; y < 31; y++)
+        for (x = 1; x < 63; x++)
+            if (SheetPixel(tiles, x, y) == 0
+             && (SheetPixel(tiles, x - 1, y) == 1 || SheetPixel(tiles, x + 1, y) == 1
+              || SheetPixel(tiles, x, y - 1) == 1 || SheetPixel(tiles, x, y + 1) == 1))
+                SetSheetPixel(tiles, x, y, 0xF);
+}
+
+/*
  * graphics/party_menu/bg.4bpp (8 tiles to a row): the HP labels of the
  * party's slots, two of them, 2-pixel strokes five rows high on D, E on
  * their top two rows and F below; PS in their place.
@@ -1235,6 +1317,10 @@ static void DrawConditionGraphNames(unsigned char *tiles)
  * tiles wide), ink 1 and shadow 2 on 8, x 16-69, rows 7-16. */
 static const struct GameLabel sPokeblockConditionLabel = {12, 3, 62, 16, 7, 0x1, 0x2, 1, "CONDIÇÃO", 0};
 
+/* graphics/pokeblock/menu.4bpp (8 tiles to a row): the POKéBLOCK case's FEEL,
+ * ink 9 and shadow B on 3, in the 5 tiles left of the number. */
+static const struct GameLabel sPokeblockFeelLabel = {15, 27, 33, 12, 28, 0x9, 0xB, 0, "MACIEZ", 0};
+
 static const struct GameLabel sHoennMapHeaders[] = {
     {1, 5, 54, 13, 7, 0x1, 0x2, 1, "MAPA", 0},
     {1, 5, 54, 13, 7, 0x1, 0x2, 1, "VISÃO GERAL", 0},
@@ -1577,6 +1663,24 @@ void Port_TransformAsset(const char *path, unsigned char *data, unsigned size)
     {
         sTilesWide = 8;
         DrawRouletteCredit(data);
+        sTilesWide = SHEET_TILES_WIDE;
+    }
+    else if (EndsWith(path, "pokeblock/menu.4bpp") && size >= 40 * 32)
+    {
+        sTilesWide = 8;
+        DrawGameLabel(data, &sPokeblockFeelLabel);
+        sTilesWide = SHEET_TILES_WIDE;
+    }
+    else if (EndsWith(path, "use_screen/updown.4bpp") && size >= 16 * 32)
+    {
+        sTilesWide = 4;
+        DrawPokeblockUpDown(data);
+        sTilesWide = SHEET_TILES_WIDE;
+    }
+    else if (EndsWith(path, "berry_blender/start.4bpp") && size >= 32 * 32)
+    {
+        sTilesWide = 8;
+        DrawBlenderStart(data);
         sTilesWide = SHEET_TILES_WIDE;
     }
     else if (EndsWith(path, "shop/money.4bpp") && size >= 8 * 32)

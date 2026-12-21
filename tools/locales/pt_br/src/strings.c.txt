@@ -2892,8 +2892,8 @@ V/{COLOR RED}{SHADOW LIGHT_RED}{STR_VAR_1}{COLOR DARK_GRAY}{SHADOW LIGHT_GRAY}  
 
 # mensagens na janela de pergunta.
 
-[gText_Spicy] 234b920b28 width=40
-APIM.
+[gText_Spicy] 234b920b28 width=42
+{FONT_NARROW}PICANTE
 
 [gText_Dry] 1feeb060cd width=40
 SECO
@@ -2955,7 +2955,7 @@ Ruim
 O pior
 
 [gText_Spicy2] 680c1e02bc width=80
-apimentado
+picante
 
 [gText_Dry2] ef926a8521 width=80
 seco
