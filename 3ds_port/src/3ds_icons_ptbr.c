@@ -590,6 +590,95 @@ static void DrawMoneyLabel(unsigned char *tiles)
 }
 
 /*
+ * graphics/bag/check_berry.4bpp: the berry tag's flavours, SPICY, DRY, SWEET,
+ * BITTER and SOUR, one row of 25 tiles from 0x27 on (tiles 4-28 of the
+ * screen's row 12), ink B seven rows high with a shadow of 8 on 3. Each is
+ * centred in the ring drawn over it, 40 pixels apart, 32 clear inside:
+ * PICANTE is 30 wide.
+ */
+#define FLAVOURS_TILE 0x27
+#define FLAVOURS_TILES 25
+
+static void DrawBerryFlavours(unsigned char *strip)
+{
+    static const char *const sNames[][7] = {
+        {
+            "###..#..##...##..#..#.###.####",
+            "#..#.#.#..#.#..#.##.#..#..#...",
+            "#..#.#.#....#..#.##.#..#..#...",
+            "###..#.#....####.#.##..#..###.",
+            "#....#.#....#..#.#.##..#..#...",
+            "#....#.#..#.#..#.#..#..#..#...",
+            "#....#..##..#..#.#..#..#..####",
+        },
+        {
+            ".###.####..##...##.",
+            "#....#....#..#.#..#",
+            "#....#....#....#..#",
+            ".##..###..#....#..#",
+            "...#.#....#....#..#",
+            "...#.#....#..#.#..#",
+            "###..####..##...##.",
+        },
+        {
+            "###...##...##..####",
+            "#..#.#..#.#..#.#...",
+            "#..#.#..#.#....#...",
+            "#..#.#..#.#....###.",
+            "#..#.#..#.#....#...",
+            "#..#.#..#.#..#.#...",
+            "###...##...##..####",
+        },
+        {
+            ".##..#...#..##..###...##...##.",
+            "#..#.##.##.#..#.#..#.#..#.#..#",
+            "#..#.#.#.#.#..#.#..#.#....#..#",
+            "####.#.#.#.####.###..#.##.#..#",
+            "#..#.#...#.#..#.#.#..#..#.#..#",
+            "#..#.#...#.#..#.#..#.#..#.#..#",
+            "#..#.#...#.#..#.#..#..###..##.",
+        },
+        {
+            ".##..####.####.###...##.",
+            "#..#....#.#....#..#.#..#",
+            "#..#...#..#....#..#.#..#",
+            "####...#..###..#..#.#..#",
+            "#..#..#...#....#..#.#..#",
+            "#..#.#....#....#..#.#..#",
+            "#..#.####.####.###...##.",
+        },
+    };
+    static const unsigned char sInk[] = {0xB, 0xB, 0xB, 0xB, 0xB, 0xB, 0xB};
+    int i;
+
+    FillSheetBox(strip, 0, 0, FLAVOURS_TILES * 8 - 1, 7, 0x3);
+    for (i = 0; i < 5; i++)
+        DrawPixelWord(strip, 20 + 40 * i - (int)strlen(sNames[i][0]) / 2, 0, sNames[i], 7, sInk, 0x3, 0, 0x8);
+}
+
+/*
+ * graphics/roulette/credit.4bpp (64x32): the CREDIT over the player's coins,
+ * 2-pixel strokes on rows 8-14 (D, D, F, F, F, F, E from the top) with a
+ * shadow of 1 on 0. FICHAS, the coins' name in the rest of the game.
+ */
+static void DrawRouletteCredit(unsigned char *tiles)
+{
+    static const char *const sFichas[] = {
+        "######..######..#####..##..##..####...#####",
+        "##........##...##...##.##..##.##..##.##....",
+        "##........##...##......##..##.##..##.##....",
+        "#####.....##...##......######.######..####.",
+        "##........##...##......##..##.##..##.....##",
+        "##........##...##...##.##..##.##..##.....##",
+        "##......######..#####..##..##.##..##.#####.",
+    };
+    static const unsigned char sInk[] = {0xD, 0xD, 0xF, 0xF, 0xF, 0xF, 0xE};
+
+    FillSheetBox(tiles, 8, 8, 55, 15, 0x0);
+    DrawPixelWord(tiles, 32 - (int)strlen(sFichas[0]) / 2, 8, sFichas, 7, sInk, 0x0, 0, 0x1);
+}
+
+/*
  * graphics/party_menu/bg.4bpp (8 tiles to a row): the HP labels of the
  * party's slots, two of them, 2-pixel strokes five rows high on D, E on
  * their top two rows and F below; PS in their place.
@@ -1476,6 +1565,18 @@ void Port_TransformAsset(const char *path, unsigned char *data, unsigned size)
     {
         sTilesWide = 2;
         DrawBagHmTag(data);
+        sTilesWide = SHEET_TILES_WIDE;
+    }
+    else if (EndsWith(path, "bag/check_berry.4bpp") && size >= (FLAVOURS_TILE + FLAVOURS_TILES) * 32)
+    {
+        sTilesWide = FLAVOURS_TILES;
+        DrawBerryFlavours(data + FLAVOURS_TILE * 32);
+        sTilesWide = SHEET_TILES_WIDE;
+    }
+    else if (EndsWith(path, "roulette/credit.4bpp") && size >= 32 * 32)
+    {
+        sTilesWide = 8;
+        DrawRouletteCredit(data);
         sTilesWide = SHEET_TILES_WIDE;
     }
     else if (EndsWith(path, "shop/money.4bpp") && size >= 8 * 32)
