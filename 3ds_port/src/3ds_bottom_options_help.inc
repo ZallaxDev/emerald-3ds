@@ -42,6 +42,30 @@ static const OptHelp sOptHelp[] = {
         "A tela da BOLSA mostra seus itens sem pausar o jogo. Usar um item abre a bolsa original.",
         "Der BEUTEL-Bildschirm zeigt deine Items, ohne das Spiel anzuhalten. Ein Item zu benutzen öffnet den Originalbeutel.",
         "ゲームを とめずに バッグの どうぐを みられます. どうぐを つかうと もとの バッグが ひらきます.")},
+    {"bag_sort", 0, CTR_TEXT(
+        "Puts a pocket of the Bag in order with START or the button on its screen: by type, then by name. TMs and Berries are always in order.",
+        "Ordena un bolsillo de la Bolsa con START o el botón de su pantalla: por tipo y luego por nombre. Las MT y Bayas ya están ordenadas.",
+        "Range une poche du Sac avec START ou le bouton de son écran : par type, puis par nom. CT et Baies sont toujours rangées.",
+        "Ordina una tasca della Borsa con START o il pulsante sullo schermo: per tipo, poi per nome. MT e Bacche sono già in ordine.",
+        "Organiza um bolso da BOLSA com START ou com o botão da tela: por tipo e, na vez seguinte, por nome. MTs e FRUTAS já ficam em ordem.",
+        "Sortiert eine Beuteltasche mit START oder dem Knopf auf dem Schirm: nach Art, dann nach Name. TMs und Beeren sind immer sortiert.",
+        "スタートか がめんの ボタンで バッグの ポケットを せいとんします. しゅるいじゅん, つぎは なまえじゅんです.")},
+    {"more_registered", 0, CTR_TEXT(
+        "Registers up to four key items. With more than one, Y (SELECT) opens a menu to choose which to use.",
+        "Registra hasta cuatro objetos clave. Con más de uno, Y (SELECT) abre un menú para elegir cuál usar.",
+        "Enregistre jusqu'à quatre objets rares. Avec plus d'un, Y (SELECT) ouvre un menu pour choisir.",
+        "Registra fino a quattro strumenti base. Con più di uno, Y (SELECT) apre un menu per scegliere quale usare.",
+        "Registra até quatro itens-chave. Com mais de um, o Y (SELECT) abre um menu com botões para escolher qual usar.",
+        "Registriert bis zu vier Basis-Items. Bei mehr als einem öffnet Y (SELECT) ein Menü zur Auswahl.",
+        "たいせつなものを 4つまで とうろくできます. 2つ いじょうなら Y(SELECT)で えらべます.")},
+    {"rename_mon", 0, CTR_TEXT(
+        "Adds RENAME to a Pokémon's menu, with no trip to the Name Rater. Not for traded Pokémon nor in battle facilities.",
+        "Añade MOTE al menú de un Pokémon, sin ir al Inspector de Motes. No con Pokémon intercambiados ni en instalaciones de combate.",
+        "Ajoute SURNOM au menu d'un Pokémon, sans passer par le Juge des Noms. Pas pour les Pokémon échangés ni dans les zones de combat.",
+        "Aggiunge NOME al menu di un Pokémon, senza andare dal Giudice dei Nomi. Non per i Pokémon scambiati né nelle strutture di lotta.",
+        "Põe APELIDO no menu de um Pokémon, sem ir até SLATEPORT. Não vale para Pokémon recebidos em troca nem nos desafios de batalha.",
+        "Fügt dem Menü eines Pokémon SPITZNAME hinzu, ohne den Namen-Bewerter. Nicht bei getauschten Pokémon oder in Kampfeinrichtungen.",
+        "ポケモンの メニューで ニックネームを かえられます. こうかんした ポケモンと バトルしせつでは つかえません.")},
 
     /* GENERAL > SYSTEM */
     {"speed", 0, CTR_TEXT(
@@ -390,6 +414,22 @@ static const OptHelp sOptHelp[] = {
         "As MTs não se gastam ao ensinar.",
         "TMs werden beim Lehren nicht verbraucht.",
         "わざマシンを つかっても なくなりません.")},
+    {"no_field_poison", 0, CTR_TEXT(
+        "A poisoned Pokémon loses no HP while you walk, only in battle. Battle facilities keep the original rule.",
+        "Un Pokémon envenenado no pierde PS al andar, solo en combate. Las instalaciones de combate siguen la regla original.",
+        "Un Pokémon empoisonné ne perd pas de PV en marchant, seulement en combat. Les zones de combat gardent la règle d'origine.",
+        "Un Pokémon avvelenato non perde PS camminando, solo in lotta. Le strutture di lotta mantengono la regola originale.",
+        "Um Pokémon envenenado não perde PS enquanto você anda, só em batalha. Os desafios de batalha seguem a regra original.",
+        "Ein vergiftetes Pokémon verliert beim Gehen keine KP, nur im Kampf. In Kampfeinrichtungen gilt die alte Regel.",
+        "どくの ポケモンは あるいても HPが へりません. せんとうちゅうだけ へります. バトルしせつは もとの ままです.")},
+    {"catch_swap", 0, CTR_TEXT(
+        "With a full party, a catch asks whether to send one of your Pokémon to the PC and keep the new one. Not one holding Mail, nor the only one with Surf or Dive.",
+        "Con el equipo lleno, al capturar puedes enviar uno de tus Pokémon al PC y quedarte el nuevo. No uno con Carta ni el único con Surf o Buceo.",
+        "Équipe pleine, une capture propose d'envoyer un de vos Pokémon au PC et de garder le nouveau. Pas s'il tient une Lettre ou est seul à savoir Surf ou Plongée.",
+        "A squadra piena, dopo una cattura puoi mandare un tuo Pokémon nel PC e tenere il nuovo. Non uno con Messaggio né l'unico con Surf o Sub.",
+        "Com a equipe cheia, a captura pergunta se você quer mandar um dos seus para o PC e ficar com o novo. Quem segura CARTA, ou é o único com SURFAR ou MERGULHO, não pode ir.",
+        "Ist das Team voll, kannst du beim Fang ein Pokémon auf den PC schicken und das neue behalten. Nicht eines mit Brief oder das einzige mit Surfer oder Taucher.",
+        "てもちが いっぱいの とき, つかまえた ポケモンと てもちを いれかえられます. メールを もつ ポケモンなどは えらべません.")},
 
     /* GAME > EXP */
     {"exp_catch", 0, CTR_TEXT(

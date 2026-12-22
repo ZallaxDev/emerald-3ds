@@ -1026,6 +1026,7 @@ enum
     HIT_BAG_PREV = HIT_ROW,
     HIT_BAG_NEXT,
     HIT_BAG_DESC,           /* moving an item: left where it was */
+    HIT_BAG_SORT,           /* SORT BAG */
     HIT_BAG_ENTRY = HIT_ROW + 4,    /* + entry shown */
     HIT_BAG_COUNT = HIT_ROW + 12,   /* -10, -1, +1, +10 */
     HIT_BAG_LIVE_ROW = HIT_ACTION,   /* + passive list row, never a GBA bag touch */
@@ -1123,7 +1124,8 @@ static void DrawBagList(const ViewState *s)
 static void DrawBagDesc(const ViewState *s)
 {
     const struct CtrBagView *v = &s->bv;
-    int descW = s->liveBag ? AREA_W - 108 : AREA_W;
+    bool8 sort = !s->liveBag && v->state == CTR_BAG_VIEW_LIST && v->sort;
+    int descW = s->liveBag || sort ? AREA_W - 108 : AREA_W;
     int oy = PlateEx(AREA_X, BAG_FOOT_Y, descW, BAG_FOOT_H, sCreamPlate, PLATE_STATE_NORMAL, 0, 25, 4, 0);
 
     DrawItemIcon(v->item != ITEM_NONE ? v->item : ITEM_LIST_END, AREA_X + 8, oy + (BAG_FOOT_H - 24) / 2);
@@ -1141,6 +1143,21 @@ static void DrawBagDesc(const ViewState *s)
                bx, by, bw, BAG_FOOT_H, &sNormal, 'c', STYLE_WHITE, 3);
         if (enabled)
             AddHit(bx, BAG_FOOT_Y, bw, BAG_FOOT_H, HIT_BAG_DESC);
+    }
+    else if (sort)
+    {
+        /* What the next sort goes by. */
+        int bx = AREA_X + descW + 4, bw = AREA_W - descW - 4;
+        bool8 pressed = s->pressed == HIT_BAG_SORT;
+        int by = Plate(bx, BAG_FOOT_Y, bw, BAG_FOOT_H, pressed ? sEmerald : sSlate,
+                       pressed ? PLATE_STATE_PRESSED : PLATE_STATE_NORMAL);
+
+        TextIn(Ascii(CTR_TEXT("SORT BY", "ORDENAR POR", "TRIER PAR", "ORDINA PER", "ORGANIZAR POR", "SORTIEREN", "せいとん")),
+               bx, by + 2, bw, BAG_FOOT_H / 2, &sSmall, 'c', STYLE_WHITE, 3);
+        TextIn(Ascii(v->sort == 1 ? CTR_TEXT("TYPE", "TIPO", "TYPE", "TIPO", "TIPO", "NACH ART", "しゅるい")
+                                  : CTR_TEXT("NAME", "NOMBRE", "NOM", "NOME", "NOME", "NACH NAME", "なまえ")),
+               bx, by + BAG_FOOT_H / 2 - 2, bw, BAG_FOOT_H / 2, &sNormal, 'c', STYLE_WHITE, 3);
+        AddHit(bx, BAG_FOOT_Y, bw, BAG_FOOT_H, HIT_BAG_SORT);
     }
     else if (v->state == CTR_BAG_VIEW_SWAP)
         AddHit(AREA_X, BAG_FOOT_Y, AREA_W, BAG_FOOT_H, HIT_BAG_DESC);
@@ -1250,6 +1267,8 @@ static void BagTap(const ViewState *s, u8 id)
         CtrBag_TapPocket(id == HIT_BAG_PREV ? -1 : 1);
     else if (id == HIT_BAG_DESC)
         CtrBag_CancelSwap();
+    else if (id == HIT_BAG_SORT)
+        CtrBag_TapSort();
     else if (id >= HIT_BAG_ENTRY && id < HIT_BAG_ENTRY + CTR_BAG_ENTRIES && id - HIT_BAG_ENTRY < v->numEntries)
         CtrMenu_PostEntry(v->entryPos[id - HIT_BAG_ENTRY]);
     else if (id >= HIT_BAG_COUNT && id < HIT_BAG_COUNT + 4)

@@ -82,11 +82,68 @@ static bool8 RemotePcAvailable(void)
 /* party_menu.c: whether a mon's menu offers the Move Relearner's list
  * (RELEARN MOVES). Not in a facility's challenge, whose party is given back
  * as it was or shared, nor where another player has been told of the party. */
-bool8 CtrMoves_RelearnHere(void)
+static bool8 PartyIsPlayers(void)
 {
-    return CtrExtras_Get("relearn_moves") && !ChallengeRoom() && !InBattlePike()
+    return !ChallengeRoom() && !InBattlePike()
         && CurrentBattlePyramidLocation() == PYRAMID_LOCATION_NONE && !InMultiPartnerRoom()
         && !InUnionRoom() && !gReceivedRemoteLinkPlayers;
+}
+
+bool8 CtrMoves_RelearnHere(void)
+{
+    return CtrExtras_Get("relearn_moves") && PartyIsPlayers();
+}
+
+/* The same for the nickname (RENAME). */
+bool8 CtrParty_RenameHere(void)
+{
+    return CtrExtras_Get("rename_mon") && PartyIsPlayers();
+}
+
+const u8 *CtrParty_RenameLabel(void)
+{
+    static u8 label[16];
+
+    CtrLocale_ToGame(label, sizeof(label), CTR_TEXT("RENAME", "MOTE", "SURNOM", "NOME", "APELIDO", "SPITZNAME", "ニックネーム"));
+    return label;
+}
+
+/* battle_script_commands.c, SWAP ON CATCH: what the battle's message box
+ * says; '|' starts its second line. */
+const u8 *CtrCatch_Text(u8 which)
+{
+    static const char *const texts[] = {
+        CTR_TEXT("Swap a POKéMON of your party|for the one you caught?", "¿Cambiar un POKéMON del equipo|por el capturado?",
+                 "Échanger un POKéMON de l'équipe|contre le nouveau?", "Scambiare un POKéMON in squadra|con quello catturato?",
+                 "Trocar um POKéMON da equipe|pelo que você capturou?", "Ein POKéMON des Teams gegen|das gefangene tauschen?",
+                 "てもちの ポケモンと|いれかえますか?"),
+        CTR_TEXT("Which one goes to the PC?", "¿Cuál va al PC?", "Lequel va dans le PC?", "Quale va nel PC?",
+                 "Qual deles vai para o PC?", "Welches kommt auf den PC?", "どの ポケモンを|パソコンに おくりますか?"),
+        CTR_TEXT("It is holding MAIL.|Choose another one.", "Lleva una CARTA.|Elige otro.", "Il tient une LETTRE.|Choisissez-en un autre.",
+                 "Ha un MESSAGGIO.|Scegline un altro.", "Ele está segurando uma CARTA.|Escolha outro.",
+                 "Es trägt einen BRIEF.|Wähle ein anderes.", "メールを もっています.|ほかの ポケモンを えらんでください."),
+        CTR_TEXT("No other knows SURF or DIVE.|Choose another one.", "Solo él sabe SURF o BUCEO.|Elige otro.",
+                 "Lui seul sait SURF ou PLONGÉE.|Choisissez-en un autre.", "Solo lui sa SURF o SUB.|Scegline un altro.",
+                 "Só ele sabe SURFAR ou MERGULHO.|Escolha outro.", "Nur es kann SURFER oder TAUCHER.|Wähle ein anderes.",
+                 "ほかに なみのりや ダイビングを|おぼえた ポケモンが いません."),
+        CTR_TEXT(" was sent|to the PC.", " fue enviado|al PC.", " est envoyé|dans le PC.", " è andato|nel PC.",
+                 " foi enviado|para o PC.", " wurde auf|den PC übertragen.", "は|パソコンに おくられた!"),
+        CTR_TEXT(" Lv.", " Nv.", " N.", " L.", " Nv.", " Lv.", " Lv"),
+    };
+    static u8 text[96];
+    char line[128];
+    const char *from = texts[which], *bar = strchr(from, '|');
+    size_t n, first = bar ? (size_t)(bar - from) : strlen(from);
+
+    memcpy(line, from, first);
+    line[first] = '\0';
+    n = CtrLocale_ToGame(text, sizeof(text), line);
+    if (bar && n + 2 < sizeof(text))
+    {
+        text[n++] = CHAR_NEWLINE;
+        CtrLocale_ToGame(text + n, sizeof(text) - n, bar + 1);
+    }
+    return text;
 }
 
 /* Where that list goes back to: the field when the party menu is in this

@@ -324,6 +324,13 @@ const CtrExtra gCtrExtras[] =
     {CTR_EXTRAS_ENHANCEMENTS, CTR_TEXT("FORGET HMS", "OLVIDAR MO", "OUBLIER LES CS", "SCORDA MN", "ESQUECER MOS", "VM VERLERNEN", "ひでんわざ わすれ"), "forget_hms", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},
     {CTR_EXTRAS_ENHANCEMENTS, CTR_TEXT("RUN INDOORS", "CORRER DENTRO", "COURSE INTÉR.", "CORRI DENTRO", "CORRER DENTRO", "DRINNEN RENNEN", "へやでも はしる"), "run_indoors", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},
     {CTR_EXTRAS_ENHANCEMENTS, CTR_TEXT("REMOTE PC", "PC A DISTANCIA", "PC À DISTANCE", "PC REMOTO", "PC REMOTO", "FERN-PC", "どこでもPC"), "remote_pc", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},
+    /* The game's own menus and rules, as later games have them (item_menu.c,
+     * item.c, party_menu.c, field_control_avatar.c, battle_script_commands.c). */
+    {CTR_EXTRAS_ENHANCEMENTS, CTR_TEXT("SORT BAG", "ORDENAR BOLSA", "TRIER LE SAC", "ORDINA BORSA", "ORGANIZAR BOLSA", "BEUTEL SORTIEREN", "バッグ せいとん"), "bag_sort", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},
+    {CTR_EXTRAS_ENHANCEMENTS, CTR_TEXT("MORE REGISTERED", "MÁS REGISTRADOS", "PLUS D'ENREG.", "PIÙ REGISTRATI", "MAIS REGISTRADOS", "MEHR REGISTR.", "とうろく 4つ"), "more_registered", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},
+    {CTR_EXTRAS_ENHANCEMENTS, CTR_TEXT("RENAME POKÉMON", "MOTE EN EL MENÚ", "SURNOM AU MENU", "NOME DAL MENU", "APELIDO NO MENU", "SPITZNAME ÄNDERN", "ニックネーム へんこう"), "rename_mon", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},
+    {CTR_EXTRAS_ENHANCEMENTS, CTR_TEXT("NO FIELD POISON", "MAPA SIN VENENO", "POISON: COMBAT", "NO VELENO MAPPA", "MAPA SEM VENENO", "GIFT NUR IM KAMPF", "どく せんとうだけ"), "no_field_poison", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},
+    {CTR_EXTRAS_ENHANCEMENTS, CTR_TEXT("SWAP ON CATCH", "CAMBIO CAPTURA", "ÉCHANGE CAPT.", "SCAMBIO CATTURA", "TROCA NA CAPTURA", "TAUSCH B. FANG", "つかまえて いれかえ"), "catch_swap", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},
     /* What the battle menus tell on top of the game's (3ds_bottom_battleinfo.inc). */
     {CTR_EXTRAS_ENHANCEMENTS, CTR_TEXT("MOVE EFFECT", "EFICACIA", "EFFICACITÉ", "EFFICACIA", "EFICÁCIA", "EFFEKTIVITÄT", "わざの こうか"), "move_effect", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},
     {CTR_EXTRAS_ENHANCEMENTS, CTR_TEXT("STAT CHANGES", "CAMBIOS CARACT.", "CHANG. STATS", "MODIF. STAT.", "MUDANÇAS ATRIB.", "STATUSÄNDER.", "のうりょく へんか"), "stat_changes", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},

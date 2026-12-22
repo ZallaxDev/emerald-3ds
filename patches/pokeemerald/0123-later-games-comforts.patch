@@ -1,0 +1,796 @@
+Emerald 3DS changes to pret/pokeemerald 76463dac15cad36aca5e2b3f6366abf9e53f814f: no field poison, renaming from the party menu, sorting the Bag, up to four registered items, and a party swap on a catch
+Applies after 0113-relearn-and-forget-moves.patch; apply with tools/bootstrap.py.
+
+diff --git a/data/battle_scripts_2.s b/data/battle_scripts_2.s
+--- a/data/battle_scripts_2.s
++++ b/data/battle_scripts_2.s
+@@ -74,6 +74,8 @@ BattleScript_PrintCaughtMonInfo::
+ 	setbyte gBattleCommunication, 0
+ 	displaydexinfo
+ BattleScript_TryNicknameCaughtMon::
++	setbyte gBattleCommunication, 0
++	various BS_ATTACKER, VARIOUS_CTR_SWAP_ON_CATCH
+ 	printstring STRINGID_GIVENICKNAMECAPTURED
+ 	waitstate
+ 	setbyte gBattleCommunication, 0
+diff --git a/include/constants/battle_script_commands.h b/include/constants/battle_script_commands.h
+--- a/include/constants/battle_script_commands.h
++++ b/include/constants/battle_script_commands.h
+@@ -105,6 +105,7 @@
+ #define VARIOUS_PALACE_TRY_ESCAPE_STATUS        24
+ #define VARIOUS_SET_TELEPORT_OUTCOME            25
+ #define VARIOUS_PLAY_TRAINER_DEFEATED_MUSIC     26
++#define VARIOUS_CTR_SWAP_ON_CATCH               27 // 3DS port: a party mon to the PC for the one caught
+ 
+ // Cmd_manipulatedmg
+ #define DMG_CHANGE_SIGN            0
+diff --git a/src/battle_script_commands.c b/src/battle_script_commands.c
+--- a/src/battle_script_commands.c
++++ b/src/battle_script_commands.c
+@@ -6478,6 +6478,171 @@ static void Cmd_useitemonopponent(void)
+     gBattlescriptCurrInstr++;
+ }
+ 
++#ifdef PLATFORM_3DS
++/*
++ * SWAP ON CATCH: with the party full, one of it can go to the PC for the mon
++ * just caught, which GiveMonToPlayer then puts in its place. Asked before the
++ * nickname, so that what comes after finds a party with room. The question and
++ * the party are the bottom screen's buttons, as the battle's YES/NO box.
++ */
++void CtrMenu_Custom(u8 count, u8 cursor, const u8 *const *texts);
++bool8 CtrMenu_CustomTake(s8 *entry);
++void CtrBattle_YesNoTouch(u8 *cursor);
++const u8 *CtrCatch_Text(u8 which);          // 3ds_bottom_mode.inc
++u8 CtrParty_MonToPC(struct Pokemon *mon);   // pokemon.c
++enum { CTR_CATCH_ASK, CTR_CATCH_WHICH, CTR_CATCH_MAIL, CTR_CATCH_HM, CTR_CATCH_SENT, CTR_CATCH_LEVEL };
++
++#define sCtrCatchTimer gBattleCommunication[MSG_DISPLAY]
++
++static void CtrCatch_Print(const u8 *text)
++{
++    gBattle_BG0_X = gBattle_BG0_Y = 0;
++    StringCopy(gDisplayedStringBattle, text);
++    BattlePutTextOnWindow(gDisplayedStringBattle, B_WIN_MSG);
++}
++
++// The only one that knows how to cross the water or to come up from under it,
++// as the PC looks at a mon to release.
++static bool8 CtrCatch_NeededHm(u8 slot)
++{
++    static const u16 sMoves[] = {MOVE_SURF, MOVE_DIVE};
++    u8 i, j;
++
++    for (i = 0; i < ARRAY_COUNT(sMoves); i++)
++    {
++        if (!MonKnowsMove(&gPlayerParty[slot], sMoves[i]))
++            continue;
++        for (j = 0; j < PARTY_SIZE; j++)
++            if (j != slot && !GetMonData(&gPlayerParty[j], MON_DATA_IS_EGG) && MonKnowsMove(&gPlayerParty[j], sMoves[i]))
++                break;
++        if (j == PARTY_SIZE)
++            return TRUE;
++    }
++    return FALSE;
++}
++
++// TRUE when the script can go on.
++static bool8 CtrCatch_Swap(void)
++{
++    static u8 sNames[PARTY_SIZE][POKEMON_NAME_LENGTH + 12];
++    u8 *state = &gBattleCommunication[MULTIUSE_STATE], *cursor = &gBattleCommunication[CURSOR_POSITION];
++    const u8 *names[PARTY_SIZE];
++    u8 i, *end;
++    s8 entry;
++
++    switch (*state)
++    {
++    case 0:
++        if (!CtrExtras_Get("catch_swap") || CalculatePlayerPartyCount() != PARTY_SIZE)
++            return TRUE;
++        CtrCatch_Print(CtrCatch_Text(CTR_CATCH_ASK));
++        *cursor = 1;    // NO: A held through the messages changes nothing
++        (*state)++;
++        break;
++    case 1:
++        if (IsTextPrinterActive(B_WIN_MSG))
++            break;
++        CtrBattle_YesNoTouch(cursor);
++        if (JOY_NEW(DPAD_UP | DPAD_DOWN))
++        {
++            u8 to = JOY_NEW(DPAD_UP) ? 0 : 1;
++
++            if (to != *cursor)
++                PlaySE(SE_SELECT);
++            *cursor = to;
++        }
++        if (JOY_NEW(B_BUTTON) || (JOY_NEW(A_BUTTON) && *cursor != 0))
++        {
++            PlaySE(SE_SELECT);
++            return TRUE;
++        }
++        if (JOY_NEW(A_BUTTON))
++        {
++            PlaySE(SE_SELECT);
++            for (i = 0; i < PARTY_SIZE; i++)
++            {
++                GetMonData(&gPlayerParty[i], MON_DATA_NICKNAME, sNames[i]);
++                StringGet_Nickname(sNames[i]);
++                if (!GetMonData(&gPlayerParty[i], MON_DATA_IS_EGG))
++                {
++                    end = StringAppend(sNames[i], CtrCatch_Text(CTR_CATCH_LEVEL));
++                    ConvertIntToDecimalStringN(end, GetMonData(&gPlayerParty[i], MON_DATA_LEVEL), STR_CONV_MODE_LEFT_ALIGN, 3);
++                }
++            }
++            CtrCatch_Print(CtrCatch_Text(CTR_CATCH_WHICH));
++            *cursor = 0;
++            (*state)++;
++        }
++        break;
++    case 2:
++        if (IsTextPrinterActive(B_WIN_MSG))
++            break;
++        for (i = 0; i < PARTY_SIZE; i++)
++            names[i] = sNames[i];
++        CtrMenu_Custom(PARTY_SIZE, *cursor, names);
++        // Two columns of buttons.
++        i = *cursor;
++        if (JOY_NEW(DPAD_UP) && i >= 2)
++            i -= 2;
++        else if (JOY_NEW(DPAD_DOWN) && i < PARTY_SIZE - 1)
++            i = min(i + 2, PARTY_SIZE - 1);
++        else if (JOY_NEW(DPAD_LEFT))
++            i &= ~1;
++        else if (JOY_NEW(DPAD_RIGHT))
++            i |= 1;
++        if (i != *cursor)
++        {
++            PlaySE(SE_SELECT);
++            *cursor = i;
++        }
++        if (!CtrMenu_CustomTake(&entry))
++        {
++            if (JOY_NEW(B_BUTTON))
++                entry = -1;
++            else if (JOY_NEW(A_BUTTON))
++                entry = *cursor;
++            else
++                break;
++        }
++        if (entry < 0)
++        {
++            PlaySE(SE_SELECT);
++            return TRUE;
++        }
++        *cursor = entry;
++        if (MonHasMail(&gPlayerParty[entry]) || CtrCatch_NeededHm(entry))
++        {
++            PlaySE(SE_FAILURE);
++            CtrCatch_Print(CtrCatch_Text(MonHasMail(&gPlayerParty[entry]) ? CTR_CATCH_MAIL : CTR_CATCH_HM));
++            break;
++        }
++        PlaySE(SE_SELECT);
++        if (CtrParty_MonToPC(&gPlayerParty[entry]) != MON_GIVEN_TO_PC)
++            return TRUE;
++        // Its place is the new one's, which has no level-up to evolve by.
++        gLeveledUpInBattle &= ~gBitTable[entry];
++        GetMonData(&gPlayerParty[entry], MON_DATA_NICKNAME, gDisplayedStringBattle);
++        StringGet_Nickname(gDisplayedStringBattle);
++        StringAppend(gDisplayedStringBattle, CtrCatch_Text(CTR_CATCH_SENT));
++        ZeroMonData(&gPlayerParty[entry]);
++        BattlePutTextOnWindow(gDisplayedStringBattle, B_WIN_MSG);
++        sCtrCatchTimer = 0;
++        (*state)++;
++        break;
++    case 3:
++        if (!IsTextPrinterActive(B_WIN_MSG) && ++sCtrCatchTimer >= B_WAIT_TIME_LONG)
++        {
++            sCtrCatchTimer = 0;
++            return TRUE;
++        }
++        break;
++    }
++    return FALSE;
++}
++
++#undef sCtrCatchTimer
++#endif
++
+ static void Cmd_various(void)
+ {
+     u8 side;
+@@ -6657,6 +6822,12 @@ static void Cmd_various(void)
+         BtlController_EmitPlayFanfareOrBGM(B_COMM_TO_CONTROLLER, MUS_VICTORY_TRAINER, TRUE);
+         MarkBattlerForControllerExec(gActiveBattler);
+         break;
++#ifdef PLATFORM_3DS
++    case VARIOUS_CTR_SWAP_ON_CATCH:
++        if (!CtrCatch_Swap())
++            return;
++        break;
++#endif
+     }
+ 
+     gBattlescriptCurrInstr += 3;
+@@ -10245,6 +10416,10 @@ static void Cmd_givecaughtmon(void)
+         if (FlagGet(FLAG_SYS_PC_LANETTE))
+             gBattleCommunication[MULTISTRING_CHOOSER]++;
+     }
++#ifdef PLATFORM_3DS
++    // Given the place of the one sent to the PC, others can come after it.
++    CalculatePlayerPartyCount();
++#endif
+ 
+     gBattleResults.caughtMonSpecies = GetMonData(&gEnemyParty[gBattlerPartyIndexes[BATTLE_OPPOSITE(gBattlerAttacker)]], MON_DATA_SPECIES, NULL);
+     GetMonData(&gEnemyParty[gBattlerPartyIndexes[BATTLE_OPPOSITE(gBattlerAttacker)]], MON_DATA_NICKNAME, gBattleResults.caughtMonNick);
+diff --git a/src/field_control_avatar.c b/src/field_control_avatar.c
+--- a/src/field_control_avatar.c
++++ b/src/field_control_avatar.c
+@@ -1,5 +1,10 @@
+ #include "global.h"
+ #include "battle_setup.h"
++#ifdef PLATFORM_3DS
++#include "battle_pike.h"
++#include "battle_pyramid.h"
++#include "3ds_extras.h" // optional settings (OPTIONS pages)
++#endif
+ #include "bike.h"
+ #include "coord_event_weather.h"
+ #include "daycare.h"
+@@ -649,6 +654,14 @@ static bool8 UpdatePoisonStepCounter(void)
+ {
+     u16 *ptr;
+ 
++#ifdef PLATFORM_3DS
++    // NO FIELD POISON: only a battle hurts. Not in the facilities where the
++    // poison of the walk is part of the challenge.
++    if (CtrExtras_Get("no_field_poison") && !InBattlePike() && !InTrainerHillChallenge()
++     && CurrentBattlePyramidLocation() == PYRAMID_LOCATION_NONE)
++        return FALSE;
++#endif
++
+     if (gMapHeader.mapType != MAP_TYPE_SECRET_BASE)
+     {
+         ptr = GetVarPointer(VAR_POISON_STEP_COUNTER);
+diff --git a/src/item.c b/src/item.c
+--- a/src/item.c
++++ b/src/item.c
+@@ -14,6 +14,9 @@
+ #include "battle_pyramid_bag.h"
+ #include "constants/items.h"
+ #include "constants/hold_effects.h"
++#ifdef PLATFORM_3DS
++#include "3ds_extras.h" // optional settings (OPTIONS pages)
++#endif
+ 
+ static bool8 CheckPyramidBagHasItem(u16 itemId, u16 count);
+ static bool8 CheckPyramidBagHasSpace(u16 itemId, u16 count);
+@@ -611,6 +614,20 @@ void SwapRegisteredBike(void)
+         gSaveBlock1Ptr->registeredItem = ITEM_MACH_BIKE;
+         break;
+     }
++#ifdef PLATFORM_3DS
++    {
++        u16 *more = (u16 *)gSaveBlock1Ptr->unused_9C2;
++        u8 i;
++
++        for (i = 0; i < 3; i++)
++        {
++            if (more[i] == ITEM_MACH_BIKE)
++                more[i] = ITEM_ACRO_BIKE;
++            else if (more[i] == ITEM_ACRO_BIKE)
++                more[i] = ITEM_MACH_BIKE;
++        }
++    }
++#endif
+ }
+ 
+ u16 BagGetItemIdByPocketPosition(u8 pocketId, u16 pocketPos)
+@@ -663,6 +680,172 @@ void SortBerriesOrTMHMs(struct BagPocket *bagPocket)
+     }
+ }
+ 
++#ifdef PLATFORM_3DS
++// SORT BAG: the kind of an item of the ITEMS pocket, in the order shown; the
++// other pockets keep the order of the items' numbers.
++static u8 CtrItem_Kind(u16 item)
++{
++    if (item <= ITEM_SACRED_ASH || (item >= ITEM_HP_UP && item <= ITEM_PP_MAX))
++        return 0;   // medicine
++    if (item >= ITEM_GUARD_SPEC && item <= ITEM_FLUFFY_TAIL)
++        return 1;   // for battles
++    if (item >= ITEM_SUPER_REPEL && item <= ITEM_REPEL)
++        return 2;   // for the field
++    if (item >= ITEM_SUN_STONE && item <= ITEM_LEAF_STONE)
++        return 3;   // evolution stones
++    if (item >= ITEM_ORANGE_MAIL && item <= ITEM_RETRO_MAIL)
++        return 6;
++    if (item >= ITEM_BRIGHT_POWDER)
++        return 4;   // to hold
++    return 5;       // to sell or trade
++}
++
++// A letter's place in the alphabet, whatever its case or accent.
++static u16 CtrItem_Letter(u8 c)
++{
++#if GAME_LANGUAGE != LANGUAGE_JAPANESE
++    static const struct { u8 code, letter; } sAccents[] = {
++        {0x01, 'A'}, {0x02, 'A'}, {0x03, 'A'}, {0x2F, 'A'}, {0xF1, 'A'}, {0x16, 'A'}, {0x17, 'A'}, {0x68, 'A'}, {0x31, 'A'}, {0xF4, 'A'},
++        {0x04, 'C'}, {0x19, 'C'},
++        {0x05, 'E'}, {0x06, 'E'}, {0x07, 'E'}, {0x08, 'E'}, {0x1A, 'E'}, {0x1B, 'E'}, {0x1C, 'E'}, {0x1D, 'E'},
++        {0x09, 'I'}, {0x5A, 'I'}, {0x0B, 'I'}, {0x0C, 'I'}, {0x1E, 'I'}, {0x6F, 'I'}, {0x20, 'I'}, {0x21, 'I'},
++        {0x14, 'N'}, {0x29, 'N'},
++        {0x0D, 'O'}, {0x0E, 'O'}, {0x0F, 'O'}, {0x10, 'O'}, {0x30, 'O'}, {0xF2, 'O'}, {0x22, 'O'}, {0x23, 'O'}, {0x24, 'O'}, {0x25, 'O'}, {0x32, 'O'}, {0xF5, 'O'},
++        {0x15, 'S'},
++        {0x11, 'U'}, {0x12, 'U'}, {0x13, 'U'}, {0xF3, 'U'}, {0x26, 'U'}, {0x27, 'U'}, {0x28, 'U'}, {0xF6, 'U'},
++    };
++    u32 i;
++
++    if (c >= CHAR_a && c <= CHAR_z)
++        return 0x100 + c - CHAR_a;
++    if (c >= CHAR_A && c <= CHAR_Z)
++        return 0x100 + c - CHAR_A;
++    for (i = 0; i < ARRAY_COUNT(sAccents); i++)
++        if (sAccents[i].code == c)
++            return 0x100 + sAccents[i].letter - 'A';
++#endif
++    return c;
++}
++
++static s32 CtrItem_CompareNames(u16 a, u16 b)
++{
++    u8 nameA[ITEM_NAME_LENGTH + 20], nameB[ITEM_NAME_LENGTH + 20];
++    u32 i;
++
++    CopyItemName(a, nameA);
++    CopyItemName(b, nameB);
++    for (i = 0; nameA[i] != EOS && nameB[i] != EOS; i++)
++    {
++        s32 difference = CtrItem_Letter(nameA[i]) - CtrItem_Letter(nameB[i]);
++
++        if (difference != 0)
++            return difference;
++    }
++    // The shorter first.
++    if (nameA[i] != nameB[i])
++        return nameA[i] == EOS ? -1 : 1;
++    return a - b;
++}
++
++void CtrItem_SortPocket(struct BagPocket *bagPocket, bool8 byName)
++{
++    struct ItemSlot slot;
++    s32 i, j;
++
++    CompactItemsInBagPocket(bagPocket);
++    for (i = 1; i < bagPocket->capacity && bagPocket->itemSlots[i].itemId != ITEM_NONE; i++)
++    {
++        slot = bagPocket->itemSlots[i];
++        for (j = i; j > 0; j--)
++        {
++            u16 before = bagPocket->itemSlots[j - 1].itemId;
++            s32 order = 0;
++
++            if (byName)
++                order = CtrItem_CompareNames(before, slot.itemId);
++            else if (GetItemPocket(slot.itemId) == POCKET_ITEMS)
++                order = CtrItem_Kind(before) - CtrItem_Kind(slot.itemId);
++            if (order == 0)
++                order = before - slot.itemId;
++            if (order <= 0)
++                break;
++            bagPocket->itemSlots[j] = bagPocket->itemSlots[j - 1];
++        }
++        bagPocket->itemSlots[j] = slot;
++    }
++}
++
++// MORE REGISTERED: up to three key items besides registeredItem, in bytes of
++// the save no game uses (0 in every save). Off, only registeredItem counts,
++// and the others wait there.
++#define CTR_MORE_REGISTERED 3
++#define CtrMoreRegistered() ((u16 *)gSaveBlock1Ptr->unused_9C2)
++
++// The items registered and in the bag, in order: how many.
++u8 CtrRegistered_List(u16 *items)
++{
++    u8 i, j, count = 0;
++
++    for (i = 0; i <= CTR_MORE_REGISTERED; i++)
++    {
++        u16 item = i == 0 ? gSaveBlock1Ptr->registeredItem : CtrMoreRegistered()[i - 1];
++
++        if (i != 0 && !CtrExtras_Get("more_registered"))
++            break;
++        if (item == ITEM_NONE || item >= ITEMS_COUNT || GetItemPocket(item) != POCKET_KEY_ITEMS || !CheckBagHasItem(item, 1))
++            continue;
++        for (j = 0; j < count && items[j] != item; j++)
++            ;
++        if (j == count)
++            items[count++] = item;
++    }
++    return count;
++}
++
++bool8 CtrRegistered_Has(u16 item)
++{
++    u16 items[CTR_MORE_REGISTERED + 1];
++    u8 i, count = CtrRegistered_List(items);
++
++    for (i = 0; i < count; i++)
++        if (items[i] == item)
++            return TRUE;
++    return FALSE;
++}
++
++// REGISTER or DESELECT. FALSE with no room for another.
++bool8 CtrRegistered_Toggle(u16 item)
++{
++    u16 items[CTR_MORE_REGISTERED + 2];
++    u8 i, j, count;
++
++    if (!CtrExtras_Get("more_registered"))
++    {
++        gSaveBlock1Ptr->registeredItem = gSaveBlock1Ptr->registeredItem == item ? ITEM_NONE : item;
++        return TRUE;
++    }
++    count = CtrRegistered_List(items);
++    for (i = 0; i < count && items[i] != item; i++)
++        ;
++    if (i == count)
++    {
++        if (count > CTR_MORE_REGISTERED)
++            return FALSE;
++        items[count++] = item;
++    }
++    else
++    {
++        for (j = i; j + 1 < count; j++)
++            items[j] = items[j + 1];
++        count--;
++    }
++    gSaveBlock1Ptr->registeredItem = count > 0 ? items[0] : ITEM_NONE;
++    for (i = 0; i < CTR_MORE_REGISTERED; i++)
++        CtrMoreRegistered()[i] = i + 1 < count ? items[i + 1] : ITEM_NONE;
++    return TRUE;
++}
++#endif
++
+ void MoveItemSlotInList(struct ItemSlot *itemSlots_, u32 from, u32 to_)
+ {
+     // dumb assignments needed to match
+diff --git a/src/item_menu.c b/src/item_menu.c
+--- a/src/item_menu.c
++++ b/src/item_menu.c
+@@ -57,6 +57,14 @@
+ #include "item_icon.h"
+ #include "3ds_game_views.h"
+ #include "3ds_locale.h"
++#include "3ds_extras.h"
++#include "script_menu.h"
++#include "event_object_lock.h"
++
++void CtrItem_SortPocket(struct BagPocket *bagPocket, bool8 byName);    // item.c
++u8 CtrRegistered_List(u16 *items);
++bool8 CtrRegistered_Has(u16 item);
++bool8 CtrRegistered_Toggle(u16 item);
+ #endif
+ 
+ #define TAG_POCKET_SCROLL_ARROW 110
+@@ -1046,7 +1054,11 @@ static void BagMenu_ItemPrintCallback(u8 windowId, u32 itemIndex, u8 y)
+         else
+         {
+             // Print registered icon
++#ifdef PLATFORM_3DS
++            if (CtrRegistered_Has(itemId))
++#else
+             if (gSaveBlock1Ptr->registeredItem != ITEM_NONE && gSaveBlock1Ptr->registeredItem == itemId)
++#endif
+                 BlitBitmapToWindow(windowId, sRegisteredSelect_Gfx, 96, y - 1, 24, 16);
+         }
+     }
+@@ -1270,6 +1282,48 @@ static void PrintItemSoldAmount(int windowId, int numSold, int moneyEarned)
+     PrintMoneyAmount(windowId, 38, 1, moneyEarned, 0);
+ }
+ 
++#ifdef PLATFORM_3DS
++// SORT BAG: START or the bottom screen's button puts the pocket in order, by
++// kind first and by name the next time; the order asked for next.
++static bool8 sCtrSortByName;
++static bool8 sCtrSortTapped;
++
++void CtrBag_TapSort(void)
++{
++    sCtrSortTapped = TRUE;
++}
++
++// What the button does: 0 none, 1 by kind, 2 by name.
++static u8 CtrBag_SortShown(void)
++{
++    if (!CtrExtras_Get("bag_sort") || CanSwapItems() == FALSE)
++        return 0;
++    return sCtrSortByName ? 2 : 1;
++}
++
++static bool8 CtrBag_TrySort(u8 taskId)
++{
++    s16 *data = gTasks[taskId].data;
++    u16 *scrollPos = &gBagPosition.scrollPosition[gBagPosition.pocket];
++    u16 *cursorPos = &gBagPosition.cursorPosition[gBagPosition.pocket];
++    bool8 asked = sCtrSortTapped || JOY_NEW(START_BUTTON);
++
++    sCtrSortTapped = FALSE;
++    if (!asked || CtrBag_SortShown() == 0)
++        return FALSE;
++    PlaySE(SE_SELECT);
++    CtrBag_StopTouch();
++    DestroyListMenuTask(tListTaskId, scrollPos, cursorPos);
++    CtrItem_SortPocket(&gBagPockets[gBagPosition.pocket], sCtrSortByName);
++    sCtrSortByName = !sCtrSortByName;
++    *scrollPos = *cursorPos = 0;
++    LoadBagItemListBuffers(gBagPosition.pocket);
++    tListTaskId = ListMenuInit(&gMultiuseListMenuTemplate, *scrollPos, *cursorPos);
++    ScheduleBgCopyTilemapToVram(0);
++    return TRUE;
++}
++#endif
++
+ static void Task_BagMenu_HandleInput(u8 taskId)
+ {
+     s16 *data = gTasks[taskId].data;
+@@ -1279,6 +1333,10 @@ static void Task_BagMenu_HandleInput(u8 taskId)
+ 
+     if (MenuHelpers_ShouldWaitForLinkRecv() != TRUE && !gPaletteFade.active)
+     {
++#ifdef PLATFORM_3DS
++        if (CtrBag_TrySort(taskId))
++            return;
++#endif
+         switch (GetSwitchBagPocketDirection())
+         {
+         case SWITCH_POCKET_LEFT:
+@@ -1694,7 +1752,11 @@ static void OpenContextMenu(u8 taskId)
+                 gBagMenu->contextMenuItemsPtr = gBagMenu->contextMenuItemsBuffer;
+                 gBagMenu->contextMenuNumItems = ARRAY_COUNT(sContextMenuItems_KeyItemsPocket);
+                 memcpy(&gBagMenu->contextMenuItemsBuffer, &sContextMenuItems_KeyItemsPocket, sizeof(sContextMenuItems_KeyItemsPocket));
++#ifdef PLATFORM_3DS
++                if (CtrRegistered_Has(gSpecialVar_ItemId))
++#else
+                 if (gSaveBlock1Ptr->registeredItem == gSpecialVar_ItemId)
++#endif
+                     gBagMenu->contextMenuItemsBuffer[1] = ACTION_DESELECT;
+                 if (gSpecialVar_ItemId == ITEM_MACH_BIKE || gSpecialVar_ItemId == ITEM_ACRO_BIKE)
+                 {
+@@ -2015,10 +2077,15 @@ static void ItemMenu_Register(u8 taskId)
+     u16 *scrollPos = &gBagPosition.scrollPosition[gBagPosition.pocket];
+     u16 *cursorPos = &gBagPosition.cursorPosition[gBagPosition.pocket];
+ 
++#ifdef PLATFORM_3DS
++    if (!CtrRegistered_Toggle(gSpecialVar_ItemId))
++        PlaySE(SE_FAILURE);
++#else
+     if (gSaveBlock1Ptr->registeredItem == gSpecialVar_ItemId)
+         gSaveBlock1Ptr->registeredItem = ITEM_NONE;
+     else
+         gSaveBlock1Ptr->registeredItem = gSpecialVar_ItemId;
++#endif
+     DestroyListMenuTask(tListTaskId, scrollPos, cursorPos);
+     LoadBagItemListBuffers(gBagPosition.pocket);
+     tListTaskId = ListMenuInit(&gMultiuseListMenuTemplate, *scrollPos, *cursorPos);
+@@ -2139,6 +2206,66 @@ static void Task_ItemContext_GiveToPC(u8 taskId)
+ 
+ #define tUsingRegisteredKeyItem data[3] // See usage in item_use.c
+ 
++#ifdef PLATFORM_3DS
++// MORE REGISTERED, with more than one: a menu of them, which the bottom
++// screen has as buttons.
++#define tCtrWindow data[0]
++#define tCtrCount  data[1]
++#define tCtrItem(i) data[4 + (i)]
++
++static void Task_CtrChooseRegistered(u8 taskId)
++{
++    s16 *data = gTasks[taskId].data;
++    s8 selection = Menu_ProcessInputNoWrap();
++
++    if (selection == MENU_NOTHING_CHOSEN)
++        return;
++    ClearToTransparentAndRemoveWindow(tCtrWindow);
++    if (selection == MENU_B_PRESSED || selection >= tCtrCount)
++    {
++        PlaySE(SE_SELECT);
++        ScriptUnfreezeObjectEvents();
++        UnlockPlayerFieldControls();
++    }
++    else
++    {
++        u8 itemTaskId;
++
++        gSpecialVar_ItemId = tCtrItem(selection);
++        itemTaskId = CreateTask(GetItemFieldFunc(gSpecialVar_ItemId), 8);
++        gTasks[itemTaskId].tUsingRegisteredKeyItem = TRUE;
++    }
++    DestroyTask(taskId);
++}
++
++static void CtrChooseRegistered(const u16 *items, u8 count)
++{
++    u8 i, taskId = CreateTask(Task_CtrChooseRegistered, 8);
++    s16 *data = gTasks[taskId].data;
++    int width = 0;
++
++    for (i = 0; i < count; i++)
++    {
++        width = DisplayTextAndGetWidth(GetItemName(items[i]), width);
++        tCtrItem(i) = items[i];
++    }
++    width = ConvertPixelWidthToTileWidth(width);
++    tCtrCount = count;
++    tCtrWindow = CreateWindowFromRect(28 - width, 0, width, count * 2);
++    SetStandardWindowBorderStyle(tCtrWindow, FALSE);
++    for (i = 0; i < count; i++)
++        AddTextPrinterParameterized(tCtrWindow, FONT_NORMAL, GetItemName(items[i]), 8, i * 16 + 1, TEXT_SKIP_DRAW, NULL);
++    CopyWindowToVram(tCtrWindow, COPYWIN_GFX);
++    InitMenuInUpperLeftCornerNormal(tCtrWindow, count, 0);
++    ScheduleBgCopyTilemapToVram(0);
++    PlaySE(SE_SELECT);
++}
++
++#undef tCtrWindow
++#undef tCtrCount
++#undef tCtrItem
++#endif
++
+ bool8 UseRegisteredKeyItemOnField(void)
+ {
+     u8 taskId;
+@@ -2147,6 +2274,26 @@ bool8 UseRegisteredKeyItemOnField(void)
+         return FALSE;
+     HideMapNamePopUpWindow();
+     ChangeBgY_ScreenOff(0, 0, BG_COORD_SET);
++#ifdef PLATFORM_3DS
++    if (CtrExtras_Get("more_registered"))
++    {
++        u16 items[4];
++        u8 count = CtrRegistered_List(items);
++
++        // One no longer in the bag gives its place to the next.
++        if (count > 0)
++            gSaveBlock1Ptr->registeredItem = items[0];
++        if (count > 1)
++        {
++            LockPlayerFieldControls();
++            FreezeObjectEvents();
++            PlayerFreeze();
++            StopPlayerAvatar();
++            CtrChooseRegistered(items, count);
++            return TRUE;
++        }
++    }
++#endif
+     if (gSaveBlock1Ptr->registeredItem != ITEM_NONE)
+     {
+         if (CheckBagHasItem(gSaveBlock1Ptr->registeredItem, 1) == TRUE)
+@@ -3226,7 +3373,7 @@ static void CtrBag_ViewRows(struct CtrBagView *view)
+         {
+             if (pocket == BERRIES_POCKET || (pocket != KEYITEMS_POCKET && GetItemImportance(item) == FALSE))
+                 view->flags[i] |= CTR_BAG_ROW_COUNT;
+-            else if (gSaveBlock1Ptr->registeredItem == item)
++            else if (CtrRegistered_Has(item))
+                 view->flags[i] |= CTR_BAG_ROW_REGISTERED;
+         }
+         CtrBag_RowName(view->names[i], sListBuffer2->name[index], item);
+@@ -3288,6 +3435,7 @@ bool8 CtrBag_GetView(struct CtrBagView *view)
+     view->female = gSaveBlock2Ptr->playerGender != MALE;
+     view->pocketSwitch = !gBagMenu->pocketSwitchDisabled;
+     view->item = gSpecialVar_ItemId;
++    view->sort = list ? CtrBag_SortShown() : 0;
+     memcpy(view->text, sCtrBagText, sizeof(view->text));
+     // A question asked in the message window (a TM's "Teach...?"): its
+     // last page is the yes/no's prompt.
+diff --git a/src/party_menu.c b/src/party_menu.c
+--- a/src/party_menu.c
++++ b/src/party_menu.c
+@@ -39,6 +39,9 @@
+ #include "mail.h"
+ #include "main.h"
+ #include "menu.h"
++#ifdef PLATFORM_3DS
++#include "naming_screen.h"
++#endif
+ #include "menu_helpers.h"
+ #include "menu_specialized.h"
+ #include "metatile_behavior.h"
+@@ -530,6 +533,8 @@ s16 CtrText_PrinterPage(u8 windowId, const u8 *str);
+ // builds from its ROM; its number is over the field moves', and it is drawn
+ // as one.
+ #define CTR_MENU_RELEARN 0xFF
++// RENAME: the nickname keyboard, from the menu of a mon of the player's own.
++#define CTR_MENU_RENAME 0xFE
+ static const u8 *CtrParty_ActionText(u8 action);
+ static void CtrParty_RunAction(u8 action, u8 taskId);
+ #else
+@@ -3050,10 +3055,14 @@ static void SetPartyMonSelectionActions(struct Pokemon *mons, u8 slotId, u8 acti
+ bool8 CtrMoves_RelearnHere(void);           // 3ds_bottom_mode.inc
+ const u8 *CtrMoves_RelearnLabel(void);
+ bool8 CtrMoves_RelearnToField(void);
++bool8 CtrParty_RenameHere(void);
++const u8 *CtrParty_RenameLabel(void);
+ void CtrRelearner_Open(u8 partyMon, MainCallback returnTo); // move_relearner.c
+ 
+ static const u8 *CtrParty_ActionText(u8 action)
+ {
++    if (action == CTR_MENU_RENAME)
++        return CtrParty_RenameLabel();
+     return action == CTR_MENU_RELEARN ? CtrMoves_RelearnLabel() : sCursorOptions[action].text;
+ }
+ 
+@@ -3071,15 +3080,39 @@ static void CB2_CtrOpenRelearner(void)
+     CtrRelearner_Open(gPartyMenu.slotId, CtrMoves_RelearnToField() ? gPartyMenu.exitCallback : CB2_CtrReturnFromRelearner);
+ }
+ 
++static u8 sCtrNickname[POKEMON_NAME_LENGTH + 1];
++
++// Left as it was when nothing was written.
++static void CB2_CtrReturnFromRename(void)
++{
++    SetMonData(&gPlayerParty[gPartyMenu.slotId], MON_DATA_NICKNAME, sCtrNickname);
++    CB2_CtrReturnFromRelearner();
++}
++
++static void CB2_CtrOpenRename(void)
++{
++    struct Pokemon *mon = &gPlayerParty[gPartyMenu.slotId];
++
++    GetMonData(mon, MON_DATA_NICKNAME, sCtrNickname);
++    DoNamingScreen(NAMING_SCREEN_NICKNAME, sCtrNickname, GetMonData(mon, MON_DATA_SPECIES), GetMonGender(mon),
++                   GetMonData(mon, MON_DATA_PERSONALITY), CB2_CtrReturnFromRename);
++}
++
++// As the Name Rater has it: not an egg, nor a mon another trainer caught.
++static bool8 CtrParty_CanRename(struct Pokemon *mon)
++{
++    return CtrParty_RenameHere() && !GetMonData(mon, MON_DATA_IS_EGG) && !IsTradedMon(mon);
++}
++
+ static void CtrParty_RunAction(u8 action, u8 taskId)
+ {
+-    if (action != CTR_MENU_RELEARN)
++    if (action != CTR_MENU_RELEARN && action != CTR_MENU_RENAME)
+     {
+         sCursorOptions[action].func(taskId);
+         return;
+     }
+     PlaySE(SE_SELECT);
+-    sPartyMenuInternal->exitCallback = CB2_CtrOpenRelearner;
++    sPartyMenuInternal->exitCallback = action == CTR_MENU_RENAME ? CB2_CtrOpenRename : CB2_CtrOpenRelearner;
+     Task_ClosePartyMenu(taskId);
+ }
+ #endif
+@@ -3118,6 +3151,8 @@ static void SetPartyMonFieldSelectionActions(struct Pokemon *mons, u8 slotId)
+     if (sPartyMenuInternal->numActions < ARRAY_COUNT(sPartyMenuInternal->actions) - 1
+      && CtrMoves_RelearnHere() && GetNumberOfRelearnableMoves(&mons[slotId]) != 0)
+         AppendToList(sPartyMenuInternal->actions, &sPartyMenuInternal->numActions, CTR_MENU_RELEARN);
++    if (sPartyMenuInternal->numActions < ARRAY_COUNT(sPartyMenuInternal->actions) - 1 && CtrParty_CanRename(&mons[slotId]))
++        AppendToList(sPartyMenuInternal->actions, &sPartyMenuInternal->numActions, CTR_MENU_RENAME);
+ #endif
+     AppendToList(sPartyMenuInternal->actions, &sPartyMenuInternal->numActions, MENU_CANCEL1);
+ }
+diff --git a/src/pokemon.c b/src/pokemon.c
+--- a/src/pokemon.c
++++ b/src/pokemon.c
+@@ -4525,6 +4525,14 @@ u8 GiveMonToPlayer(struct Pokemon *mon)
+     return MON_GIVEN_TO_PARTY;
+ }
+ 
++#ifdef PLATFORM_3DS
++// SWAP ON CATCH: a mon of the party, to the PC (battle_script_commands.c).
++u8 CtrParty_MonToPC(struct Pokemon *mon)
++{
++    return CopyMonToPC(mon);
++}
++#endif
++
+ static u8 CopyMonToPC(struct Pokemon *mon)
+ {
+     s32 boxNo, boxPos;

@@ -161,6 +161,7 @@ struct CtrBagView
     u8 flags[CTR_BAG_ROWS];
     u8 names[CTR_BAG_ROWS][CTR_BAG_NAME];
     u16 item;               /* the item described or acted on */
+    u8 sort;                /* SORT BAG's button: 0 none, 1 by kind, 2 by name */
     u8 numEntries;
     s8 entryCursor;         /* among the entries shown */
     u8 entryPos[CTR_BAG_ENTRIES];  /* each one's place in the game's menu */
@@ -178,6 +179,10 @@ bool8 CtrBag_InWindow(void);
 /* A point of the item list, its rows counted in 1/256s from its top, in
  * pixels of the bag's picture (for CtrBag_Touch). */
 void CtrBag_ListPoint(s32 row256, s16 *x, s16 *y);
+/* SORT BAG's button (START does the same). */
+void CtrBag_TapSort(void);
+/* The key item is registered (MORE REGISTERED: one of up to four). */
+bool8 CtrRegistered_Has(u16 item);
 /* The pocket name's arrows: the previous (-1) or next (1) pocket. */
 void CtrBag_TapPocket(s8 dir);
 /* How many: delta more (fewer), as the d-pad would count. */

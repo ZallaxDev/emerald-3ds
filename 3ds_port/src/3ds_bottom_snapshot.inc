@@ -318,7 +318,7 @@ static void SnapshotLiveBag(ViewState *s)
         v->counts[i] = BagGetQuantityByPocketPosition(pocket + 1, index);
         if (pocket != KEYITEMS_POCKET)
             v->flags[i] = CTR_BAG_ROW_COUNT;
-        else if (item == gSaveBlock1Ptr->registeredItem)
+        else if (CtrRegistered_Has(item))
             v->flags[i] = CTR_BAG_ROW_REGISTERED;
         CopyText(v->names[i], sizeof(v->names[i]), GetItemName(item));
     }

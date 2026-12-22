@@ -53,6 +53,7 @@ enum { MON_DATA_SPECIES, MON_DATA_HELD_ITEM, MON_DATA_MOVE1 = 13 };
 enum { SPECIES_NONE, MAX_MON_MOVES = 4, FIELD_MOVES_COUNT = 99, SE_SELECT = 5, KEEP_PARTY_LAYOUT = 1,
        PARTY_MSG_DO_WHAT_WITH_MON = 2, NUM_HIDDEN_MACHINES = 2, NUM_TECHNICAL_MACHINES = 1, HM_MOVES_END = 0xFFFF };
 #define CTR_MENU_RELEARN 0xFF
+#define CTR_MENU_RENAME 0xFE
 struct Pokemon { int species; int moves[4]; int forgotten; };
 static struct { u8 actions[8]; u8 numActions; MainCallback exitCallback; } sInternal, *sPartyMenuInternal = &sInternal;
 static struct { u8 menuType, action, slotId; MainCallback exitCallback; } gPartyMenu;
@@ -66,6 +67,10 @@ static bool8 CtrMoves_RelearnHere(void) { return sRelearn; }
 static bool8 CtrMoves_RelearnToField(void) { return sWindow; }
 static const u8 *CtrMoves_RelearnLabel(void) { return (const u8 *)"RELEARN"; }
 static void CtrRelearner_Open(u8 slot, MainCallback back) { sSlot = slot; sBack = back; }
+static int sRename, sRenamed;
+static bool8 CtrParty_CanRename(struct Pokemon *m) { (void)m; return sRename; }
+static const u8 *CtrParty_RenameLabel(void) { return (const u8 *)"NAME"; }
+static void CB2_CtrOpenRename(void) { ++sRenamed; }
 static int GetNumberOfRelearnableMoves(struct Pokemon *m) { return m->forgotten; }
 static int GetMonData(struct Pokemon *m, int f) { return f == MON_DATA_SPECIES ? m->species : f >= MON_DATA_MOVE1 ? m->moves[f - MON_DATA_MOVE1] : 0; }
 static int InBattlePike(void) { return sPike; }
@@ -100,6 +105,15 @@ int main(void)
     SetPartyMonFieldSelectionActions(mons, 0); CHECK(Has() == 6 && sInternal.numActions == 8);
     mons[0].moves[3] = 4;                                             /* four field moves: full */
     SetPartyMonFieldSelectionActions(mons, 0); CHECK(Has() < 0 && sInternal.numActions == 8 && sInternal.actions[7] == MENU_CANCEL1);
+    /* RENAME (patch 0114) after it, where there is still room before CANCEL. */
+    sRename = 1; mons[0].moves[2] = mons[0].moves[3] = 60;
+    SetPartyMonFieldSelectionActions(mons, 0);
+    CHECK(sInternal.numActions == 8 && sInternal.actions[5] == CTR_MENU_RELEARN && sInternal.actions[6] == CTR_MENU_RENAME
+          && sInternal.actions[7] == MENU_CANCEL1);
+    mons[0].moves[2] = 3; SetPartyMonFieldSelectionActions(mons, 0);
+    CHECK(sInternal.numActions == 8 && sInternal.actions[6] == CTR_MENU_RELEARN && sInternal.actions[7] == MENU_CANCEL1);
+    CHECK(!strcmp((const char *)CtrParty_ActionText(CTR_MENU_RENAME), "NAME"));
+    CtrParty_RunAction(CTR_MENU_RENAME, 2); sInternal.exitCallback(); CHECK(sRenamed == 1); sClosed = 0;
     CHECK(!strcmp((const char *)CtrParty_ActionText(CTR_MENU_RELEARN), "RELEARN") && *CtrParty_ActionText(0) == 'X');
     CtrParty_RunAction(MENU_SUMMARY, 9); CHECK(sRan == 9 && !sClosed);
     gPartyMenu.slotId = 4; gPartyMenu.exitCallback = Field;

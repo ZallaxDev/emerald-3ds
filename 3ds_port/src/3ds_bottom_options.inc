@@ -58,6 +58,9 @@ static const OptRowDef sRowsMenus[] = {
     EXTRA_ROW("classic_menus"),
     EXTRA_ROW("live_party"),
     EXTRA_ROW("live_bag"),
+    EXTRA_ROW("bag_sort"),
+    EXTRA_ROW("more_registered"),
+    EXTRA_ROW("rename_mon"),
 };
 static const OptRowDef sRowsSystem[] = {
     EXTRA_ROW("speed"),
@@ -129,6 +132,8 @@ static const OptRowDef sRowsRules[] = {
     EXTRA_ROW("move_split"),
     EXTRA_ROW("ivs_evs"),
     EXTRA_ROW("infinite_tms"),
+    EXTRA_ROW("no_field_poison"),
+    EXTRA_ROW("catch_swap"),
 };
 static const OptRowDef sRowsExp[] = {
     EXTRA_ROW("exp_catch"),
