@@ -59,7 +59,7 @@ static void DrawFieldMenu(const ViewState *s)
 
         oy = Plate(AREA_X, y, AREA_W, FM_CANCEL_H, pressed ? sEmerald : locked ? sOffGrey : sCancelGrey,
                    pressed ? PLATE_STATE_PRESSED : onCancel ? PLATE_STATE_FOCUS : PLATE_STATE_NORMAL);
-        TextIn(Ascii(CTR_TEXT("CANCEL", "CANCELAR", "ANNULER", "ANNULLA", "CANCELAR", "ABBRECHEN", "やめる")), AREA_X, oy,
+        TextIn(Ascii(CTR_TEXT("CANCEL", "CANCELAR", "ANNULER", "ANNULLA", "VOLTAR", "ABBRECHEN", "やめる")), AREA_X, oy,
                AREA_W, FM_CANCEL_H, &sNormal, 'c', STYLE_WHITE, 4);
         if (!locked)
             AddHit(AREA_X, y, AREA_W, FM_CANCEL_H, HIT_FM_CANCEL);
