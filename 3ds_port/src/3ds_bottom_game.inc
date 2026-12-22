@@ -386,8 +386,7 @@ static void DrawPartyStats(const ViewState *s)
         StyledStr(&sNormal, SummaryStatName(i), x + 12, ty, STYLE_GRAY);
         if (v->statsPage == 0)
         {
-            text[0] = CHAR_PLUS;
-            StringCopy(text + 1, Number(v->statsAfter[k] - v->statsBefore[k], 3, STR_CONV_MODE_LEFT_ALIGN));
+            StringCopy(CtrChars_Plus(text), Number(v->statsAfter[k] - v->statsBefore[k], 3, STR_CONV_MODE_LEFT_ALIGN));
             StyledRight(&sNormal, text, x + w - 12, ty, STYLE_GREEN);
         }
         else
@@ -694,7 +693,7 @@ static void DrawSummaryInfo(const struct CtrSummaryView *v, int x, int y, int w,
         if (v->types[1] != v->types[0])
             DrawTypeIcon(v->types[1], x + 124, rowsY + 1);
         SummaryRow(x, w, rowsY + rowH, rowH, Ascii(CTR_TEXT("OT", "EO", "DO", "AO", "TO", "OT", "おや")), v->ot);
-        SummaryRow(x, w, rowsY + 2 * rowH, rowH, Ascii(CTR_TEXT("ID No.", "Nº ID", "No. ID", "N. ID", "Nº ID", "ID-Nr.", "IDNo.")),
+        SummaryRow(x, w, rowsY + 2 * rowH, rowH, Ascii(CTR_TEXT("ID No.", "Nº ID", "No. ID", "N. ID", "Nº ID", "ID-Nr.", "IDNo．")),
                    Number(v->otId, 5, STR_CONV_MODE_LEADING_ZEROS));
         SummaryRow(x, w, rowsY + 3 * rowH, rowH, Ascii(CTR_TEXT("ITEM", "OBJETO", "OBJET", "STRUMENTO", "ITEM", "ITEM", "どうぐ")), item);
     }
@@ -1203,7 +1202,10 @@ static void DrawBagQuantity(const ViewState *s)
             AddHit(bx, BAG_FOOT_Y, 40, BAG_FOOT_H, HIT_OK);
             bx += 42;
         }
-        *end++ = sBagSteps[k] < 0 ? CHAR_HYPHEN : CHAR_PLUS;
+        if (sBagSteps[k] < 0)
+            *end++ = CHAR_HYPHEN;
+        else
+            end = CtrChars_Plus(end);
         ConvertIntToDecimalStringN(end, sBagSteps[k] < 0 ? -sBagSteps[k] : sBagSteps[k], STR_CONV_MODE_LEFT_ALIGN, 2);
         BagFootButton(s, bx, 28, sSlate, label, &sSmall, HIT_BAG_COUNT + k);
         bx += 30;

@@ -90,6 +90,7 @@
 #include "3ds_daynight.h"
 #include "3ds_encounters.h"
 #include "3ds_locale_text.h"
+#include "3ds_locale_chars.h"
 #ifdef CTR_STEREO_BATTLE
 #include "3ds_stereo_mon.h"
 #endif

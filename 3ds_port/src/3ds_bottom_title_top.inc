@@ -76,10 +76,9 @@ static void DrawTitleTop(const ViewState *c)
     oy = PlateEx(TTOP_X, TTOP_CARD_Y, TTOP_W, TTOP_CARD_H, sCardGreen, PLATE_STATE_NORMAL, TTOP_W - 118, 25,
                  PlateCut(TTOP_CARD_H), 0);
     TitleTopRow(row++, oy, Ascii(CTR_TEXT("NAME", "NOMBRE", "NOM", "NOME", "NOME", "NAME", "なまえ")), c->name);
-    TitleTopRow(row++, oy, Ascii(CTR_TEXT("ID No.", "Nº ID", "No. ID", "N. ID", "Nº ID", "ID-Nr.", "IDNo.")),
+    TitleTopRow(row++, oy, Ascii(CTR_TEXT("ID No.", "Nº ID", "No. ID", "N. ID", "Nº ID", "ID-Nr.", "IDNo．")),
                 Number(c->id, 5, STR_CONV_MODE_LEADING_ZEROS));
-    text[0] = CHAR_CURRENCY;
-    StringCopy(text + 1, Number(c->money, 6, STR_CONV_MODE_LEFT_ALIGN));
+    CtrChars_Money(text, Number(c->money, 6, STR_CONV_MODE_LEFT_ALIGN));
     TitleTopRow(row++, oy, Ascii(CTR_TEXT("MONEY", "DINERO", "ARGENT", "SOLDI", "DINHEIRO", "GELD", "おこづかい")), text);
     if (c->hasDex)
         TitleTopRow(row++, oy, gText_MenuPokedex, Number(c->dex, 3, STR_CONV_MODE_LEFT_ALIGN));

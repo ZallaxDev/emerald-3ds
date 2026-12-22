@@ -46,6 +46,11 @@ static inline uint8_t CtrLocale_Glyph(uint32_t c)
     case '-': return 0xAE;
     case '.': return 0xAD;
     case ',': return 0xB8;
+    /* The Japanese font's marks: its full stop has the Latin point's code
+     * ('.' ends the Japanese texts' sentences) and its point, for "IDNo.",
+     * the Latin comma's. */
+    case 0x3002: return 0xAD;
+    case 0xFF0E: return 0xB8;
     case ':': return 0xF0;
     case '!': return 0xAB;
     case '?': return 0xAC;

@@ -364,9 +364,7 @@ static const u8 *OptionValue(int row, u8 value)
         /* Percentages; the blur's strength is OFF at 0 (the zoom never is). */
         if (value == 0)
             return gText_BattleSceneOff;
-        StringCopy(text, Number(value, 3, STR_CONV_MODE_LEFT_ALIGN));
-        text[StringLength(text) + 1] = EOS;
-        text[StringLength(text)] = CHAR_PERCENT;
+        CtrChars_Percent(StringCopy(text, Number(value, 3, STR_CONV_MODE_LEFT_ALIGN)));
         return text;
     case OPT_FRAME:
         StringCopy(text, gText_FrameType);
