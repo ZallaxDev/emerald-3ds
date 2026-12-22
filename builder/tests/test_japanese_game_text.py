@@ -97,5 +97,28 @@ class PokedexTests(unittest.TestCase):
                     self.assertEqual(output(code, language), "ad" if language in ("ENGLISH", "SPANISH") else "b8")
 
 
+@unittest.skipUnless(CC, "requires a host C compiler")
+class MoneyWindowTests(unittest.TestCase):
+    def test_six_digits_and_the_yen_fit(self):
+        sizes = re.search(r"^#if defined\(PORT_BRIDGE\).*?^#endif\n", patched("0114", "include/money.h"),
+                          re.M | re.S).group(0)
+        code = sizes + ('int main(void) { printf("%d %d %d", MONEY_WINDOW_WIDTH, MONEY_AMOUNT_X, MONEY_PRICE_X);'
+                        " return 0; }\n")
+        width, amount, price = map(int, output(code, "JAPANESE").split())
+        self.assertLessEqual(amount + 7 * 8, width * 8)
+        self.assertLessEqual(price + 7 * 8, 11 * 8)  # the ROM's window of the shop's price
+        for language in LANGUAGES:
+            if language != "JAPANESE":
+                with self.subTest(language=language):
+                    self.assertEqual(output(code, language), "10 38 38")
+
+    def test_every_amount_uses_them(self):
+        self.assertIn("PrintMoneyAmount(windowId, MONEY_AMOUNT_X,", patched("0114", "src/item_menu.c"))
+        self.assertIn("PrintMoneyAmount(WIN_QUANTITY_PRICE, MONEY_PRICE_X,", patched("0114", "src/shop.c"))
+        money = patched("0114", "src/money.c")
+        self.assertIn("PrintMoneyAmount(windowId, MONEY_AMOUNT_X,", money)
+        self.assertIn("MONEY_WINDOW_WIDTH, 2, 15, 8)", money)
+
+
 if __name__ == "__main__":
     unittest.main()
