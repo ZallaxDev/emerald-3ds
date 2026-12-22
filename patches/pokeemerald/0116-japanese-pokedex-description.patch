@@ -1,0 +1,20 @@
+Emerald 3DS changes to pret/pokeemerald 76463dac15cad36aca5e2b3f6366abf9e53f814f: the Japanese Pokedex description where its game puts it
+Applies after 0115-japanese-pokedex-labels.patch; apply with tools/bootstrap.py.
+
+diff --git a/src/pokedex.c b/src/pokedex.c
+index 3ed1f9a..99fce19 100644
+--- a/src/pokedex.c
++++ b/src/pokedex.c
+@@ -4424,7 +4424,12 @@ static void PrintMonInfo(u32 num, u32 value, u32 owned, u32 newEntry)
+         description = gPokedexEntries[num].description;
+     else
+         description = sExpandedPlaceholder_PokedexDescription;
++#if defined(PORT_BRIDGE) && GAME_LANGUAGE == LANGUAGE_JAPANESE
++// The Japanese game's place: its page's box is lower, and the lines start at its left.
++    PrintInfoScreenText(description, 24, 106);
++#else
+     PrintInfoScreenText(description, GetStringCenterAlignXOffset(FONT_NORMAL, description, DISPLAY_WIDTH), 95);
++#endif
+ }
+ 
+ static void PrintMonHeight(u16 height, u8 left, u8 top)

@@ -46,6 +46,11 @@ static inline uint8_t CtrLocale_Glyph(uint32_t c)
     case '-': return 0xAE;
     case '.': return 0xAD;
     case ',': return 0xB8;
+    /* The Japanese font's marks: its full stop has the Latin point's code
+     * ('.' ends the Japanese texts' sentences) and its point, for "IDNo.",
+     * the Latin comma's. */
+    case 0x3002: return 0xAD;
+    case 0xFF0E: return 0xB8;
     case ':': return 0xF0;
     case '!': return 0xAB;
     case '?': return 0xAC;
@@ -140,6 +145,12 @@ static inline size_t CtrLocale_ToGame(uint8_t *out, size_t capacity, const char 
             }
             else c = 0xfffd;
         }
+#if GAME_LANGUAGE == LANGUAGE_JAPANESE
+        /* Between digits ("0.6.1") it is the point, not a sentence's end. */
+        else if (c == '.' && p - 1 > (const unsigned char *)text && p[-2] >= '0' && p[-2] <= '9'
+                 && *p >= '0' && *p <= '9')
+            c = 0xFF0E;
+#endif
         out[n++] = CtrLocale_Glyph(c);
     }
     out[n] = 0xff;

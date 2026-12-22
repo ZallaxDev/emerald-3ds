@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Japanese: battle texts put やせいの and あいての in front of the Pokémon's
+  name, and the EXP. Points text shows its number again. Money is written
+  with 円 after the amount, in windows wide enough for six digits, and the
+  Pokédex's heights and weights with a point instead of 。 and labelled
+  たかさ and おもさ instead of HT and WT. With CLASSIC MENUS on, a
+  Pokédex entry's description no longer runs over the top of its box, and
+  its name, category, height and weight stand where the Japanese game has
+  them. A Pokémon only seen shows ???.?m and ???.?kg instead of feet and
+  pounds.
+- Japanese: the battle info box and the bottom screen show Lv, + and % where
+  they showed ゃ, ん and サ, and a point in "IDNo." and the game speed.
 - Luma3DS's Rosalina menu no longer freezes a New 3DS when it closes: the
   voxel world's builder runs on the console's third core. On an Old 3DS it
   stays on the system core, where it keeps up with the bike, and closing

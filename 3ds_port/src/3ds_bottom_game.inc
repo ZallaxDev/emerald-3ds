@@ -386,8 +386,7 @@ static void DrawPartyStats(const ViewState *s)
         StyledStr(&sNormal, SummaryStatName(i), x + 12, ty, STYLE_GRAY);
         if (v->statsPage == 0)
         {
-            text[0] = CHAR_PLUS;
-            StringCopy(text + 1, Number(v->statsAfter[k] - v->statsBefore[k], 3, STR_CONV_MODE_LEFT_ALIGN));
+            StringCopy(CtrChars_Plus(text), Number(v->statsAfter[k] - v->statsBefore[k], 3, STR_CONV_MODE_LEFT_ALIGN));
             StyledRight(&sNormal, text, x + w - 12, ty, STYLE_GREEN);
         }
         else
@@ -694,7 +693,7 @@ static void DrawSummaryInfo(const struct CtrSummaryView *v, int x, int y, int w,
         if (v->types[1] != v->types[0])
             DrawTypeIcon(v->types[1], x + 124, rowsY + 1);
         SummaryRow(x, w, rowsY + rowH, rowH, Ascii(CTR_TEXT("OT", "EO", "DO", "AO", "TO", "OT", "おや")), v->ot);
-        SummaryRow(x, w, rowsY + 2 * rowH, rowH, Ascii(CTR_TEXT("ID No.", "Nº ID", "No. ID", "N. ID", "Nº ID", "ID-Nr.", "IDNo.")),
+        SummaryRow(x, w, rowsY + 2 * rowH, rowH, Ascii(CTR_TEXT("ID No.", "Nº ID", "No. ID", "N. ID", "Nº ID", "ID-Nr.", "IDNo．")),
                    Number(v->otId, 5, STR_CONV_MODE_LEADING_ZEROS));
         SummaryRow(x, w, rowsY + 3 * rowH, rowH, Ascii(CTR_TEXT("ITEM", "OBJETO", "OBJET", "STRUMENTO", "ITEM", "ITEM", "どうぐ")), item);
     }
@@ -1203,7 +1202,10 @@ static void DrawBagQuantity(const ViewState *s)
             AddHit(bx, BAG_FOOT_Y, 40, BAG_FOOT_H, HIT_OK);
             bx += 42;
         }
-        *end++ = sBagSteps[k] < 0 ? CHAR_HYPHEN : CHAR_PLUS;
+        if (sBagSteps[k] < 0)
+            *end++ = CHAR_HYPHEN;
+        else
+            end = CtrChars_Plus(end);
         ConvertIntToDecimalStringN(end, sBagSteps[k] < 0 ? -sBagSteps[k] : sBagSteps[k], STR_CONV_MODE_LEFT_ALIGN, 2);
         BagFootButton(s, bx, 28, sSlate, label, &sSmall, HIT_BAG_COUNT + k);
         bx += 30;
@@ -1508,6 +1510,16 @@ static int DrawDexDescription(const u8 *text, int x, int y, int w, bool8 draw)
     return TextLines(joined, x, y, w, 13, 3, &sNarrow, STYLE_INK, draw);
 }
 
+/* The labels of the height and the weight: the Japanese game has no text of
+ * them, only its page's background. */
+#if GAME_LANGUAGE == LANGUAGE_JAPANESE
+#define DEX_LABEL_HEIGHT Ascii("たかさ")
+#define DEX_LABEL_WEIGHT Ascii("おもさ")
+#else
+#define DEX_LABEL_HEIGHT gText_HTHeight
+#define DEX_LABEL_WEIGHT gText_WTWeight
+#endif
+
 static void DrawDexInfo(const ViewState *s)
 {
     const struct CtrDexView *v = &s->dx;
@@ -1521,9 +1533,9 @@ static void DrawDexInfo(const ViewState *s)
     if (v->species)
         StyledStr(FitFont(&sNormal, gSpeciesNames[v->species], w - 54), gSpeciesNames[v->species], x + 44, oy + 2, STYLE_INK);
     StyledStr(FitFont(&sSmall, v->category, w - 16), v->category, x + 8, oy + 22, STYLE_GREEN);
-    StyledStr(&sSmall, gText_HTHeight, x + 8, oy + 42, STYLE_GRAY);
+    StyledStr(&sSmall, DEX_LABEL_HEIGHT, x + 8, oy + 42, STYLE_GRAY);
     StyledStr(&sNormal, v->height, x + 60, oy + 39, STYLE_INK);
-    StyledStr(&sSmall, gText_WTWeight, x + 8, oy + 60, STYLE_GRAY);
+    StyledStr(&sSmall, DEX_LABEL_WEIGHT, x + 8, oy + 60, STYLE_GRAY);
     StyledStr(&sNormal, v->weight, x + 60, oy + 57, STYLE_INK);
     if (v->owned)
     {
@@ -1564,9 +1576,9 @@ static void DrawDexCaught(const ViewState *s)
         StyledStr(FitFont(&sNormal, gSpeciesNames[v->species], w - 54), gSpeciesNames[v->species], x + 44, oy + 4,
                   STYLE_INK);
     StyledStr(FitFont(&sSmall, v->category, w - 16), v->category, x + 8, oy + 26, STYLE_GREEN);
-    StyledStr(&sSmall, gText_HTHeight, x + 8, oy + 49, STYLE_GRAY);
+    StyledStr(&sSmall, DEX_LABEL_HEIGHT, x + 8, oy + 49, STYLE_GRAY);
     StyledStr(&sNormal, v->height, x + 60, oy + 46, STYLE_INK);
-    StyledStr(&sSmall, gText_WTWeight, x + 8, oy + 69, STYLE_GRAY);
+    StyledStr(&sSmall, DEX_LABEL_WEIGHT, x + 8, oy + 69, STYLE_GRAY);
     StyledStr(&sNormal, v->weight, x + 60, oy + 66, STYLE_INK);
     DrawFootprint(v->footprint, x + w - 34, oy + 54);
     if (v->species)

@@ -7,6 +7,7 @@
 #include "global.h"
 #include "3ds_locale.h"
 #include "3ds_locale_text.h"
+#include "3ds_locale_chars.h"
 #include "3ds_extras.h"
 #ifdef CTR_STEREO_BATTLE
 #include "3ds_stereo_mon.h"
@@ -239,7 +240,7 @@ static const u8 *SpeedText(void)
     *end++ = CHAR_0 + halves / 2;
     if (halves & 1)
     {
-        *end++ = CHAR_PERIOD;
+        *end++ = CTR_CHAR_POINT;
         *end++ = CHAR_5;
     }
     *end++ = CHAR_x;
