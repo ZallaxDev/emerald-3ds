@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The PC's menu is no longer on both screens after the boxes are closed. The
+  same goes for every menu set up on the way back to the field (the PC's item
+  storage, the Hall of Fame's, the shop's) and for the POKéBLOCK CASE's.
 - Luma3DS's Rosalina menu no longer freezes a New 3DS when it closes: the
   voxel world's builder runs on the console's third core. On an Old 3DS it
   stays on the system core, where it keeps up with the bike, and closing

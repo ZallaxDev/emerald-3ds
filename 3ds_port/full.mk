@@ -124,7 +124,9 @@ build/bridge/3ds_cycle_test.o: FULLCFLAGS += $(TEST_FLAGS)
 MAP_WRAPPED := MapGridSetMetatileIdAt MapGridSetMetatileEntryAt MapGridSetMetatileImpassabilityAt \
 	InitMap InitMapFromSavedGame SetCurrentMapLayout GenerateBattlePyramidFloorLayout \
 	GenerateTrainerHillFloorLayout CameraMove
-LDFLAGS += $(foreach f,$(PROF_WRAPPED) $(SOUND_WRAPPED) $(MAP_WRAPPED),-Wl,--wrap=$(f))
+# A menu the bottom screen shows, kept off the top one (include/3ds_menu_view.inc).
+MENU_WRAPPED := DoScheduledBgTilemapCopiesToVram
+LDFLAGS += $(foreach f,$(PROF_WRAPPED) $(SOUND_WRAPPED) $(MAP_WRAPPED) $(MENU_WRAPPED),-Wl,--wrap=$(f))
 BACKEND_OBJS := $(patsubst src/%.c,build/bridge/%.o,$(BACKEND_SRCS))
 
 # The voxel overworld is split along the same SDK boundary as the rest of the
