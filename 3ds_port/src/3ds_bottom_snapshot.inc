@@ -1191,6 +1191,7 @@ static void Snapshot(ViewState *s, u8 mode, u8 pressed)
         if (s->quickBall != ITEM_NONE)
             s->quickBallCount = CountTotalItemQuantityInBag(s->quickBall);
         SnapshotStages(s, b);
+        SnapshotTurns(s);
         break;
     }
     case MODE_BATTLE_MOVE:

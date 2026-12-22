@@ -411,6 +411,16 @@ typedef struct
     u8 nick[POKEMON_NAME_LENGTH + 1];
 } StageLine;
 
+/* The weather and what holds on each side of the field, with the turns left,
+ * the one being chosen included. */
+enum { SKY_NONE, SKY_RAIN, SKY_SANDSTORM, SKY_SUN, SKY_HAIL };
+enum { SIDE_REFLECT, SIDE_LIGHT_SCREEN, SIDE_SAFEGUARD, SIDE_SPIKES, SIDE_MIST, SIDE_EFFECTS };
+typedef struct
+{
+    u8 sky, skyTurns;           /* 0 turns: it stays until another takes its place */
+    u8 side[2][SIDE_EFFECTS];   /* by B_SIDE_*: the turns left, the layers of SPIKES; 0 for none */
+} TurnsView;
+
 enum { HELD_NONE, HELD_ITEM, HELD_MAIL };
 
 /* A row of the map's wild Pokemon list (map extras): a species of one
@@ -569,6 +579,7 @@ typedef struct
     u8 moveEffect[MAX_MON_MOVES][2];  /* EFF_*, a move against the foe or, with twoFoes, the left and the right one */
     bool8 twoFoes;
     StageLine stages[STAGE_LINES];
+    TurnsView turns;
     TargetView targets[MAX_BATTLERS_COUNT];   /* by target plate */
     u8 text[256];
     /* The game's screen drawn here from its state (3ds_bottom_game.inc),

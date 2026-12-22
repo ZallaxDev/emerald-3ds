@@ -256,6 +256,14 @@ static const OptHelp sOptHelp[] = {
         "Deixa um golpe novo entrar no lugar de um golpe de MO, sem ir ao Apagador de Golpes. A MO pode ensiná-lo de novo.",
         "Eine neue Attacke kann eine VM-Attacke ersetzen, ohne den Attacken-Verlerner. Die VM kann sie erneut beibringen.",
         "あたらしい わざを ひでんわざの かわりに おぼえられます. わざわすれじいさんは いりません. ひでんマシンで また おぼえられます.")},
+    {"move_effect", 0, CTR_TEXT(
+        "Each move tells how it does against the foe: super effective, effective, not very effective or no effect. With two foes, one label for each. Only for species you have met before.",
+        "Cada movimiento dice su eficacia contra el rival: muy eficaz, eficaz, poco eficaz o no afecta. Con dos rivales, una etiqueta para cada uno. Solo con especies ya vistas antes.",
+        "Chaque capacité dit son effet sur l'ennemi: super efficace, efficace, peu efficace ou sans effet. Avec deux ennemis, une étiquette chacun. Seulement pour les espèces déjà vues.",
+        "Ogni mossa dice l'effetto sul nemico: superefficace, efficace, poco efficace o nessun effetto. Con due nemici, un'etichetta ciascuno. Solo per le specie già incontrate.",
+        "Cada golpe diz o efeito no inimigo: super efetivo, efetivo, pouco efetivo ou não afeta. Com dois inimigos, uma etiqueta para cada um. Só com espécies que você já enfrentou.",
+        "Jede Attacke nennt ihre Wirkung auf den Gegner: sehr effektiv, effektiv, wenig effektiv oder wirkungslos. Bei zwei Gegnern je ein Schild. Nur bei Arten, die du schon getroffen hast.",
+        "わざが あいてに どれだけ きくか だします. ばつぐん, こうかあり, いまひとつ, こうかなし. あいてが 2ひきなら それぞれに だします. まえに であった ポケモンだけです.")},
 
     /* WORLD > HELPERS */
     {"map_encounters", 0, CTR_TEXT(
@@ -290,14 +298,6 @@ static const OptHelp sOptHelp[] = {
         "Abre as caixas do PC onde o menu puder ser aberto: aperte X, depois R. Não funciona em desafios como a Elite dos Quatro ou a Fronteira de Batalha.",
         "Öffnet die PC-Boxen überall, wo das Menü aufgeht: Drücke X, dann R. Nicht bei Herausforderungen wie den Top Vier oder der Kampfzone.",
         "メニューが ひらける ところなら どこでも パソコンの ボックスを ひらけます. X の あとに R です. してんのうや バトルフロンティアの ちょうせんちゅうは つかえません.")},
-    {"move_effect", 0, CTR_TEXT(
-        "Each move tells how it does against the foe: super effective, effective, not very effective or no effect. With two foes, one label for each. Only for species you have met before.",
-        "Cada movimiento dice su eficacia contra el rival: muy eficaz, eficaz, poco eficaz o no afecta. Con dos rivales, una etiqueta para cada uno. Solo con especies ya vistas antes.",
-        "Chaque capacité dit son effet sur l'ennemi: super efficace, efficace, peu efficace ou sans effet. Avec deux ennemis, une étiquette chacun. Seulement pour les espèces déjà vues.",
-        "Ogni mossa dice l'effetto sul nemico: superefficace, efficace, poco efficace o nessun effetto. Con due nemici, un'etichetta ciascuno. Solo per le specie già incontrate.",
-        "Cada golpe diz o efeito no inimigo: super efetivo, efetivo, pouco efetivo ou não afeta. Com dois inimigos, uma etiqueta para cada um. Só com espécies que você já enfrentou.",
-        "Jede Attacke nennt ihre Wirkung auf den Gegner: sehr effektiv, effektiv, wenig effektiv oder wirkungslos. Bei zwei Gegnern je ein Schild. Nur bei Arten, die du schon getroffen hast.",
-        "わざが あいてに どれだけ きくか だします. ばつぐん, こうかあり, いまひとつ, こうかなし. あいてが 2ひきなら それぞれに だします. まえに であった ポケモンだけです.")},
     {"stat_changes", 0, CTR_TEXT(
         "The battle menu shows the stats raised, in red, or lowered, in blue, in this battle: the foe's at the top, your Pokémon's in the middle.",
         "El menú de combate muestra las características subidas, en rojo, o bajadas, en azul: arriba las del rival, en medio las de tu Pokémon.",
@@ -306,6 +306,14 @@ static const OptHelp sOptHelp[] = {
         "O menu de batalha mostra os atributos que subiram, em vermelho, ou caíram, em azul: em cima os do inimigo, no meio os do seu Pokémon.",
         "Das Kampfmenü zeigt erhöhte Statuswerte in Rot und gesenkte in Blau: oben die des Gegners, in der Mitte die deines Pokémon.",
         "バトルの メニューに あがった のうりょくを あか, さがった のうりょくを あおで だします. うえが あいて, まんなかが じぶんの ポケモンです.")},
+    {"battle_turns", 0, CTR_TEXT(
+        "The battle menu shows the weather and each side's Reflect, Light Screen and the like, with the turns left. Weather with no number does not end by itself. Not in link battles.",
+        "El menú de combate muestra el clima y los efectos de cada lado, como Reflejo, con los turnos que quedan. El clima sin número no acaba solo. No en combates con otros jugadores.",
+        "Le menu de combat montre la météo et les effets de chaque côté, comme Protection, avec les tours restants. Sans nombre, la météo ne finit pas seule. Pas en combat à plusieurs.",
+        "Il menu di lotta mostra il meteo e gli effetti di ogni lato, come Riflesso, con i turni rimasti. Il meteo senza numero non finisce da solo. Non nelle lotte in collegamento.",
+        "O menu de batalha mostra o clima e os efeitos de cada lado, como Refletir, com os turnos que faltam. Clima sem número não acaba sozinho. Não vale contra outros jogadores.",
+        "Das Kampfmenü zeigt das Wetter und Effekte jeder Seite, etwa Reflektor, mit den übrigen Runden. Wetter ohne Zahl endet nicht von selbst. Nicht in Linkkämpfen.",
+        "バトルの メニューに てんきや リフレクターなどの のこり ターンを だします. すうじの ない てんきは かってに おわりません. つうしんたいせんでは でません.")},
 
     /* WORLD > CLOCK */
     {"day_night", 0, CTR_TEXT(

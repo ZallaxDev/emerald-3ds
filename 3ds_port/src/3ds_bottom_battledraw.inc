@@ -180,7 +180,96 @@ static void DrawStages(const ViewState *s)
 
     DrawStageLine(&s->stages[STAGE_FOE_LEFT], two ? 0 : 7);
     DrawStageLine(&s->stages[STAGE_FOE_RIGHT], 14);
-    DrawStageLine(&s->stages[STAGE_OWN], 117);
+    /* The weather's line has the place above it (DrawTurns). */
+    DrawStageLine(&s->stages[STAGE_OWN], s->turns.sky ? 123 : 117);
+}
+
+#define TURNS_W 304   /* a line's room */
+
+/* The turns left, or the layers of SPIKES: yellow, and red on the last turn. */
+static int DrawTurnCount(const Font *font, const u8 *text, bool8 last, int x, int y)
+{
+    return DrawStr(font, text, x, y, last ? PackRgb(255, 144, 120) : PackRgb(255, 224, 96), PackRgb(40, 40, 48));
+}
+
+/* A side's line: whose it is, then each effect with its count. Too long for
+ * the screen it goes narrow; what still does not fit is left out. */
+static void DrawSideTurns(const ViewState *s, int side, int y)
+{
+    static const u16 moves[SIDE_EFFECTS] = {MOVE_REFLECT, MOVE_LIGHT_SCREEN, MOVE_SAFEGUARD, MOVE_SPIKES, MOVE_MIST};
+    const u16 white = PackRgb(255, 255, 255), dark = PackRgb(40, 40, 48);
+    const u8 *who = Ascii(side == B_SIDE_PLAYER ? CTR_TEXT("YOU", "TÚ", "VOUS", "TU", "VOCÊ", "DU", "じぶん")
+                                                : CTR_TEXT("FOE", "RIVAL", "ENNEMI", "NEMICO", "INIMIGO", "GEGNER", "あいて"));
+    const u8 *counts = s->turns.side[side];
+    const Font *font = &sSmall;
+    int width = 0, shown = 0, x;
+
+    for (int fit = 0; fit < 2; ++fit)
+    {
+        font = fit ? &sSmallNarrow : &sSmall;
+        width = StrWidth(font, who);
+        for (shown = 0; shown < SIDE_EFFECTS; ++shown)
+        {
+            u8 n = counts[shown];
+            int w = n ? 8 + StrWidth(font, gMoveNames[moves[shown]]) + 3
+                          + StrWidth(font, shown == SIDE_SPIKES ? Times(n) : Number(n, 1, STR_CONV_MODE_LEFT_ALIGN)) : 0;
+
+            if (width + w > TURNS_W)
+                break;
+            width += w;
+        }
+        if (shown == SIDE_EFFECTS)
+            break;
+    }
+    x = 160 - width / 2;
+    ShadeRect(x - 5, y, width + 10, 13);
+    ShadeRect(x - 4, y, width + 8, 13);
+    x = DrawStr(font, who, x, y, side == B_SIDE_PLAYER ? PackRgb(136, 200, 255) : PackRgb(255, 144, 120), dark);
+    for (int i = 0; i < shown; ++i)
+    {
+        u8 n = counts[i];
+
+        if (!n)
+            continue;
+        x = DrawStr(font, gMoveNames[moves[i]], x + 8, y, white, dark) + 3;
+        x = DrawTurnCount(font, i == SIDE_SPIKES ? Times(n) : Number(n, 1, STR_CONV_MODE_LEFT_ALIGN),
+                          i != SIDE_SPIKES && n == 1, x, y);
+    }
+}
+
+/* WEATHER, TURNS: the weather between the two rows of plates, above the
+ * chooser's stats; each side's effects under the plates. */
+static void DrawTurns(const ViewState *s)
+{
+    static const char *const skies[] = {
+        "",
+        CTR_TEXT("RAIN", "LLUVIA", "PLUIE", "PIOGGIA", "CHUVA", "REGEN", "あめ"),
+        CTR_TEXT("SANDSTORM", "TORM. ARENA", "TEMP. SABLE", "TEMP. SABBIA", "TEMPESTADE DE AREIA", "SANDSTURM", "すなあらし"),
+        CTR_TEXT("STRONG SUN", "SOL INTENSO", "SOLEIL INTENSE", "SOLE INTENSO", "SOL FORTE", "STARKE SONNE", "ひざしが つよい"),
+        CTR_TEXT("HAIL", "GRANIZO", "GRÊLE", "GRANDINE", "GRANIZO", "HAGEL", "あられ"),
+    };
+    const TurnsView *t = &s->turns;
+    bool8 used[2] = {FALSE, FALSE};
+
+    for (int side = 0; side < 2; ++side)
+        for (int i = 0; i < SIDE_EFFECTS; ++i)
+            used[side] |= t->side[side][i] != 0;
+    if (t->sky != SKY_NONE)
+    {
+        const u8 *name = Ascii(skies[t->sky]), *count = Number(t->skyTurns, 1, STR_CONV_MODE_LEFT_ALIGN);
+        int width = StrWidth(&sSmall, name) + (t->skyTurns ? 4 + StrWidth(&sSmall, count) : 0);
+        int x = 160 - width / 2, y = s->stages[STAGE_OWN].shown ? 108 : 117;
+
+        ShadeRect(x - 5, y, width + 10, 13);
+        ShadeRect(x - 4, y, width + 8, 13);
+        x = DrawStr(&sSmall, name, x, y, PackRgb(255, 255, 255), PackRgb(40, 40, 48));
+        if (t->skyTurns)
+            DrawTurnCount(&sSmall, count, t->skyTurns == 1, x + 4, y);
+    }
+    if (used[B_SIDE_OPPONENT])
+        DrawSideTurns(s, B_SIDE_OPPONENT, used[B_SIDE_PLAYER] ? 213 : 220);
+    if (used[B_SIDE_PLAYER])
+        DrawSideTurns(s, B_SIDE_PLAYER, used[B_SIDE_OPPONENT] ? 227 : 220);
 }
 
 static void DrawBattleActions(const ViewState *s)
@@ -203,6 +292,7 @@ static void DrawBattleActions(const ViewState *s)
                    ROW_W, ROW_H, HIT_ACTION + idx, ActionRowBody, s, k);
     }
     DrawStages(s);
+    DrawTurns(s);
 }
 
 /* The PP's colour as the game warns: at 0 red, then orange to a quarter,

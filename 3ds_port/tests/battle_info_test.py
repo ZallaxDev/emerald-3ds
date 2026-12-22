@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The bottom screen's MOVE EFFECT and STAT CHANGES (3ds_bottom_battleinfo.inc).
+"""The bottom screen's MOVE EFFECT, STAT CHANGES and WEATHER, TURNS (3ds_bottom_battleinfo.inc).
 
 Compiles the production functions against the tree's own headers, type chart,
 moves and species, and checks known match-ups. No ROM or devkitARM needed.
@@ -16,20 +16,22 @@ parser = argparse.ArgumentParser()
 parser.add_argument("--tree", type=Path, default=HERE.parent)
 tree = parser.parse_args().tree.resolve()
 
-# Registered default off, once, under WORLD > HELPERS, with their help.
+# Registered default off, once, under WORLD, in groups the panel shows whole
+# (OPT_ROWS_MAX), with their help.
 options = (HERE / "src/3ds_bottom_options.inc").read_text(encoding="utf-8")
-helpers = re.search(r"sRowsHelpers\[\] = \{(.*?)\n\};", options, re.S)[1]
+groups = {name: re.search(rf"{name}\[\] = \{{(.*?)\n\}};", options, re.S)[1] for name in ("sRowsHelpers", "sRowsMoves")}
+assert all(rows.count("_ROW(") <= int(re.search(r"OPT_ROWS_MAX (\d+)", options)[1]) for rows in groups.values())
 extras = (HERE / "src/3ds_extras.c").read_text(encoding="utf-8")
 helps = (HERE / "src/3ds_bottom_options_help.inc").read_text(encoding="utf-8")
-for key in ("move_effect", "stat_changes"):
-    assert options.count(f'EXTRA_ROW("{key}")') == 1 and f'EXTRA_ROW("{key}")' in helpers
+for key, group in (("move_effect", "sRowsMoves"), ("stat_changes", "sRowsHelpers"), ("battle_turns", "sRowsHelpers")):
+    assert options.count(f'EXTRA_ROW("{key}")') == 1 and f'EXTRA_ROW("{key}")' in groups[group]
     assert re.search(rf'"{key}", 2, 0, gCtrExtrasOffOn', extras)
     assert f'{{"{key}", 0, CTR_TEXT(' in helps
 
 chart = re.search(r"const u8 gTypeEffectiveness\[\d*\] =\s*\{.*?\n\};",
                   (tree / "src/battle_main.c").read_text(encoding="utf-8"), re.S)[0]
 ui = (HERE / "src/3ds_bottom_ui.c").read_text(encoding="utf-8")
-views = ui[ui.index("/* A battler the target choice shows"):ui.index("} StageLine;") + len("} StageLine;")]
+views = ui[ui.index("/* A battler the target choice shows"):ui.index("} TurnsView;") + len("} TurnsView;")]
 
 fixture = r'''
 #include <stdio.h>
@@ -58,6 +60,7 @@ typedef struct {
     u8 moveEffect[MAX_MON_MOVES][2];
     bool8 twoFoes;
     StageLine stages[STAGE_LINES];
+    TurnsView turns;
     TargetView targets[MAX_BATTLERS_COUNT];
 } ViewState;
 static const u8 sTargetPlatePos[4] = {B_POSITION_OPPONENT_LEFT, B_POSITION_OPPONENT_RIGHT, B_POSITION_PLAYER_LEFT, B_POSITION_PLAYER_RIGHT};
@@ -65,6 +68,9 @@ struct BattlePokemon gBattleMons[MAX_BATTLERS_COUNT];
 struct BattleResources *gBattleResources;
 u8 gBattlersCount = 2, gAbsentBattlerFlags, gMoveSelectionCursor[MAX_BATTLERS_COUNT];
 u16 gBattleWeather;
+u32 gBattleTypeFlags;
+struct SideTimer gSideTimers[NUM_BATTLE_SIDES];
+struct WishFutureKnock gWishFutureKnock;
 static int sCaught, sOption = 1;
 struct Main gMain;
 static struct SaveBlock2 sSave;
@@ -173,6 +179,20 @@ int main(void)
     memset(&s, 0, sizeof(s)); sOption = 0; s.moves4.moves[0] = MOVE_WATER_GUN;
     SnapshotStages(&s, 2); SnapshotMoveEffects(&s, 0);
     CHECK(s.stages[0].shown, 0); CHECK(s.moveEffect[0][0], EFF_NONE);
+    /* The weather and the sides: counted, lasting, one of each side; none in
+     * a link battle nor with the option off. */
+    sOption = 1; gBattleWeather = B_WEATHER_RAIN_TEMPORARY; gWishFutureKnock.weatherDuration = 4;
+    gSideTimers[B_SIDE_OPPONENT].reflectTimer = 5; gSideTimers[B_SIDE_PLAYER].spikesAmount = 2; gSideTimers[B_SIDE_PLAYER].mistTimer = 1;
+    SnapshotTurns(&s);
+    CHECK(s.turns.sky, SKY_RAIN); CHECK(s.turns.skyTurns, 4);
+    CHECK(s.turns.side[B_SIDE_OPPONENT][SIDE_REFLECT], 5); CHECK(s.turns.side[B_SIDE_PLAYER][SIDE_REFLECT], 0);
+    CHECK(s.turns.side[B_SIDE_PLAYER][SIDE_SPIKES], 2); CHECK(s.turns.side[B_SIDE_PLAYER][SIDE_MIST], 1);
+    memset(&s, 0, sizeof(s)); gBattleWeather = B_WEATHER_SUN; SnapshotTurns(&s);
+    CHECK(s.turns.sky, SKY_SUN); CHECK(s.turns.skyTurns, 0);
+    memset(&s, 0, sizeof(s)); gBattleWeather = B_WEATHER_HAIL; SnapshotTurns(&s);
+    CHECK(s.turns.sky, SKY_HAIL); CHECK(s.turns.skyTurns, 4);
+    memset(&s, 0, sizeof(s)); gBattleTypeFlags = BATTLE_TYPE_LINK; SnapshotTurns(&s); CHECK(s.turns.sky, SKY_NONE);
+    gBattleTypeFlags = 0; sOption = 0; SnapshotTurns(&s); CHECK(s.turns.sky, SKY_NONE); CHECK(s.turns.side[1][0], 0);
     if (!sBad) puts("battle info: ok");
     return sBad != 0;
 }

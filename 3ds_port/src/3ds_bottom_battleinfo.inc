@@ -1,6 +1,7 @@
 /* Part of 3ds_bottom_ui.c: what a battle's menus tell on top of the game's:
- * how a move does against the foe (MOVE EFFECT) and the stats raised or
- * lowered (STAT CHANGES). Both are extras, off by default (3ds_extras.c).
+ * how a move does against the foe (MOVE EFFECT), the stats raised or lowered
+ * (STAT CHANGES) and the turns the weather and the like have left (WEATHER,
+ * TURNS). All are extras, off by default (3ds_extras.c).
  * Only read here: nothing of the battle's state is written. */
 
 /* A move against a foe; EFF_NONE when there is nothing to tell. */
@@ -214,4 +215,30 @@ static void SnapshotStages(ViewState *s, u8 user)
     }
     if (BattlerThere(user))
         SnapshotStageLine(&s->stages[STAGE_OWN], user);
+}
+
+/* The action menu's: the weather and each side's REFLECT and the like. The
+ * game counts them down at a turn's end. Only the leader of a link battle
+ * keeps the counts, so no player there is told them. */
+static void SnapshotTurns(ViewState *s)
+{
+    TurnsView *t = &s->turns;
+    u16 lasting = B_WEATHER_RAIN_PERMANENT | B_WEATHER_SANDSTORM_PERMANENT | B_WEATHER_SUN_PERMANENT;
+
+    if (s->safari || (gBattleTypeFlags & BATTLE_TYPE_LINK) || !CtrExtras_Get("battle_turns"))
+        return;
+    t->sky = gBattleWeather & B_WEATHER_RAIN ? SKY_RAIN : gBattleWeather & B_WEATHER_SANDSTORM ? SKY_SANDSTORM
+           : gBattleWeather & B_WEATHER_SUN ? SKY_SUN : gBattleWeather & B_WEATHER_HAIL ? SKY_HAIL : SKY_NONE;
+    if (t->sky != SKY_NONE && !(gBattleWeather & lasting))
+        t->skyTurns = gWishFutureKnock.weatherDuration;
+    for (int side = 0; side < 2; ++side)
+    {
+        const struct SideTimer *timer = &gSideTimers[side];
+
+        t->side[side][SIDE_REFLECT] = timer->reflectTimer;
+        t->side[side][SIDE_LIGHT_SCREEN] = timer->lightscreenTimer;
+        t->side[side][SIDE_SAFEGUARD] = timer->safeguardTimer;
+        t->side[side][SIDE_SPIKES] = timer->spikesAmount;
+        t->side[side][SIDE_MIST] = timer->mistTimer;
+    }
 }
