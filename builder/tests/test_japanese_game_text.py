@@ -121,6 +121,47 @@ int main(void) {
             with self.subTest(language=language):
                 self.assertEqual(output(code, language), "text 24 106" if language == "JAPANESE" else "text 120 95")
 
+    def test_the_columns_are_the_japanese_games(self):
+        block = re.search(r"^#if [^\n]*LANGUAGE_JAPANESE\n// The Japanese page:.*?^#endif\n",
+                          patched("0117", "src/pokedex.c"), re.M | re.S).group(0)
+        # (one byte a character here, as in the game's text: 5 of the category and 4 of the suffix at most)
+        code = """
+enum { CHAR_QUESTION_MARK = 0xAC, CHAR_COMMA = 0xB8, CHAR_g = 0xDB, CHAR_k = 0xDF, CHAR_m = 0xE1, EOS = 0xFF };
+#define NATIVE_DEX_MEASUREMENT_X 0x81
+#define StringLength(text) ((int)strlen(text))
+const u8 gText_UnkHeight[] = {1, EOS}, gText_UnkWeight[] = {2, EOS};
+const char gText_EmptyString2[] = "", gText_NumberClear01[] = "No.";
+static void Show(const u8 *b) { do printf("%02x", *b); while (*b++ != EOS); printf(" "); }
+""" + block + """
+int main(void) {
+    static const int values[] = {3, 99, 100, 999, 1000, 9999};
+    printf("[%s] %d %d %d ", DEX_NUMBER_PREFIX, DEX_NUMBER_X, DEX_NAME_X, DEX_ROW_Y(25));
+    printf("%d %d ", DEX_CATEGORY_X("birdPOKE"), DEX_CATEGORY_X("?????POKE"));
+    for (int i = 0; i < 6; i++) printf("%d ", DEX_MEASUREMENT_X(values[i]));
+    (void)values;
+    printf("%d ", DEX_UNKNOWN_X);
+    Show(DEX_UNKNOWN_HEIGHT); Show(DEX_UNKNOWN_WEIGHT);
+    return 0;
+}
+"""
+        for language in LANGUAGES:
+            with self.subTest(language=language):
+                self.assertEqual(output(code, language).split(), (
+                    "[] 104 136 26 112 104 144 144 136 136 128 128 128 acacacb8ace1ff acacacb8acdfdbff"
+                    if language == "JAPANESE" else
+                    "[No.] 96 132 25 100 100 129 129 129 129 129 129 129 01ff 02ff").split())
+
+    def test_the_unit_follows_the_number(self):
+        guards = re.findall(r"^#if [^\n]*\n    \*end\+\+ = CHAR_SPACE;\n#endif\n",
+                            patched("0117", "src/pokedex.c"), re.M)
+        self.assertEqual(len(guards), 2)  # the height and the weight
+        for guard in guards:
+            code = ("enum { CHAR_SPACE = 0 };\nint main(void) {\nu8 text[1], *end = text;\n" + guard
+                    + '(void)CHAR_SPACE; printf("%d", (int)(end - text));\nreturn 0; }\n')
+            for language in LANGUAGES:
+                with self.subTest(language=language):
+                    self.assertEqual(output(code, language), "0" if language == "JAPANESE" else "1")
+
     def test_the_bottom_screen_labels(self):
         source = (ROOT / "3ds_port/src/3ds_bottom_game.inc").read_text(encoding="utf-8")
         labels = re.search(r"^#if GAME_LANGUAGE == LANGUAGE_JAPANESE\n#define DEX_LABEL_HEIGHT.*?^#endif\n",
