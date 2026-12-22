@@ -145,6 +145,12 @@ static inline size_t CtrLocale_ToGame(uint8_t *out, size_t capacity, const char 
             }
             else c = 0xfffd;
         }
+#if GAME_LANGUAGE == LANGUAGE_JAPANESE
+        /* Between digits ("0.6.1") it is the point, not a sentence's end. */
+        else if (c == '.' && p - 1 > (const unsigned char *)text && p[-2] >= '0' && p[-2] <= '9'
+                 && *p >= '0' && *p <= '9')
+            c = 0xFF0E;
+#endif
         out[n++] = CtrLocale_Glyph(c);
     }
     out[n] = 0xff;
