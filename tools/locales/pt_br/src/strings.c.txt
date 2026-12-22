@@ -3490,11 +3490,11 @@ PRECISÃO/
 [gText_MoveRelearnerAppeal] e1a476f66b width=50
 IMPACTO
 
-[gText_MoveRelearnerBattleMoves] 0e54668249 width=120
-GOLPES DE BATALHA
+[gText_MoveRelearnerBattleMoves] 0e54668249 width=74
+BATALHA
 
-[gText_MoveRelearnerContestMovesTitle] fba5a778b9 width=120
-GOLPES DE CONCURSO
+[gText_MoveRelearnerContestMovesTitle] fba5a778b9 width=74
+CONCURSO
 
 [gText_MoveRelearnerJam] 18951a64f6 width=40
 ATRAP.
