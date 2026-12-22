@@ -1,0 +1,43 @@
+Emerald 3DS changes to pret/pokeemerald 76463dac15cad36aca5e2b3f6366abf9e53f814f: Japanese battle texts: the prefix in front of the name, the EXP. number
+Applies after 0111-match-call-box-low.patch; apply with tools/bootstrap.py.
+
+diff --git a/src/battle_message.c b/src/battle_message.c
+index f28bd52..994e5a9 100644
+--- a/src/battle_message.c
++++ b/src/battle_message.c
+@@ -2330,7 +2330,8 @@ static const u8 *TryGetStatusString(u8 *src)
+     return NULL;
+ }
+ 
+-#if GAME_LANGUAGE == LANGUAGE_ENGLISH
++// The Japanese game writes the prefix in front as well ("やせいの　○○").
++#if GAME_LANGUAGE == LANGUAGE_ENGLISH || GAME_LANGUAGE == LANGUAGE_JAPANESE
+ #define HANDLE_NICKNAME_STRING_CASE(battler, monIndex)                \
+     if (GetBattlerSide(battler) != B_SIDE_PLAYER)                     \
+     {                                                                   \
+diff --git a/src/battle_script_commands.c b/src/battle_script_commands.c
+index 105ab6c..a216f96 100644
+--- a/src/battle_script_commands.c
++++ b/src/battle_script_commands.c
+@@ -3535,10 +3535,21 @@ static void Cmd_getexp(void)
+                     else
+ #endif
+                     {
++#if defined(PORT_BRIDGE) && GAME_LANGUAGE == LANGUAGE_JAPANESE
++                    // The Japanese text has two buffers, as its game fills them:
++                    // the name with "は\n" or "は　おおめに\n" after it, and the number.
++                    PREPARE_MON_NICK_WITH_PREFIX_BUFFER(gBattleTextBuff1, gBattleStruct->expGetterBattlerId, gBattleStruct->expGetterMonId);
++                    gBattleTextBuff1[4] = B_BUFF_STRING;
++                    gBattleTextBuff1[5] = i;
++                    gBattleTextBuff1[6] = (i & 0xFF00) >> 8;
++                    gBattleTextBuff1[7] = B_BUFF_EOS;
++                    PREPARE_WORD_NUMBER_BUFFER(gBattleTextBuff2, 5, gBattleMoveDamage);
++#else
+                     PREPARE_MON_NICK_WITH_PREFIX_BUFFER(gBattleTextBuff1, gBattleStruct->expGetterBattlerId, gBattleStruct->expGetterMonId);
+                     // buffer 'gained' or 'gained a boosted'
+                     PREPARE_STRING_BUFFER(gBattleTextBuff2, i);
+                     PREPARE_WORD_NUMBER_BUFFER(gBattleTextBuff3, 5, gBattleMoveDamage);
++#endif
+ 
+                     PrepareStringBattle(STRINGID_PKMNGAINEDEXP, gBattleStruct->expGetterBattlerId);
+                     }

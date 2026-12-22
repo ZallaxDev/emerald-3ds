@@ -1,0 +1,87 @@
+"""The patches that put the Japanese game's text back where the pinned
+English source writes it another way. The code under test is taken from the
+patches; no game text or graphics is in here."""
+import re
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+CC = shutil.which("cc") or shutil.which("gcc")
+LANGUAGES = {"JAPANESE": 1, "ENGLISH": 2, "FRENCH": 3, "ITALIAN": 4, "GERMAN": 5, "SPANISH": 7}
+PRELUDE = """
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+typedef uint8_t u8; typedef uint16_t u16; typedef uint32_t u32;
+#define PORT_BRIDGE
+#define CTR_LANG_PT_BR 0
+""" + "".join("#define LANGUAGE_%s %d\n" % item for item in LANGUAGES.items())
+
+
+def patched(number: str, path: str) -> str:
+    """The new side of a patch's hunks of one file."""
+    patch = next((ROOT / "patches/pokeemerald").glob(number + "-*.patch")).read_text(encoding="utf-8")
+    section = re.search(r"^\+\+\+ b/%s\n(.*?)(?=^diff |\Z)" % re.escape(path), patch, re.M | re.S).group(1)
+    return "".join(line[1:] + "\n" for line in section.splitlines() if line[:1] in ("+", " "))
+
+
+def output(code: str, language: str) -> str:
+    """What the program prints when built for a language."""
+    with tempfile.TemporaryDirectory() as temp:
+        source, program = Path(temp, "t.c"), Path(temp, "t.exe")
+        source.write_text(PRELUDE + code, encoding="utf-8")
+        subprocess.run([CC, "-std=c99", "-Wall", "-Wextra", "-Werror",
+                        "-DGAME_LANGUAGE=%d" % LANGUAGES[language], str(source), "-o", str(program)], check=True)
+        return subprocess.run([str(program)], check=True, capture_output=True, text=True).stdout.strip()
+
+
+@unittest.skipUnless(CC, "requires a host C compiler")
+class BattleTextTests(unittest.TestCase):
+    def test_the_prefix_goes_in_front_of_the_name(self):
+        guard = re.search(r"^#if .*LANGUAGE_JAPANESE.*\n(?=#define HANDLE_NICKNAME_STRING_CASE)",
+                          patched("0112", "src/battle_message.c"), re.M).group(0)
+        code = "int main(void) {\n" + guard + 'puts("front");\n#else\nputs("behind");\n#endif\nreturn 0; }\n'
+        for language in LANGUAGES:
+            with self.subTest(language=language):
+                self.assertEqual(output(code, language),
+                                 "front" if language in ("JAPANESE", "ENGLISH") else "behind")
+
+    def test_the_exp_number_is_in_the_second_buffer(self):
+        body = re.search(r"^#if defined\(PORT_BRIDGE\) && GAME_LANGUAGE == LANGUAGE_JAPANESE\n.*?^#endif\n",
+                         patched("0112", "src/battle_script_commands.c"), re.M | re.S).group(0)
+        # include/battle_message.h's buffers: name, text and 4-byte number.
+        code = """
+#define B_BUFF_STRING 0
+#define B_BUFF_EOS 0xFF
+#define PREPARE_MON_NICK_WITH_PREFIX_BUFFER(b, battler, mon) \\
+    { b[0] = 0xFD; b[1] = 4; b[2] = battler; b[3] = mon; b[4] = 0xFF; }
+#define PREPARE_STRING_BUFFER(b, id) \\
+    { b[0] = 0xFD; b[1] = 0; b[2] = id; b[3] = ((id) & 0xFF00) >> 8; b[4] = 0xFF; }
+#define PREPARE_WORD_NUMBER_BUFFER(b, digits, n) \\
+    { b[0] = 0xFD; b[1] = 1; b[2] = 4; b[3] = digits; b[4] = (n); b[5] = ((n) & 0xFF00) >> 8; \\
+      b[6] = ((n) & 0xFF0000) >> 16; b[7] = ((n) & 0xFF000000) >> 24; b[8] = 0xFF; }
+static u8 gBattleTextBuff1[16], gBattleTextBuff2[16], gBattleTextBuff3[16];
+static struct { u8 expGetterBattlerId, expGetterMonId; } sStruct = { 2, 3 }, *gBattleStruct = &sStruct;
+static u32 gBattleMoveDamage = 0x12345;
+static void Show(const u8 *b) { do printf("%02x", *b); while (*b++ != 0xFF); printf(" "); }
+int main(void)
+{
+    u16 i = 0x149;
+""" + body + """
+    Show(gBattleTextBuff1); Show(gBattleTextBuff2);
+    if (gBattleTextBuff3[0]) Show(gBattleTextBuff3);
+    return 0;
+}
+"""
+        name, text, number = "fd040203", "004901", "fd010405452301" + "00ff"
+        self.assertEqual(output(code, "JAPANESE").split(), [name + text + "ff", number])
+        for language in ("ENGLISH", "GERMAN"):
+            with self.subTest(language=language):
+                self.assertEqual(output(code, language).split(), [name + "ff", "fd" + text + "ff", number])
+
+
+if __name__ == "__main__":
+    unittest.main()
