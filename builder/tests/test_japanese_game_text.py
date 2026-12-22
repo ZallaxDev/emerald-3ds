@@ -83,5 +83,19 @@ int main(void)
                 self.assertEqual(output(code, language).split(), [name + "ff", "fd" + text + "ff", number])
 
 
+@unittest.skipUnless(CC, "requires a host C compiler")
+class PokedexTests(unittest.TestCase):
+    def test_the_decimal_point_is_the_fonts_point(self):
+        guards = re.findall(r"^#if .*LANGUAGE_JAPANESE\n    \*end\+\+ = CHAR_COMMA;\n#else\n"
+                            r"    \*end\+\+ = CHAR_PERIOD;\n", patched("0113", "src/pokedex.c"), re.M)
+        self.assertEqual(len(guards), 2)  # the height and the weight
+        for guard in guards:
+            code = ("enum { CHAR_PERIOD = 0xAD, CHAR_COMMA = 0xB8 };\nint main(void) {\n"
+                    "u8 text[1], *end = text;\n" + guard + '#endif\nprintf("%02x", text[0]);\nreturn end - text - 1; }\n')
+            for language in LANGUAGES:
+                with self.subTest(language=language):
+                    self.assertEqual(output(code, language), "ad" if language in ("ENGLISH", "SPANISH") else "b8")
+
+
 if __name__ == "__main__":
     unittest.main()
