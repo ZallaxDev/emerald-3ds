@@ -97,6 +97,30 @@ class PokedexTests(unittest.TestCase):
                     self.assertEqual(output(code, language), "ad" if language in ("ENGLISH", "SPANISH") else "b8")
 
 
+    def test_the_labels_are_not_drawn_over_the_background(self):
+        # The Japanese page's background has them; only the other languages print them.
+        guard = re.search(r"^#if [^\n]*LANGUAGE_JAPANESE\n(?=[^#]*gText_HTHeight[^#]*gText_WTWeight[^#]*^#endif)",
+                          patched("0115", "src/pokedex.c"), re.M).group(0)
+        code = "int main(void) {\n" + guard + 'puts("printed");\n#endif\nreturn 0; }\n'
+        for language in LANGUAGES:
+            with self.subTest(language=language):
+                self.assertEqual(output(code, language), "" if language == "JAPANESE" else "printed")
+
+    def test_the_bottom_screen_labels(self):
+        source = (ROOT / "3ds_port/src/3ds_bottom_game.inc").read_text(encoding="utf-8")
+        labels = re.search(r"^#if GAME_LANGUAGE == LANGUAGE_JAPANESE\n#define DEX_LABEL_HEIGHT.*?^#endif\n",
+                           source, re.M | re.S).group(0)
+        code = ('#define Ascii(text) text\nstatic const char gText_HTHeight[] = "HT", gText_WTWeight[] = "WT";\n'
+                + labels + 'int main(void) { printf("%d %d", !strcmp(DEX_LABEL_HEIGHT, "\u305f\u304b\u3055"),'
+                ' !strcmp(DEX_LABEL_WEIGHT, "\u304a\u3082\u3055"));\n'
+                "(void)gText_HTHeight; (void)gText_WTWeight; return 0; }\n")
+        for language in LANGUAGES:
+            with self.subTest(language=language):
+                self.assertEqual(output(code, language), "1 1" if language == "JAPANESE" else "0 0")
+        self.assertEqual(source.count("gText_HTHeight"), 1)  # the label's own definition only
+        self.assertEqual(source.count("gText_WTWeight"), 1)
+
+
 @unittest.skipUnless(CC, "requires a host C compiler")
 class MoneyWindowTests(unittest.TestCase):
     def test_six_digits_and_the_yen_fit(self):

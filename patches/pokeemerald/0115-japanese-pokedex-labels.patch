@@ -1,0 +1,19 @@
+Emerald 3DS changes to pret/pokeemerald 76463dac15cad36aca5e2b3f6366abf9e53f814f: the Japanese Pokedex page's labels from its background only
+Applies after 0114-japanese-money-window.patch; apply with tools/bootstrap.py.
+
+diff --git a/src/pokedex.c b/src/pokedex.c
+index 8f4d3aa..3ed1f9a 100644
+--- a/src/pokedex.c
++++ b/src/pokedex.c
+@@ -4405,8 +4405,11 @@ static void PrintMonInfo(u32 num, u32 value, u32 owned, u32 newEntry)
+         category = gText_5MarksPokemon;
+     }
+     PrintInfoScreenText(category, 0x64, 0x29);
++#if !defined(PORT_BRIDGE) || GAME_LANGUAGE != LANGUAGE_JAPANESE
++// (the Japanese page's background has たかさ and おもさ drawn there)
+     PrintInfoScreenText(gText_HTHeight, 0x60, 0x39);
+     PrintInfoScreenText(gText_WTWeight, 0x60, 0x49);
++#endif
+     if (owned)
+     {
+         PrintMonHeight(gPokedexEntries[num].height, NATIVE_DEX_MEASUREMENT_X, 0x39);
