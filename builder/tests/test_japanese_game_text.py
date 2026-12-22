@@ -106,6 +106,21 @@ class PokedexTests(unittest.TestCase):
             with self.subTest(language=language):
                 self.assertEqual(output(code, language), "" if language == "JAPANESE" else "printed")
 
+    def test_the_description_is_where_the_japanese_game_puts_it(self):
+        body = re.search(r"^#if [^\n]*LANGUAGE_JAPANESE\n[^#]*PrintInfoScreenText\(description,.*?^#endif\n",
+                         patched("0116", "src/pokedex.c"), re.M | re.S).group(0)
+        code = """
+#define FONT_NORMAL 1
+#define DISPLAY_WIDTH 240
+#define GetStringCenterAlignXOffset(font, text, width) ((void)(text), (width) / 2)
+static void PrintInfoScreenText(const char *text, int x, int y) { printf("%s %d %d", text, x, y); }
+int main(void) {
+    const char *description = "text";
+""" + body + "return 0; }\n"
+        for language in LANGUAGES:
+            with self.subTest(language=language):
+                self.assertEqual(output(code, language), "text 24 106" if language == "JAPANESE" else "text 120 95")
+
     def test_the_bottom_screen_labels(self):
         source = (ROOT / "3ds_port/src/3ds_bottom_game.inc").read_text(encoding="utf-8")
         labels = re.search(r"^#if GAME_LANGUAGE == LANGUAGE_JAPANESE\n#define DEX_LABEL_HEIGHT.*?^#endif\n",
