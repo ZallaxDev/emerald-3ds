@@ -40,6 +40,7 @@ fixture = r'''
 #include "battle_main.h"
 #include "battle_util.h"
 #include "event_data.h"
+#include "main.h"
 #include "pokedex.h"
 #include "pokemon.h"
 #include "constants/abilities.h"
@@ -54,7 +55,8 @@ fixture = r'''
 typedef struct {
     bool8 safari;
     struct ChooseMoveStruct moves4;
-    u8 moveEffect[MAX_MON_MOVES];
+    u8 moveEffect[MAX_MON_MOVES][2];
+    bool8 twoFoes;
     StageLine stages[STAGE_LINES];
     TargetView targets[MAX_BATTLERS_COUNT];
 } ViewState;
@@ -63,7 +65,10 @@ struct BattlePokemon gBattleMons[MAX_BATTLERS_COUNT];
 struct BattleResources *gBattleResources;
 u8 gBattlersCount = 2, gAbsentBattlerFlags, gMoveSelectionCursor[MAX_BATTLERS_COUNT];
 u16 gBattleWeather;
-static int sCaught = 1, sOption = 1;
+static int sCaught, sOption = 1;
+struct Main gMain;
+static struct SaveBlock2 sSave;
+struct SaveBlock2 *gSaveBlock2Ptr = &sSave;
 int CtrExtras_Get(const char *key) { (void)key; return sOption; }
 u16 SpeciesToNationalPokedexNum(u16 s) { return s; }
 s8 GetSetPokedexFlag(u16 n, u8 c) { (void)n; (void)c; return sCaught; }
@@ -89,6 +94,7 @@ int main(void)
     static struct BattleHistory history;
     static struct BattleResources resources;
     Foe(0, SPECIES_MUDKIP, 0);
+    memset(sSave.pokedex.seen, 0xFF, sizeof(sSave.pokedex.seen)); NoteSeenSpecies(); gMain.inBattle = TRUE;
     CHECK(On(SPECIES_GYARADOS, MOVE_THUNDERBOLT), EFF_QUAD);
     CHECK(On(SPECIES_GEODUDE, MOVE_WATER_GUN), EFF_QUAD);
     CHECK(On(SPECIES_TORCHIC, MOVE_WATER_GUN), EFF_DOUBLE);
@@ -129,14 +135,28 @@ int main(void)
     Foe(1, SPECIES_RAYQUAZA, 0);
     CHECK(MoveTypeNow(MOVE_WEATHER_BALL, 0), TYPE_NORMAL);
     gBattleWeather = 0;
-    sCaught = 0; CHECK(On(SPECIES_TORCHIC, MOVE_WATER_GUN), EFF_NONE); sCaught = 1;
-    /* The menu: two foes told only when both agree; one down, the other's. */
+    /* A species met for the first time is told from the next battle on. */
+    memset(sSave.pokedex.seen, 0, sizeof(sSave.pokedex.seen)); gMain.inBattle = FALSE; NoteSeenSpecies();
+    gMain.inBattle = TRUE; sSave.pokedex.seen[(SPECIES_TORCHIC - 1) / 8] |= 1 << ((SPECIES_TORCHIC - 1) % 8); NoteSeenSpecies();
+    CHECK(On(SPECIES_TORCHIC, MOVE_WATER_GUN), EFF_NONE);
+    sCaught = 1; CHECK(On(SPECIES_TORCHIC, MOVE_WATER_GUN), EFF_DOUBLE); sCaught = 0;
+    gMain.inBattle = FALSE; NoteSeenSpecies(); gMain.inBattle = TRUE;
+    CHECK(On(SPECIES_TORCHIC, MOVE_WATER_GUN), EFF_DOUBLE);
+    CHECK(On(SPECIES_TREECKO, MOVE_WATER_GUN), EFF_NONE);
+    /* One foe: the first place. */
+    Foe(1, SPECIES_TORCHIC, 0); s.moves4.moves[0] = MOVE_WATER_GUN; SnapshotMoveEffects(&s, 0);
+    CHECK(s.moveEffect[0][0], EFF_DOUBLE); CHECK(s.twoFoes, 0);
+    memset(sSave.pokedex.seen, 0xFF, sizeof(sSave.pokedex.seen)); gMain.inBattle = FALSE; NoteSeenSpecies(); gMain.inBattle = TRUE;
+    /* The menu: two foes told apart; one down, the other's. */
     gBattlersCount = 4;
     Foe(1, SPECIES_TORCHIC, 0); Foe(2, SPECIES_ZIGZAGOON, 0); Foe(3, SPECIES_TREECKO, 0);
     s.moves4.moves[0] = MOVE_WATER_GUN; s.moves4.moves[1] = MOVE_TACKLE;
     SnapshotMoveEffects(&s, 0);
-    CHECK(s.moveEffect[0], EFF_NONE); CHECK(s.moveEffect[1], EFF_ONE); CHECK(s.moveEffect[2], EFF_NONE);
-    gBattleMons[3].hp = 0; SnapshotMoveEffects(&s, 0); CHECK(s.moveEffect[0], EFF_DOUBLE);
+    CHECK(s.twoFoes, 1); CHECK(s.moveEffect[0][0], EFF_DOUBLE); CHECK(s.moveEffect[0][1], EFF_HALF);
+    CHECK(s.moveEffect[1][0], EFF_ONE); CHECK(s.moveEffect[1][1], EFF_ONE); CHECK(s.moveEffect[2][0], EFF_NONE);
+    gBattleMons[3].hp = 0; SnapshotMoveEffects(&s, 0); CHECK(s.twoFoes, 0); CHECK(s.moveEffect[0][0], EFF_DOUBLE);
+    gBattleMons[3].hp = 10; gBattleMons[1].hp = 0; SnapshotMoveEffects(&s, 0); CHECK(s.twoFoes, 0); CHECK(s.moveEffect[0][0], EFF_HALF);
+    gBattleMons[1].hp = 10;
     gBattleMons[3].hp = 10;
     gBattleMons[0].moves[1] = MOVE_WATER_GUN; gMoveSelectionCursor[0] = 1;
     for (int i = 0; i < 4; ++i) s.targets[i].species = 1, s.targets[i].live = 1;
@@ -152,7 +172,7 @@ int main(void)
     CHECK(s.stages[STAGE_OWN].shown, 1); CHECK(s.stages[STAGE_OWN].stage[0], 6);
     memset(&s, 0, sizeof(s)); sOption = 0; s.moves4.moves[0] = MOVE_WATER_GUN;
     SnapshotStages(&s, 2); SnapshotMoveEffects(&s, 0);
-    CHECK(s.stages[0].shown, 0); CHECK(s.moveEffect[0], EFF_NONE);
+    CHECK(s.stages[0].shown, 0); CHECK(s.moveEffect[0][0], EFF_NONE);
     if (!sBad) puts("battle info: ok");
     return sBad != 0;
 }

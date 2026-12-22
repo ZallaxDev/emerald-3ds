@@ -222,29 +222,56 @@ static void PpColours(u8 pp, u8 maxPp, u16 *fg, u16 *shadow)
 #define MOVE_W 150
 #define MOVE_H 80
 
-/* MOVE EFFECT: what a move's damage is multiplied by, on a tag at the right
- * of the plate's name: green over 1, red under it, grey for no effect. Over
- * the kept picture of the plate, which knows no foe. */
-static void DrawEffectTag(u8 effect, int x, int y, u8 state)
-{
-    static const char *const texts[] = {"", "0", "1/4", "1/2", "1", "2", "4"};
-    u8 text[8] = {CHAR_MULT_SIGN};
-    const u16 white = PackRgb(255, 255, 255);
-    u16 colour;
-    int w;
+/* MOVE EFFECT: how a move does, in the words the games have used for it since
+ * the seventh generation: green for super effective, red for not very, grey
+ * for no effect. Drawn over the kept picture of the plate, which knows no foe,
+ * from its left edge or up to its right one. `brief`: two fit side by side. */
+#define EFFECT_TAG_H 14
 
-    if (effect == EFF_NONE || effect >= ARRAY_COUNT(texts))
+static void DrawEffectTag(u8 effect, int x0, int x1, int y, bool8 right, bool8 brief)
+{
+    static const char *const texts[] = {
+        CTR_TEXT("NO EFFECT", "NO AFECTA", "SANS EFFET", "NESSUN EFFETTO", "NÃO AFETA", "WIRKUNGSLOS", "こうかなし"),
+        CTR_TEXT("NOT VERY EFFECTIVE", "POCO EFICAZ", "PEU EFFICACE", "POCO EFFICACE", "POUCO EFETIVO", "WENIG EFFEKTIV", "いまひとつ"),
+        CTR_TEXT("EFFECTIVE", "EFICAZ", "EFFICACE", "EFFICACE", "EFETIVO", "EFFEKTIV", "こうかあり"),
+        CTR_TEXT("SUPER EFFECTIVE", "MUY EFICAZ", "SUPER EFFICACE", "SUPEREFFICACE", "SUPER EFETIVO", "SEHR EFFEKTIV", "ばつぐん"),
+    };
+    static const char *const briefs[] = {
+        CTR_TEXT("NO EFFECT", "NO AFECTA", "SANS EFFET", "NESSUN EFF.", "NÃO AFETA", "WIRKUNGSL.", "こうかなし"),
+        CTR_TEXT("NOT VERY EFF.", "POCO EFICAZ", "PEU EFFICACE", "POCO EFFIC.", "POUCO EFETIVO", "WENIG EFF.", "いまひとつ"),
+        CTR_TEXT("EFFECTIVE", "EFICAZ", "EFFICACE", "EFFICACE", "EFETIVO", "EFFEKTIV", "こうかあり"),
+        CTR_TEXT("SUPER EFF.", "MUY EFICAZ", "SUPER EFFIC.", "SUPEREFFIC.", "SUPER EFETIVO", "SEHR EFF.", "ばつぐん"),
+    };
+    const u16 white = PackRgb(255, 255, 255);
+    const u8 *text;
+    u16 colour;
+    int k, w, x;
+
+    if (effect == EFF_NONE || effect > EFF_QUAD)
         return;
-    StringCopy(text + 1, Ascii(texts[effect]));
+    k = effect == EFF_IMMUNE ? 0 : effect < EFF_ONE ? 1 : effect == EFF_ONE ? 2 : 3;
+    text = Ascii(brief ? briefs[k] : texts[k]);
     w = StrWidth(&sSmall, text) + 7;
-    x += MOVE_W - 9 - w;
-    y += 6 + (state == BTA_PRESSED ? BTA_SINK : 0);
-    colour = effect == EFF_IMMUNE ? PackRgb(72, 72, 80) : effect < EFF_ONE ? PackRgb(184, 48, 40)
-           : effect == EFF_ONE ? PackRgb(96, 104, 120) : PackRgb(16, 128, 64);
-    FillRect(x + 1, y - 1, w - 2, 16, white);
-    FillRect(x, y, w, 14, white);
-    FillRect(x + 1, y, w - 2, 14, colour);
+    x = right ? x1 - w : x0;
+    colour = k == 0 ? PackRgb(72, 72, 80) : k == 1 ? PackRgb(184, 48, 40) : k == 2 ? PackRgb(96, 104, 120)
+           : PackRgb(16, 128, 64);
+    FillRect(x + 1, y - 1, w - 2, EFFECT_TAG_H + 2, white);
+    FillRect(x, y, w, EFFECT_TAG_H, white);
+    FillRect(x + 1, y, w - 2, EFFECT_TAG_H, colour);
     DrawStr(&sSmall, text, x + 4, y + 1, white, PackRgb(40, 40, 48));
+}
+
+/* On the plate's top edge, clear of the move's name under it; it stays where
+ * it is as the plate sinks. With two foes there is one for each, at the left
+ * and at the right as they stand. */
+static void DrawMoveEffects(const ViewState *s, int i, int x, int y)
+{
+    int x0 = x + 6, x1 = x + MOVE_W - 6;
+
+    y -= EFFECT_TAG_H - 4;
+    DrawEffectTag(s->moveEffect[i][0], x0, x1, y, !s->twoFoes, s->twoFoes);
+    if (s->twoFoes)
+        DrawEffectTag(s->moveEffect[i][1], x0, x1, y, TRUE, TRUE);
 }
 
 static void MoveBody(const ViewState *s, int i)
@@ -300,7 +327,7 @@ static void DrawMovePlate(const ViewState *s, int i)
     else
         DrawCached(pid, PlateState(s, HIT_MOVE + i, s->cursor == i), stamp, x, y, BTA_MOVE, MOVE_W, MOVE_H,
                    HIT_MOVE + i, MoveBody, s, i);
-    DrawEffectTag(s->moveEffect[i], x, y, PlateState(s, HIT_MOVE + i, s->cursor == i));
+    DrawMoveEffects(s, i, x, y);
 }
 
 static void CancelBody(const ViewState *s, int unused)
@@ -405,8 +432,10 @@ static void DrawBattleTarget(const ViewState *s)
                    i & 1 ? 164 : 6, i & 2 ? 106 : 20, BTA_MOVE, MOVE_W, MOVE_H, t->live ? HIT_TARGET + i : HIT_NONE,
                    TargetBody, s, i);
         /* Under the bar, where a foe's plate has no figures; the nickname has the top. */
-        DrawEffectTag(t->effect, i & 1 ? 164 : 6, (i & 2 ? 106 : 20) + 49,
-                      t->live ? PlateState(s, HIT_TARGET + i, s->cursor == i) : BTA_NORMAL);
+        DrawEffectTag(t->effect, 0, (i & 1 ? 164 : 6) + MOVE_W - 9,
+                      (i & 2 ? 106 : 20) + 55
+                          + (t->live && PlateState(s, HIT_TARGET + i, s->cursor == i) == BTA_PRESSED ? BTA_SINK : 0),
+                      TRUE, FALSE);
     }
     DrawCached(CP_CANCEL, PlateState(s, HIT_CANCEL, FALSE), 5, 84, 192, BTA_CANCEL, 152, 26, HIT_CANCEL, CancelBody,
                s, 0);

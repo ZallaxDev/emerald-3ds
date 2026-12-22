@@ -120,35 +120,46 @@ static u8 MoveEffectOn(u16 move, u8 user, u8 foe)
     return mult == 1 ? EFF_QUARTER : mult == 2 ? EFF_HALF : mult == 4 ? EFF_ONE : mult == 8 ? EFF_DOUBLE : EFF_QUAD;
 }
 
-/* The same, told only of a species the player has caught: the types of one
- * never owned stay for the player to find out. */
+/* The species seen before the battle being fought. The game marks a foe seen
+ * as it comes in, so its own flags would tell of one never met before. */
+static u8 sSeenBefore[NUM_DEX_FLAG_BYTES];
+
+/* Every frame (CtrBottom_Frame): kept up to date out of battle only. */
+static void NoteSeenSpecies(void)
+{
+    if (!gMain.inBattle && gSaveBlock2Ptr)
+        memcpy(sSeenBefore, gSaveBlock2Ptr->pokedex.seen, sizeof(sSeenBefore));
+}
+
+/* The same, told only of a species met before this battle (or caught): the
+ * types of a new one stay for the player to find out. */
 static u8 MoveEffectTold(u16 move, u8 user, u8 foe)
 {
-    if (!GetSetPokedexFlag(SpeciesToNationalPokedexNum(gBattleMons[foe].species), FLAG_GET_CAUGHT))
+    u16 number = SpeciesToNationalPokedexNum(gBattleMons[foe].species);
+
+    if (number == 0 || number > NATIONAL_DEX_COUNT)
+        return EFF_NONE;
+    if (!(sSeenBefore[(number - 1) / 8] & (1 << ((number - 1) % 8))) && !GetSetPokedexFlag(number, FLAG_GET_CAUGHT))
         return EFF_NONE;
     return MoveEffectOn(move, user, foe);
 }
 
-/* The four moves of the menu: against the one foe there or, with two, what
- * is the same against both (the target choice tells them apart). */
+/* The four moves of the menu: against the one foe there or, with two, against
+ * each, the left one's first, as the target choice has them. */
 static void SnapshotMoveEffects(ViewState *s, u8 user)
 {
+    u8 left = GetBattlerAtPosition(B_POSITION_OPPONENT_LEFT), right = GetBattlerAtPosition(B_POSITION_OPPONENT_RIGHT);
+    bool8 leftThere = BattlerThere(left), rightThere = gBattlersCount > 2 && BattlerThere(right);
+
     if (!CtrExtras_Get("move_effect"))
         return;
+    s->twoFoes = leftThere && rightThere;
     for (int i = 0; i < MAX_MON_MOVES; ++i)
     {
-        bool8 any = FALSE;
-
-        for (int b = 0; b < gBattlersCount; ++b)
-        {
-            u8 effect;
-
-            if (!BattlerThere(b) || GetBattlerSide(b) == B_SIDE_PLAYER)
-                continue;
-            effect = MoveEffectTold(s->moves4.moves[i], user, b);
-            s->moveEffect[i] = !any || s->moveEffect[i] == effect ? effect : EFF_NONE;
-            any = TRUE;
-        }
+        if (leftThere)
+            s->moveEffect[i][0] = MoveEffectTold(s->moves4.moves[i], user, left);
+        if (rightThere)
+            s->moveEffect[i][s->twoFoes ? 1 : 0] = MoveEffectTold(s->moves4.moves[i], user, right);
     }
 }
 

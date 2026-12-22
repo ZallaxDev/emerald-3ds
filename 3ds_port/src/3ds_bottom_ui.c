@@ -562,7 +562,8 @@ typedef struct
     u8 safariBalls;
     u8 partyBalls[PARTY_SIZE];        /* PARTY_BALL_*, as the game's party indicator */
     struct ChooseMoveStruct moves4;
-    u8 moveEffect[MAX_MON_MOVES];     /* EFF_*, a move against the foe */
+    u8 moveEffect[MAX_MON_MOVES][2];  /* EFF_*, a move against the foe or, with twoFoes, the left and the right one */
+    bool8 twoFoes;
     StageLine stages[STAGE_LINES];
     TargetView targets[MAX_BATTLERS_COUNT];   /* by target plate */
     u8 text[256];
@@ -1294,6 +1295,7 @@ void CtrBottom_Frame(void)
         sBattleTap = HIT_NONE;
 
     sFrames = frames;
+    NoteSeenSpecies();
     /* A window over the options goes with them. */
     if (!sMenuOptions && sScreen != SCR_OPTION)
         sOptPopup = OPT_POPUP_NONE;
