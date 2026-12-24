@@ -146,11 +146,13 @@ static u8 MoveEffectTold(u16 move, u8 user, u8 foe)
 }
 
 /* The four moves of the menu: against the one foe there or, with two, against
- * each, the left one's first, as the target choice has them. */
+ * each, the one at the left of the screen first, as the target choice has them.
+ * The game names the places from the foes' side: OPPONENT_RIGHT is drawn at the
+ * left (sBattlerCoords). */
 static void SnapshotMoveEffects(ViewState *s, u8 user)
 {
-    u8 left = GetBattlerAtPosition(B_POSITION_OPPONENT_LEFT), right = GetBattlerAtPosition(B_POSITION_OPPONENT_RIGHT);
-    bool8 leftThere = BattlerThere(left), rightThere = gBattlersCount > 2 && BattlerThere(right);
+    u8 left = GetBattlerAtPosition(B_POSITION_OPPONENT_RIGHT), right = GetBattlerAtPosition(B_POSITION_OPPONENT_LEFT);
+    bool8 leftThere = gBattlersCount > 2 && BattlerThere(left), rightThere = BattlerThere(right);
 
     if (!CtrExtras_Get("move_effect"))
         return;

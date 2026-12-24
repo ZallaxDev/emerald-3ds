@@ -158,7 +158,8 @@ int main(void)
     Foe(1, SPECIES_TORCHIC, 0); Foe(2, SPECIES_ZIGZAGOON, 0); Foe(3, SPECIES_TREECKO, 0);
     s.moves4.moves[0] = MOVE_WATER_GUN; s.moves4.moves[1] = MOVE_TACKLE;
     SnapshotMoveEffects(&s, 0);
-    CHECK(s.twoFoes, 1); CHECK(s.moveEffect[0][0], EFF_DOUBLE); CHECK(s.moveEffect[0][1], EFF_HALF);
+    /* Battler 1, the game's OPPONENT_LEFT, stands at the right of the screen. */
+    CHECK(s.twoFoes, 1); CHECK(s.moveEffect[0][0], EFF_HALF); CHECK(s.moveEffect[0][1], EFF_DOUBLE);
     CHECK(s.moveEffect[1][0], EFF_ONE); CHECK(s.moveEffect[1][1], EFF_ONE); CHECK(s.moveEffect[2][0], EFF_NONE);
     gBattleMons[3].hp = 0; SnapshotMoveEffects(&s, 0); CHECK(s.twoFoes, 0); CHECK(s.moveEffect[0][0], EFF_DOUBLE);
     gBattleMons[3].hp = 10; gBattleMons[1].hp = 0; SnapshotMoveEffects(&s, 0); CHECK(s.twoFoes, 0); CHECK(s.moveEffect[0][0], EFF_HALF);
