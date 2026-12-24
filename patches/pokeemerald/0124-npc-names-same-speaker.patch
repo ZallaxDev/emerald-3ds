@@ -264,8 +264,8 @@ new file mode 100644
 +	.4byte MossdeepCity_SpaceCenter_1F_Text_Grunt1PostBattle, TRAINER_GRUNT_SPACE_CENTER_1
 +	.4byte MossdeepCity_SpaceCenter_1F_Text_Grunt4Intro, TRAINER_GRUNT_SPACE_CENTER_4
 +	.4byte MossdeepCity_SpaceCenter_1F_Text_Grunt4PostBattle, TRAINER_GRUNT_SPACE_CENTER_4
-+	.4byte MossdeepCity_SpaceCenter_2F_Text_Grunt6Intro, TRAINER_GRUNT_SPACE_CENTER_5
-+	.4byte MossdeepCity_SpaceCenter_2F_Text_Grunt7Intro, TRAINER_GRUNT_SPACE_CENTER_6
++	.4byte MossdeepCity_SpaceCenter_2F_Text_Grunt6Intro, TRAINER_GRUNT_SPACE_CENTER_6
++	.4byte MossdeepCity_SpaceCenter_2F_Text_Grunt7Intro, TRAINER_GRUNT_SPACE_CENTER_7
 +	.4byte MtChimney_Text_TabithaIntro, TRAINER_TABITHA_MT_CHIMNEY
 +	.4byte MtChimney_Text_TabithaPostBattle, TRAINER_TABITHA_MT_CHIMNEY
 +	.4byte MtChimney_Text_Grunt2Intro, TRAINER_GRUNT_MT_CHIMNEY_2
@@ -579,7 +579,7 @@ new file mode 100644
 +	.4byte Route110_TrickHousePuzzle8_Text_LeroyIntro, TRAINER_LEROY
 +	.4byte Route110_TrickHousePuzzle8_Text_LeroyPostBattle, TRAINER_LEROY
 +	.4byte Route111_Text_VictorPostBattle, TRAINER_VICTOR
-+	.4byte Route111_Text_VictoriaIntro, TRAINER_VICTOR
++	.4byte Route111_Text_VictoriaIntro, TRAINER_VICTORIA
 +	.4byte Route111_Text_VictoriaPostBattle, TRAINER_VICTORIA
 +	.4byte Route111_Text_ViviPostBattle, TRAINER_VIVI
 +	.4byte Route111_Text_VickyPostBattle, TRAINER_VICKY

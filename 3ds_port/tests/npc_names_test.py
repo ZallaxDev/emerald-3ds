@@ -186,6 +186,12 @@ for path in (tree / "data").rglob("*.inc"):
 table, foes = table.split("gCtrTrainerTexts::")
 foes = re.findall(r"\.4byte (\w+), (\w+)", foes)
 assert len(foes) > 1000 and foes.pop() == ("0", "0") and len(dict(foes)) == len(foes)
+# What is said just before a battle without an intro is the challenger's, not
+# the one's who has just lost (the WINSTRATE family comes out one by one).
+whose = dict(foes)
+for path in (tree / "data/maps").glob("*/scripts.inc"):
+    for text, trainer in re.findall(r"\tmsgbox (\w+Intro), MSGBOX_DEFAULT\n\ttrainerbattle_no_intro (TRAINER_\w+),", path.read_text(encoding="utf-8")):
+        assert whose.get(text, trainer) == trainer, (text, whose[text], trainer)
 opponents = set(re.findall(r"#define (TRAINER_\w+)", (tree / "include/constants/opponents.h").read_text(encoding="utf-8")))
 pairs = re.findall(r"\.4byte (\w+), (\w+)", table)
 signed = re.compile(r"[^:\\]{2,15}: ")
