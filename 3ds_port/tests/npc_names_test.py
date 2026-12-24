@@ -26,6 +26,8 @@ assert set(wrapped.replace("\\", " ").split()) == set(re.findall(r"__wrap_(\w+)"
 fixture = r'''
 #include <stdio.h>
 #include <stdlib.h>
+static unsigned char sPair[2][64];
+static const unsigned char *const sPairs[4] = {sPair[0], sPair[1]};
 #include "3ds_npc_names.c"
 #include "3ds_locale_text.h"
 struct Window gWindows[WINDOWS_MAX];
@@ -81,7 +83,7 @@ static int Same(const u8 *a, const u8 *b) { for (int i = 0;; ++i) { if (a[i] == 
 static void Case(int line, const char *in, const char *out, const char *pages, const char *first)
 {
     struct CtrNpcNames n; u8 *t = Enc(in); int bad;
-    CtrNpcNames_Split(t, Enc("ANA"), &n);
+    CtrNpcNames_Split(t, Enc("ANA"), NULL, &n);
     bad = !Same(t, Enc(out)) || (first && !Same(n.name[0], Enc(first)));
     for (int i = 0; pages[i]; ++i) bad |= n.page[i] != (pages[i] == '-' ? CTR_NPC_NONE : pages[i] - '0');
     if (bad) { ++sBad; printf("case at line %d: %s\n", line, in); }
@@ -117,8 +119,17 @@ int main(void)
     {
         char big[1000] = "BIA: x"; struct CtrNpcNames n; u8 *t;
         for (int i = 0; i < 200; ++i) strcat(big, "|LEO");
-        t = Enc(big); CtrNpcNames_Split(t, Enc("ANA"), &n);
+        t = Enc(big); CtrNpcNames_Split(t, Enc("ANA"), NULL, &n);
         CHECK(Same(t, Enc(big + 5)) && n.page[CTR_NPC_PAGES - 1] == 0);
+    }
+
+    {
+        /* Not signed, and another text says whose it is. */
+        struct CtrNpcNames n; u8 *t = Enc("ANA, thanks.|More.|ANA received it!|LEO: Bye.");
+        CtrNpcNames_Split(t, Enc("ANA"), Enc("BIA: Hi."), &n);
+        CHECK(Same(t, Enc("ANA, thanks.|More.|ANA received it!|Bye.")) && n.count == 2 && Same(n.name[0], Enc("BIA")));
+        CHECK(n.page[0] == 0 && n.page[1] == 0 && n.page[2] == CTR_NPC_NONE && n.page[3] == 1);
+        CtrNpcNames_Split(Enc("Yes."), Enc("ANA"), Enc("Not signed."), &n); CHECK(n.count == 0 && n.page[0] == CTR_NPC_NONE);
     }
 
     /* The tag: up with the box, changed with the page, gone with either. */
@@ -143,11 +154,30 @@ int main(void)
     /* A box that never comes, and a printer that is not a field message's. */
     __wrap_ShowFieldMessage(Enc("BIA: One.")); for (int i = 0; i < 60; ++i) Frame(0, 0); CHECK(!sTask);
     memcpy(gStringVar4, Enc("BIA: One."), 16); __wrap_AddTextPrinterForMessage(TRUE); CHECK(!sTask && Same(gStringVar4, Enc("BIA: One.")));
+    memcpy(sPair[1], Enc("BIA: Hi."), 10); memcpy(sPair[0], Enc("Go on."), 8);
+    __wrap_ShowFieldMessage(sPair[0]); Frame(1, 0); CHECK(sTagWindow == 5 && Same(sNames.name[0], Enc("BIA")));
+    __wrap_ShowFieldMessage(Enc("Go on.")); CHECK(sTagWindow == WINDOW_NONE && !sTask);
     sOn = 0; __wrap_ShowFieldMessage(Enc("BIA: One.")); CHECK(!sTask && Same(gStringVar4, Enc("BIA: One.")));
     if (!sBad) puts("npc names: ok");
     return sBad != 0;
 }
 '''
+fixture = fixture.replace('#include "3ds_npc_names.c"', source.replace("extern const u8 gCtrSameSpeakerTexts[];",
+                                                                "#define gCtrSameSpeakerTexts ((const u8 *)sPairs)"))
+# Each pair: a text that is not signed, and one that is.
+table = (tree / "data/text/ctr_same_speaker.inc").read_text(encoding="utf-8")
+texts, label = {}, None
+for path in (tree / "data").rglob("*.inc"):
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if m := re.match(r"(\w+)::?", line):
+            label = m[1]
+        elif label and (m := re.match(r'\s*\.string "(.*)"', line)):
+            texts[label] = texts.get(label, "") + m[1]
+pairs = re.findall(r"\.4byte (\w+), (\w+)", table)
+signed = re.compile(r"[^:\\]{2,15}: ")
+assert len(pairs) > 50 and pairs.pop() == ("0", "0") and len(dict(pairs)) == len(pairs)
+for text, by in pairs:
+    assert not signed.match(texts[text]) and signed.match(texts[by]), (text, by)
 with tempfile.TemporaryDirectory() as tmp:
     c, exe = Path(tmp) / "t.c", Path(tmp) / "t.exe"
     c.write_text(fixture, encoding="utf-8")

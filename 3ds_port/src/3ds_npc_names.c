@@ -6,7 +6,9 @@
  * "NAME: ", at the start of the message or of any of its pages. The name is
  * taken out of the text and put on the tag, for that page and the ones after
  * it until another speaker's. What nobody signs keeps no tag, and a page two
- * characters share (TATE and LIZA) stays as it is written.
+ * characters share (TATE and LIZA) stays as it is written. Where a character
+ * goes on in a second message without signing it, gCtrSameSpeakerTexts
+ * (data/text/ctr_same_speaker.inc) says whose it is.
  *
  * The box's functions come here first through the linker (--wrap, full.mk), so
  * src/ stays as it is. The Japanese script writes its speakers another way:
@@ -42,7 +44,11 @@ s16 CtrText_PrinterPage(u8 windowId, const u8 *str); /* text.c */
 /* Frames a message may take to draw its box (Task_DrawFieldMessage: two). */
 #define BOX_WAIT 30
 
+/* Pairs: a text nobody signs, and one its speaker signs; ends with NULL. */
+extern const u8 gCtrSameSpeakerTexts[];
+
 static struct CtrNpcNames sNames;
+static const u8 *sSignedBy;
 static u8 sTagWindow = WINDOW_NONE;
 static u8 sTagName = CTR_NPC_NONE;
 static u8 sPage, sWait;
@@ -97,14 +103,21 @@ static u8 UnitLength(const u8 *s)
     return s[0] == PLACEHOLDER_BEGIN || s[0] == CHAR_EXTRA_SYMBOL || s[0] == CHAR_KEYPAD_ICON ? 2 : 1;
 }
 
-void CtrNpcNames_Split(u8 *text, const u8 *player, struct CtrNpcNames *names)
+void CtrNpcNames_Split(u8 *text, const u8 *player, const u8 *signedBy, struct CtrNpcNames *names)
 {
     const u8 *src = text;
     u8 *dst = text;
-    u8 current = CTR_NPC_NONE;
+    u8 current = CTR_NPC_NONE, first = 0;
 
     memset(names, 0, sizeof(*names));
     memset(names->page, CTR_NPC_NONE, sizeof(names->page));
+    if (signedBy != NULL && SpeakerLength(signedBy, &first))
+    {
+        memcpy(names->name[0], signedBy, first);
+        names->name[0][first] = EOS;
+        names->count = 1;
+        current = 0;
+    }
     for (u32 page = 0;; ++page)
     {
         const u8 *end = src;
@@ -154,6 +167,21 @@ void CtrNpcNames_Split(u8 *text, const u8 *player, struct CtrNpcNames *names)
     }
     /* A cut control code is the string's end, as the printer would have it. */
     *dst = EOS;
+}
+
+/* The text whose speaker says str too, NULL when the table does not have it. */
+static const u8 *SameSpeaker(const u8 *str)
+{
+    const u8 *pair[2];
+
+    for (const u8 *p = gCtrSameSpeakerTexts;; p += sizeof(pair))
+    {
+        memcpy(pair, p, sizeof(pair));
+        if (pair[0] == NULL)
+            return NULL;
+        if (pair[0] == str)
+            return pair[1];
+    }
 }
 
 static bool8 TagIsOurs(void)
@@ -264,7 +292,7 @@ void __wrap_AddTextPrinterForMessage(bool8 allowSkippingDelayWithButtonPress)
         sPage = 0;
         sWait = BOX_WAIT;
         if (on)
-            CtrNpcNames_Split(gStringVar4, gSaveBlock2Ptr->playerName, &sNames);
+            CtrNpcNames_Split(gStringVar4, gSaveBlock2Ptr->playerName, sSignedBy, &sNames);
         if (on && sNames.count != 0)
         {
             if (taskId == TASK_NONE)
@@ -285,7 +313,9 @@ bool8 __wrap_ShowFieldMessage(const u8 *str)
     bool8 shown;
 
     sFieldMessage = TRUE;
+    sSignedBy = SameSpeaker(str);
     shown = __real_ShowFieldMessage(str);
+    sSignedBy = NULL;
     sFieldMessage = FALSE;
     return shown;
 }

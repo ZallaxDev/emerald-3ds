@@ -16,7 +16,8 @@ struct CtrNpcNames
 };
 
 /* Takes the "NAME: " a page of text starts with out of it, in place, and
- * says whose each page is. */
-void CtrNpcNames_Split(u8 *text, const u8 *player, struct CtrNpcNames *names);
+ * says whose each page is. signedBy is another text, which starts with the name
+ * of who says this one until a page is signed; NULL for none. */
+void CtrNpcNames_Split(u8 *text, const u8 *player, const u8 *signedBy, struct CtrNpcNames *names);
 
 #endif
