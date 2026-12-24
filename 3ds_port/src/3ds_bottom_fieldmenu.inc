@@ -109,6 +109,8 @@ static void FieldListCross(int cx, int cy, u16 c)
     }
 }
 
+static const Rgb sMarkRed = {224, 64, 56}, sMarkBlue = {64, 112, 224};
+
 static void DrawFieldList(const ViewState *s)
 {
     const struct CtrFieldListView *v = &s->fl;
@@ -121,12 +123,23 @@ static void DrawFieldList(const ViewState *s)
     rowH = pitch - 2;
     for (int i = 0; i < v->count; ++i)
     {
-        int y = AREA_Y + i * pitch;
+        int y = AREA_Y + i * pitch, textW = listW;
         bool8 header = (v->header >> i) & 1, pressed = s->pressed == HIT_FL_ROW + i;
 
         oy = Plate(AREA_X, y, listW, rowH, pressed ? sEmerald : header ? sGroupOff : sCreamPlate,
                    pressed ? PLATE_STATE_PRESSED : v->selected == i && !header ? PLATE_STATE_FOCUS : PLATE_STATE_NORMAL);
-        TextIn(v->text[i], AREA_X, oy, listW, rowH, &sNormal, 'l', pressed ? STYLE_WHITE : header ? STYLE_GRAY : STYLE_INK, 8);
+        /* What the row says at its right, and the ball of a decoration in use, keep their room. */
+        if (v->mark[i])
+        {
+            EntryDot(AREA_X + textW - 12, oy + rowH / 2, v->mark[i] == 1 ? sMarkRed : sMarkBlue);
+            textW -= 18;
+        }
+        if (v->extra[i][0] != EOS)
+        {
+            TextIn(v->extra[i], AREA_X, oy, textW, rowH, &sNormal, 'r', pressed ? STYLE_WHITE : STYLE_INK, 8);
+            textW -= StrWidth(&sNormal, v->extra[i]) + 8;
+        }
+        TextIn(v->text[i], AREA_X, oy, textW, rowH, &sNormal, 'l', pressed ? STYLE_WHITE : header ? STYLE_GRAY : STYLE_INK, 8);
         if (!header)
             AddHit(AREA_X, y, listW, rowH, HIT_FL_ROW + i);
     }

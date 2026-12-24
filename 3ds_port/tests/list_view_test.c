@@ -34,21 +34,31 @@ typedef u8 bool8;
 #define EXT_CTRL_CODE_PAUSE_MUSIC 0x17
 #define EXT_CTRL_CODE_RESUME_MUSIC 0x18
 
+#define CHAR_SPACE 0x00
+#define CHAR_BLACK_TRIANGLE 0xEF
 #define GUARD_3DS_GAME_VIEWS_H
+#define CTR_FL_EXTRA 16
 #define CTR_FM_TEXT 24
 #define CTR_FL_ROWS 8
-struct CtrFieldListView { u8 count, selected; u16 total, scroll; u8 header; u8 first; u8 serial; u8 text[CTR_FL_ROWS][CTR_FM_TEXT]; };
+struct CtrFieldListView { u8 count, selected; u16 total, scroll; u8 header; u8 first; u8 serial; u8 text[CTR_FL_ROWS][CTR_FM_TEXT]; u8 extra[CTR_FL_ROWS][CTR_FL_EXTRA]; u8 mark[CTR_FL_ROWS]; };
 enum { CTR_FL_ROW, CTR_FL_SCROLL, CTR_FL_CANCEL };
 
 struct ListMenuItem { const u8 *name; s32 id; };
 struct ListMenu {
-    struct { const struct ListMenuItem *items; u16 totalItems, maxShowed; } template;
+    struct { const struct ListMenuItem *items; u16 totalItems, maxShowed; void (*itemPrintFunc)(u8, u32, u8); u8 windowId; } template;
     u16 scrollOffset, selectedRow;
 };
 static void ListMenuDummyTask(u8 taskId) { (void)taskId; }
 static void OtherTask(u8 taskId) { (void)taskId; }
 static struct { void (*func)(u8); u8 isActive; s16 data[40]; } gTasks[8];
-static struct { u32 vblankCounter1; } gMain;
+static struct { u32 vblankCounter1; void (*callback2)(void); } gMain;
+void CB2_Overworld(void) {}
+static void OtherScreen(void) {}
+static bool8 sBelow = TRUE;
+static int sKept, sKeptWindow;
+bool8 CtrMenu_ShownBelow(void) { return sBelow; }
+void CtrMenu_KeepWindowOffTop(u8 windowId) { sKept++; sKeptWindow = windowId; }
+static void PrintsRow(u8 windowId, u32 id, u8 y) { (void)windowId; (void)id; (void)y; }
 static int sPlayed;
 static int sSelects;
 
@@ -350,6 +360,62 @@ int main(void)
         }
     }
 
-    printf("PASS list view: rows with their names and headings, the list being waited on, a row chosen as A (its item's id, no sound of its own), a scroll by a page, B, a heading (and the selection put back beside it), more rows than the view has, a slot another task took, a scroll past the items, names kept whole and ended, a tap tied to its list, an old tap\n");
+    /* What a row prints of its own: beside its name, or in place of one it has not. */
+    {
+        static struct ListMenuItem rows[4];
+        static const u8 arrow[] = {CHAR_BLACK_TRIANGLE, EOS};
+
+        rows[0].name = G("POTION"); rows[0].id = 0;
+        rows[1].name = G(""); rows[1].id = 1;
+        rows[2].name = G(""); rows[2].id = 2;
+        rows[3].name = G("CLOSE"); rows[3].id = LIST_CANCEL;
+        CtrList_NewList();
+        list->template.items = rows; list->template.totalItems = 4; list->template.maxShowed = 4;
+        list->template.itemPrintFunc = PrintsRow; list->template.windowId = 9;
+        list->scrollOffset = 0; list->selectedRow = 0;
+        CtrList_NotePrint(G("TITLE"));  /* no row's */
+        CtrList_RowBegin(0); CtrList_NotePrint(arrow); CtrList_NotePrint(G("x12")); CtrList_NoteMark(2); CtrList_RowEnd();
+        CtrList_RowBegin(1); CtrList_NotePrint(G("SENDER")); CtrList_RowEnd();
+        CtrList_RowBegin(2); CtrList_NotePrint(G("01:")); CtrList_NotePrint(G("MON")); CtrList_NotePrint(G("Lv5")); CtrList_RowEnd();
+        CtrList_RowBegin(LIST_CANCEL); CtrList_RowEnd();
+        CtrList_NotePrint(G("AFTER")); CtrList_NoteMark(1);
+        CtrListField_Poll(2, &answer);
+        assert(CtrFieldList_GetView(&v) && Same(v.text[0], "POTION") && Same(v.extra[0], "x12") && v.mark[0] == 2);
+        assert(Same(v.text[1], "SENDER") && Same(v.extra[1], "") && v.mark[1] == 0);
+        assert(v.text[2][3] == CHAR_SPACE && v.text[2][4] == 'M' && Same(v.extra[2], "Lv5") && Clean(v.text[2]));
+        assert(Same(v.text[3], "CLOSE") && Same(v.extra[3], ""));
+        /* Printed again: what it says now, once. */
+        CtrList_RowBegin(0); CtrList_NotePrint(G("x3")); CtrList_RowEnd();
+        assert(CtrFieldList_GetView(&v) && Same(v.extra[0], "x3") && v.mark[0] == 0);
+        /* A long list scrolled through: the rows printed last are the ones kept. */
+        for (i = 0; i < 60; i++) { CtrList_RowBegin(i); CtrList_NotePrint(G(i == 45 ? "HERE" : "x")); CtrList_RowEnd(); }
+        assert(CtrList_FindRow(45) && Same(CtrList_FindRow(45)->last, "HERE") && !CtrList_FindRow(30));
+
+        /* Off the top screen: over the field, with the bottom one showing it, and
+         * not a list that prints more than the rows below say. */
+        gMain.callback2 = CB2_Overworld;
+        CtrList_NewList();
+        assert(!CtrList_OffTop());
+        CtrList_Shown(2);
+        assert(!CtrList_OffTop());
+        CtrList_KeepOffTop();
+        assert(sKept == 0);
+        CtrList_RowsBelow(); CtrList_NewList(); CtrList_Shown(2);
+        assert(CtrList_OffTop());
+        CtrListField_Poll(2, &answer);
+        CtrList_KeepOffTop();
+        assert(sKept == 2 && sKeptWindow == 9);
+        CtrList_NewList(); CtrList_Shown(2);    /* said of that list alone */
+        assert(!CtrList_OffTop());
+        list->template.itemPrintFunc = NULL;
+        CtrList_NewList(); CtrList_Shown(2);
+        assert(CtrList_OffTop());
+        sBelow = FALSE; assert(!CtrList_OffTop()); sBelow = TRUE;
+        gMain.callback2 = OtherScreen; assert(!CtrList_OffTop()); gMain.callback2 = CB2_Overworld;
+        gTasks[2].func = OtherTask; assert(!CtrList_OffTop()); gTasks[2].func = ListMenuDummyTask;
+        assert(CtrList_OffTop());
+    }
+
+    printf("PASS list view: rows with their names and headings, the list being waited on, a row chosen as A (its item's id, no sound of its own), a scroll by a page, B, a heading (and the selection put back beside it), more rows than the view has, a slot another task took, a scroll past the items, names kept whole and ended, a tap tied to its list, an old tap, what a row prints beside its name or in place of it, the field's list off the top screen\n");
     return 0;
 }

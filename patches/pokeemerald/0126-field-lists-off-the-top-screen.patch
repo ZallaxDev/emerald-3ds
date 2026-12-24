@@ -1,0 +1,249 @@
+Emerald 3DS changes to pret/pokeemerald 76463dac15cad36aca5e2b3f6366abf9e53f814f: lists the bottom screen has are off the top one, and the day care answers a tap
+Applies after 0118-held-items-calls-and-relearn-more.patch; apply with tools/bootstrap.py.
+
+diff --git a/src/daycare.c b/src/daycare.c
+--- a/src/daycare.c
++++ b/src/daycare.c
+@@ -26,6 +26,11 @@
+ #include "constants/moves.h"
+ #include "constants/region_map_sections.h"
+ 
++#ifdef PLATFORM_3DS
++// 3ds_list_view.inc: the bottom screen's rows say all that this list's do.
++void CtrList_RowsBelow(void);
++#endif
++
+ extern const struct Evolution gEvolutionTable[][EVOS_PER_MON];
+ 
+ static void ClearDaycareMonMail(struct DaycareMail *mail);
+@@ -1272,7 +1277,12 @@ static void Task_HandleDaycareLevelMenuInput(u8 taskId)
+ {
+     u32 input = ListMenu_ProcessInput(gTasks[taskId].tMenuListTaskId);
+ 
++#ifdef PLATFORM_3DS
++    // By the answer and not the button: a tap on the bottom screen gives one too.
++    if (input != (u32)LIST_NOTHING_CHOSEN && input != (u32)LIST_CANCEL)
++#else
+     if (JOY_NEW(A_BUTTON))
++#endif
+     {
+         switch (input)
+         {
+@@ -1290,7 +1300,11 @@ static void Task_HandleDaycareLevelMenuInput(u8 taskId)
+         DestroyTask(taskId);
+         ScriptContext_Enable();
+     }
++#ifdef PLATFORM_3DS
++    else if (input == (u32)LIST_CANCEL)
++#else
+     else if (JOY_NEW(B_BUTTON))
++#endif
+     {
+         gSpecialVar_Result = DAYCARE_EXITED_LEVEL_MENU;
+         DestroyListMenuTask(gTasks[taskId].tMenuListTaskId, NULL, NULL);
+@@ -1313,6 +1327,9 @@ void ShowDaycareLevelMenu(void)
+ 
+     menuTemplate = sDaycareListMenuLevelTemplate;
+     menuTemplate.windowId = windowId;
++#ifdef PLATFORM_3DS
++    CtrList_RowsBelow();
++#endif
+     listMenuTaskId = ListMenuInit(&menuTemplate, 0, 0);
+ 
+     CopyWindowToVram(windowId, COPYWIN_FULL);
+diff --git a/src/decoration.c b/src/decoration.c
+--- a/src/decoration.c
++++ b/src/decoration.c
+@@ -42,6 +42,12 @@
+ #include "constants/region_map_sections.h"
+ #include "constants/metatile_labels.h"
+ 
++#ifdef PLATFORM_3DS
++// 3ds_list_view.inc: the bottom screen's rows say all that this list's do.
++void CtrList_RowsBelow(void);
++void CtrList_NoteMark(u8 mark);
++#endif
++
+ #define PLACE_DECORATION_SELECTOR_TAG 0xbe5
+ #define PLACE_DECORATION_PLAYER_TAG   0x008
+ #define NUM_DECORATION_FLAGS (FLAG_DECORATION_14 - FLAG_DECORATION_1 + 1)
+@@ -939,6 +945,13 @@ static void DecorationItemsMenu_PrintDecorationInUse(u8 windowId, u32 itemIndex,
+ {
+     if (itemIndex != LIST_CANCEL)
+     {
++#ifdef PLATFORM_3DS
++        // 1: in the secret base (the red ball), 2: in the player's room (the blue one).
++        if (IsDecorationIndexInSecretBase(itemIndex + 1) == TRUE)
++            CtrList_NoteMark(1);
++        else if (IsDecorationIndexInPlayersRoom(itemIndex + 1) == TRUE)
++            CtrList_NoteMark(2);
++#endif
+         if (IsDecorationIndexInSecretBase(itemIndex + 1) == TRUE)
+             BlitMenuInfoIcon(windowId, MENU_INFO_ICON_BALL_RED, 92, y + 2);
+         else if (IsDecorationIndexInPlayersRoom(itemIndex + 1) == TRUE)
+@@ -988,6 +1001,9 @@ static void InitDecorationItemsWindow(u8 taskId)
+     InitDecorationItemsMenuScrollAndCursor();
+     InitDecorationItemsMenuScrollAndCursor2();
+     PrintDecorationItemMenuItems(taskId);
++#ifdef PLATFORM_3DS
++    CtrList_RowsBelow();
++#endif
+     tMenuTaskId = ListMenuInit(&gMultiuseListMenuTemplate, sDecorationsScrollOffset, sDecorationsCursorPos);
+     AddDecorationItemsScrollIndicators();
+ }
+diff --git a/src/list_menu.c b/src/list_menu.c
+--- a/src/list_menu.c
++++ b/src/list_menu.c
+@@ -288,7 +288,12 @@ static const u32 sOutlineCursor_Gfx[]   = INCBIN_U32("graphics/interface/outline
+ static const u32 sArrowCursor_Gfx[]     = INCBIN_U32("graphics/interface/arrow_cursor.4bpp.lz");
+ 
+ #ifdef PLATFORM_3DS
+-static void CtrList_NewList(void); // 3ds_list_view.inc
++// 3ds_list_view.inc
++static void CtrList_NewList(void);
++static void CtrList_Shown(u8 listTaskId);
++static void CtrList_RowBegin(s32 id);
++static void CtrList_RowEnd(void);
++bool8 CtrList_OffTop(void);
+ #endif
+ 
+ // code
+@@ -367,6 +372,9 @@ u8 ListMenuInit(struct ListMenuTemplate *listMenuTemplate, u16 scrollOffset, u16
+     u8 taskId = ListMenuInitInternal(listMenuTemplate, scrollOffset, selectedRow);
+     PutWindowTilemap(listMenuTemplate->windowId);
+     CopyWindowToVram(listMenuTemplate->windowId, COPYWIN_GFX);
++#ifdef PLATFORM_3DS
++    CtrList_Shown(taskId);
++#endif
+ 
+     return taskId;
+ }
+@@ -634,8 +642,15 @@ static void ListMenuPrintEntries(struct ListMenu *list, u16 startIndex, u16 yOff
+             x = list->template.header_X;
+ 
+         y = (yOffset + i) * yMultiplier + list->template.upText_Y;
++#ifdef PLATFORM_3DS
++        // What is printed beside the name, for the bottom screen's row.
++        CtrList_RowBegin(list->template.items[startIndex].id);
++#endif
+         if (list->template.itemPrintFunc != NULL)
+             list->template.itemPrintFunc(list->template.windowId, list->template.items[startIndex].id, y);
++#ifdef PLATFORM_3DS
++        CtrList_RowEnd();
++#endif
+ 
+         ListMenuPrint(list, list->template.items[startIndex].name, x, y);
+         startIndex++;
+@@ -1103,6 +1118,11 @@ u8 AddScrollIndicatorArrowPair(const struct ScrollArrowsTemplate *arrowInfo, u16
+         gSprites[data->topSpriteId].oam.paletteNum = arrowInfo->palNum;
+         gSprites[data->bottomSpriteId].oam.paletteNum = arrowInfo->palNum;
+     }
++#ifdef PLATFORM_3DS
++    // Shown by the task, which knows whether the list is on the top screen.
++    gSprites[data->topSpriteId].invisible = TRUE;
++    gSprites[data->bottomSpriteId].invisible = TRUE;
++#endif
+ 
+     return taskId;
+ }
+@@ -1142,6 +1162,15 @@ static void Task_ScrollIndicatorArrowPair(u8 taskId)
+     struct ScrollIndicatorPair *data = (void *) gTasks[taskId].data;
+     u16 currItem = (*data->scrollOffset);
+ 
++#ifdef PLATFORM_3DS
++    // The bottom screen has the list, and arrows of its own.
++    if (CtrList_OffTop())
++    {
++        gSprites[data->topSpriteId].invisible = TRUE;
++        gSprites[data->bottomSpriteId].invisible = TRUE;
++        return;
++    }
++#endif
+     if (currItem == data->fullyUpThreshold && currItem != 0xFFFF)
+         gSprites[data->topSpriteId].invisible = TRUE;
+     else
+diff --git a/src/menu_specialized.c b/src/menu_specialized.c
+--- a/src/menu_specialized.c
++++ b/src/menu_specialized.c
+@@ -24,6 +24,11 @@
+ #include "trig.h"
+ #include "window.h"
+ #include "constants/songs.h"
++
++#ifdef PLATFORM_3DS
++// 3ds_list_view.inc: the bottom screen's rows say all that this list's do.
++void CtrList_RowsBelow(void);
++#endif
+ #include "gba/io_reg.h"
+ #ifdef PORT_BRIDGE
+ #include "port_platform.h"
+@@ -311,6 +316,9 @@ u8 MailboxMenu_CreateList(struct PlayerPCItemPageStruct *page)
+     gMultiuseListMenuTemplate.lettersSpacing = 0;
+     gMultiuseListMenuTemplate.itemVerticalPadding = 0;
+     gMultiuseListMenuTemplate.scrollMultiple = LIST_NO_MULTIPLE_SCROLL;
++#ifdef PLATFORM_3DS
++    CtrList_RowsBelow();
++#endif
+     return ListMenuInit(&gMultiuseListMenuTemplate, page->itemsAbove, page->cursorPos);
+ }
+ 
+diff --git a/src/player_pc.c b/src/player_pc.c
+--- a/src/player_pc.c
++++ b/src/player_pc.c
+@@ -11,6 +11,12 @@
+ #include "item_icon.h"
+ #include "item_menu.h"
+ #include "constants/items.h"
++
++#ifdef PLATFORM_3DS
++// 3ds_list_view.inc: the bottom screen's rows say all that this list's do.
++void CtrList_RowsBelow(void);
++bool8 CtrList_OffTop(void);
++#endif
+ #include "list_menu.h"
+ #include "mail.h"
+ #include "main.h"
+@@ -1182,6 +1188,9 @@ static void ItemStorage_CreateListMenu(u8 taskId)
+     ItemStorage_CompactList();
+     ItemStorage_CompactCursor();
+     ItemStorage_RefreshListMenu();
++#ifdef PLATFORM_3DS
++    CtrList_RowsBelow();
++#endif
+     tListTaskId = ListMenuInit(&gMultiuseListMenuTemplate, gPlayerPCItemPageInfo.itemsAbove, gPlayerPCItemPageInfo.cursorPos);
+     ItemStorage_AddScrollIndicator();
+     ScheduleBgCopyTilemapToVram(0);
+@@ -1323,7 +1332,11 @@ static void ItemStorage_ProcessItemSwapInput(u8 taskId)
+     }
+     id = ListMenu_ProcessInput(tListTaskId);
+     ListMenuGetScrollAndRow(tListTaskId, &gPlayerPCItemPageInfo.itemsAbove, &gPlayerPCItemPageInfo.cursorPos);
++#ifdef PLATFORM_3DS
++    SetSwapLineSpritesInvisibility(sItemStorageMenu->swapLineSpriteIds, SWAP_LINE_LENGTH, CtrList_OffTop());
++#else
+     SetSwapLineSpritesInvisibility(sItemStorageMenu->swapLineSpriteIds, SWAP_LINE_LENGTH, FALSE);
++#endif
+     ItemStorage_UpdateSwapLinePos(gPlayerPCItemPageInfo.cursorPos);
+     switch (id)
+     {
+@@ -1358,6 +1371,9 @@ static void ItemStorage_FinishItemSwap(u8 taskId, bool8 canceled)
+ 
+     SetSwapLineSpritesInvisibility(sItemStorageMenu->swapLineSpriteIds, SWAP_LINE_LENGTH, TRUE);
+     sItemStorageMenu->toSwapPos = NOT_SWAPPING;
++#ifdef PLATFORM_3DS
++    CtrList_RowsBelow();
++#endif
+     tListTaskId = ListMenuInit(&gMultiuseListMenuTemplate, gPlayerPCItemPageInfo.itemsAbove, gPlayerPCItemPageInfo.cursorPos);
+     ScheduleBgCopyTilemapToVram(0);
+     gTasks[taskId].func = ItemStorage_ProcessInput;
+@@ -1514,7 +1530,10 @@ static void ItemStorage_HandleRemoveItem(u8 taskId)
+         ItemStorage_CompactList();
+         ItemStorage_CompactCursor();
+         ItemStorage_RefreshListMenu();
+-        tListTaskId = ListMenuInit(&gMultiuseListMenuTemplate, gPlayerPCItemPageInfo.itemsAbove, gPlayerPCItemPageInfo.cursorPos);
++    #ifdef PLATFORM_3DS
++    CtrList_RowsBelow();
++#endif
++    tListTaskId = ListMenuInit(&gMultiuseListMenuTemplate, gPlayerPCItemPageInfo.itemsAbove, gPlayerPCItemPageInfo.cursorPos);
+         ItemStorage_ReturnToListInput(taskId);
+     }
+ }

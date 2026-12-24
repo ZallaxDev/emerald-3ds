@@ -116,6 +116,9 @@ static bool8 sShownBelow = TRUE;
 static int sTakenOff;
 static u8 sTakenWindow = WINDOW_NONE;
 bool8 CtrMenu_ShownBelow(void) { return sShownBelow; }
+/* The lists' own (list_view_test.c). */
+void CtrList_NotePrint(const u8 *str) { (void)str; }
+void CtrList_KeepOffTop(void) {}
 static void CtrMenu_TakeOffTop(u8 windowId)
 {
     if (windowId >= WINDOWS_MAX || gWindows[windowId].tileData == NULL)

@@ -119,6 +119,7 @@ struct CtrDexView { u8 state, national, data[300]; };
     source += between(views, 'struct CtrNamingView\n{', '};')
     source += between(views, 'struct CtrFieldMenuView\n{', '};')
     source += define(views, 'CTR_FL_ROWS')
+    source += define(views, 'CTR_FL_EXTRA')
     source += between(views, 'struct CtrFieldListView\n{', '};')
     source += define(views, 'CTR_BLENDER_PLAYERS')
     source += define(views, 'CTR_BLENDER_NAME')

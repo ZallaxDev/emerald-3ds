@@ -126,6 +126,7 @@ void CtrMenu_NotePrint(u8 windowId, u8 x, u8 y, const u8 *str)
 
     if (str == NULL)
         return;
+    CtrList_NotePrint(str);
     // The menu's cursor, drawn where an entry's text is (and drawn again where it moved).
     if (str[0] == CHAR_BLACK_TRIANGLE && str[1] == EOS)
         return;
@@ -195,12 +196,18 @@ static bool8 CtrMenu_IsOnTop(u8 windowId)
 // the screen before, and some code puts the window on the tilemap again after
 // setting its menu up (the POKeBLOCK CASE's, the trade's). It is taken off as
 // soon as the bottom screen has it.
+void CtrMenu_KeepWindowOffTop(u8 windowId)
+{
+    if (!CtrMenu_IsOnTop(windowId))
+        return;
+    CtrMenu_TakeOffTop(windowId);
+    CopyBgTilemapBufferToVram(gWindows[windowId].window.bg);
+}
+
 static void CtrMenu_KeepOffTop(void)
 {
-    if (!sCtrMenuUp || !CtrMenu_ShownBelow() || !CtrMenu_IsOnTop(sMenu.windowId))
-        return;
-    CtrMenu_TakeOffTop(sMenu.windowId);
-    CopyBgTilemapBufferToVram(gWindows[sMenu.windowId].window.bg);
+    if (sCtrMenuUp && CtrMenu_ShownBelow())
+        CtrMenu_KeepWindowOffTop(sMenu.windowId);
 }
 
 // Every frame of the field and of most screens, before the backgrounds are
@@ -210,6 +217,7 @@ void __wrap_DoScheduledBgTilemapCopiesToVram(void);
 void __wrap_DoScheduledBgTilemapCopiesToVram(void)
 {
     CtrMenu_KeepOffTop();
+    CtrList_KeepOffTop();
     __real_DoScheduledBgTilemapCopiesToVram();
 }
 

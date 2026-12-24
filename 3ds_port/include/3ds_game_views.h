@@ -756,6 +756,7 @@ void CtrFactory_Act(u8 kind, u8 a);
 /* ------------------------------------------------------------ a list in the field */
 
 #define CTR_FL_ROWS 8
+#define CTR_FL_EXTRA 16
 
 /*
  * The game's own scrolling list (list_menu.c: a script's long choice, the
@@ -773,7 +774,16 @@ struct CtrFieldListView
     u8 first;               /* the rows of the game's window above the first shown: it has more than CTR_FL_ROWS */
     u8 serial;              /* which list this is: a tap is given back with it (CtrFieldList_Pick) */
     u8 text[CTR_FL_ROWS][CTR_FM_TEXT];
+    u8 extra[CTR_FL_ROWS][CTR_FL_EXTRA]; /* what the row says at its right (how many of an item, a level), or nothing */
+    u8 mark[CTR_FL_ROWS];   /* 1: the red ball beside it (a decoration in the secret base), 2: the blue one (in the room) */
 };
+
+/* A string printed into a window (menu.c), for the row of a list being printed. */
+void CtrList_NotePrint(const u8 *str);
+/* The field's list the bottom screen has is off the top screen: kept so, and asked. */
+void CtrList_KeepOffTop(void);
+bool8 CtrList_OffTop(void);
+void CtrMenu_KeepWindowOffTop(u8 windowId);
 
 enum { CTR_FL_ROW, CTR_FL_SCROLL, CTR_FL_CANCEL };
 
