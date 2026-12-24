@@ -7,8 +7,8 @@
  * taken out of the text and put on the tag, for that page and the ones after
  * it until another speaker's. What nobody signs keeps no tag, and a page two
  * characters share (TATE and LIZA) stays as it is written. Where a character
- * goes on in a second message without signing it, gCtrSameSpeakerTexts
- * (data/text/ctr_same_speaker.inc) says whose it is.
+ * goes on in a second message without signing it, or a trainer speaks, who
+ * never does, data/text/ctr_same_speaker.inc says whose the text is.
  *
  * The box's functions come here first through the linker (--wrap, full.mk), so
  * src/ stays as it is. The Japanese script writes its speakers another way:
@@ -16,12 +16,15 @@
  */
 #include "global.h"
 #include "bg.h"
+#include "data.h"
 #include "field_message_box.h"
 #include "menu.h"
+#include "pokemon.h"
 #include "string_util.h"
 #include "task.h"
 #include "text.h"
 #include "window.h"
+#include "constants/trainers.h"
 #include "3ds_extras.h"
 #include "3ds_npc_names.h"
 
@@ -38,7 +41,7 @@ s16 CtrText_PrinterPage(u8 windowId, const u8 *str); /* text.c */
 /* Free while a message is up: after the coins' window (0x141, 16 tiles) and
  * the yes/no's, before the box's (0x194). The start menu's is closed then. */
 #define TAG_BLOCK 0x151
-#define TAG_TILES_MAX 16
+#define TAG_TILES_MAX 22
 #define TAG_FILL 1     /* the palette's white */
 #define TAG_EDGE 13    /* the box's edge */
 /* Frames a message may take to draw its box (Task_DrawFieldMessage: two). */
@@ -46,9 +49,11 @@ s16 CtrText_PrinterPage(u8 windowId, const u8 *str); /* text.c */
 
 /* Pairs: a text nobody signs, and one its speaker signs; ends with NULL. */
 extern const u8 gCtrSameSpeakerTexts[];
+/* The same with a trainer's number for the second. */
+extern const u8 gCtrTrainerTexts[];
 
 static struct CtrNpcNames sNames;
-static const u8 *sSignedBy;
+static const u8 *sSpeaker;
 static u8 sTagWindow = WINDOW_NONE;
 static u8 sTagName = CTR_NPC_NONE;
 static u8 sPage, sWait;
@@ -103,18 +108,30 @@ static u8 UnitLength(const u8 *s)
     return s[0] == PLACEHOLDER_BEGIN || s[0] == CHAR_EXTRA_SYMBOL || s[0] == CHAR_KEYPAD_ICON ? 2 : 1;
 }
 
-void CtrNpcNames_Split(u8 *text, const u8 *player, const u8 *signedBy, struct CtrNpcNames *names)
+/* tag holds CTR_NPC_TAG_MAX characters, the end's among them. */
+static void Append(u8 *tag, const u8 *text)
+{
+    u32 n = 0;
+
+    while (tag[n] != EOS)
+        ++n;
+    while (n < CTR_NPC_TAG_MAX - 1 && *text != EOS)
+        tag[n++] = *text++;
+    tag[n] = EOS;
+}
+
+void CtrNpcNames_Split(u8 *text, const u8 *player, const u8 *speaker, struct CtrNpcNames *names)
 {
     const u8 *src = text;
     u8 *dst = text;
-    u8 current = CTR_NPC_NONE, first = 0;
+    u8 current = CTR_NPC_NONE;
 
     memset(names, 0, sizeof(*names));
     memset(names->page, CTR_NPC_NONE, sizeof(names->page));
-    if (signedBy != NULL && SpeakerLength(signedBy, &first))
+    if (speaker != NULL)
     {
-        memcpy(names->name[0], signedBy, first);
-        names->name[0][first] = EOS;
+        names->name[0][0] = EOS;
+        Append(names->name[0], speaker);
         names->count = 1;
         current = 0;
     }
@@ -169,19 +186,68 @@ void CtrNpcNames_Split(u8 *text, const u8 *player, const u8 *signedBy, struct Ct
     *dst = EOS;
 }
 
-/* The text whose speaker says str too, NULL when the table does not have it. */
-static const u8 *SameSpeaker(const u8 *str)
+/* What a table has for str, NULL when it is not there. */
+static const u8 *Lookup(const u8 *table, const u8 *str)
 {
     const u8 *pair[2];
 
-    for (const u8 *p = gCtrSameSpeakerTexts;; p += sizeof(pair))
+    for (;; table += sizeof(pair))
     {
-        memcpy(pair, p, sizeof(pair));
+        memcpy(pair, table, sizeof(pair));
         if (pair[0] == NULL)
             return NULL;
         if (pair[0] == str)
             return pair[1];
     }
+}
+
+/* Those the game's own texts sign by name alone. */
+static bool8 IsKnownByName(u8 trainerClass)
+{
+    switch (trainerClass)
+    {
+    case TRAINER_CLASS_PKMN_TRAINER_1:
+    case TRAINER_CLASS_PKMN_TRAINER_2:
+    case TRAINER_CLASS_RIVAL:
+    case TRAINER_CLASS_LEADER:
+    case TRAINER_CLASS_ELITE_FOUR:
+    case TRAINER_CLASS_CHAMPION:
+    case TRAINER_CLASS_AQUA_ADMIN:
+    case TRAINER_CLASS_AQUA_LEADER:
+    case TRAINER_CLASS_MAGMA_ADMIN:
+    case TRAINER_CLASS_MAGMA_LEADER:
+        return TRUE;
+    }
+    return FALSE;
+}
+
+/* Who says str, for a text without a name of its own; NULL when not known. */
+static const u8 *Speaker(const u8 *str)
+{
+    static const u8 space[] = {CHAR_SPACE, EOS};
+    static u8 tag[CTR_NPC_TAG_MAX];
+    const u8 *found = Lookup(gCtrSameSpeakerTexts, str);
+    u8 length;
+
+    tag[0] = EOS;
+    if (found != NULL)
+    {
+        if (!SpeakerLength(found, &length))
+            return NULL;
+        memcpy(tag, found, length);
+        tag[length] = EOS;
+        return tag;
+    }
+    found = Lookup(gCtrTrainerTexts, str);
+    if (found == NULL)
+        return NULL;
+    if (!IsKnownByName(gTrainers[(uintptr_t)found].trainerClass))
+    {
+        Append(tag, GetTrainerClassNameFromId((uintptr_t)found));
+        Append(tag, space);
+    }
+    Append(tag, GetTrainerNameFromId((uintptr_t)found));
+    return tag;
 }
 
 static bool8 TagIsOurs(void)
@@ -292,7 +358,7 @@ void __wrap_AddTextPrinterForMessage(bool8 allowSkippingDelayWithButtonPress)
         sPage = 0;
         sWait = BOX_WAIT;
         if (on)
-            CtrNpcNames_Split(gStringVar4, gSaveBlock2Ptr->playerName, sSignedBy, &sNames);
+            CtrNpcNames_Split(gStringVar4, gSaveBlock2Ptr->playerName, sSpeaker, &sNames);
         if (on && sNames.count != 0)
         {
             if (taskId == TASK_NONE)
@@ -313,9 +379,9 @@ bool8 __wrap_ShowFieldMessage(const u8 *str)
     bool8 shown;
 
     sFieldMessage = TRUE;
-    sSignedBy = SameSpeaker(str);
+    sSpeaker = Speaker(str);
     shown = __real_ShowFieldMessage(str);
-    sSignedBy = NULL;
+    sSpeaker = NULL;
     sFieldMessage = FALSE;
     return shown;
 }

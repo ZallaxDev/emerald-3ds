@@ -28,6 +28,8 @@ fixture = r'''
 #include <stdlib.h>
 static unsigned char sPair[2][64];
 static const unsigned char *const sPairs[4] = {sPair[0], sPair[1]};
+static unsigned char sFoe[2][32];
+static const unsigned char *const sFoes[6] = {sFoe[0], (void *)1, sFoe[1], (void *)2};
 #include "3ds_npc_names.c"
 #include "3ds_locale_text.h"
 struct Window gWindows[WINDOWS_MAX];
@@ -78,6 +80,9 @@ static u8 *Enc(const char *t)
     *d = EOS; return o;
 }
 static int sBad;
+const struct Trainer gTrainers[] = {{0}, {.trainerClass = TRAINER_CLASS_YOUNGSTER}, {.trainerClass = TRAINER_CLASS_LEADER}};
+const u8 *GetTrainerClassNameFromId(u16 i) { static u8 b[16]; memcpy(b, Enc(i == 1 ? "YOUNGSTER" : "LEADER"), 12); return b; }
+const u8 *GetTrainerNameFromId(u16 i) { static u8 b[16]; memcpy(b, Enc(i == 1 ? "LEO" : "RITA"), 12); return b; }
 static int Same(const u8 *a, const u8 *b) { for (int i = 0;; ++i) { if (a[i] == EXT_CTRL_CODE_BEGIN && b[i] == a[i]) { i += 2; continue; } if (a[i] != b[i]) return 0; if (a[i] == EOS) return 1; } }
 /* pages: the speaker's index of each, - for none. */
 static void Case(int line, const char *in, const char *out, const char *pages, const char *first)
@@ -126,10 +131,9 @@ int main(void)
     {
         /* Not signed, and another text says whose it is. */
         struct CtrNpcNames n; u8 *t = Enc("ANA, thanks.|More.|ANA received it!|LEO: Bye.");
-        CtrNpcNames_Split(t, Enc("ANA"), Enc("BIA: Hi."), &n);
+        CtrNpcNames_Split(t, Enc("ANA"), Enc("BIA"), &n);
         CHECK(Same(t, Enc("ANA, thanks.|More.|ANA received it!|Bye.")) && n.count == 2 && Same(n.name[0], Enc("BIA")));
         CHECK(n.page[0] == 0 && n.page[1] == 0 && n.page[2] == CTR_NPC_NONE && n.page[3] == 1);
-        CtrNpcNames_Split(Enc("Yes."), Enc("ANA"), Enc("Not signed."), &n); CHECK(n.count == 0 && n.page[0] == CTR_NPC_NONE);
     }
 
     /* The tag: up with the box, changed with the page, gone with either. */
@@ -157,13 +161,19 @@ int main(void)
     memcpy(sPair[1], Enc("BIA: Hi."), 10); memcpy(sPair[0], Enc("Go on."), 8);
     __wrap_ShowFieldMessage(sPair[0]); Frame(1, 0); CHECK(sTagWindow == 5 && Same(sNames.name[0], Enc("BIA")));
     __wrap_ShowFieldMessage(Enc("Go on.")); CHECK(sTagWindow == WINDOW_NONE && !sTask);
+    /* Trainers: with the class, and the known ones without it. */
+    memcpy(sFoe[0], Enc("Fight!|Now."), 16); memcpy(sFoe[1], Enc("Fight me!"), 16);
+    __wrap_ShowFieldMessage(sFoe[0]); Frame(1, 1); CHECK(sTagWindow == 5 && Same(sNames.name[0], Enc("YOUNGSTER LEO")));
+    __wrap_ShowFieldMessage(sFoe[1]); Frame(1, 0); CHECK(sTagWindow == 5 && Same(sNames.name[0], Enc("RITA")));
+    { u8 tag[CTR_NPC_TAG_MAX + 1]; tag[0] = EOS; tag[CTR_NPC_TAG_MAX] = 7; for (int i = 0; i < 9; ++i) Append(tag, Enc("ABCDE")); CHECK(tag[CTR_NPC_TAG_MAX - 1] == EOS && tag[CTR_NPC_TAG_MAX] == 7); }
     sOn = 0; __wrap_ShowFieldMessage(Enc("BIA: One.")); CHECK(!sTask && Same(gStringVar4, Enc("BIA: One.")));
     if (!sBad) puts("npc names: ok");
     return sBad != 0;
 }
 '''
-fixture = fixture.replace('#include "3ds_npc_names.c"', source.replace("extern const u8 gCtrSameSpeakerTexts[];",
-                                                                "#define gCtrSameSpeakerTexts ((const u8 *)sPairs)"))
+for symbol, stub in (("gCtrSameSpeakerTexts", "sPairs"), ("gCtrTrainerTexts", "sFoes")):
+    source = source.replace("extern const u8 %s[];" % symbol, "#define %s ((const u8 *)%s)" % (symbol, stub))
+fixture = fixture.replace('#include "3ds_npc_names.c"', source)
 # Each pair: a text that is not signed, and one that is.
 table = (tree / "data/text/ctr_same_speaker.inc").read_text(encoding="utf-8")
 texts, label = {}, None
@@ -173,11 +183,17 @@ for path in (tree / "data").rglob("*.inc"):
             label = m[1]
         elif label and (m := re.match(r'\s*\.string "(.*)"', line)):
             texts[label] = texts.get(label, "") + m[1]
+table, foes = table.split("gCtrTrainerTexts::")
+foes = re.findall(r"\.4byte (\w+), (\w+)", foes)
+assert len(foes) > 1000 and foes.pop() == ("0", "0") and len(dict(foes)) == len(foes)
+opponents = set(re.findall(r"#define (TRAINER_\w+)", (tree / "include/constants/opponents.h").read_text(encoding="utf-8")))
 pairs = re.findall(r"\.4byte (\w+), (\w+)", table)
 signed = re.compile(r"[^:\\]{2,15}: ")
 assert len(pairs) > 50 and pairs.pop() == ("0", "0") and len(dict(pairs)) == len(pairs)
 for text, by in pairs:
     assert not signed.match(texts[text]) and signed.match(texts[by]), (text, by)
+for text, foe in foes:
+    assert text in texts and text not in dict(pairs) and foe in opponents, (text, foe)
 with tempfile.TemporaryDirectory() as tmp:
     c, exe = Path(tmp) / "t.c", Path(tmp) / "t.exe"
     c.write_text(fixture, encoding="utf-8")
