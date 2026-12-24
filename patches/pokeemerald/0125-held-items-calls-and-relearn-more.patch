@@ -1,29 +1,6 @@
 Emerald 3DS changes to pret/pokeemerald 76463dac15cad36aca5e2b3f6366abf9e53f814f: held items moved in the party menu, kept on release and told when picked up; no chat calls; more moves to relearn
 Applies after 0117-portuguese-trainer-titles.patch; apply with tools/bootstrap.py.
 
-diff --git a/data/battle_scripts_1.s b/data/battle_scripts_1.s
---- a/data/battle_scripts_1.s
-+++ b/data/battle_scripts_1.s
-@@ -2940,6 +2940,8 @@ BattleScript_LocalBattleWonReward::
- BattleScript_PayDayMoneyAndPickUpItems::
- 	givepaydaymoney
- 	pickup
-+	setbyte gBattleCommunication, 0
-+	various BS_ATTACKER, VARIOUS_CTR_PICKUP_NOTICE
- 	end2
- 
- BattleScript_LocalBattleLost::
-diff --git a/include/constants/battle_script_commands.h b/include/constants/battle_script_commands.h
---- a/include/constants/battle_script_commands.h
-+++ b/include/constants/battle_script_commands.h
-@@ -106,6 +106,7 @@
- #define VARIOUS_SET_TELEPORT_OUTCOME            25
- #define VARIOUS_PLAY_TRAINER_DEFEATED_MUSIC     26
- #define VARIOUS_CTR_SWAP_ON_CATCH               27 // 3DS port: a party mon to the PC for the one caught
-+#define VARIOUS_CTR_PICKUP_NOTICE               28 // 3DS port: who found an item with Pickup, and which
- 
- // Cmd_manipulatedmg
- #define DMG_CHANGE_SIGN            0
 diff --git a/include/constants/pokemon.h b/include/constants/pokemon.h
 --- a/include/constants/pokemon.h
 +++ b/include/constants/pokemon.h
@@ -38,17 +15,17 @@ diff --git a/include/constants/pokemon.h b/include/constants/pokemon.h
 diff --git a/src/battle_script_commands.c b/src/battle_script_commands.c
 --- a/src/battle_script_commands.c
 +++ b/src/battle_script_commands.c
-@@ -6641,6 +6641,62 @@ static bool8 CtrCatch_Swap(void)
+@@ -6641,6 +6641,39 @@ static bool8 CtrCatch_Swap(void)
  }
  
  #undef sCtrCatchTimer
 +
 +/*
-+ * PICKUP NOTICE: after the battle, a message for each mon that has just found
-+ * an item with Pickup. The party that held nothing is noted before the item
-+ * is given (Cmd_pickup).
++ * PICKUP NOTICE: which mons have just found an item with Pickup, told by a
++ * notice once back on the field (3ds_pickup_notice.c). The party that held
++ * nothing is noted before the item is given (Cmd_pickup).
 + */
-+void CtrPickup_Text(u8 *dst, const u8 *name, const u8 *item); // 3ds_bottom_mode.inc
++void CtrPickup_Found(u8 slot, u16 item); // 3ds_pickup_notice.c
 +
 +static u8 sCtrPickupEmpty; // a bit per party slot with no item before Pickup
 +
@@ -63,56 +40,22 @@ diff --git a/src/battle_script_commands.c b/src/battle_script_commands.c
 +            sCtrPickupEmpty |= 1 << i;
 +}
 +
-+// TRUE when the script can go on. The state is the slot looked at, twice: to
-+// print, then to wait.
-+static bool8 CtrPickup_Notice(void)
++static void CtrPickup_After(void)
 +{
-+    u8 *state = &gBattleCommunication[MULTIUSE_STATE], *timer = &gBattleCommunication[MSG_DISPLAY];
-+    u8 name[POKEMON_NAME_LENGTH + 1], item[ITEM_NAME_LENGTH + 20];
++    u8 i;
 +
-+    if (!CtrExtras_Get("pickup_notice"))
-+        return TRUE;
-+    if (*state & 1)
++    for (i = 0; i < PARTY_SIZE; i++)
 +    {
-+        if (IsTextPrinterActive(B_WIN_MSG) || ++*timer < B_WAIT_TIME_LONG)
-+            return FALSE;
-+        (*state)++;
-+    }
-+    for (; *state / 2 < PARTY_SIZE; *state += 2)
-+    {
-+        struct Pokemon *mon = &gPlayerParty[*state / 2];
-+        u16 found = GetMonData(mon, MON_DATA_HELD_ITEM);
++        u16 item = GetMonData(&gPlayerParty[i], MON_DATA_HELD_ITEM);
 +
-+        if (!(sCtrPickupEmpty & (1 << (*state / 2))) || found == ITEM_NONE)
-+            continue;
-+        GetMonData(mon, MON_DATA_NICKNAME, name);
-+        StringGet_Nickname(name);
-+        CopyItemName(found, item);
-+        CtrPickup_Text(gDisplayedStringBattle, name, item);
-+        gBattle_BG0_X = gBattle_BG0_Y = 0;
-+        BattlePutTextOnWindow(gDisplayedStringBattle, B_WIN_MSG);
-+        *timer = 0;
-+        (*state)++;
-+        return FALSE;
++        if ((sCtrPickupEmpty & (1 << i)) && item != ITEM_NONE)
++            CtrPickup_Found(i, item);
 +    }
-+    *timer = 0;
-+    return TRUE;
 +}
  #endif
  
  static void Cmd_various(void)
-@@ -6827,6 +6883,10 @@ static void Cmd_various(void)
-         if (!CtrCatch_Swap())
-             return;
-         break;
-+    case VARIOUS_CTR_PICKUP_NOTICE:
-+        if (!CtrPickup_Notice())
-+            return;
-+        break;
- #endif
-     }
- 
-@@ -9991,6 +10051,9 @@ static void Cmd_pickup(void)
+@@ -9991,6 +10024,9 @@ static void Cmd_pickup(void)
      u16 species, heldItem;
      u8 ability;
  
@@ -121,6 +64,16 @@ diff --git a/src/battle_script_commands.c b/src/battle_script_commands.c
 +#endif
      if (InBattlePike())
      {
+ 
+@@ -10059,6 +10095,9 @@ static void Cmd_pickup(void)
+         }
+     }
+ 
++#ifdef PLATFORM_3DS
++    CtrPickup_After();
++#endif
+     gBattlescriptCurrInstr++;
+ }
  
 diff --git a/src/match_call.c b/src/match_call.c
 --- a/src/match_call.c

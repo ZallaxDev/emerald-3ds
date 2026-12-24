@@ -142,7 +142,7 @@ int main(void)
     __wrap_ShowFieldMessage(Enc("BIA: One.|LEO: Two."));
     Frame(0, 0); CHECK(sTagWindow == WINDOW_NONE && sTask);
     Frame(1, 0); CHECK(sTagWindow == 5 && sTagName == 0 && sPrinted == 1);
-    CHECK(gWindows[5].window.tilemapTop == 21 && gWindows[5].window.width * 2 + TAG_BLOCK <= 0x194);
+    CHECK(gWindows[5].window.tilemapTop == 21 && gWindows[5].window.width * 2 + CTR_TAG_BLOCK <= 0x194);
     Frame(1, 0); CHECK(sPrinted == 1);
     Frame(1, 1); CHECK(sTagName == 1 && sPrinted == 2);
     Frame(1, -1); CHECK(sTagName == 1 && sPrinted == 2);

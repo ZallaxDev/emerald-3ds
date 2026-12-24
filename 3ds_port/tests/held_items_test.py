@@ -43,10 +43,9 @@ def function(text, start):
 assert 'CtrExtras_Get("no_match_calls")' in function(calls, "bool32 TryStartMatchCall(void)")
 assert calls.count("no_match_calls") == 1
 
-# The notice comes after the item is given.
-script = read("data/battle_scripts_1.s")
-script = script[script.index("BattleScript_PayDayMoneyAndPickUpItems::"):]
-assert script.index("\tpickup") < script.index("VARIOUS_CTR_PICKUP_NOTICE") < script.index("\tend2")
+# The party is looked at before and after the items are given.
+pickup = function(battle, "static void Cmd_pickup(void)")
+assert pickup.index("CtrPickup_Before();") < pickup.index("Random()") < pickup.index("CtrPickup_After();")
 
 # Each tree's route in the berry list is where the maps have it.
 trees = {}
@@ -98,28 +97,50 @@ static u8 *StringCopy(u8 *d, const u8 *s) { while ((*d = *s) != EOS) d++, s++; r
 '''
 
 begin = battle.index("static u8 sCtrPickupEmpty;")
+notice = (HERE / "src/3ds_pickup_notice.c").read_text(encoding="utf-8")
 PICKUP = COMMON + r'''
-enum { MULTIUSE_STATE = 0, MSG_DISPLAY = 7, B_WIN_MSG = 0, B_WAIT_TIME_LONG = 64 };
-static u8 gBattleCommunication[8], gDisplayedStringBattle[8]; static int gBattle_BG0_X, gBattle_BG0_Y;
-static int sPrinting, sShown[8], sCount;
-static int IsTextPrinterActive(int w) { (void)w; return sPrinting ? sPrinting-- : 0; }
+#include <stddef.h>
+enum { WINDOW_NONE = 0xFF, POKEMON_NAME_BUFFER_SIZE = 20, REG_OFFSET_BG0VOFS = 0 };
+static struct { void (*callback2)(void); } gMain; static struct { int active; } gPaletteFade;
+static void CB2_Overworld(void) {}
+static int sLocked, sScript, sPopup = WINDOW_NONE, sScroll, sUp, sHides, sShown[8], sCount, sFail;
+static bool8 ArePlayerFieldControlsLocked(void) { return sLocked; }
+static bool8 ScriptContext_IsEnabled(void) { return sScript; }
+static int GetMapNamePopUpWindowId(void) { return sPopup; }
+static int GetGpuReg(int r) { (void)r; return sScroll; }
+static bool8 CtrTag_IsUp(u8 w) { return w == 3 && sUp; }
+static void CtrTag_Hide(u8 w) { if (CtrTag_IsUp(w)) { sUp = 0; ++sHides; } }
+static u8 CtrTag_Show(const u8 *s, u8 l, u8 t) { CHECK(!sUp && l == 1 && t == 1); if (sFail) return WINDOW_NONE; sUp = 1; sShown[sCount++] = s[0] * 100 + s[1]; return 3; }
 static void StringGet_Nickname(u8 *s) { (void)s; }
 static void CopyItemName(u16 i, u8 *d) { d[0] = i; d[1] = EOS; }
-static void CtrPickup_Text(u8 *d, const u8 *n, const u8 *i) { d[0] = n[0]; d[1] = i[0]; }
-static void BattlePutTextOnWindow(const u8 *s, int w) { (void)w; sShown[sCount++] = s[0] * 100 + s[1]; sPrinting = 5; }
-''' + battle[begin:battle.index("\n#endif", begin)] + r'''
-static int Run(void) { int n = 0; gBattleCommunication[0] = 0; sCount = 0; while (!CtrPickup_Notice() && n < 9999) n++; return n; }
+void CtrPickup_Text(u8 *d, size_t z, const u8 *n, const u8 *i) { CHECK(z >= 64); d[0] = n[0]; d[1] = i[0]; }
+''' + notice[notice.index("#define NOTICE_WAIT"):] + battle[begin:battle.index("\n#endif", begin)] + r'''
+static void Frames(int n) { while (n--) CtrPickup_Field(); }
+static void Battle(int a, int b)
+{
+    for (int i = 0; i < PARTY_SIZE; i++) gPlayerParty[i].item = 0;
+    gPlayerParty[0].item = 9; CtrPickup_Before();
+    gPlayerParty[1].item = a; gPlayerParty[4].item = b; CtrPickup_After();
+    sCount = sHides = 0;
+}
 int main(void)
 {
     for (int i = 0; i < 5; i++) gPlayerParty[i].species = 1;
-    gPlayerParty[0].item = 9;
-    CtrPickup_Before();
-    gPlayerParty[1].item = 20; gPlayerParty[4].item = 21;
-    CHECK(Run() == 0 && sCount == 0);
-    sOn = 1;
-    int frames = Run();
-    CHECK(sCount == 2 && sShown[0] == 120 && sShown[1] == 421 && frames > 128 && frames < 160);
-    CtrPickup_Before(); CHECK(Run() == 0 && sCount == 0);   /* nothing found */
+    gMain.callback2 = CB2_Overworld;
+    Battle(20, 21); Frames(999); CHECK(sCount == 0);                /* off */
+    sOn = 1; Battle(20, 21);
+    gMain.callback2 = NULL; Frames(300); CHECK(sCount == 0);        /* still in battle */
+    gMain.callback2 = CB2_Overworld; gPaletteFade.active = 1; Frames(300); gPaletteFade.active = 0;
+    sScript = sLocked = 1; Frames(300); CHECK(sCount == 0);         /* the trainer talks */
+    sScript = sLocked = 0; Frames(15); CHECK(!sUp); Frames(1); CHECK(sUp && sShown[0] == 120);
+    Frames(100); sLocked = 1; Frames(1); CHECK(!sUp); sLocked = 0;  /* a menu takes it away at once, and it comes back whole */
+    Frames(16); CHECK(sUp && sCount == 2 && sShown[1] == 120); Frames(179); CHECK(sUp); Frames(1); CHECK(!sUp);
+    Frames(16); CHECK(sUp && sShown[2] == 421); sPopup = 1; Frames(1); CHECK(!sUp); sPopup = WINDOW_NONE; sScroll = 40; Frames(99); CHECK(!sUp); sScroll = 0;
+    Frames(999); CHECK(!sUp && sCount == 4 && sHides == 4);         /* told, and not again */
+    Battle(22, 0); Frames(50); CHECK(sUp); gPlayerParty[1].item = 0; Frames(1); CHECK(!sUp); Frames(999); CHECK(sCount == 1);
+    Battle(23, 0); Frames(50); sUp = 0; Frames(1); CHECK(sUp && sCount == 2);   /* the windows were reset */
+    Frames(999); Battle(24, 0); sFail = 1; Frames(999); CHECK(!sUp); sFail = 0; Frames(999); CHECK(sCount == 0);
+    Battle(0, 0); Frames(999); CHECK(sCount == 0);
     return sBad != 0;
 }
 '''

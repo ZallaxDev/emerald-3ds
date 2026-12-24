@@ -114,6 +114,8 @@ SOUND_WRAPPED := m4aSoundVSync m4aSoundMain m4aSoundInit m4aSoundMode m4aSoundVS
 BACKEND_SRCS += src/3ds_map_events.c
 # Who is talking, on a tag over the field's message box (src/3ds_npc_names.c).
 BACKEND_SRCS += src/3ds_npc_names.c
+# Who found an item with Pickup, on the same tag (src/3ds_pickup_notice.c).
+BACKEND_SRCS += src/3ds_pickup_notice.c
 TALK_WRAPPED := ShowFieldMessage ShowFieldMessageFromBuffer ShowFieldAutoScrollMessage AddTextPrinterForMessage \
 	HideFieldMessageBox
 # The Pokémon's idle animations and taunts at an untouched action menu, and

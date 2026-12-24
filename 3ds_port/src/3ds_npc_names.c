@@ -38,10 +38,6 @@ s16 CtrText_PrinterPage(u8 windowId, const u8 *str); /* text.c */
 /* The box's own tiles and palette (menu.c). */
 #define BOX_CORNER_TILE 0x201
 #define BOX_PALETTE 15
-/* Free while a message is up: after the coins' window (0x141, 16 tiles) and
- * the yes/no's, before the box's (0x194). The start menu's is closed then. */
-#define TAG_BLOCK 0x151
-#define TAG_TILES_MAX 22
 #define TAG_FILL 1     /* the palette's white */
 #define TAG_EDGE 13    /* the box's edge */
 /* Frames a message may take to draw its box (Task_DrawFieldMessage: two). */
@@ -250,65 +246,77 @@ static const u8 *Speaker(const u8 *str)
     return tag;
 }
 
-static bool8 TagIsOurs(void)
+/* The windows may have been reset with the map, and the number be nobody's. */
+bool8 CtrTag_IsUp(u8 windowId)
 {
-    return sTagWindow < WINDOWS_MAX && gWindows[sTagWindow].tileData != NULL
-        && gWindows[sTagWindow].window.bg == 0 && gWindows[sTagWindow].window.baseBlock == TAG_BLOCK;
+    return windowId < WINDOWS_MAX && gWindows[windowId].tileData != NULL
+        && gWindows[windowId].window.bg == 0 && gWindows[windowId].window.baseBlock == CTR_TAG_BLOCK;
 }
 
-/* The windows may have been reset with the map, and the number be nobody's. */
+void CtrTag_Hide(u8 windowId)
+{
+    if (!CtrTag_IsUp(windowId))
+        return;
+    ClearWindowTilemap(windowId);
+    CopyWindowToVram(windowId, COPYWIN_MAP);
+    RemoveWindow(windowId);
+}
+
+u8 CtrTag_Show(const u8 *text, u8 left, u8 top)
+{
+    static const u8 colours[3] = {TAG_FILL, TEXT_COLOR_DARK_GRAY, TEXT_COLOR_LIGHT_GRAY};
+    struct WindowTemplate window = {0};
+    u8 fg, bg, shadow, id, font = FONT_SMALL;
+    int width = GetStringWidth(font, text, 0) + 12;
+
+    if (width > CTR_TAG_TILES_MAX * 8)
+    {
+        font = FONT_SMALL_NARROW;
+        width = GetStringWidth(font, text, 0) + 12;
+    }
+    if (width > CTR_TAG_TILES_MAX * 8)
+        width = CTR_TAG_TILES_MAX * 8;
+    window.bg = 0;
+    window.tilemapLeft = left;
+    window.tilemapTop = top;
+    window.width = (width + 7) / 8;
+    window.height = 2;
+    window.paletteNum = BOX_PALETTE;
+    window.baseBlock = CTR_TAG_BLOCK;
+    id = AddWindow(&window);
+    if (!CtrTag_IsUp(id))
+        return WINDOW_NONE;
+    FillWindowPixelBuffer(id, PIXEL_FILL(0));
+    FillWindowPixelRect(id, PIXEL_FILL(TAG_EDGE), 2, 1, width - 4, 15);
+    FillWindowPixelRect(id, PIXEL_FILL(TAG_EDGE), 1, 2, width - 2, 13);
+    FillWindowPixelRect(id, PIXEL_FILL(TAG_EDGE), 0, 3, width, 11);
+    FillWindowPixelRect(id, PIXEL_FILL(TAG_FILL), 2, 3, width - 4, 11);
+    /* The message's printer keeps its colours in the same table. */
+    SaveTextColors(&fg, &bg, &shadow);
+    AddTextPrinterParameterized3(id, font, 6, 2, colours, TEXT_SKIP_DRAW, text);
+    RestoreTextColors(&fg, &bg, &shadow);
+    PutWindowTilemap(id);
+    CopyWindowToVram(id, COPYWIN_FULL);
+    return id;
+}
+
 static void HideTag(void)
 {
-    if (TagIsOurs())
-    {
-        ClearWindowTilemap(sTagWindow);
-        CopyWindowToVram(sTagWindow, COPYWIN_MAP);
-        RemoveWindow(sTagWindow);
-    }
+    CtrTag_Hide(sTagWindow);
     sTagWindow = WINDOW_NONE;
     sTagName = CTR_NPC_NONE;
 }
 
 static void ShowTag(u8 name)
 {
-    static const u8 colours[3] = {TAG_FILL, TEXT_COLOR_DARK_GRAY, TEXT_COLOR_LIGHT_GRAY};
     const struct WindowTemplate *box = &gWindows[0].window;
-    const u8 *text = sNames.name[name];
-    struct WindowTemplate window = {0};
-    u8 fg, bg, shadow;
-    int width;
 
-    if (sTagName == name && TagIsOurs())
+    if (sTagName == name && CtrTag_IsUp(sTagWindow))
         return;
     HideTag();
-    width = GetStringWidth(FONT_SMALL, text, 0) + 12;
-    if (width > TAG_TILES_MAX * 8)
-        width = TAG_TILES_MAX * 8;
-    window.bg = 0;
-    window.tilemapLeft = box->tilemapLeft - 1;
-    window.tilemapTop = box->tilemapTop - 3;
-    window.width = (width + 7) / 8;
-    window.height = 2;
-    window.paletteNum = BOX_PALETTE;
-    window.baseBlock = TAG_BLOCK;
-    sTagWindow = AddWindow(&window);
-    if (!TagIsOurs())
-    {
-        sTagWindow = WINDOW_NONE;
-        return;
-    }
-    sTagName = name;
-    FillWindowPixelBuffer(sTagWindow, PIXEL_FILL(0));
-    FillWindowPixelRect(sTagWindow, PIXEL_FILL(TAG_EDGE), 2, 1, width - 4, 15);
-    FillWindowPixelRect(sTagWindow, PIXEL_FILL(TAG_EDGE), 1, 2, width - 2, 13);
-    FillWindowPixelRect(sTagWindow, PIXEL_FILL(TAG_EDGE), 0, 3, width, 11);
-    FillWindowPixelRect(sTagWindow, PIXEL_FILL(TAG_FILL), 2, 3, width - 4, 11);
-    /* The message's printer keeps its colours in the same table. */
-    SaveTextColors(&fg, &bg, &shadow);
-    AddTextPrinterParameterized3(sTagWindow, FONT_SMALL, 6, 2, colours, TEXT_SKIP_DRAW, text);
-    RestoreTextColors(&fg, &bg, &shadow);
-    PutWindowTilemap(sTagWindow);
-    CopyWindowToVram(sTagWindow, COPYWIN_FULL);
+    sTagWindow = CtrTag_Show(sNames.name[name], box->tilemapLeft - 1, box->tilemapTop - 3);
+    if (sTagWindow != WINDOW_NONE)
+        sTagName = name;
 }
 
 /* Whether the message box is drawn: whoever takes it away, the tag goes too. */

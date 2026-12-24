@@ -213,11 +213,13 @@ static void CtrMenu_KeepOffTop(void)
 // Every frame of the field and of most screens, before the backgrounds are
 // copied (full.mk, MENU_WRAPPED).
 void __real_DoScheduledBgTilemapCopiesToVram(void);
+void CtrPickup_Field(void); // 3ds_pickup_notice.c
 void __wrap_DoScheduledBgTilemapCopiesToVram(void);
 void __wrap_DoScheduledBgTilemapCopiesToVram(void)
 {
     CtrMenu_KeepOffTop();
     CtrList_KeepOffTop();
+    CtrPickup_Field();
     __real_DoScheduledBgTilemapCopiesToVram();
 }
 

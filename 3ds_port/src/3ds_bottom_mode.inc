@@ -148,11 +148,11 @@ static void TextWithNames(u8 *dst, size_t size, const char *from, const u8 *one,
     dst[n] = EOS;
 }
 
-/* battle_script_commands.c, PICKUP NOTICE; `dst` is gDisplayedStringBattle. */
-void CtrPickup_Text(u8 *dst, const u8 *name, const u8 *item)
+/* 3ds_pickup_notice.c. */
+void CtrPickup_Text(u8 *dst, size_t size, const u8 *name, const u8 *item)
 {
-    TextWithNames(dst, 96, CTR_TEXT("1 found|2!", "¡1 encontró|2!", "1 a trouvé|2!", "1 ha trovato|2!",
-                                    "1 achou|2!", "1 hat|2 gefunden!", "1は|2を ひろってきた!"), name, item);
+    TextWithNames(dst, size, CTR_TEXT("1 found 2!", "¡1 encontró 2!", "1 a trouvé 2!", "1 ha trovato 2!",
+                                      "1 achou 2!", "1: 2 gefunden!", "1は 2を ひろった!"), name, item);
 }
 
 /* pokemon_storage_system.c, KEEP FREED ITEM with the Bag full. */

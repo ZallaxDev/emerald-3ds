@@ -21,4 +21,13 @@ struct CtrNpcNames
  * signed; NULL when not known. */
 void CtrNpcNames_Split(u8 *text, const u8 *player, const u8 *speaker, struct CtrNpcNames *names);
 
+/* A small box with a line of text, over the field; both kinds are never up at
+ * once. The tiles are free while no menu is: after the coins' window (0x141,
+ * 16 tiles) and the yes/no's, before the message box's (0x194). */
+#define CTR_TAG_BLOCK 0x151
+#define CTR_TAG_TILES_MAX 28
+bool8 CtrTag_IsUp(u8 windowId);
+u8 CtrTag_Show(const u8 *text, u8 left, u8 top); /* the window, or WINDOW_NONE */
+void CtrTag_Hide(u8 windowId);
+
 #endif

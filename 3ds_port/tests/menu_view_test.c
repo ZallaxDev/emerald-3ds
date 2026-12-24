@@ -51,6 +51,7 @@ static void *GetBgTilemapBuffer(u8 bg) { return bg == 0 ? sTilemap : NULL; }
 static u16 GetBgAttribute(u8 bg, u8 attribute) { (void)bg; (void)attribute; return 0x100; }
 static void CopyBgTilemapBufferToVram(u8 bg) { (void)bg; sCopies++; }
 void __real_DoScheduledBgTilemapCopiesToVram(void) { sScheduled++; }
+void CtrPickup_Field(void) {}
 static struct { u32 vblankCounter1; } gMain;
 static bool8 sCtrYesNoOpen;
 static u8 sYesNoWindowId;
