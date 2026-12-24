@@ -108,6 +108,63 @@ const u8 *CtrParty_RenameLabel(void)
     return label;
 }
 
+/* MOVE HELD ITEMS' entry of the ITEM menu, whose window is six letters wide. */
+const u8 *CtrParty_MoveItemLabel(void)
+{
+    static u8 label[16];
+
+    CtrLocale_ToGame(label, sizeof(label), CTR_TEXT("MOVE", "MOVER", "BOUGER", "SPOSTA", "TROCAR", "TAUSCH", "うごかす"));
+    return label;
+}
+
+/* A sentence of ours with names of the game's in it, already in its letters:
+ * '1' and '2' stand for them, '|' for a new line. */
+static void TextWithNames(u8 *dst, size_t size, const char *from, const u8 *one, const u8 *two)
+{
+    char part[64];
+    size_t n = 0;
+
+    while (*from && n + 1 < size)
+    {
+        size_t length = strcspn(from, "12|");
+
+        if (length)
+        {
+            if (length >= sizeof(part))
+                length = sizeof(part) - 1;
+            memcpy(part, from, length);
+            part[length] = '\0';
+            n += CtrLocale_ToGame(dst + n, size - n, part);
+            from += length;
+            continue;
+        }
+        if (*from == '|')
+            dst[n++] = CHAR_NEWLINE;
+        else
+            for (const u8 *name = *from == '1' ? one : two; *name != EOS && n + 1 < size; ++name)
+                dst[n++] = *name;
+        ++from;
+    }
+    dst[n] = EOS;
+}
+
+/* battle_script_commands.c, PICKUP NOTICE; `dst` is gDisplayedStringBattle. */
+void CtrPickup_Text(u8 *dst, const u8 *name, const u8 *item)
+{
+    TextWithNames(dst, 96, CTR_TEXT("1 found|2!", "¡1 encontró|2!", "1 a trouvé|2!", "1 ha trovato|2!",
+                                    "1 achou|2!", "1 hat|2 gefunden!", "1は|2を ひろってきた!"), name, item);
+}
+
+/* pokemon_storage_system.c, KEEP FREED ITEM with the Bag full. */
+const u8 *CtrRelease_ToPCText(const u8 *item)
+{
+    static u8 text[64];
+
+    TextWithNames(text, sizeof(text), CTR_TEXT("1 went to the PC.", "1 va al PC.", "1 va dans le PC.", "1 va nel PC.",
+                                               "1 foi para o PC.", "1 ist nun im PC.", "1を パソコンに おくった!"), item, item);
+    return text;
+}
+
 /* battle_script_commands.c, SWAP ON CATCH: what the battle's message box
  * says; '|' starts its second line. */
 const u8 *CtrCatch_Text(u8 which)

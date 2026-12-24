@@ -62,6 +62,13 @@ static const OptRowDef sRowsMenus[] = {
     EXTRA_ROW("more_registered"),
     EXTRA_ROW("rename_mon"),
 };
+/* The held items and the berries. */
+static const OptRowDef sRowsHeld[] = {
+    EXTRA_ROW("move_item"),
+    EXTRA_ROW("release_item"),
+    EXTRA_ROW("pickup_notice"),
+    EXTRA_ROW("berry_list"),
+};
 static const OptRowDef sRowsSystem[] = {
     EXTRA_ROW("speed"),
     EXTRA_ROW("audio_clock"),
@@ -117,6 +124,7 @@ static const OptRowDef sRowsHelpers[] = {
 };
 static const OptRowDef sRowsMoves[] = {
     EXTRA_ROW("relearn_moves"),
+    EXTRA_ROW("relearn_more"),
     EXTRA_ROW("forget_hms"),
     EXTRA_ROW("move_effect"),
 };
@@ -134,6 +142,7 @@ static const OptRowDef sRowsRules[] = {
     EXTRA_ROW("infinite_tms"),
     EXTRA_ROW("no_field_poison"),
     EXTRA_ROW("catch_swap"),
+    EXTRA_ROW("no_match_calls"),
 };
 static const OptRowDef sRowsExp[] = {
     EXTRA_ROW("exp_catch"),
@@ -177,6 +186,7 @@ static const OptRowDef sRowsItems[] = {
 static const OptGroupDef sGroupsGeneral[] = {
     GROUP(CTR_TEXT("BASICS", "BÁSICAS", "DE BASE", "BASE", "BÁSICAS", "BASIS", "きほん"), sRowsBasics),
     GROUP(CTR_TEXT("MENUS", "MENÚS", "MENUS", "MENU", "MENUS", "MENÜS", "メニュー"), sRowsMenus),
+    GROUP(CTR_TEXT("ITEMS", "OBJETOS", "OBJETS", "OGGETTI", "ITENS", "ITEMS", "どうぐ"), sRowsHeld),
     GROUP(CTR_TEXT("SYSTEM", "SISTEMA", "SYSTÈME", "SISTEMA", "SISTEMA", "SYSTEM", "システム"), sRowsSystem),
 };
 static const OptGroupDef sGroups3d[] = {

@@ -890,15 +890,89 @@ static void SnapshotEncounters(ViewState *s)
     memcpy(s->enc, cache.page.rows, sizeof(s->enc));
 }
 
+/*
+ * The berry list (BERRY LIST): the trees the player has come across - the
+ * game leaves the others' growth stopped until they are first on the screen -
+ * a row for each route's trees of one berry, those to pick first, then by the
+ * hours left.
+ */
+/* Each tree's route (constants/berry.h, the maps' events); 0 for none. */
+static const u8 sBerryTreeRoute[] = {
+    0, 102, 102, 104, 104, 103, 103, 103, 104, 104, 104, 104, 104, 104, 123, 123, 110, 110, 110, 111,
+    111, 112, 112, 112, 112, 116, 116, 117, 117, 117, 123, 118, 118, 118, 119, 119, 119, 120, 120, 120,
+    120, 120, 120, 120, 120, 120, 120, 121, 121, 121, 121, 121, 121, 121, 121, 115, 115, 0, 123, 123,
+    123, 123, 123, 123, 123, 123, 116, 116, 114, 115, 115, 115, 123, 123, 123, 104, 104, 114, 114, 123,
+    111, 111, 130, 119, 119, 119, 119, 123, 123, 123,
+};
+#define BERRY_ROWS 90
+
+/* A tree's hours until its berries, 0 with them on it. */
+static u8 BerryHours(const struct BerryTree *tree)
+{
+    u32 minutes;
+
+    if (tree->stage >= BERRY_STAGE_BERRIES)
+        return 0;
+    minutes = tree->minutesUntilNextStage
+            + (BERRY_STAGE_BERRIES - 1 - tree->stage) * GetBerryInfo(tree->berry)->stageDuration * 60;
+    minutes = (minutes + 59) / 60;
+    return minutes == 0 ? 1 : minutes > 255 ? 255 : minutes;
+}
+
+static void SnapshotBerries(ViewState *s)
+{
+    BerryRow rows[BERRY_ROWS];
+    u8 count = 0, i, first;
+
+    for (u8 id = 1; id < ARRAY_COUNT(sBerryTreeRoute); ++id)
+    {
+        const struct BerryTree *tree = &gSaveBlock1Ptr->berryTrees[id];
+        BerryRow row;
+
+        if (!sBerryTreeRoute[id] || !tree->berry || tree->stage == BERRY_STAGE_NO_BERRY || tree->stopGrowth)
+            continue;
+        row.mapsec = MAPSEC_ROUTE_101 + sBerryTreeRoute[id] - 101;
+        row.berry = tree->berry;
+        row.trees = 1;
+        row.hours = BerryHours(tree);
+        for (i = 0; i < count; ++i)
+            if (rows[i].mapsec == row.mapsec && rows[i].berry == row.berry && !rows[i].hours == !row.hours)
+                break;
+        if (i < count)
+        {
+            row.trees += rows[i].trees;
+            if (rows[i].hours < row.hours)
+                row.hours = rows[i].hours;
+            /* Out, and in again where its hours put it. */
+            memmove(&rows[i], &rows[i + 1], (--count - i) * sizeof(rows[0]));
+        }
+        for (i = count; i > 0 && (rows[i - 1].hours > row.hours
+                                  || (rows[i - 1].hours == row.hours && rows[i - 1].mapsec > row.mapsec)); --i)
+            rows[i] = rows[i - 1];
+        rows[i] = row;
+        ++count;
+    }
+    s->encPages = (count + ENC_SHOWN - 1) / ENC_SHOWN;
+    if (count == 0)
+        return;
+    s->encPage = sEncPage % s->encPages;
+    first = s->encPage * ENC_SHOWN;
+    s->berryCount = count - first > ENC_SHOWN ? ENC_SHOWN : count - first;
+    memcpy(s->berry, &rows[first], s->berryCount * sizeof(rows[0]));
+}
+
 static void SnapshotMapExtras(ViewState *s)
 {
-    s->encOn = CtrExtras_Get("map_encounters") == 1;
+    s->wildOn = CtrExtras_Get("map_encounters") == 1;
     SnapshotSafari(s);
+    s->berryOn = CtrExtras_Get("berry_list") == 1 && !s->sz.on;
+    s->encOn = s->wildOn || s->berryOn;
     /* The Safari Zone's panel has its areas' lists whatever the setting:
      * the title goes back to the panel. */
     if (s->sz.on)
-        s->encOn = TRUE;
+        s->encOn = s->wildOn = TRUE;
     s->encView = s->encOn && sEncView;
+    s->berryView = s->encView && s->berryOn && (sBerryView || !s->wildOn);
     if (s->sz.on && !s->encView)
     {
         /* The panel has no marks either. */
@@ -912,7 +986,10 @@ static void SnapshotMapExtras(ViewState *s)
         s->cursorX = s->cursorY = 0;
         s->pickMapsec = MAPSEC_NONE;
         s->pickX = s->pickY = 0;
-        SnapshotEncounters(s);
+        if (s->berryView)
+            SnapshotBerries(s);
+        else
+            SnapshotEncounters(s);
     }
     s->clockNotice = CtrExtras_Get("clock_notice") == 1 && CtrClockStore_NeedsNotice(CtrClockStore_Status())
                   && CtrClockStore_LoadSerial() != sClockNoticeSerial;
@@ -1253,6 +1330,8 @@ static bool8 Prefetch(const ViewState *s)
     for (int i = 0; i < s->encCount && sIconBudget; ++i)
         if (s->enc[i].seen)
             MonIcon(GetIconSpecies(s->enc[i].species, 0), FALSE);
+    for (int i = 0; i < s->berryCount && sIconBudget; ++i)
+        ItemIcon(FIRST_BERRY_INDEX + s->berry[i].berry - 1);
     if (sIconBudget && s->registered != ITEM_NONE && s->mode < MODE_BATTLE_INFO)
         ItemIcon(s->registered);
     if (sIconBudget && s->mode == MODE_BATTLE_ACTION && s->quickBall != ITEM_NONE)

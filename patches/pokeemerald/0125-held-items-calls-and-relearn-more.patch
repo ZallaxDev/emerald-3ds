@@ -1,0 +1,523 @@
+Emerald 3DS changes to pret/pokeemerald 76463dac15cad36aca5e2b3f6366abf9e53f814f: held items moved in the party menu, kept on release and told when picked up; no chat calls; more moves to relearn
+Applies after 0117-portuguese-trainer-titles.patch; apply with tools/bootstrap.py.
+
+diff --git a/data/battle_scripts_1.s b/data/battle_scripts_1.s
+--- a/data/battle_scripts_1.s
++++ b/data/battle_scripts_1.s
+@@ -2940,6 +2940,8 @@ BattleScript_LocalBattleWonReward::
+ BattleScript_PayDayMoneyAndPickUpItems::
+ 	givepaydaymoney
+ 	pickup
++	setbyte gBattleCommunication, 0
++	various BS_ATTACKER, VARIOUS_CTR_PICKUP_NOTICE
+ 	end2
+ 
+ BattleScript_LocalBattleLost::
+diff --git a/include/constants/battle_script_commands.h b/include/constants/battle_script_commands.h
+--- a/include/constants/battle_script_commands.h
++++ b/include/constants/battle_script_commands.h
+@@ -106,6 +106,7 @@
+ #define VARIOUS_SET_TELEPORT_OUTCOME            25
+ #define VARIOUS_PLAY_TRAINER_DEFEATED_MUSIC     26
+ #define VARIOUS_CTR_SWAP_ON_CATCH               27 // 3DS port: a party mon to the PC for the one caught
++#define VARIOUS_CTR_PICKUP_NOTICE               28 // 3DS port: who found an item with Pickup, and which
+ 
+ // Cmd_manipulatedmg
+ #define DMG_CHANGE_SIGN            0
+diff --git a/include/constants/pokemon.h b/include/constants/pokemon.h
+--- a/include/constants/pokemon.h
++++ b/include/constants/pokemon.h
+@@ -165,6 +165,7 @@
+ #define LEVEL_UP_END       0xFFFF
+ 
+ #define MAX_LEVEL_UP_MOVES       20
++#define MAX_RELEARNABLE_MOVES    60 // 3DS port: with earlier stages' and tutors' moves (RELEARN MORE)
+ 
+ #define MON_MALE       0x00
+ #define MON_FEMALE     0xFE
+diff --git a/src/battle_script_commands.c b/src/battle_script_commands.c
+--- a/src/battle_script_commands.c
++++ b/src/battle_script_commands.c
+@@ -6641,6 +6641,62 @@ static bool8 CtrCatch_Swap(void)
+ }
+ 
+ #undef sCtrCatchTimer
++
++/*
++ * PICKUP NOTICE: after the battle, a message for each mon that has just found
++ * an item with Pickup. The party that held nothing is noted before the item
++ * is given (Cmd_pickup).
++ */
++void CtrPickup_Text(u8 *dst, const u8 *name, const u8 *item); // 3ds_bottom_mode.inc
++
++static u8 sCtrPickupEmpty; // a bit per party slot with no item before Pickup
++
++static void CtrPickup_Before(void)
++{
++    u8 i;
++
++    sCtrPickupEmpty = 0;
++    for (i = 0; i < PARTY_SIZE; i++)
++        if (GetMonData(&gPlayerParty[i], MON_DATA_SPECIES_OR_EGG) != SPECIES_NONE
++         && GetMonData(&gPlayerParty[i], MON_DATA_HELD_ITEM) == ITEM_NONE)
++            sCtrPickupEmpty |= 1 << i;
++}
++
++// TRUE when the script can go on. The state is the slot looked at, twice: to
++// print, then to wait.
++static bool8 CtrPickup_Notice(void)
++{
++    u8 *state = &gBattleCommunication[MULTIUSE_STATE], *timer = &gBattleCommunication[MSG_DISPLAY];
++    u8 name[POKEMON_NAME_LENGTH + 1], item[ITEM_NAME_LENGTH + 20];
++
++    if (!CtrExtras_Get("pickup_notice"))
++        return TRUE;
++    if (*state & 1)
++    {
++        if (IsTextPrinterActive(B_WIN_MSG) || ++*timer < B_WAIT_TIME_LONG)
++            return FALSE;
++        (*state)++;
++    }
++    for (; *state / 2 < PARTY_SIZE; *state += 2)
++    {
++        struct Pokemon *mon = &gPlayerParty[*state / 2];
++        u16 found = GetMonData(mon, MON_DATA_HELD_ITEM);
++
++        if (!(sCtrPickupEmpty & (1 << (*state / 2))) || found == ITEM_NONE)
++            continue;
++        GetMonData(mon, MON_DATA_NICKNAME, name);
++        StringGet_Nickname(name);
++        CopyItemName(found, item);
++        CtrPickup_Text(gDisplayedStringBattle, name, item);
++        gBattle_BG0_X = gBattle_BG0_Y = 0;
++        BattlePutTextOnWindow(gDisplayedStringBattle, B_WIN_MSG);
++        *timer = 0;
++        (*state)++;
++        return FALSE;
++    }
++    *timer = 0;
++    return TRUE;
++}
+ #endif
+ 
+ static void Cmd_various(void)
+@@ -6827,6 +6883,10 @@ static void Cmd_various(void)
+         if (!CtrCatch_Swap())
+             return;
+         break;
++    case VARIOUS_CTR_PICKUP_NOTICE:
++        if (!CtrPickup_Notice())
++            return;
++        break;
+ #endif
+     }
+ 
+@@ -9991,6 +10051,9 @@ static void Cmd_pickup(void)
+     u16 species, heldItem;
+     u8 ability;
+ 
++#ifdef PLATFORM_3DS
++    CtrPickup_Before();
++#endif
+     if (InBattlePike())
+     {
+ 
+diff --git a/src/match_call.c b/src/match_call.c
+--- a/src/match_call.c
++++ b/src/match_call.c
+@@ -5,6 +5,9 @@
+ #include "bg.h"
+ #include "data.h"
+ #include "event_data.h"
++#ifdef PLATFORM_3DS
++#include "3ds_extras.h" // optional settings (OPTIONS pages)
++#endif
+ #include "event_object_movement.h"
+ #include "field_player_avatar.h"
+ #include "main.h"
+@@ -1165,6 +1168,9 @@ bool32 TryStartMatchCall(void)
+ #ifdef PLATFORM_3DS
+     if (CtrScenario_Playing())
+         return FALSE;
++    // NO CHAT CALLS: only a script's calls ring (StartMatchCallFromScript).
++    if (CtrExtras_Get("no_match_calls"))
++        return FALSE;
+ #endif
+     if (FlagGet(FLAG_HAS_MATCH_CALL)
+         && UpdateMatchCallStepCounter()
+diff --git a/src/move_relearner.c b/src/move_relearner.c
+--- a/src/move_relearner.c
++++ b/src/move_relearner.c
+@@ -157,7 +157,11 @@ enum {
+ #define GFXTAG_UI       5525
+ #define PALTAG_UI       5526
+ 
++#ifdef PLATFORM_3DS
++#define MAX_RELEARNER_MOVES (MAX_RELEARNABLE_MOVES + 1) // and CANCEL
++#else
+ #define MAX_RELEARNER_MOVES max(MAX_LEVEL_UP_MOVES, 25)
++#endif
+ 
+ static EWRAM_DATA struct
+ {
+diff --git a/src/party_menu.c b/src/party_menu.c
+--- a/src/party_menu.c
++++ b/src/party_menu.c
+@@ -535,6 +535,12 @@ s16 CtrText_PrinterPage(u8 windowId, const u8 *str);
+ #define CTR_MENU_RELEARN 0xFF
+ // RENAME: the nickname keyboard, from the menu of a mon of the player's own.
+ #define CTR_MENU_RENAME 0xFE
++// MOVE HELD ITEMS: in the ITEM menu, the item to another mon of the party, or
++// for the one it holds. The choice of the other is SWITCH's.
++#define CTR_MENU_MOVE_ITEM 0xFD
++static bool8 sCtrMovingItem;
++static void CtrParty_MoveItem(u8 taskId);
++static void CtrParty_SwapItems(u8 taskId);
+ static const u8 *CtrParty_ActionText(u8 action);
+ static void CtrParty_RunAction(u8 action, u8 taskId);
+ #else
+@@ -1762,6 +1768,13 @@ static void HandleChooseMonSelection(u8 taskId, s8 *slotPtr)
+             }
+             break;
+         case PARTY_ACTION_SWITCH:
++#ifdef PLATFORM_3DS
++            if (sCtrMovingItem)
++            {
++                CtrParty_SwapItems(taskId);
++                break;
++            }
++#endif
+             PlaySE(SE_SELECT);
+             SwitchSelectedMons(taskId);
+             break;
+@@ -2489,6 +2502,33 @@ static u16 GetTutorMove(u8 tutor)
+     return gTutorMoves[tutor];
+ }
+ 
++#ifdef PLATFORM_3DS
++// RELEARN MORE: the moves, of those a mon can learn from a tutor, whose tutor
++// has already taught in this game (each does it once). The Battle Frontier's
++// are for sale there, and stay so. Returns how many, up to 10.
++u8 CtrTutor_TaughtMoves(u16 species, u16 *moves)
++{
++    static const struct { u8 tutor; u16 flag; } sTaught[] = {
++        {TUTOR_MOVE_SWAGGER,       FLAG_MOVE_TUTOR_TAUGHT_SWAGGER},
++        {TUTOR_MOVE_ROLLOUT,       FLAG_MOVE_TUTOR_TAUGHT_ROLLOUT},
++        {TUTOR_MOVE_FURY_CUTTER,   FLAG_MOVE_TUTOR_TAUGHT_FURY_CUTTER},
++        {TUTOR_MOVE_MIMIC,         FLAG_MOVE_TUTOR_TAUGHT_MIMIC},
++        {TUTOR_MOVE_METRONOME,     FLAG_MOVE_TUTOR_TAUGHT_METRONOME},
++        {TUTOR_MOVE_SLEEP_TALK,    FLAG_MOVE_TUTOR_TAUGHT_SLEEP_TALK},
++        {TUTOR_MOVE_SUBSTITUTE,    FLAG_MOVE_TUTOR_TAUGHT_SUBSTITUTE},
++        {TUTOR_MOVE_DYNAMIC_PUNCH, FLAG_MOVE_TUTOR_TAUGHT_DYNAMICPUNCH},
++        {TUTOR_MOVE_DOUBLE_EDGE,   FLAG_MOVE_TUTOR_TAUGHT_DOUBLE_EDGE},
++        {TUTOR_MOVE_EXPLOSION,     FLAG_MOVE_TUTOR_TAUGHT_EXPLOSION},
++    };
++    u8 i, count = 0;
++
++    for (i = 0; i < ARRAY_COUNT(sTaught); i++)
++        if (FlagGet(sTaught[i].flag) && CanLearnTutorMove(species, sTaught[i].tutor))
++            moves[count++] = gTutorMoves[sTaught[i].tutor];
++    return count;
++}
++#endif
++
+ static bool8 CanLearnTutorMove(u16 species, u8 tutor)
+ {
+     if (sTutorLearnsets[species] & (1 << tutor))
+@@ -2977,6 +3017,13 @@ static u8 DisplaySelectionWindow(u8 windowType)
+         break;
+     case SELECTWINDOW_ITEM:
+         window = sItemGiveTakeWindowTemplate;
++#ifdef PLATFORM_3DS
++        if (sPartyMenuInternal->numActions > 3)
++        {
++            window.tilemapTop -= 2;
++            window.height += 2;
++        }
++#endif
+         break;
+     case SELECTWINDOW_MAIL:
+         window = sMailReadTakeWindowTemplate;
+@@ -3048,6 +3095,16 @@ static void SetPartyMonSelectionActions(struct Pokemon *mons, u8 slotId, u8 acti
+         sPartyMenuInternal->numActions = sPartyMenuActionCounts[action];
+         for (i = 0; i < sPartyMenuInternal->numActions; i++)
+             sPartyMenuInternal->actions[i] = sPartyMenuActions[action][i];
++#ifdef PLATFORM_3DS
++        // Before CANCEL.
++        if (action == ACTIONS_ITEM && CtrExtras_Get("move_item") && gPlayerPartyCount > 1
++         && GetMonData(&mons[slotId], MON_DATA_HELD_ITEM) != ITEM_NONE)
++        {
++            sPartyMenuInternal->actions[i] = sPartyMenuInternal->actions[i - 1];
++            sPartyMenuInternal->actions[i - 1] = CTR_MENU_MOVE_ITEM;
++            sPartyMenuInternal->numActions++;
++        }
++#endif
+     }
+ }
+ 
+@@ -3057,12 +3114,15 @@ const u8 *CtrMoves_RelearnLabel(void);
+ bool8 CtrMoves_RelearnToField(void);
+ bool8 CtrParty_RenameHere(void);
+ const u8 *CtrParty_RenameLabel(void);
++const u8 *CtrParty_MoveItemLabel(void);
+ void CtrRelearner_Open(u8 partyMon, MainCallback returnTo); // move_relearner.c
+ 
+ static const u8 *CtrParty_ActionText(u8 action)
+ {
+     if (action == CTR_MENU_RENAME)
+         return CtrParty_RenameLabel();
++    if (action == CTR_MENU_MOVE_ITEM)
++        return CtrParty_MoveItemLabel();
+     return action == CTR_MENU_RELEARN ? CtrMoves_RelearnLabel() : sCursorOptions[action].text;
+ }
+ 
+@@ -3106,6 +3166,11 @@ static bool8 CtrParty_CanRename(struct Pokemon *mon)
+ 
+ static void CtrParty_RunAction(u8 action, u8 taskId)
+ {
++    if (action == CTR_MENU_MOVE_ITEM)
++    {
++        CtrParty_MoveItem(taskId);
++        return;
++    }
+     if (action != CTR_MENU_RELEARN && action != CTR_MENU_RENAME)
+     {
+         sCursorOptions[action].func(taskId);
+@@ -3334,6 +3399,9 @@ static void CursorCb_Switch(u8 taskId)
+ {
+     PlaySE(SE_SELECT);
+     gPartyMenu.action = PARTY_ACTION_SWITCH;
++#ifdef PLATFORM_3DS
++    sCtrMovingItem = FALSE;
++#endif
+     PartyMenuRemoveWindow(&sPartyMenuInternal->windowId[1]);
+     PartyMenuRemoveWindow(&sPartyMenuInternal->windowId[0]);
+     DisplayPartyMenuStdMessage(PARTY_MSG_MOVE_TO_WHERE);
+@@ -3607,6 +3675,51 @@ static void CursorCb_Cancel1(u8 taskId)
+     gTasks[taskId].func = Task_HandleChooseMonInput;
+ }
+ 
++#ifdef PLATFORM_3DS
++static void CtrParty_MoveItem(u8 taskId)
++{
++    CursorCb_Switch(taskId);
++    sCtrMovingItem = TRUE;
++    DisplayPartyMenuStdMessage(PARTY_MSG_GIVE_TO_WHICH_MON);
++}
++
++// The two items change places, each with its mail's text if it is MAIL.
++static void CtrParty_SwapItems(u8 taskId)
++{
++    u8 from = gPartyMenu.slotId, to = gPartyMenu.slotId2;
++    struct Pokemon *mons[2] = {&gPlayerParty[from], &gPlayerParty[to]};
++    u16 items[2];
++    u8 mails[2], i;
++
++    if (from != to && !IsSelectedMonNotEgg(&to))
++        return;
++    PlaySE(SE_SELECT);
++    if (from == to)
++    {
++        FinishTwoMonAction(taskId);
++        return;
++    }
++    for (i = 0; i < 2; i++)
++    {
++        items[i] = GetMonData(mons[i], MON_DATA_HELD_ITEM);
++        mails[i] = GetMonData(mons[i], MON_DATA_MAIL);
++    }
++    for (i = 0; i < 2; i++)
++    {
++        SetMonData(mons[i], MON_DATA_HELD_ITEM, &items[i ^ 1]);
++        SetMonData(mons[i], MON_DATA_MAIL, &mails[i ^ 1]);
++        UpdatePartyMonHeldItemSprite(mons[i], &sPartyMenuBoxes[i == 0 ? from : to]);
++    }
++    FinishTwoMonAction(taskId);
++    PartyMenuRemoveWindow(&sPartyMenuInternal->windowId[1]);
++    if (items[1] == ITEM_NONE)
++        DisplayGaveHeldItemMessage(mons[1], items[0], TRUE, 0);
++    else
++        DisplaySwitchedHeldItemMessage(items[0], items[1], TRUE);
++    gTasks[taskId].func = Task_ReturnToChooseMonAfterText;
++}
++#endif
++
+ static void CursorCb_Item(u8 taskId)
+ {
+     PlaySE(SE_SELECT);
+diff --git a/src/pokemon.c b/src/pokemon.c
+--- a/src/pokemon.c
++++ b/src/pokemon.c
+@@ -6418,6 +6418,59 @@ u32 CanSpeciesLearnTMHM(u16 species, u8 tm)
+     }
+ }
+ 
++#ifdef PLATFORM_3DS
++/*
++ * RELEARN MORE: to the moves of its own level-up list, a mon's Move Relearner
++ * adds those of the stages it evolved from, up to its level, and those of the
++ * tutors that have already taught (party_menu.c). `moves` holds
++ * MAX_RELEARNABLE_MOVES.
++ */
++u8 CtrTutor_TaughtMoves(u16 species, u16 *moves);
++
++static u8 CtrRelearn_Add(u16 move, const u16 *learnedMoves, u16 *moves, u8 numMoves)
++{
++    int i;
++
++    for (i = 0; i < MAX_MON_MOVES; i++)
++        if (learnedMoves[i] == move)
++            return numMoves;
++    for (i = 0; i < numMoves; i++)
++        if (moves[i] == move)
++            return numMoves;
++    if (numMoves < MAX_RELEARNABLE_MOVES)
++        moves[numMoves++] = move;
++    return numMoves;
++}
++
++static u16 CtrRelearn_EvolvedFrom(u16 species)
++{
++    int i, j;
++
++    for (i = SPECIES_NONE + 1; i < NUM_SPECIES; i++)
++        for (j = 0; j < EVOS_PER_MON; j++)
++            if (gEvolutionTable[i][j].method != 0 && gEvolutionTable[i][j].targetSpecies == species)
++                return i;
++    return SPECIES_NONE;
++}
++
++static u8 CtrRelearn_More(u16 species, u8 level, const u16 *learnedMoves, u16 *moves, u8 numMoves)
++{
++    u16 taught[10];
++    u16 from = species;
++    u8 stage, i, count;
++
++    // Three stages at most.
++    for (stage = 0; stage < 2 && (from = CtrRelearn_EvolvedFrom(from)) != SPECIES_NONE; stage++)
++        for (i = 0; i < MAX_LEVEL_UP_MOVES && gLevelUpLearnsets[from][i] != LEVEL_UP_END; i++)
++            if ((gLevelUpLearnsets[from][i] & LEVEL_UP_MOVE_LV) <= (level << 9))
++                numMoves = CtrRelearn_Add(gLevelUpLearnsets[from][i] & LEVEL_UP_MOVE_ID, learnedMoves, moves, numMoves);
++    count = CtrTutor_TaughtMoves(species, taught);
++    for (i = 0; i < count; i++)
++        numMoves = CtrRelearn_Add(taught[i], learnedMoves, moves, numMoves);
++    return numMoves;
++}
++#endif
++
+ u8 GetMoveRelearnerMoves(struct Pokemon *mon, u16 *moves)
+ {
+     u16 learnedMoves[MAX_MON_MOVES];
+@@ -6454,6 +6507,11 @@ u8 GetMoveRelearnerMoves(struct Pokemon *mon, u16 *moves)
+         }
+     }
+ 
++#ifdef PLATFORM_3DS
++    if (CtrExtras_Get("relearn_more"))
++        numMoves = CtrRelearn_More(species, level, learnedMoves, moves, numMoves);
++#endif
++
+     return numMoves;
+ }
+ 
+@@ -6471,7 +6529,7 @@ u8 GetLevelUpMovesBySpecies(u16 species, u16 *moves)
+ u8 GetNumberOfRelearnableMoves(struct Pokemon *mon)
+ {
+     u16 learnedMoves[MAX_MON_MOVES];
+-    u16 moves[MAX_LEVEL_UP_MOVES];
++    u16 moves[MAX_RELEARNABLE_MOVES];
+     u8 numMoves = 0;
+     u16 species = GetMonData(mon, MON_DATA_SPECIES_OR_EGG, 0);
+     u8 level = GetMonData(mon, MON_DATA_LEVEL, 0);
+@@ -6508,6 +6566,11 @@ u8 GetNumberOfRelearnableMoves(struct Pokemon *mon)
+         }
+     }
+ 
++#ifdef PLATFORM_3DS
++    if (CtrExtras_Get("relearn_more"))
++        numMoves = CtrRelearn_More(species, level, learnedMoves, moves, numMoves);
++#endif
++
+     return numMoves;
+ }
+ 
+diff --git a/src/pokemon_storage_system.c b/src/pokemon_storage_system.c
+--- a/src/pokemon_storage_system.c
++++ b/src/pokemon_storage_system.c
+@@ -6,6 +6,9 @@
+ #include "dma3.h"
+ #include "dynamic_placeholder_text_util.h"
+ #include "event_data.h"
++#ifdef PLATFORM_3DS
++#include "3ds_extras.h" // optional settings (OPTIONS pages)
++#endif
+ #include "field_screen_effect.h"
+ #include "field_weather.h"
+ #include "fldeff_misc.h"
+@@ -3012,6 +3015,42 @@ static void Task_DepositMenu(u8 taskId)
+     }
+ }
+ 
++#ifdef PLATFORM_3DS
++// KEEP FREED ITEM: what the mon let go was holding goes to the Bag, or to the
++// PC's items when there is no room; its name, for the message. Mail is taken
++// before (MSG_PLEASE_REMOVE_MAIL), and an Egg holds nothing.
++static u8 sCtrFreedItem[sizeof(((struct PokemonStorageSystemData *)0)->displayMonItemName)];
++static bool8 sCtrFreedToPC;
++const u8 *CtrRelease_ToPCText(const u8 *item); // 3ds_bottom_mode.inc
++
++static void CtrRelease_KeepItem(void)
++{
++    u16 item = sStorage->displayMonItemId;
++
++    sCtrFreedItem[0] = EOS;
++    if (!CtrExtras_Get("release_item") || item == ITEM_NONE || ItemIsMail(item))
++        return;
++    sCtrFreedToPC = !AddBagItem(item, 1);
++    if (!sCtrFreedToPC || AddPCItem(item, 1))
++        StringCopy(sCtrFreedItem, sStorage->displayMonItemName);
++}
++
++static void CtrRelease_Tell(void)
++{
++    StringCopy(sStorage->displayMonItemName, sCtrFreedItem);
++    sCtrFreedItem[0] = EOS;
++    PrintMessage(MSG_PLACED_IN_BAG);
++    if (sCtrFreedToPC)
++    {
++        // The same window, with its own words: itemName is the name with no
++        // spaces after it.
++        FillWindowPixelBuffer(WIN_MESSAGE, PIXEL_FILL(1));
++        AddTextPrinterParameterized(WIN_MESSAGE, FONT_NORMAL, CtrRelease_ToPCText(sStorage->itemName), 0, 1, TEXT_SKIP_DRAW, NULL);
++        CopyWindowToVram(WIN_MESSAGE, COPYWIN_GFX);
++    }
++}
++#endif
++
+ static void Task_ReleaseMon(u8 taskId)
+ {
+     switch (sStorage->state)
+@@ -3058,6 +3097,9 @@ static void Task_ReleaseMon(u8 taskId)
+         }
+         break;
+     case 3:
++#ifdef PLATFORM_3DS
++        CtrRelease_KeepItem();
++#endif
+         ReleaseMon();
+         RefreshDisplayMonData();
+         PrintMessage(MSG_WAS_RELEASED);
+@@ -3073,6 +3115,13 @@ static void Task_ReleaseMon(u8 taskId)
+     case 5:
+         if (STORAGE_ACK(A_BUTTON | B_BUTTON | DPAD_ANY))
+         {
++#ifdef PLATFORM_3DS
++            if (sCtrFreedItem[0] != EOS)
++            {
++                CtrRelease_Tell();
++                break;
++            }
++#endif
+             ClearBottomWindow();
+             if (sInPartyMenu)
+             {

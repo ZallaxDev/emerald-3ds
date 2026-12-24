@@ -322,6 +322,7 @@ const CtrExtra gCtrExtras[] =
      * up as any other (party_menu.c, move_relearner.c, pokemon.c). */
     {CTR_EXTRAS_ENHANCEMENTS, CTR_TEXT("RELEARN MOVES", "RECORDAR MOVIM.", "RAPPEL CAPAC.", "RICORDA MOSSE", "RELEMBRAR GOLPES", "ATT. ERINNERN", "わざ おもいだし"), "relearn_moves", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},
     {CTR_EXTRAS_ENHANCEMENTS, CTR_TEXT("FORGET HMS", "OLVIDAR MO", "OUBLIER LES CS", "SCORDA MN", "ESQUECER MOS", "VM VERLERNEN", "ひでんわざ わすれ"), "forget_hms", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},
+    {CTR_EXTRAS_ENHANCEMENTS, CTR_TEXT("RELEARN MORE", "RECORDAR MÁS", "RAPPEL ÉTENDU", "RICORDA DI PIÙ", "RELEMBRAR MAIS", "MEHR ERINNERN", "もっと おもいだす"), "relearn_more", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},
     {CTR_EXTRAS_ENHANCEMENTS, CTR_TEXT("RUN INDOORS", "CORRER DENTRO", "COURSE INTÉR.", "CORRI DENTRO", "CORRER DENTRO", "DRINNEN RENNEN", "へやでも はしる"), "run_indoors", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},
     {CTR_EXTRAS_ENHANCEMENTS, CTR_TEXT("REMOTE PC", "PC A DISTANCIA", "PC À DISTANCE", "PC REMOTO", "PC REMOTO", "FERN-PC", "どこでもPC"), "remote_pc", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},
     /* The game's own menus and rules, as later games have them (item_menu.c,
@@ -331,6 +332,15 @@ const CtrExtra gCtrExtras[] =
     {CTR_EXTRAS_ENHANCEMENTS, CTR_TEXT("RENAME POKÉMON", "MOTE EN EL MENÚ", "SURNOM AU MENU", "NOME DAL MENU", "APELIDO NO MENU", "SPITZNAME ÄNDERN", "ニックネーム へんこう"), "rename_mon", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},
     {CTR_EXTRAS_ENHANCEMENTS, CTR_TEXT("NO FIELD POISON", "MAPA SIN VENENO", "POISON: COMBAT", "NO VELENO MAPPA", "MAPA SEM VENENO", "GIFT NUR IM KAMPF", "どく せんとうだけ"), "no_field_poison", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},
     {CTR_EXTRAS_ENHANCEMENTS, CTR_TEXT("SWAP ON CATCH", "CAMBIO CAPTURA", "ÉCHANGE CAPT.", "SCAMBIO CATTURA", "TROCA NA CAPTURA", "TAUSCH B. FANG", "つかまえて いれかえ"), "catch_swap", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},
+    /* Held items: moved between the party's, kept when a mon is released, told
+     * when found (party_menu.c, pokemon_storage_system.c,
+     * battle_script_commands.c); the berries planted, on the map
+     * (3ds_bottom_snapshot.inc); the calls of the walk (match_call.c). */
+    {CTR_EXTRAS_ENHANCEMENTS, CTR_TEXT("MOVE HELD ITEMS", "MOVER OBJETOS", "ÉCHANGER OBJETS", "SPOSTA STRUMENTI", "TROCAR ITENS", "ITEMS TAUSCHEN", "どうぐの いれかえ"), "move_item", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},
+    {CTR_EXTRAS_ENHANCEMENTS, CTR_TEXT("KEEP FREED ITEM", "OBJETO AL SOLTAR", "OBJET RELÂCHÉ", "STRUM. LIBERATO", "ITEM AO SOLTAR", "ITEM BEIM FREIL.", "にがすとき どうぐ"), "release_item", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},
+    {CTR_EXTRAS_ENHANCEMENTS, CTR_TEXT("PICKUP NOTICE", "AVISO RECOGIDA", "AVIS RAMASSAGE", "AVVISO RACCOLTA", "AVISO DE PEGAR", "MITNAHME-INFO", "ものひろい つうち"), "pickup_notice", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},
+    {CTR_EXTRAS_ENHANCEMENTS, CTR_TEXT("BERRY LIST", "LISTA DE BAYAS", "LISTE DES BAIES", "LISTA BACCHE", "LISTA DE FRUTAS", "BEERENLISTE", "きのみ リスト"), "berry_list", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},
+    {CTR_EXTRAS_ENHANCEMENTS, CTR_TEXT("NO CHAT CALLS", "SIN LLAMADAS", "SANS APPELS", "NIENTE CHIAMATE", "SEM LIGAÇÕES", "KEINE ANRUFE", "でんわ なし"), "no_match_calls", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},
     /* What the battle menus tell on top of the game's (3ds_bottom_battleinfo.inc). */
     {CTR_EXTRAS_ENHANCEMENTS, CTR_TEXT("MOVE EFFECT", "EFICACIA", "EFFICACITÉ", "EFFICACIA", "EFICÁCIA", "EFFEKTIVITÄT", "わざの こうか"), "move_effect", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},
     {CTR_EXTRAS_ENHANCEMENTS, CTR_TEXT("STAT CHANGES", "CAMBIOS CARACT.", "CHANG. STATS", "MODIF. STAT.", "MUDANÇAS ATRIB.", "STATUSÄNDER.", "のうりょく へんか"), "stat_changes", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},

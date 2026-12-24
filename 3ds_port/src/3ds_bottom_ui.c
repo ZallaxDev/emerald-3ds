@@ -439,6 +439,13 @@ typedef struct
 /* The wild list's rows a page. */
 #define ENC_SHOWN 6
 
+/* A row of the map's berry list: the trees of one route with the same berry,
+ * ready to pick (0 hours) or growing (the hours until the first is). */
+typedef struct
+{
+    u8 mapsec, berry, trees, hours;
+} BerryRow;
+
 /* The Safari Zone's panel, in the MAP's place while the player is in it
  * (3ds_bottom_field.inc): its six areas, the visit's balls and steps, the
  * feeders with a Pokeblock (as many as the game keeps), what the visit has
@@ -527,6 +534,11 @@ typedef struct
      * clock-not-restored banner. */
     u8 encOn, encView, encPage, encPages, encMethod, encCount, encTotal, encCaught;
     u8 encUncaught, encTogglePage;
+    /* The title's two lists: the wild one is on (encOn is for either), the
+     * berries' is; and of encView, that it is the berries' (encPage and
+     * encPages are its pages then). */
+    u8 wildOn, berryOn, berryView, berryCount;
+    BerryRow berry[ENC_SHOWN];
     u8 repelShown, clockNotice;
     u16 repelSteps;
     EncRow enc[ENC_SHOWN];
@@ -788,7 +800,7 @@ enum { MAP_FLY_NONE, MAP_FLY_GREY, MAP_FLY_READY };
 static s16 sMapViewX, sMapViewY;
 /* Map extras: the wild list instead of the map, its page; the load
  * (CtrClockStore_LoadSerial) whose clock banner was dismissed. */
-static bool8 sEncView, sEncUncaught;
+static bool8 sEncView, sEncUncaught, sBerryView;
 static u8 sEncPage;
 /* The Safari Zone area whose wild list was asked for on its panel, or
  * SAFARI_AREAS for the one the player is in. */
@@ -836,7 +848,7 @@ enum
     HIT_QUICK_BALL_PREV,
     HIT_QUICK_BALL_NEXT,
     HIT_MAP = 0x90,
-    HIT_MAP_INFO,          /* the title: map <-> wild list (map extras) */
+    HIT_MAP_INFO,          /* the title: map, wild list, berry list (map extras) */
     HIT_MAP_FILTER,        /* the wild list: show only uncaught species */
     HIT_MAP_PAGE,          /* the wild list: its next page */
     HIT_CLOCK_NOTICE,      /* the clock banner: hide it */
@@ -1241,7 +1253,7 @@ void CtrBottom_SoftReset(void)
     sCardBack = FALSE;
     sCardView = CARD_VIEW_CARD;
     sPickMapsec = MAPSEC_NONE;
-    sEncView = sEncUncaught = FALSE;
+    sEncView = sEncUncaught = sBerryView = FALSE;
     sEncPage = 0;
     sSafariListArea = SAFARI_AREAS;
     sSaveStep = SAVE_ASK;

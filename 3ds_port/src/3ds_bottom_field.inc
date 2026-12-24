@@ -702,6 +702,67 @@ static void DrawEncounters(const ViewState *s)
     }
 }
 
+/* The berry list, in the wild list's plate: the berry's picture, its route,
+ * its name with how many trees, and READY or the hours left. */
+#define BERRY_COL_ROUTE (ENC_X + 34)
+#define BERRY_COL_NAME (ENC_X + 104)
+#define BERRY_COL_STATE (ENC_X + ENC_W - 10)
+#define BERRY_STATE_W 52
+
+static void DrawBerries(const ViewState *s)
+{
+    static const char *const none = CTR_TEXT("NO BERRY TREES FOUND YET", "AÚN NO HAY BAYAS", "AUCUN ARBRE À BAIES", "ANCORA NESSUNA BACCA",
+                                             "NENHUMA FRUTA ENCONTRADA", "NOCH KEINE BEEREN", "きのみは まだ ありません");
+    static const char *const title = CTR_TEXT("BERRIES", "BAYAS", "BAIES", "BACCHE", "FRUTAS", "BEEREN", "きのみ");
+    static const char *const ready = CTR_TEXT("READY", "LISTA", "PRÊTE", "PRONTA", "PRONTA", "REIF", "みのった");
+    static const char *const hours = CTR_TEXT("%uH", "%uH", "%uH", "%uH", "%uH", "%u STD.", "%uじかん");
+    char text[24];
+    u8 name[32];
+    int oy, saved[4];
+
+    oy = Plate(ENC_X, ENC_Y, ENC_W, ENC_H, sCreamPlate, PLATE_STATE_NORMAL);
+    if (s->berryCount == 0)
+    {
+        TextIn(Ascii(none), ENC_X, oy, ENC_W, ENC_H, &sSmall, 'c', STYLE_GRAY, 6);
+        return;
+    }
+    oy = Plate(ENC_X + 4, ENC_TITLE_Y, ENC_W - 8, ENC_TITLE_H, sEmerald, PLATE_STATE_NORMAL);
+    TextIn(Ascii(title), ENC_X + 4, oy, ENC_W - 60, ENC_TITLE_H, &sSmall, 'l', STYLE_WHITE, 6);
+    snprintf(text, sizeof(text), "%u/%u", s->encPage + 1u, (unsigned)s->encPages);
+    TextIn(Ascii(text), ENC_X + 4, oy, ENC_W - 8, ENC_TITLE_H, &sSmall, 'r', STYLE_WHITE, 6);
+    for (int i = 0; i < s->berryCount && i < ENC_SHOWN; ++i)
+    {
+        const BerryRow *row = &s->berry[i];
+        int y = ENC_ROW_Y + i * ENC_ROW_H, end, slot = ItemIcon(FIRST_BERRY_INDEX + row->berry - 1);
+
+        if (i & 1)
+            FillRgb(ENC_X + 4, y, ENC_W - 8, ENC_ROW_H, sOddRow);
+        if (slot >= 0)
+        {
+            ClipPush(saved, ENC_X + 7, y, ENC_X + 7 + 24, y + ENC_ROW_H);
+            DrawSprite(sItemIcons[slot].tiles, 3, 3, ENC_X + 7, y - 1, sItemIcons[slot].pal.c);
+            ClipPop(saved);
+        }
+        GetMapName(name, row->mapsec, 0);
+        StyledStr(FitFont(&sSmall, name, BERRY_COL_NAME - BERRY_COL_ROUTE - 4), name, BERRY_COL_ROUTE,
+                  TextY(y, ENC_ROW_H, &sSmall), STYLE_INK);
+        GetBerryNameByBerryType(row->berry, name);
+        StyledStr(&sSmall, name, BERRY_COL_NAME, TextY(y, ENC_ROW_H, &sSmall), STYLE_INK);
+        if (row->trees > 1)
+        {
+            end = BERRY_COL_NAME + StrWidth(&sSmall, name) + 6;
+            snprintf(text, sizeof(text), "x%u", (unsigned)row->trees);
+            StyledStr(&sSmall, Ascii(text), end, TextY(y, ENC_ROW_H, &sSmall), STYLE_GRAY);
+        }
+        if (row->hours)
+            snprintf(text, sizeof(text), hours, (unsigned)row->hours);
+        else
+            snprintf(text, sizeof(text), "%s", ready);
+        StyledRight(FitFont(&sSmall, Ascii(text), BERRY_STATE_W), Ascii(text), BERRY_COL_STATE, TextY(y, ENC_ROW_H, &sSmall),
+                    row->hours ? STYLE_GRAY : STYLE_GREEN);
+    }
+}
+
 /*
  * The Safari Zone's panel, in the map's place while the player is in the
  * zone: its menu's RETIRE, and what that menu never showed - the Safari
@@ -991,7 +1052,10 @@ static void DrawRegionMap(const ViewState *s)
 {
     if (s->encView)
     {
-        DrawEncounters(s);
+        if (s->berryView)
+            DrawBerries(s);
+        else
+            DrawEncounters(s);
         if (s->encPages > 1)
             AddHit(ENC_X, ENC_Y, ENC_W, ENC_H, HIT_MAP_PAGE);
         /* HitTest checks the most recently added region first. */

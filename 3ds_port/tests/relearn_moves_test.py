@@ -54,6 +54,7 @@ enum { SPECIES_NONE, MAX_MON_MOVES = 4, FIELD_MOVES_COUNT = 99, SE_SELECT = 5, K
        PARTY_MSG_DO_WHAT_WITH_MON = 2, NUM_HIDDEN_MACHINES = 2, NUM_TECHNICAL_MACHINES = 1, HM_MOVES_END = 0xFFFF };
 #define CTR_MENU_RELEARN 0xFF
 #define CTR_MENU_RENAME 0xFE
+#define CTR_MENU_MOVE_ITEM 0xFD
 struct Pokemon { int species; int moves[4]; int forgotten; };
 static struct { u8 actions[8]; u8 numActions; MainCallback exitCallback; } sInternal, *sPartyMenuInternal = &sInternal;
 static struct { u8 menuType, action, slotId; MainCallback exitCallback; } gPartyMenu;
@@ -70,6 +71,9 @@ static void CtrRelearner_Open(u8 slot, MainCallback back) { sSlot = slot; sBack 
 static int sRename, sRenamed;
 static bool8 CtrParty_CanRename(struct Pokemon *m) { (void)m; return sRename; }
 static const u8 *CtrParty_RenameLabel(void) { return (const u8 *)"NAME"; }
+static int sMoved;
+static const u8 *CtrParty_MoveItemLabel(void) { return (const u8 *)"MOVE"; }
+static void CtrParty_MoveItem(u8 t) { sMoved = t; }
 static void CB2_CtrOpenRename(void) { ++sRenamed; }
 static int GetNumberOfRelearnableMoves(struct Pokemon *m) { return m->forgotten; }
 static int GetMonData(struct Pokemon *m, int f) { return f == MON_DATA_SPECIES ? m->species : f >= MON_DATA_MOVE1 ? m->moves[f - MON_DATA_MOVE1] : 0; }
@@ -115,6 +119,9 @@ int main(void)
     CHECK(!strcmp((const char *)CtrParty_ActionText(CTR_MENU_RENAME), "NAME"));
     CtrParty_RunAction(CTR_MENU_RENAME, 2); sInternal.exitCallback(); CHECK(sRenamed == 1); sClosed = 0;
     CHECK(!strcmp((const char *)CtrParty_ActionText(CTR_MENU_RELEARN), "RELEARN") && *CtrParty_ActionText(0) == 'X');
+    /* MOVE HELD ITEMS (patch 0118) stays in the menu. */
+    CHECK(!strcmp((const char *)CtrParty_ActionText(CTR_MENU_MOVE_ITEM), "MOVE"));
+    CtrParty_RunAction(CTR_MENU_MOVE_ITEM, 3); CHECK(sMoved == 3 && !sClosed);
     CtrParty_RunAction(MENU_SUMMARY, 9); CHECK(sRan == 9 && !sClosed);
     gPartyMenu.slotId = 4; gPartyMenu.exitCallback = Field;
     CtrParty_RunAction(CTR_MENU_RELEARN, 2); CHECK(sClosed == 1 && sInternal.exitCallback);

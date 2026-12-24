@@ -144,9 +144,11 @@ struct CtrDexView { u8 state, national, data[300]; };
     source += between(bottom, 'enum\n{\n    MODE_OFF,', '};')
     source += between(bottom, 'typedef struct\n{\n    u16 species;      /* SPECIES_NONE: empty slot */', '} MonView;')
     source += between(bottom, 'typedef struct\n{\n    u16 species, iconSpecies, hp, maxHp;', '} TargetView;')
+    source += between(bottom, "/* A battler's stats raised or lowered", '} TurnsView;')
     source += between(bottom, '#define ENC_ROWS', '} EncRow;')
     for name in ('ENC_SHOWN', 'OPT_ROWS_SHOWN', 'NUZ_TEXT'):
         source += define(bottom, name)
+    source += between(bottom, "/* A row of the map's berry list", '} BerryRow;')
     source += between(bottom, "/* The Safari Zone's panel, in the MAP's place", '} SafariView;')
     source += between(bottom, 'enum { START_POKEDEX,', '};')
     source += between(bottom, "/* What the contest's board animates", '} ContestAnim;')
@@ -208,7 +210,12 @@ static const struct WildPokemonHeader gWildMonHeaders[] = {
     {0,3,&wideInfo,&seaWaterInfo,NULL,NULL},
     {26,1,&routeLandInfo,NULL,NULL,NULL}, {26,2,&wideInfo,NULL,NULL,NULL}, {26,13,&caveAInfo,NULL,NULL,NULL},
     {0xFF,0xFF,NULL,NULL,NULL,NULL}};
-static struct { struct { int8_t mapGroup, mapNum; } location; u8 seen1[256],seen2[256]; } sSave1, *gSaveBlock1Ptr=&sSave1;
+/* The berry trees (berry.c): berry 1 takes 3 hours a stage, the others 6. */
+enum { BERRY_STAGE_NO_BERRY, BERRY_STAGE_PLANTED, BERRY_STAGE_FLOWERING = 4, BERRY_STAGE_BERRIES, MAPSEC_ROUTE_101 = 16 };
+struct BerryTree { u8 berry, stage:7, stopGrowth:1; u16 minutesUntilNextStage; };
+struct Berry { u8 stageDuration; };
+static const struct Berry *GetBerryInfo(u8 berry) { static struct Berry b; b.stageDuration=berry==1?3:6; return &b; }
+static struct { struct { int8_t mapGroup, mapNum; } location; u8 seen1[256],seen2[256]; struct BerryTree berryTrees[128]; } sSave1, *gSaveBlock1Ptr=&sSave1;
 static u16 sVars[0x100];
 static u16 VarGet(u16 id) {return sVars[id-0x4000];}
 static bool sTimed; static unsigned landGroup=99, landNum=99, landCalls, dexCalls;
@@ -245,16 +252,17 @@ static int8_t GetSetPokedexFlag(u16 national,u8 caseId) {
     assert(sSeen[national]);
     return sCaught[national];
 }
-static int sExtra[3];
+static int sExtra[3], sBerryOption;
 static int CtrExtras_Get(const char *key) {
     if(!strcmp(key,"map_encounters"))return sExtra[0];
     if(!strcmp(key,"repel_steps"))return sExtra[1];
+    if(!strcmp(key,"berry_list"))return sBerryOption;
     assert(!strcmp(key,"clock_notice"));return sExtra[2];
 }
 static CtrClockStoreStatus sStatus; static unsigned sSerial;
 CtrClockStoreStatus CtrClockStore_Status(void) {return sStatus;}
 unsigned CtrClockStore_LoadSerial(void) {return sSerial;}
-static bool8 sEncView, sEncUncaught; static u8 sEncPage; static unsigned sClockNoticeSerial;
+static bool8 sEncView, sEncUncaught, sBerryView; static u8 sEncPage; static unsigned sClockNoticeSerial;
 static u8 sPickMapsec;
 #define SE_SELECT 1
 static unsigned selectSounds;
@@ -294,9 +302,12 @@ static u8 BattleCursorHit(const ViewState *s,u8 cursor) {(void)s;return cursor;}
         source += statement(bottom, 'static const u8 ' + name)
     source += between(bottom, '/* Compare only the save bytes', '} EncPage;')
     source += statement(bottom, 'static const u8 sSafariAreaMap')
+    source += statement(bottom, 'static const u8 sBerryTreeRoute')
+    source += define(bottom, 'BERRY_ROWS')
     for name in ('static void AddHit(', 'static bool8 SafariAreaExpansion(', 'static u8 SafariAreaOf(',
                  'static void SnapshotSafari(', 'static u8 EncCollect(', 'static const struct WildPokemonHeader *EncHeader(',
-                 'static void BuildEncounterPage(', 'static void SnapshotEncounters(', 'static void SnapshotMapExtras(', 'static void MapExtrasTap(',
+                 'static void BuildEncounterPage(', 'static void SnapshotEncounters(', 'static u8 BerryHours(',
+                 'static void SnapshotBerries(', 'static void SnapshotMapExtras(', 'static void MapExtrasTap(',
                  'static bool8 MapCursorOnlyMoved(', 'static void BlitAroundWindow('):
         source += function(bottom, name)
     for name in ('static int DockCount(', 'static void DockButton(', 'static int TitleWidth(',
@@ -487,6 +498,41 @@ static void TestExtras(void) {
     sStatus=CTR_CLOCK_STORE_RESTORED;Extras(&s);assert(!s.clockNotice);
     sExtra[2]=0;sStatus=CTR_CLOCK_STORE_INVALID;Extras(&s);assert(!s.clockNotice);
     sExtra[0]=sExtra[1]=0;sEncView=0;
+}
+static void TestBerries(void) {
+    ViewState s={0};
+    struct BerryTree *t=sSave1.berryTrees;
+    memset(&sShown,0,sizeof(sShown));sShown.screen=SCR_MAP;
+    sExtra[0]=0;sBerryOption=1;sEncView=sBerryView=0;sEncPage=0;
+    /* Alone, the title goes from the map to it and back. */
+    Extras(&s);assert(s.encOn&&s.berryOn&&!s.wildOn&&!s.encView&&!s.berryView);
+    sShown=s;sShown.screen=SCR_MAP;MapExtrasTap(HIT_MAP_INFO);s=(ViewState){0};Extras(&s);
+    assert(s.encView&&s.berryView&&!s.encPages&&!s.berryCount&&!s.encCount);
+    sShown=s;sShown.screen=SCR_MAP;MapExtrasTap(HIT_MAP_INFO);assert(!sEncView&&!sBerryView);
+    /* With the wild list: the map, that list, the berries, the map. */
+    sExtra[0]=1;s=(ViewState){0};Extras(&s);sShown=s;sShown.screen=SCR_MAP;MapExtrasTap(HIT_MAP_INFO);
+    s=(ViewState){0};Extras(&s);assert(s.encView&&!s.berryView&&s.encPages);
+    sShown=s;sShown.screen=SCR_MAP;MapExtrasTap(HIT_MAP_INFO);
+    s=(ViewState){0};Extras(&s);assert(s.encView&&s.berryView&&!s.encTotal);
+    sShown=s;sShown.screen=SCR_MAP;MapExtrasTap(HIT_MAP_INFO);assert(!sEncView&&!sBerryView);
+    /* Route 102's two trees, one ready; 104's two of a berry growing, 3's the
+     * nearer; one never seen, one picked clean and one of no route left out. */
+    t[1]=(struct BerryTree){7,BERRY_STAGE_BERRIES,0,900};t[2]=(struct BerryTree){1,BERRY_STAGE_PLANTED,0,61};
+    t[3]=(struct BerryTree){2,BERRY_STAGE_FLOWERING,0,60};t[4]=(struct BerryTree){2,BERRY_STAGE_PLANTED,0,360};
+    t[5]=(struct BerryTree){2,BERRY_STAGE_BERRIES,1,5};t[6]=(struct BerryTree){0,0,0,0};t[57]=(struct BerryTree){3,BERRY_STAGE_BERRIES,0,5};
+    sExtra[0]=0;sEncView=1;s=(ViewState){0};Extras(&s);
+    assert(s.berryView&&s.berryCount==3&&s.encPages==1&&s.encPage==0);
+    assert(s.berry[0].mapsec==17&&s.berry[0].berry==7&&s.berry[0].trees==1&&s.berry[0].hours==0);
+    assert(s.berry[1].mapsec==19&&s.berry[1].berry==2&&s.berry[1].trees==2&&s.berry[1].hours==1);
+    assert(s.berry[2].mapsec==17&&s.berry[2].berry==1&&s.berry[2].hours==11);     /* 61 min and three stages of 3 h */
+    /* Every tree a row of its own: pages, the last one short; the tap turns them. */
+    for(int i=1;i<90;++i)t[i]=(struct BerryTree){i,BERRY_STAGE_BERRIES,0,5};
+    sEncPage=14;s=(ViewState){0};Extras(&s);assert(s.encPages==15&&s.encPage==14&&s.berryCount==4);
+    for(int i=1;i<4;++i)assert(s.berry[i-1].mapsec<=s.berry[i].mapsec);
+    sShown=s;MapExtrasTap(HIT_MAP_PAGE);assert(sEncPage==0);
+    /* Not in the Safari Zone, whose title is its panel's. */
+    sSafari=true;s=(ViewState){0};Extras(&s);assert(s.encOn&&s.wildOn&&!s.berryOn&&!s.berryView);sSafari=false;
+    memset(t,0,sizeof(sSave1.berryTrees));sBerryOption=0;sEncView=sBerryView=0;sEncPage=0;selectSounds=0;
 }
 static void TestInput(void) {
     memset(&sShown,0,sizeof(sShown));sEncView=0;sEncPage=5;sPickMapsec=8;
@@ -799,7 +845,7 @@ static void TestMark(void) {
 int main(void) {
     (void)sCanvas;(void)gSpeciesNames;(void)blits;
     TestTables();
-    TestExtras();
+    TestExtras();TestBerries();
     TestInput();
     TestSafari();
     TestDock();
