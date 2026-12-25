@@ -465,6 +465,11 @@ verify-rng-seeding:
 VERIFY_HOST_CHECKS += verify-bottom-taps
 verify-bottom-taps:
 	"$(PYTHON)" tests/bottom_taps_test.py --cc "$(HOSTCC)"
+.PHONY: verify-contest-end
+VERIFY_HOST_CHECKS += verify-contest-end
+verify-contest-end:
+	HOSTCC="$(HOSTCC)" "$(PYTHON)" -B tests/contest_end_test.py
+
 .PHONY: verify-field-view
 verify-field-view: build/field_view_test$(EXESUFFIX)
 	./build/field_view_test$(EXESUFFIX)
