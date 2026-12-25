@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """MOVE HELD ITEMS, KEEP FREED ITEM, PICKUP NOTICE, BERRY LIST, NO CHAT CALLS
-and RELEARN MORE (patch 0118): their option rows, and the game code that does
+and RELEARN MORE (patch 0125): their option rows, and the game code that does
 them. Runs the patched sources of a prepared tree (--tree); no ROM or
 devkitARM needed. The berry list's panel is bottom_map_test.py's."""
 from pathlib import Path

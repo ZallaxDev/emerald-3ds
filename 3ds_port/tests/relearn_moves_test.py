@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""RELEARN MOVES and FORGET HMS (patch 0113): the party menu's own action list
+"""RELEARN MOVES and FORGET HMS (patch 0122): the party menu's own action list
 and dispatch, with and without the option, and the HM checks. Runs the patched
 sources of a prepared tree (--tree); no ROM or devkitARM needed."""
 from pathlib import Path
@@ -109,7 +109,7 @@ int main(void)
     SetPartyMonFieldSelectionActions(mons, 0); CHECK(Has() == 6 && sInternal.numActions == 8);
     mons[0].moves[3] = 4;                                             /* four field moves: full */
     SetPartyMonFieldSelectionActions(mons, 0); CHECK(Has() < 0 && sInternal.numActions == 8 && sInternal.actions[7] == MENU_CANCEL1);
-    /* RENAME (patch 0114) after it, where there is still room before CANCEL. */
+    /* RENAME (patch 0123) after it, where there is still room before CANCEL. */
     sRename = 1; mons[0].moves[2] = mons[0].moves[3] = 60;
     SetPartyMonFieldSelectionActions(mons, 0);
     CHECK(sInternal.numActions == 8 && sInternal.actions[5] == CTR_MENU_RELEARN && sInternal.actions[6] == CTR_MENU_RENAME
@@ -119,7 +119,7 @@ int main(void)
     CHECK(!strcmp((const char *)CtrParty_ActionText(CTR_MENU_RENAME), "NAME"));
     CtrParty_RunAction(CTR_MENU_RENAME, 2); sInternal.exitCallback(); CHECK(sRenamed == 1); sClosed = 0;
     CHECK(!strcmp((const char *)CtrParty_ActionText(CTR_MENU_RELEARN), "RELEARN") && *CtrParty_ActionText(0) == 'X');
-    /* MOVE HELD ITEMS (patch 0118) stays in the menu. */
+    /* MOVE HELD ITEMS (patch 0125) stays in the menu. */
     CHECK(!strcmp((const char *)CtrParty_ActionText(CTR_MENU_MOVE_ITEM), "MOVE"));
     CtrParty_RunAction(CTR_MENU_MOVE_ITEM, 3); CHECK(sMoved == 3 && !sClosed);
     CtrParty_RunAction(MENU_SUMMARY, 9); CHECK(sRan == 9 && !sClosed);

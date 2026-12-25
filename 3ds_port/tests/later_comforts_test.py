@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """NO FIELD POISON, RENAME, SORT BAG, MORE REGISTERED and SWAP ON CATCH
-(patch 0114): their option rows, and the game code that does them. Runs the
+(patch 0123): their option rows, and the game code that does them. Runs the
 patched sources of a prepared tree (--tree); no ROM or devkitARM needed."""
 from pathlib import Path
 import argparse

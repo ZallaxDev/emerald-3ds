@@ -552,14 +552,22 @@ VERIFY_HOST_CHECKS += verify-npc-names
 .PHONY: verify-npc-names
 verify-npc-names:
 	HOSTCC="$(HOSTCC)" "$(PYTHON)" -B tests/npc_names_test.py --tree "$(ROOT)"
+
 VERIFY_HOST_CHECKS += verify-battle-info
 .PHONY: verify-battle-info
 verify-battle-info:
 	HOSTCC="$(HOSTCC)" "$(PYTHON)" -B tests/battle_info_test.py --tree "$(ROOT)"
+
 VERIFY_HOST_CHECKS += verify-relearn-moves
 .PHONY: verify-relearn-moves
 verify-relearn-moves:
 	HOSTCC="$(HOSTCC)" "$(PYTHON)" -B tests/relearn_moves_test.py --tree "$(ROOT)"
+
+VERIFY_HOST_CHECKS += verify-comforts
+.PHONY: verify-comforts
+verify-comforts:
+	HOSTCC="$(HOSTCC)" "$(PYTHON)" -B tests/later_comforts_test.py --tree "$(ROOT)"
+	HOSTCC="$(HOSTCC)" "$(PYTHON)" -B tests/held_items_test.py --tree "$(ROOT)"
 
 VERIFY_HOST_CHECKS += verify-pak
 .PHONY: verify-pak

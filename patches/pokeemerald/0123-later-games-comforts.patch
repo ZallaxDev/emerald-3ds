@@ -1,5 +1,5 @@
 Emerald 3DS changes to pret/pokeemerald 76463dac15cad36aca5e2b3f6366abf9e53f814f: no field poison, renaming from the party menu, sorting the Bag, up to four registered items, and a party swap on a catch
-Applies after 0113-relearn-and-forget-moves.patch; apply with tools/bootstrap.py.
+Applies after 0122-relearn-and-forget-moves.patch; apply with tools/bootstrap.py.
 
 diff --git a/data/battle_scripts_2.s b/data/battle_scripts_2.s
 --- a/data/battle_scripts_2.s

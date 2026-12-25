@@ -1,5 +1,5 @@
 Emerald 3DS changes to pret/pokeemerald 76463dac15cad36aca5e2b3f6366abf9e53f814f: lists the bottom screen has are off the top one, and the day care answers a tap
-Applies after 0118-held-items-calls-and-relearn-more.patch; apply with tools/bootstrap.py.
+Applies after 0125-held-items-calls-and-relearn-more.patch; apply with tools/bootstrap.py.
 
 diff --git a/src/daycare.c b/src/daycare.c
 --- a/src/daycare.c
