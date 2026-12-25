@@ -576,5 +576,5 @@ static const char *const sHelpConfirm = CTR_TEXT(
     "Diese Änderung am Pokédex lässt sich nach dem Speichern nicht rückgängig machen. Fortfahren?",
     "セーブすると この ずかんの へんこうは もとに もどせません. よろしいですか?");
 static const char *const sHelpAccept = CTR_TEXT("ACCEPT", "ACEPTAR", "ACCEPTER", "ACCETTA", "ACEITAR", "OK", "OK");
-static const char *const sHelpCancel = CTR_TEXT("CANCEL", "CANCELAR", "ANNULER", "ANNULLA", "CANCELAR", "ABBRECHEN", "やめる");
+static const char *const sHelpCancel = CTR_TEXT("CANCEL", "CANCELAR", "ANNULER", "ANNULLA", "VOLTAR", "ABBRECHEN", "やめる");
 static const char *const sHelpClose = CTR_TEXT("CLOSE", "CERRAR", "FERMER", "CHIUDI", "FECHAR", "SCHLIESSEN", "とじる");

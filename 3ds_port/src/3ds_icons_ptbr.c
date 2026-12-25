@@ -590,6 +590,95 @@ static void DrawMoneyLabel(unsigned char *tiles)
 }
 
 /*
+ * graphics/bag/check_berry.4bpp: the berry tag's flavours, SPICY, DRY, SWEET,
+ * BITTER and SOUR, one row of 25 tiles from 0x27 on (tiles 4-28 of the
+ * screen's row 12), ink B seven rows high with a shadow of 8 on 3. Each is
+ * centred in the ring drawn over it, 40 pixels apart, 32 clear inside:
+ * PICANTE is 30 wide.
+ */
+#define FLAVOURS_TILE 0x27
+#define FLAVOURS_TILES 25
+
+static void DrawBerryFlavours(unsigned char *strip)
+{
+    static const char *const sNames[][7] = {
+        {
+            "###..#..##...##..#..#.###.####",
+            "#..#.#.#..#.#..#.##.#..#..#...",
+            "#..#.#.#....#..#.##.#..#..#...",
+            "###..#.#....####.#.##..#..###.",
+            "#....#.#....#..#.#.##..#..#...",
+            "#....#.#..#.#..#.#..#..#..#...",
+            "#....#..##..#..#.#..#..#..####",
+        },
+        {
+            ".###.####..##...##.",
+            "#....#....#..#.#..#",
+            "#....#....#....#..#",
+            ".##..###..#....#..#",
+            "...#.#....#....#..#",
+            "...#.#....#..#.#..#",
+            "###..####..##...##.",
+        },
+        {
+            "###...##...##..####",
+            "#..#.#..#.#..#.#...",
+            "#..#.#..#.#....#...",
+            "#..#.#..#.#....###.",
+            "#..#.#..#.#....#...",
+            "#..#.#..#.#..#.#...",
+            "###...##...##..####",
+        },
+        {
+            ".##..#...#..##..###...##...##.",
+            "#..#.##.##.#..#.#..#.#..#.#..#",
+            "#..#.#.#.#.#..#.#..#.#....#..#",
+            "####.#.#.#.####.###..#.##.#..#",
+            "#..#.#...#.#..#.#.#..#..#.#..#",
+            "#..#.#...#.#..#.#..#.#..#.#..#",
+            "#..#.#...#.#..#.#..#..###..##.",
+        },
+        {
+            ".##..####.####.###...##.",
+            "#..#....#.#....#..#.#..#",
+            "#..#...#..#....#..#.#..#",
+            "####...#..###..#..#.#..#",
+            "#..#..#...#....#..#.#..#",
+            "#..#.#....#....#..#.#..#",
+            "#..#.####.####.###...##.",
+        },
+    };
+    static const unsigned char sInk[] = {0xB, 0xB, 0xB, 0xB, 0xB, 0xB, 0xB};
+    int i;
+
+    FillSheetBox(strip, 0, 0, FLAVOURS_TILES * 8 - 1, 7, 0x3);
+    for (i = 0; i < 5; i++)
+        DrawPixelWord(strip, 20 + 40 * i - (int)strlen(sNames[i][0]) / 2, 0, sNames[i], 7, sInk, 0x3, 0, 0x8);
+}
+
+/*
+ * graphics/roulette/credit.4bpp (64x32): the CREDIT over the player's coins,
+ * 2-pixel strokes on rows 8-14 (D, D, F, F, F, F, E from the top) with a
+ * shadow of 1 on 0. FICHAS, the coins' name in the rest of the game.
+ */
+static void DrawRouletteCredit(unsigned char *tiles)
+{
+    static const char *const sFichas[] = {
+        "######..######..#####..##..##..####...#####",
+        "##........##...##...##.##..##.##..##.##....",
+        "##........##...##......##..##.##..##.##....",
+        "#####.....##...##......######.######..####.",
+        "##........##...##......##..##.##..##.....##",
+        "##........##...##...##.##..##.##..##.....##",
+        "##......######..#####..##..##.##..##.#####.",
+    };
+    static const unsigned char sInk[] = {0xD, 0xD, 0xF, 0xF, 0xF, 0xF, 0xE};
+
+    FillSheetBox(tiles, 8, 8, 55, 15, 0x0);
+    DrawPixelWord(tiles, 32 - (int)strlen(sFichas[0]) / 2, 8, sFichas, 7, sInk, 0x0, 0, 0x1);
+}
+
+/*
  * graphics/party_menu/bg.4bpp (8 tiles to a row): the HP labels of the
  * party's slots, two of them, 2-pixel strokes five rows high on D, E on
  * their top two rows and F below; PS in their place.
@@ -1017,6 +1106,135 @@ static void DrawConditionCancel(unsigned char *tiles)
                 SetSheetPixel(tiles, 7 + x, 5 + y, 0xF);
 }
 
+/*
+ * graphics/pokenav/condition/graph.4bpp (16 tiles to a row): the condition
+ * graph's five names, letters seven rows high in colour 1 with an outline of
+ * 4 (F at its outer corners), over the panel (3), the coloured circles, 24
+ * pixels wide, and the pentagon's edge. The English ones go first, what is
+ * under them drawn again; ESTILO, BELEZA, FOFURA, ESPERTEZA and FORCA take
+ * their places. The screen that gives a POKeBLOCK has a copy of the sheet
+ * (graphics/pokeblock/use_screen/graph.4bpp), with the same graph.
+ */
+static void DrawConditionGraphNames(unsigned char *tiles)
+{
+    /* The English names with their outlines, and the circle each touches:
+     * its first column, first row and colour. */
+    static const struct
+    {
+        unsigned char x0, y0, x1, y1, circleX, circleY, colour;
+    } sEnglish[] = {
+        {55, 1, 81, 9, 56, 4, 0x6},      /* COOL */
+        {89, 24, 122, 32, 88, 30, 0xE},  /* BEAUTY */
+        {83, 84, 109, 92, 76, 69, 0xC},  /* CUTE */
+        {19, 84, 51, 92, 35, 69, 0xA},   /* SMART */
+        {12, 24, 43, 32, 23, 31, 0x8},   /* TOUGH */
+    };
+    /* The circles' inset, a row each, from the top or the bottom to the middle. */
+    static const unsigned char sInset[12] = {9, 7, 5, 4, 3, 2, 2, 1, 1, 0, 0, 0};
+    /* The pentagon's edge under BEAUTY's and TOUGH's ends. */
+    static const unsigned char sEdge[][3] = {
+        {90, 31, 0x5}, {91, 31, 0x2}, {90, 32, 0x5}, {91, 32, 0x5}, {92, 32, 0x2},
+        {43, 31, 0x2}, {43, 32, 0x5}, {42, 32, 0x2},
+    };
+    static const struct
+    {
+        unsigned char x, y, rows;
+        const char *art[9];
+    } sNames[] = {
+        {53, 2, 7, {  /* ESTILO */
+            "####..###..#####.###.#.....###.",
+            "#....#...#...#....#..#....#...#",
+            "#....#.......#....#..#....#...#",
+            "###...###....#....#..#....#...#",
+            "#........#...#....#..#....#...#",
+            "#....#...#...#....#..#....#...#",
+            "####..###....#...###.####..###.",
+        }},
+        {91, 25, 7, {  /* BELEZA */
+            "####..####.#....####.####..###.",
+            "#...#.#....#....#.......#.#...#",
+            "#...#.#....#....#......#..#...#",
+            "####..###..#....###...#...#####",
+            "#...#.#....#....#....#....#...#",
+            "#...#.#....#....#....#....#...#",
+            "####..####.####.####.####.#...#",
+        }},
+        {80, 85, 7, {  /* FOFURA */
+            "####..###..####.#...#.####...###.",
+            "#....#...#.#....#...#.#...#.#...#",
+            "#....#...#.#....#...#.#...#.#...#",
+            "###..#...#.###..#...#.####..#####",
+            "#....#...#.#....#...#.#...#.#...#",
+            "#....#...#.#....#...#.#...#.#...#",
+            "#.....###..#.....###..#...#.#...#",
+        }},
+        {14, 85, 7, {  /* ESPERTEZA */
+            "####..###..####..####.####..#####.####.####..###.",
+            "#....#...#.#...#.#....#...#...#...#.......#.#...#",
+            "#....#.....#...#.#....#...#...#...#......#..#...#",
+            "###...###..####..###..####....#...###...#...#####",
+            "#........#.#.....#....#...#...#...#....#....#...#",
+            "#....#...#.#.....#....#...#...#...#....#....#...#",
+            "####..###..#.....####.#...#...#...####.####.#...#",
+        }},
+        {15, 25, 9, {  /* FORÇA */
+            "####..###..####...###...###.",
+            "#....#...#.#...#.#...#.#...#",
+            "#....#...#.#...#.#.....#...#",
+            "###..#...#.####..#.....#####",
+            "#....#...#.#...#.#.....#...#",
+            "#....#...#.#...#.#...#.#...#",
+            "#.....###..#...#..###..#...#",
+            "...................#........",
+            "..................##........",
+        }},
+    };
+    unsigned i;
+    int x, y, dx, dy;
+
+    for (i = 0; i < sizeof(sEnglish) / sizeof(sEnglish[0]); i++)
+        for (y = sEnglish[i].y0; y <= sEnglish[i].y1; y++)
+            for (x = sEnglish[i].x0; x <= sEnglish[i].x1; x++)
+            {
+                unsigned v = SheetPixel(tiles, x, y);
+                int row = y - sEnglish[i].circleY, column = x - sEnglish[i].circleX;
+
+                if (v != 0x1 && v != 0x4 && v != 0xF)
+                    continue;
+                if (row > 11)
+                    row = 23 - row;
+                SetSheetPixel(tiles, x, y, row >= 0 && column >= sInset[row] && column <= 23 - sInset[row]
+                                               ? sEnglish[i].colour : 0x3);
+            }
+    for (i = 0; i < sizeof(sEdge) / sizeof(sEdge[0]); i++)
+        SetSheetPixel(tiles, sEdge[i][0], sEdge[i][1], sEdge[i][2]);
+    for (i = 0; i < sizeof(sNames) / sizeof(sNames[0]); i++)
+    {
+        int rows = sNames[i].rows, w = (int)strlen(sNames[i].art[0]);
+
+#define CN_INK(c, r) ((r) >= 0 && (r) < rows && (c) >= 0 && (c) < w && sNames[i].art[r][c] == '#')
+        for (y = -1; y <= rows; y++)
+            for (x = -1; x <= w; x++)
+            {
+                int beside = CN_INK(x - 1, y) || CN_INK(x + 1, y) || CN_INK(x, y - 1) || CN_INK(x, y + 1);
+                int corner = 0;
+
+                for (dy = -1; dy <= 1; dy += 2)
+                    for (dx = -1; dx <= 1; dx += 2)
+                        corner |= CN_INK(x + dx, y + dy);
+                if (CN_INK(x, y) || beside || corner)
+                    SetSheetPixel(tiles, sNames[i].x + x, sNames[i].y + y,
+                                  CN_INK(x, y) ? 0x1 : beside ? 0x4 : 0xF);
+            }
+#undef CN_INK
+    }
+}
+
+/* graphics/pokeblock/use_screen/condition.4bpp: the tab of the screen that
+ * gives a POKeBLOCK, CONDITION on two 64x32 sprites side by side (a grid 16
+ * tiles wide), ink 1 and shadow 2 on 8, x 16-69, rows 7-16. */
+static const struct GameLabel sPokeblockConditionLabel = {12, 3, 62, 16, 7, 0x1, 0x2, 1, "CONDIÇÃO", 0};
+
 static const struct GameLabel sHoennMapHeaders[] = {
     {1, 5, 54, 13, 7, 0x1, 0x2, 1, "MAPA", 0},
     {1, 5, 54, 13, 7, 0x1, 0x2, 1, "VISÃO GERAL", 0},
@@ -1294,6 +1512,18 @@ void Port_TransformAsset(const char *path, unsigned char *data, unsigned size)
         DrawConditionCancel(data);
         sTilesWide = SHEET_TILES_WIDE;
     }
+    else if ((EndsWith(path, "pokenav/condition/graph.4bpp") || EndsWith(path, "use_screen/graph.4bpp"))
+          && size >= 192 * 32)
+    {
+        DrawConditionGraphNames(data);
+    }
+    else if (EndsWith(path, "use_screen/condition.4bpp") && size >= 2 * 32 * 32)
+    {
+        unsigned char grid[64 * 32];
+        SpritesToGrid(grid, data, 8, 4, 2, 1);
+        DrawGameLabel(grid, &sPokeblockConditionLabel);
+        SpritesToGrid(grid, data, 8, 4, 2, 0);
+    }
     else if (EndsWith(path, "region_map/city_zoom_text.4bpp") && size >= 5 * 12 * 32)
     {
         sTilesWide = 12;
@@ -1335,6 +1565,18 @@ void Port_TransformAsset(const char *path, unsigned char *data, unsigned size)
     {
         sTilesWide = 2;
         DrawBagHmTag(data);
+        sTilesWide = SHEET_TILES_WIDE;
+    }
+    else if (EndsWith(path, "bag/check_berry.4bpp") && size >= (FLAVOURS_TILE + FLAVOURS_TILES) * 32)
+    {
+        sTilesWide = FLAVOURS_TILES;
+        DrawBerryFlavours(data + FLAVOURS_TILE * 32);
+        sTilesWide = SHEET_TILES_WIDE;
+    }
+    else if (EndsWith(path, "roulette/credit.4bpp") && size >= 32 * 32)
+    {
+        sTilesWide = 8;
+        DrawRouletteCredit(data);
         sTilesWide = SHEET_TILES_WIDE;
     }
     else if (EndsWith(path, "shop/money.4bpp") && size >= 8 * 32)

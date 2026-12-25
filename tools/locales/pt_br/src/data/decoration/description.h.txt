@@ -289,7 +289,7 @@ itens em cima.
 
 [DecorDesc_FIRE_BLAST_MAT] 722a4bd04e width=105
 Tapete com a imagem\n
-de RAJADA FOGO.\n
+de RAJ. DE FOGO.\n
 Ponha itens em cima.
 
 [DecorDesc_POWDER_SNOW_MAT] 4b9d26672e width=105

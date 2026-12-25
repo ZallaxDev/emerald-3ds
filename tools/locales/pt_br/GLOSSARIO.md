@@ -175,7 +175,7 @@ Os nomes dos POKéMON não se traduzem.
 | Mt. Pyre | MONTE PYRE | |
 | Grunt | CAPANGA | |
 | Bird Pokémon | POKéMON PÁSSARO | |
-| Super Repel | SUPER REPELENTE | REPELENTE SUP no nome do item |
+| Super Repel | SUPER REPELENTE | SUPER REPEL. no nome do item |
 | Contest Hall / Master Rank | SALÃO DE CONCURSOS / NÍVEL MESTRE (no título do resultado, NÍVEL NORMAL, SUPER, HIPER, MESTRE e ESPERT. para SMART) | concursos: CONCURSO DE ESTILO, BELEZA, FOFURA, ESPERTEZA, FORÇA |
 | Department Store | LOJA DE DEPARTAMENTOS | andares: T, 1º, 2º… como no Brasil |
 | Move Deleter | APAGADOR DE GOLPES | |
@@ -216,8 +216,8 @@ Os nomes dos POKéMON não se traduzem.
 ## Nomes de itens
 
 Os nomes dos itens cabem em 13 bytes (`src/data/items.h`). Quando o nome
-oficial não cabe, ele é abreviado no estilo do jogo: REPELENTE MÁX, REPELENTE
-SUP, BOLA PRESENT. (BOLA PRESENTEADA nos diálogos), BOLA REPETIÇ., CURA
+oficial não cabe, ele é abreviado no estilo do jogo: REPEL. MÁXIMO, SUPER
+REPEL., BOLA PRESENT. (BOLA PRESENTEADA nos diálogos), BOLA REPETIÇ., CURA
 PARALIS., MÁX. REVIVER. As frutas são FRUTA + nome (FRUTA ORAN), como nos
 jogos oficiais; as MÁQUINAS são MT01–MT50 e MO01–MO08. A lista completa, com
 o nome escolhido para cada item, está em `src/data/items.h.txt`.
@@ -227,7 +227,12 @@ o nome escolhido para cada item, está em `src/data/items.h.txt`.
 Os golpes têm o nome oficial brasileiro (o primeiro nome “games” do
 Bulbapedia), em até 12 bytes (`src/data/text/move_names.h`): abreviado no
 estilo do jogo quando não cabe (GOLPE CARATÊ, REV. D'ÁGUA, DANÇA ESPADA,
-ATAQ. RÁPIDO). Quando há mais de um nome oficial, vale o dos jogos; quando
+ATAQ. RÁPIDO). Ao abreviar, encurta-se a primeira palavra e fica o “de”
+quando cabe (ATAQ. DE ASA, ATAQ. DO CÉU, ATQ. DE LAMA, RAJ. DE FOGO, CORT. DE
+AR, DIV. DE DOR), e palavra cortada leva ponto (OLHAR PENET.). Quando nem
+assim fica natural, vale outro nome oficial que caiba inteiro (FURACÃO, ATQ.
+FURIOSO, PODER ANTIGO, VISÃO FUTURA, CHUTE ROLAN.) ou só a primeira palavra
+(LUFADA, TEIA); decidido em 24/12. Quando há mais de um nome oficial, vale o dos jogos; quando
 dois golpes ficariam iguais, um deles usa a alternativa do anime (SOCO
 TROVÃO, VENTO GELADO, LANÇA GELO). A lista completa está em
 `src/data/text/move_names.h.txt`.
@@ -237,9 +242,10 @@ TROVÃO, VENTO GELADO, LANÇA GELO). A lista completa está em
 As habilidades seguem a mesma regra, em até 12 bytes
 (`src/data/text/abilities.h`): ARM. BATALHA, ABS.VOLTAICA, INDULG. SER.,
 SUPERCRESC., PRATO CHUVA (o oficial é PRATO DE CHUVA, com 14). Quando o Bulbapedia não traz nome brasileiro (STENCH, SHIELD
-DUST, ARENA TRAP, LIQUID OOZE, WHITE SMOKE, AIR LOCK, CACOPHONY), vale o da
+DUST, ARENA TRAP, WHITE SMOKE, CACOPHONY), vale o da
 cópia do HoennKantoWiki ou a tradução direta: FEDOR, PÓ ESCUDO, ARMAD.
-ARENA, LODO LÍQUIDO, FUM. BRANCA, ECLUSA DE AR, CACOFONIA. FORECAST vira
+ARENA, FUM. BRANCA, CACOFONIA. LIQUID OOZE é CORR.LÍQUIDA (Corrosão
+Líquida) e AIR LOCK é TRAVA AÉREA, os oficiais (24/12). FORECAST vira
 PREV. TEMPO para não repetir o golpe PREVISÃO. A lista completa está em
 `src/data/text/abilities.h.txt`.
 

@@ -280,6 +280,104 @@ static void ComposeTildeLetters(u8 *font, u32 size, const u8 *widths)
         }
     }
 }
+
+#if CTR_LANG_PT_BR
+/*
+ * The level symbols (CHAR_LV, and CHAR_LV_2 among the extra symbols) read Lv:
+ * a small L and v in one glyph. The Portuguese level is NÍVEL, Nv (the
+ * glossary). The N is drawn where the L was, as tall as it and four columns
+ * wide, the font's v kept beside it. Only the normal font's L is four
+ * columns wide already; in the four others the v moves one column right and
+ * the glyph is one wider (CtrFont_LatinWidth, and patch 0119 for the game's
+ * own text).
+ */
+static unsigned LevelSymbolExtra(unsigned index)
+{
+    return index == ARRAY_COUNT(sLatinFontWidths) - 1 ? 0 : 1;
+}
+
+static void ComposeLevelSymbol(u8 *glyph, unsigned extra)
+{
+    u8 old[GLYPH_BYTES];
+    int top = 16, bottom = -1, vStart = 16;
+
+    memcpy(old, glyph, GLYPH_BYTES);
+    for (int y = 0; y < 16; y++)
+        for (int x = 0; x < 16; x++)
+            if (GlyphPixel(old, x, y) == 1)
+            {
+                if (y < top) top = y;
+                if (y > bottom) bottom = y;
+            }
+    /* The v: the leftmost ink right of the L's stem, above its foot. */
+    for (int y = top; y < bottom; y++)
+        for (int x = 1; x < vStart; x++)
+            if (GlyphPixel(old, x, y) == 1)
+                vStart = x;
+    if (bottom < 0 || vStart >= 16 || vStart < 3)
+        return;
+
+    int width = vStart - 1 + (int)extra, height = bottom - top + 1;
+
+    for (int y = 0; y < 16; y++)
+        for (int x = 0; x < 16; x++)
+        {
+            u8 value = GlyphPixel(old, x, y);
+
+            if (value == 1 || value == 2)
+                SetGlyphPixel(glyph, x, y, 3);
+        }
+    for (int y = 0; y < 16; y++)
+        for (int x = vStart; x + (int)extra < 16; x++)
+        {
+            u8 value = GlyphPixel(old, x, y);
+
+            if (value == 1 || value == 2)
+                SetGlyphPixel(glyph, x + extra, y, value);
+        }
+    /* The N: both stems the whole height, the diagonal down the inner columns. */
+    for (int y = 0; y < height; y++)
+    {
+        SetGlyphPixel(glyph, 0, top + y, 1);
+        SetGlyphPixel(glyph, width - 1, top + y, 1);
+        if (y > 0 && y < height - 1)
+        {
+            int inner = width - 2, step = (y - 1) * inner / (height - 2);
+
+            SetGlyphPixel(glyph, 1 + (step < inner - 1 ? step : inner - 1), top + y, 1);
+        }
+    }
+    /* Its shadow, right of and below the ink, as the font's own letters have it. */
+    for (int y = 15; y >= 0; y--)
+        for (int x = 15; x >= 0; x--)
+        {
+            if (x >= width + 1 || GlyphPixel(glyph, x, y) != 3)
+                continue;
+            if ((x > 0 && x - 1 < width && GlyphPixel(glyph, x - 1, y) == 1)
+             || (y > 0 && x < width && GlyphPixel(glyph, x, y - 1) == 1)
+             || (x > 0 && y > 0 && x - 1 < width && GlyphPixel(glyph, x - 1, y - 1) == 1))
+                SetGlyphPixel(glyph, x, y, 2);
+        }
+}
+
+static void ComposeLevelSymbols(u8 *font, u32 size, unsigned index)
+{
+    if (size < (u32)(0x100 + CHAR_LV_2 + 1) * GLYPH_BYTES)
+        return;
+    ComposeLevelSymbol(font + CHAR_LV * GLYPH_BYTES, LevelSymbolExtra(index));
+    ComposeLevelSymbol(font + (0x100 + CHAR_LV_2) * GLYPH_BYTES, LevelSymbolExtra(index));
+}
+
+/* A glyph's width in one of the Latin fonts, the level symbols' as drawn above. */
+u8 CtrFont_LatinWidth(const u8 *widths, u16 glyphId)
+{
+    if (glyphId == CHAR_LV || glyphId == (0x100 | CHAR_LV_2))
+        for (unsigned i = 0; i < ARRAY_COUNT(sLatinFontWidths); i++)
+            if (widths == sLatinFontWidths[i])
+                return widths[glyphId] + LevelSymbolExtra(i);
+    return widths[glyphId];
+}
+#endif
 #endif
 
 static bool LoadLatinFont(unsigned index)
@@ -315,6 +413,9 @@ static bool LoadLatinFont(unsigned index)
     sLatinFonts[index].size = (u32)size;
 #if GAME_LANGUAGE != LANGUAGE_JAPANESE
     ComposeTildeLetters(sLatinFonts[index].raw, sLatinFonts[index].size, sLatinFontWidths[index]);
+#if CTR_LANG_PT_BR
+    ComposeLevelSymbols(sLatinFonts[index].raw, sLatinFonts[index].size, index);
+#endif
 #endif
     return true;
 }
@@ -355,7 +456,11 @@ const unsigned char *Port_LatinGlyph(unsigned font, unsigned char code, int *wid
         *width = 0;
         return NULL;
     }
+#if CTR_LANG_PT_BR
+    *width = CtrFont_LatinWidth(sLatinFontWidths[font], code);
+#else
     *width = sLatinFontWidths[font][code];
+#endif
     return sLatinFonts[font].raw + code * GLYPH_BYTES;
 #endif
 }
