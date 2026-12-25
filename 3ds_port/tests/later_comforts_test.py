@@ -238,7 +238,7 @@ for name, text in (("item", ITEM), ("poison", POISON), ("catch", CATCH), ("renam
     with tempfile.TemporaryDirectory() as tmp:
         c, exe = Path(tmp) / "t.c", Path(tmp) / "t.exe"
         c.write_text(text, encoding="utf-8")
-        subprocess.run([os.environ.get("HOSTCC") or "gcc", "-std=gnu99", "-w", "-fsigned-char", "-I", str(args.tree / "include"),
+        subprocess.run([os.environ.get("HOSTCC") or "gcc", "-std=gnu99", "-w", "-fsigned-char", "-iquote", str(args.tree / "include"),
                         str(c), "-o", str(exe)], check=True)
         subprocess.run([str(exe)], check=True)
 print("later comforts: ok")

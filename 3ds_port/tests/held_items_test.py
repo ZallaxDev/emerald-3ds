@@ -242,7 +242,7 @@ with tempfile.TemporaryDirectory() as temporary:
         path = Path(temporary) / (name + ".c")
         path.write_text(source, encoding="utf-8")
         exe = path.with_suffix(".exe")
-        subprocess.run([os.environ.get("CC", "gcc"), "-std=gnu11", "-Wall", "-Wno-unused-function", "-Werror=implicit-function-declaration", "-O1",
+        subprocess.run([os.environ.get("HOSTCC") or "gcc", "-std=gnu11", "-Wall", "-Wno-unused-function", "-Werror=implicit-function-declaration", "-O1",
                         str(path), "-o", str(exe)], check=True)
         subprocess.run([str(exe)], check=True)
 print("held items: options, pickup notice, item kept on release, items moved in the party, more to relearn, berry trees' routes ok")
