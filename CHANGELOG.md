@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Teaching a TM or HM from the bottom screen's bag: the question is no longer
+  cut off under the first page of the message (issue 354).
 - The PC's menu is no longer on both screens after the boxes are closed. The
   same goes for every menu set up on the way back to the field (the PC's item
   storage, the Hall of Fame's, the shop's) and for the POKéBLOCK CASE's.
