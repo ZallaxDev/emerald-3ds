@@ -118,7 +118,7 @@ const u8 *CtrParty_MoveItemLabel(void)
 }
 
 /* A sentence of ours with names of the game's in it, already in its letters:
- * '1' and '2' stand for them, '|' for a new line. */
+ * '1' and '2' stand for them, '\n' for a new line. */
 static void TextWithNames(u8 *dst, size_t size, const char *from, const u8 *one, const u8 *two)
 {
     char part[64];
@@ -126,7 +126,7 @@ static void TextWithNames(u8 *dst, size_t size, const char *from, const u8 *one,
 
     while (*from && n + 1 < size)
     {
-        size_t length = strcspn(from, "12|");
+        size_t length = strcspn(from, "12\n");
 
         if (length)
         {
@@ -138,7 +138,7 @@ static void TextWithNames(u8 *dst, size_t size, const char *from, const u8 *one,
             from += length;
             continue;
         }
-        if (*from == '|')
+        if (*from == '\n')
             dst[n++] = CHAR_NEWLINE;
         else
             for (const u8 *name = *from == '1' ? one : two; *name != EOS && n + 1 < size; ++name)
@@ -166,30 +166,30 @@ const u8 *CtrRelease_ToPCText(const u8 *item)
 }
 
 /* battle_script_commands.c, SWAP ON CATCH: what the battle's message box
- * says; '|' starts its second line. */
+ * says; '\n' starts its second line. */
 const u8 *CtrCatch_Text(u8 which)
 {
     static const char *const texts[] = {
-        CTR_TEXT("Swap a POKéMON of your party|for the one you caught?", "¿Cambiar un POKéMON del equipo|por el capturado?",
-                 "Échanger un POKéMON de l'équipe|contre le nouveau?", "Scambiare un POKéMON in squadra|con quello catturato?",
-                 "Trocar um POKéMON da equipe|pelo que você capturou?", "Ein POKéMON des Teams gegen|das gefangene tauschen?",
-                 "てもちの ポケモンと|いれかえますか?"),
+        CTR_TEXT("Swap a POKéMON of your party\nfor the one you caught?", "¿Cambiar un POKéMON del equipo\npor el capturado?",
+                 "Échanger un POKéMON de l'équipe\ncontre le nouveau?", "Scambiare un POKéMON in squadra\ncon quello catturato?",
+                 "Trocar um POKéMON da equipe\npelo que você capturou?", "Ein POKéMON des Teams gegen\ndas gefangene tauschen?",
+                 "てもちの ポケモンと\nいれかえますか?"),
         CTR_TEXT("Which one goes to the PC?", "¿Cuál va al PC?", "Lequel va dans le PC?", "Quale va nel PC?",
-                 "Qual deles vai para o PC?", "Welches kommt auf den PC?", "どの ポケモンを|パソコンに おくりますか?"),
-        CTR_TEXT("It is holding MAIL.|Choose another one.", "Lleva una CARTA.|Elige otro.", "Il tient une LETTRE.|Choisissez-en un autre.",
-                 "Ha un MESSAGGIO.|Scegline un altro.", "Ele está segurando uma CARTA.|Escolha outro.",
-                 "Es trägt einen BRIEF.|Wähle ein anderes.", "メールを もっています.|ほかの ポケモンを えらんでください."),
-        CTR_TEXT("No other knows SURF or DIVE.|Choose another one.", "Solo él sabe SURF o BUCEO.|Elige otro.",
-                 "Lui seul sait SURF ou PLONGÉE.|Choisissez-en un autre.", "Solo lui sa SURF o SUB.|Scegline un altro.",
-                 "Só ele sabe SURFAR ou MERGULHO.|Escolha outro.", "Nur es kann SURFER oder TAUCHER.|Wähle ein anderes.",
-                 "ほかに なみのりや ダイビングを|おぼえた ポケモンが いません."),
-        CTR_TEXT(" was sent|to the PC.", " fue enviado|al PC.", " est envoyé|dans le PC.", " è andato|nel PC.",
-                 " foi enviado|para o PC.", " wurde auf|den PC übertragen.", "は|パソコンに おくられた!"),
+                 "Qual deles vai para o PC?", "Welches kommt auf den PC?", "どの ポケモンを\nパソコンに おくりますか?"),
+        CTR_TEXT("It is holding MAIL.\nChoose another one.", "Lleva una CARTA.\nElige otro.", "Il tient une LETTRE.\nChoisissez-en un autre.",
+                 "Ha un MESSAGGIO.\nScegline un altro.", "Ele está segurando uma CARTA.\nEscolha outro.",
+                 "Es trägt einen BRIEF.\nWähle ein anderes.", "メールを もっています.\nほかの ポケモンを えらんでください."),
+        CTR_TEXT("No other knows SURF or DIVE.\nChoose another one.", "Solo él sabe SURF o BUCEO.\nElige otro.",
+                 "Lui seul sait SURF ou PLONGÉE.\nChoisissez-en un autre.", "Solo lui sa SURF o SUB.\nScegline un altro.",
+                 "Só ele sabe SURFAR ou MERGULHO.\nEscolha outro.", "Nur es kann SURFER oder TAUCHER.\nWähle ein anderes.",
+                 "ほかに なみのりや ダイビングを\nおぼえた ポケモンが いません."),
+        CTR_TEXT(" was sent\nto the PC.", " fue enviado\nal PC.", " est envoyé\ndans le PC.", " è andato\nnel PC.",
+                 " foi enviado\npara o PC.", " wurde auf\nden PC übertragen.", "は\nパソコンに おくられた!"),
         CTR_TEXT(" Lv.", " Nv.", " N.", " L.", " Nv.", " Lv.", " Lv"),
     };
     static u8 text[96];
     char line[128];
-    const char *from = texts[which], *bar = strchr(from, '|');
+    const char *from = texts[which], *bar = strchr(from, '\n');
     size_t n, first = bar ? (size_t)(bar - from) : strlen(from);
 
     memcpy(line, from, first);
