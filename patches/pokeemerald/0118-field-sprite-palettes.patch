@@ -1,0 +1,152 @@
+Emerald 3DS changes to pret/pokeemerald 76463dac15cad36aca5e2b3f6366abf9e53f814f: the field's effects and the mon a field move shows keep their own colours with every sprite palette taken
+Applies after 0119-field-lists-off-the-top-screen.patch; apply with tools/bootstrap.py.
+
+diff --git a/src/field_effect.c b/src/field_effect.c
+--- a/src/field_effect.c
++++ b/src/field_effect.c
+@@ -802,14 +802,46 @@ void FieldEffectScript_LoadTiles(u8 **script)
+     (*script) += 4;
+ }
+ 
++#ifdef PLATFORM_3DS
++/*
++ * The field leaves four palettes to the weather (two) and to its effects.
++ * With none left an effect took the last one's colours (the grass's, on the
++ * balls of a battle transition), and a faded load coloured palette 0xFF, past
++ * the buffers. An ext palette then; CreateSprite finds it by the tag, which is
++ * held in one place only.
++ */
++static void LoadFieldEffectPalette(const struct SpritePalette *palette, bool32 faded)
++{
++    u8 index = IndexOfSpritePaletteExtTag(palette->tag);
++
++    if (index == 0xFF)
++    {
++        index = LoadSpritePalette(palette);
++        if (index != 0xFF)
++        {
++            if (faded)
++                UpdateSpritePaletteWithWeather(index);
++            return;
++        }
++        index = LoadSpritePaletteExt(palette);
++    }
++    if (faded)
++        UpdateSpritePaletteExtWithWeather(index);
++}
++#endif
++
+ void FieldEffectScript_LoadFadedPalette(u8 **script)
+ {
+     struct SpritePalette *palette = (struct SpritePalette *)FieldEffectScript_ReadWord(script);
+ #ifdef PORT_BRIDGE
+     palette = (struct SpritePalette *)Port_ResolveAssetPointer(palette);
+ #endif
++#ifdef PLATFORM_3DS
++    LoadFieldEffectPalette(palette, TRUE);
++#else
+     LoadSpritePalette(palette);
+     UpdateSpritePaletteWithWeather(IndexOfSpritePaletteTag(palette->tag));
++#endif
+     (*script) += 4;
+ }
+ 
+@@ -819,7 +851,11 @@ void FieldEffectScript_LoadPalette(u8 **script)
+ #ifdef PORT_BRIDGE
+     palette = (struct SpritePalette *)Port_ResolveAssetPointer(palette);
+ #endif
++#ifdef PLATFORM_3DS
++    LoadFieldEffectPalette(palette, FALSE);
++#else
+     LoadSpritePalette(palette);
++#endif
+     (*script) += 4;
+ }
+ 
+@@ -835,8 +871,24 @@ void FieldEffectFreeGraphicsResources(struct Sprite *sprite)
+ {
+     u16 sheetTileStart = sprite->sheetTileStart;
+     u32 paletteNum = sprite->oam.paletteNum;
++#ifdef PLATFORM_3DS
++    u8 ext = GetSpriteExtPalette(sprite);
++    u16 extTag = sprite->template->paletteTag;
++    u8 i;
++#endif
+     DestroySprite(sprite);
+     FieldEffectFreeTilesIfUnused(sheetTileStart);
++#ifdef PLATFORM_3DS
++    if (ext != 0xFF)
++    {
++        for (i = 0; i < MAX_SPRITES; i++)
++            if (gSprites[i].inUse && GetSpriteExtPalette(&gSprites[i]) == ext)
++                return;
++        if (IndexOfSpritePaletteExtTag(extTag) == ext)
++            FreeSpritePaletteByTag(extTag);
++        return;
++    }
++#endif
+     FieldEffectFreePaletteIfUnused(paletteNum);
+ }
+ 
+@@ -868,7 +920,11 @@ void FieldEffectFreePaletteIfUnused(u8 paletteNum)
+     if (tag != TAG_NONE)
+     {
+         for (i = 0; i < MAX_SPRITES; i++)
+-            if (gSprites[i].inUse && gSprites[i].oam.paletteNum == paletteNum)
++            if (gSprites[i].inUse && gSprites[i].oam.paletteNum == paletteNum
++            #ifdef PLATFORM_3DS
++             && GetSpriteExtPalette(&gSprites[i]) == 0xFF
++            #endif
++               )
+                 return;
+         FreeSpritePaletteByTag(tag);
+     }
+
+diff --git a/src/trainer_pokemon_sprites.c b/src/trainer_pokemon_sprites.c
+--- a/src/trainer_pokemon_sprites.c
++++ b/src/trainer_pokemon_sprites.c
+@@ -107,6 +107,18 @@ static void LoadPicPaletteByTagOrSlot(u16 species, u32 otId, u32 personality, u8
+         {
+             sCreatingSpriteTemplate.paletteTag = paletteTag;
+             LoadCompressedSpritePalette(GetMonSpritePalStructFromOtIdPersonality(species, otId, personality));
++        #ifdef PLATFORM_3DS
++            // The field leaves four palettes to the weather (two) and to its
++            // effects: with two of those on the screen there was none for the
++            // mon a field move shows, and it took another's colours. An ext
++            // palette then; CreateSprite finds it by the tag.
++            if (IndexOfSpritePaletteTag(paletteTag) == 0xFF)
++            {
++                const struct SpritePalette palette = {(const u16 *)gDecompressionBuffer, paletteTag};
++
++                LoadSpritePaletteExt(&palette);
++            }
++        #endif
+         }
+     }
+     else
+@@ -295,6 +307,11 @@ static u16 FreeAndDestroyPicSpriteInternal(u16 spriteId)
+ 
+     framePics = sSpritePics[i].frames;
+     images = sSpritePics[i].images;
++#ifdef PLATFORM_3DS
++    if (sSpritePics[i].paletteTag != TAG_NONE && GetSpriteExtPalette(&gSprites[spriteId]) != 0xFF)
++        FreeSpritePaletteByTag(sSpritePics[i].paletteTag);
++    else
++#endif
+     if (sSpritePics[i].paletteTag != TAG_NONE)
+         FreeSpritePaletteByTag(GetSpritePaletteTagByPaletteNum(gSprites[spriteId].oam.paletteNum));
+     DestroySprite(&gSprites[spriteId]);
+
+diff --git a/src/trainer_see.c b/src/trainer_see.c
+--- a/src/trainer_see.c
++++ b/src/trainer_see.c
+@@ -744,6 +744,9 @@ u8 FldEff_HeartIcon(void)
+ 
+         SetIconSpriteData(sprite, FLDEFF_HEART_ICON, 0);
+         sprite->oam.paletteNum = 2;
++#ifdef PLATFORM_3DS
++        SetSpriteExtPalette(sprite, 0xFF);
++#endif
+     }
+     else
+     {
