@@ -469,6 +469,7 @@ verify-bottom-taps:
 VERIFY_HOST_CHECKS += verify-contest-end
 verify-contest-end:
 	HOSTCC="$(HOSTCC)" "$(PYTHON)" -B tests/contest_end_test.py
+	HOSTCC="$(HOSTCC)" "$(PYTHON)" -B tests/contest_moves_test.py --tree $(ROOT)
 
 .PHONY: verify-field-view
 verify-field-view: build/field_view_test$(EXESUFFIX)
