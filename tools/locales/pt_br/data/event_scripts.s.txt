@@ -54,8 +54,8 @@ POKéMON em condições de lutar!\p
 {PLAYER} apagou!$
 
 [gText_RegisteredTrainerinPokeNav] 28d3a6075d
-{STR_VAR_1} {STR_VAR_2} foi\n
-registrado no POKéNAV.$
+O POKéNAV registrou\n
+{STR_VAR_1} {STR_VAR_2}!$
 
 [gText_ComeBackWithSecretPower] 69d3dcb5f1
 Você conhece a MT PODER SECRETO?\p

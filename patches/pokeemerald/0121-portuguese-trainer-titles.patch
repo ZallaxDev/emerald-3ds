@@ -1,0 +1,306 @@
+diff --git a/include/battle_tower.h b/include/battle_tower.h
+index ac413b2..efb98ef 100644
+--- a/include/battle_tower.h
++++ b/include/battle_tower.h
+@@ -85,7 +85,7 @@ u8 FacilityClassToGraphicsId(u8 facilityClass);
+ bool32 ValidateBattleTowerRecord(u8 recordId); // unused
+ void TrySetLinkBattleTowerEnemyPartyLevel(void);
+ 
+-#if defined(PORT_BRIDGE) && GAME_LANGUAGE == LANGUAGE_GERMAN
++#if defined(PORT_BRIDGE) && (GAME_LANGUAGE == LANGUAGE_GERMAN || CTR_LANG_PT_BR)
+ bool8 IsFrontierTrainerFemale(u16 trainerId);
+ #endif
+ 
+diff --git a/include/pokemon.h b/include/pokemon.h
+index 53f7f02..bb63e3b 100644
+--- a/include/pokemon.h
++++ b/include/pokemon.h
+@@ -539,6 +539,12 @@ u16 PlayerGenderToFrontTrainerPicId(u8 playerGender);
+ void HandleSetPokedexFlag(u16 nationalNum, u8 caseId, u32 personality);
+ const u8 *GetTrainerClassNameFromId(u16 trainerId);
+ const u8 *GetTrainerNameFromId(u16 trainerId);
++#if defined(PORT_BRIDGE) && CTR_LANG_PT_BR
++const u8 *GetTrainerTitle(u32 trainerClass, bool32 female);
++bool32 IsTrainerPair(u16 trainerId);
++#else
++#define GetTrainerTitle(trainerClass, female) gTrainerClassNames[trainerClass]
++#endif
+ bool8 HasTwoFramesAnimation(u16 species);
+ struct MonSpritesGfxManager *CreateMonSpritesGfxManager(u8 managerId, u8 mode);
+ void DestroyMonSpritesGfxManager(u8 managerId);
+diff --git a/src/battle_message.c b/src/battle_message.c
+index f28bd52..bb6d816 100644
+--- a/src/battle_message.c
++++ b/src/battle_message.c
+@@ -2295,8 +2295,47 @@ void BufferStringBattle(u16 stringID)
+ #endif
+ }
+ 
++#if defined(PORT_BRIDGE) && CTR_LANG_PT_BR
++// What the messages say of a trainer, said of two under one name.
++static const u8 sText_PairEnemyAboutToSwitchPkmn[] = _("{B_TRAINER1_CLASS} {B_TRAINER1_NAME} vão\nmandar {B_BUFF2}.\p{B_PLAYER_NAME}, quer trocar\nde POKéMON?");
++static const u8 sText_PairTrainer1WantsToBattle[] = _("{B_TRAINER1_CLASS} {B_TRAINER1_NAME}\nquerem batalhar!\p");
++static const u8 sText_PairTrainer1SentOutPkmn[] = _("{B_TRAINER1_CLASS} {B_TRAINER1_NAME}\nmandaram {B_OPPONENT_MON1_NAME}!");
++static const u8 sText_PairTrainer1SentOutTwoPkmn[] = _("{B_TRAINER1_CLASS} {B_TRAINER1_NAME}\nmandaram {B_OPPONENT_MON1_NAME} e {B_OPPONENT_MON2_NAME}!");
++static const u8 sText_PairTrainer1SentOutPkmn2[] = _("{B_TRAINER1_CLASS} {B_TRAINER1_NAME}\nmandaram {B_BUFF1}!");
++static const u8 sText_PairTrainer1WithdrewPkmn[] = _("{B_TRAINER1_CLASS} {B_TRAINER1_NAME}\nrecolheram {B_BUFF1}!");
++static const u8 sText_PairTrainer1UsedItem[] = _("{B_TRAINER1_CLASS} {B_TRAINER1_NAME}\nusaram {B_LAST_ITEM}!");
++
++static const u8 *PairText(const u8 *src)
++{
++    static const u8 *const texts[][2] =
++    {
++        {sText_EnemyAboutToSwitchPkmn, sText_PairEnemyAboutToSwitchPkmn},
++        {sText_Trainer1WantsToBattle, sText_PairTrainer1WantsToBattle},
++        {sText_Trainer1SentOutPkmn, sText_PairTrainer1SentOutPkmn},
++        {sText_Trainer1SentOutTwoPkmn, sText_PairTrainer1SentOutTwoPkmn},
++        {sText_Trainer1SentOutPkmn2, sText_PairTrainer1SentOutPkmn2},
++        {sText_Trainer1WithdrewPkmn, sText_PairTrainer1WithdrewPkmn},
++        {sText_Trainer1UsedItem, sText_PairTrainer1UsedItem},
++    };
++    u32 i;
++
++    if ((gBattleTypeFlags & (BATTLE_TYPE_SECRET_BASE | BATTLE_TYPE_FRONTIER | BATTLE_TYPE_TRAINER_HILL | BATTLE_TYPE_EREADER_TRAINER | BATTLE_TYPE_LINK))
++        || !(gBattleTypeFlags & BATTLE_TYPE_TRAINER) || !IsTrainerPair(gTrainerBattleOpponent_A))
++        return src;
++    for (i = 0; i < ARRAY_COUNT(texts); i++)
++    {
++        if (texts[i][0] == src)
++            return texts[i][1];
++    }
++    return src;
++}
++#endif
++
+ u32 BattleStringExpandPlaceholdersToDisplayedString(const u8 *src)
+ {
++#if defined(PORT_BRIDGE) && CTR_LANG_PT_BR
++    src = PairText(src);
++#endif
+     return BattleStringExpandPlaceholders(src, gDisplayedStringBattle);
+ }
+ 
+@@ -2642,19 +2681,19 @@ u32 BattleStringExpandPlaceholders(const u8 *src, u8 *dst)
+             }
+ #else
+                 if (gBattleTypeFlags & BATTLE_TYPE_SECRET_BASE)
+-                    toCpy = gTrainerClassNames[GetSecretBaseTrainerClass()];
++                    toCpy = GetTrainerTitle(GetSecretBaseTrainerClass(), gBattleResources->secretBase->gender);
+                 else if (gTrainerBattleOpponent_A == TRAINER_UNION_ROOM)
+                     toCpy = gTrainerClassNames[GetUnionRoomTrainerClass()];
+                 else if (gTrainerBattleOpponent_A == TRAINER_FRONTIER_BRAIN)
+-                    toCpy = gTrainerClassNames[GetFrontierBrainTrainerClass()];
++                    toCpy = GetTrainerTitle(GetFrontierBrainTrainerClass(), FALSE);
+                 else if (gBattleTypeFlags & BATTLE_TYPE_FRONTIER)
+-                    toCpy = gTrainerClassNames[GetFrontierOpponentClass(gTrainerBattleOpponent_A)];
++                    toCpy = GetTrainerTitle(GetFrontierOpponentClass(gTrainerBattleOpponent_A), IsFrontierTrainerFemale(gTrainerBattleOpponent_A));
+                 else if (gBattleTypeFlags & BATTLE_TYPE_TRAINER_HILL)
+-                    toCpy = gTrainerClassNames[GetTrainerHillOpponentClass(gTrainerBattleOpponent_A)];
++                    toCpy = GetTrainerTitle(GetTrainerHillOpponentClass(gTrainerBattleOpponent_A), FALSE);
+                 else if (gBattleTypeFlags & BATTLE_TYPE_EREADER_TRAINER)
+                     toCpy = gTrainerClassNames[GetEreaderTrainerClassId()];
+                 else
+-                    toCpy = gTrainerClassNames[gTrainers[gTrainerBattleOpponent_A].trainerClass];
++                    toCpy = GetTrainerClassNameFromId(gTrainerBattleOpponent_A);
+                 break;
+ #endif
+             case B_TXT_TRAINER1_NAME: // trainer1 name
+@@ -2692,7 +2731,7 @@ u32 BattleStringExpandPlaceholders(const u8 *src, u8 *dst)
+                 }
+                 else
+                 {
+-                    toCpy = gTrainers[gTrainerBattleOpponent_A].trainerName;
++                    toCpy = GetTrainerNameFromId(gTrainerBattleOpponent_A);
+                 }
+                 break;
+             case B_TXT_LINK_PLAYER_NAME: // link player name
+@@ -2809,11 +2848,11 @@ u32 BattleStringExpandPlaceholders(const u8 *src, u8 *dst)
+             }
+ #else
+                 if (gBattleTypeFlags & BATTLE_TYPE_FRONTIER)
+-                    toCpy = gTrainerClassNames[GetFrontierOpponentClass(gTrainerBattleOpponent_B)];
++                    toCpy = GetTrainerTitle(GetFrontierOpponentClass(gTrainerBattleOpponent_B), IsFrontierTrainerFemale(gTrainerBattleOpponent_B));
+                 else if (gBattleTypeFlags & BATTLE_TYPE_TRAINER_HILL)
+-                    toCpy = gTrainerClassNames[GetTrainerHillOpponentClass(gTrainerBattleOpponent_B)];
++                    toCpy = GetTrainerTitle(GetTrainerHillOpponentClass(gTrainerBattleOpponent_B), FALSE);
+                 else
+-                    toCpy = gTrainerClassNames[gTrainers[gTrainerBattleOpponent_B].trainerClass];
++                    toCpy = GetTrainerClassNameFromId(gTrainerBattleOpponent_B);
+                 break;
+ #endif
+             case B_TXT_TRAINER2_NAME:
+@@ -2829,7 +2868,7 @@ u32 BattleStringExpandPlaceholders(const u8 *src, u8 *dst)
+                 }
+                 else
+                 {
+-                    toCpy = gTrainers[gTrainerBattleOpponent_B].trainerName;
++                    toCpy = GetTrainerNameFromId(gTrainerBattleOpponent_B);
+                 }
+                 break;
+             case B_TXT_TRAINER2_LOSE_TEXT:
+@@ -2869,7 +2908,7 @@ u32 BattleStringExpandPlaceholders(const u8 *src, u8 *dst)
+                 break;
+             }
+ #else
+-                toCpy = gTrainerClassNames[GetFrontierOpponentClass(gPartnerTrainerId)];
++                toCpy = GetTrainerTitle(GetFrontierOpponentClass(gPartnerTrainerId), IsFrontierTrainerFemale(gPartnerTrainerId));
+                 break;
+ #endif
+             case B_TXT_PARTNER_NAME:
+diff --git a/src/battle_tower.c b/src/battle_tower.c
+index e4fd169..21740bc 100644
+--- a/src/battle_tower.c
++++ b/src/battle_tower.c
+@@ -1575,7 +1575,7 @@ void GetFrontierTrainerName(u8 *dst, u16 trainerId)
+     dst[i] = EOS;
+ }
+ 
+-#if defined(PORT_BRIDGE) && GAME_LANGUAGE == LANGUAGE_GERMAN
++#if defined(PORT_BRIDGE) && (GAME_LANGUAGE == LANGUAGE_GERMAN || CTR_LANG_PT_BR)
+ bool8 IsFrontierTrainerFemale(u16 trainerId)
+ #else
+ static bool8 IsFrontierTrainerFemale(u16 trainerId)
+diff --git a/src/pokemon.c b/src/pokemon.c
+index b25708d..46b24ae 100644
+--- a/src/pokemon.c
++++ b/src/pokemon.c
+@@ -7094,10 +7094,105 @@ void HandleSetPokedexFlag(u16 nationalNum, u8 caseId, u32 personality)
+     }
+ }
+ 
++#if defined(PORT_BRIDGE) && CTR_LANG_PT_BR
++// The battle's messages and the name tag have room for a trainer class in
++// full, where gTrainerClassNames has 12 letters for the POKéNAV's list.
++static const struct
++{
++    u8 trainerClass;
++    u8 title[20];
++} sTrainerTitles[] =
++{
++    {TRAINER_CLASS_BIRD_KEEPER, _("CRIADOR DE AVES")},
++    {TRAINER_CLASS_TUBER_F, _("NADADORA MIRIM")},
++    {TRAINER_CLASS_TUBER_M, _("NADADOR MIRIM")},
++    {TRAINER_CLASS_PICNICKER, _("PIQUENIQUEIRA")},
++    {TRAINER_CLASS_DRAGON_TAMER, _("DOMADOR DE DRAGÕES")},
++    {TRAINER_CLASS_PARASOL_LADY, _("DAMA DA SOMBRINHA")},
++    {TRAINER_CLASS_AROMA_LADY, _("DAMA DOS AROMAS")},
++    {TRAINER_CLASS_BUG_MANIAC, _("MANÍACO POR INSETOS")},
++    {TRAINER_CLASS_RUIN_MANIAC, _("MANÍACO POR RUÍNAS")},
++    {TRAINER_CLASS_SR_AND_JR, _("VETERANA E CALOURA")},
++    {TRAINER_CLASS_INTERVIEWER, _("REPÓRTERES")},
++    {TRAINER_CLASS_SALON_MAIDEN, _("DAMA DO SALÃO")},
++    {TRAINER_CLASS_PALACE_MAVEN, _("SÁBIO DO PALÁCIO")},
++    {TRAINER_CLASS_ARENA_TYCOON, _("MAGNATA DA ARENA")},
++    {TRAINER_CLASS_FACTORY_HEAD, _("CHEFE DA FÁBRICA")},
++    {TRAINER_CLASS_PIKE_QUEEN, _("RAINHA DO PICO")},
++    {TRAINER_CLASS_PYRAMID_KING, _("REI DA PIRÂMIDE")},
++};
++static const u8 sText_PkmnTrainerF[] = _("TREINADORA {PKMN}");
++static const u8 sText_CooltrainerF[] = _("TREINADORA ÁS");
++static const u8 sText_BreederF[] = _("CRIADORA {PKMN}");
++static const u8 sText_Leaders[] = _("LÍDERES");
++static const u8 sText_GruntOf[] = _("CAPANGA DA");
++
++const u8 *GetTrainerTitle(u32 trainerClass, bool32 female)
++{
++    u32 i;
++
++    if (female)
++    {
++        switch (trainerClass)
++        {
++        case TRAINER_CLASS_PKMN_TRAINER_1:
++        case TRAINER_CLASS_PKMN_TRAINER_2:
++        case TRAINER_CLASS_RIVAL:
++        case TRAINER_CLASS_RS_PROTAG:
++            return sText_PkmnTrainerF;
++        case TRAINER_CLASS_COOLTRAINER:
++        case TRAINER_CLASS_COOLTRAINER_2:
++            return sText_CooltrainerF;
++        case TRAINER_CLASS_PKMN_BREEDER:
++            return sText_BreederF;
++        }
++    }
++    for (i = 0; i < ARRAY_COUNT(sTrainerTitles); i++)
++    {
++        if (sTrainerTitles[i].trainerClass == trainerClass)
++            return sTrainerTitles[i].title;
++    }
++    return gTrainerClassNames[trainerClass];
++}
++
++// Two under one name: "GINA & MIA".
++bool32 IsTrainerPair(u16 trainerId)
++{
++    const u8 *name;
++
++    if (trainerId >= TRAINERS_COUNT)
++        return FALSE;
++    for (name = gTrainers[trainerId].trainerName; *name != EOS; name++)
++    {
++        if (*name == CHAR_AMPERSAND)
++            return TRUE;
++    }
++    return FALSE;
++}
++
++// "TEAM AQUA GRUNT" reads the other way round in Portuguese: the class says
++// "grunt of" and the name is the team's.
++static bool32 IsTeamGrunt(u16 trainerId)
++{
++    return gTrainers[trainerId].trainerClass == TRAINER_CLASS_TEAM_AQUA
++        || gTrainers[trainerId].trainerClass == TRAINER_CLASS_TEAM_MAGMA;
++}
++#endif
++
+ const u8 *GetTrainerClassNameFromId(u16 trainerId)
+ {
+     if (trainerId >= TRAINERS_COUNT)
+         trainerId = TRAINER_NONE;
++#if defined(PORT_BRIDGE) && CTR_LANG_PT_BR
++    if (IsTeamGrunt(trainerId))
++        return sText_GruntOf;
++    // The family's name is the class: "VICTOR WINSTRATE".
++    if (gTrainers[trainerId].trainerClass == TRAINER_CLASS_WINSTRATE)
++        return gTrainers[trainerId].trainerName;
++    if (gTrainers[trainerId].trainerClass == TRAINER_CLASS_LEADER && IsTrainerPair(trainerId))
++        return sText_Leaders;
++    return GetTrainerTitle(gTrainers[trainerId].trainerClass, gTrainers[trainerId].encounterMusic_gender & F_TRAINER_FEMALE);
++#endif
+ #if defined(PORT_BRIDGE) && GAME_LANGUAGE == LANGUAGE_GERMAN
+     return GetTrainerClassNameGenderSpecific(gTrainers[trainerId].trainerClass, gTrainers[trainerId].encounterMusic_gender, gTrainers[trainerId].trainerName);
+ #else
+@@ -7109,6 +7204,33 @@ const u8 *GetTrainerNameFromId(u16 trainerId)
+ {
+     if (trainerId >= TRAINERS_COUNT)
+         trainerId = TRAINER_NONE;
++#if defined(PORT_BRIDGE) && CTR_LANG_PT_BR
++    if (IsTeamGrunt(trainerId) || gTrainers[trainerId].trainerClass == TRAINER_CLASS_WINSTRATE)
++        return gTrainerClassNames[gTrainers[trainerId].trainerClass];
++    if (IsTrainerPair(trainerId))
++    {
++        // "GINA & MIA" and "TATE&LIZA", with "E" between the two.
++        static u8 pair[TRAINER_NAME_LENGTH + 3];
++        const u8 *name = gTrainers[trainerId].trainerName;
++        u32 i = 0;
++
++        for (; *name != EOS; name++)
++        {
++            if (*name == CHAR_SPACE)
++                continue;
++            if (*name != CHAR_AMPERSAND)
++            {
++                pair[i++] = *name;
++                continue;
++            }
++            pair[i++] = CHAR_SPACE;
++            pair[i++] = CHAR_E;
++            pair[i++] = CHAR_SPACE;
++        }
++        pair[i] = EOS;
++        return pair;
++    }
++#endif
+     return gTrainers[trainerId].trainerName;
+ }
+ 
