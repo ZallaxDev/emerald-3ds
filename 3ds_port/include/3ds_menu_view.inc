@@ -41,6 +41,7 @@ static u8 sCtrMenuSerial;
 static bool8 sCtrMenuLocked;
 static bool8 sCtrNoCancel;
 static u8 sCtrNoCancelWindow;
+static bool8 sCtrMenuUp;            /* a menu was set up and its window is still its own */
 static u8 sCtrExpanded[CTR_EXPANDED_SIZE];
 static struct {
     bool8 pending;
@@ -125,6 +126,7 @@ void CtrMenu_NotePrint(u8 windowId, u8 x, u8 y, const u8 *str)
 
     if (str == NULL)
         return;
+    CtrList_NotePrint(str);
     // The menu's cursor, drawn where an entry's text is (and drawn again where it moved).
     if (str[0] == CHAR_BLACK_TRIANGLE && str[1] == EOS)
         return;
@@ -169,8 +171,56 @@ static void CtrMenu_NewMenu(void)
     sCtrMenuSerial++;
     sCtrMenuLocked = FALSE;
     sCtrNoCancel = FALSE;
+    sCtrMenuUp = TRUE;
     if (CtrMenu_ShownBelow())
         CtrMenu_TakeOffTop(sMenu.windowId);
+}
+
+// The menu's window is on its background's tilemap: its first tile is there.
+static bool8 CtrMenu_IsOnTop(u8 windowId)
+{
+    const u16 *tilemap;
+
+    if (windowId >= WINDOWS_MAX || gWindows[windowId].tileData == NULL)
+        return FALSE;
+    tilemap = GetBgTilemapBuffer(gWindows[windowId].window.bg);
+    if (tilemap == NULL || gWindows[windowId].window.tilemapTop >= 32 || gWindows[windowId].window.tilemapLeft >= 32)
+        return FALSE;
+    return (tilemap[gWindows[windowId].window.tilemapTop * 32 + gWindows[windowId].window.tilemapLeft] & 0x3FF)
+        == ((GetBgAttribute(gWindows[windowId].window.bg, BG_ATTR_BASETILE) + gWindows[windowId].window.baseBlock) & 0x3FF);
+}
+
+// A menu can be back on the top screen, or never have left it: one set up on
+// the way back to the field (the PC's after its boxes, its item storage after
+// the bag, the Hall of Fame's) is set up while the bottom screen still shows
+// the screen before, and some code puts the window on the tilemap again after
+// setting its menu up (the POKeBLOCK CASE's, the trade's). It is taken off as
+// soon as the bottom screen has it.
+void CtrMenu_KeepWindowOffTop(u8 windowId)
+{
+    if (!CtrMenu_IsOnTop(windowId))
+        return;
+    CtrMenu_TakeOffTop(windowId);
+    CopyBgTilemapBufferToVram(gWindows[windowId].window.bg);
+}
+
+static void CtrMenu_KeepOffTop(void)
+{
+    if (sCtrMenuUp && CtrMenu_ShownBelow())
+        CtrMenu_KeepWindowOffTop(sMenu.windowId);
+}
+
+// Every frame of the field and of most screens, before the backgrounds are
+// copied (full.mk, MENU_WRAPPED).
+void __real_DoScheduledBgTilemapCopiesToVram(void);
+void CtrPickup_Field(void); // 3ds_pickup_notice.c
+void __wrap_DoScheduledBgTilemapCopiesToVram(void);
+void __wrap_DoScheduledBgTilemapCopiesToVram(void)
+{
+    CtrMenu_KeepOffTop();
+    CtrList_KeepOffTop();
+    CtrPickup_Field();
+    __real_DoScheduledBgTilemapCopiesToVram();
 }
 
 // A window is gone or whole again, and its number will serve another one. What
@@ -189,6 +239,7 @@ void CtrMenu_ForgetWindow(u8 windowId)
     {
         sCtrMenuSerial++;
         sCtrNoCancel = FALSE;
+        sCtrMenuUp = FALSE;
     }
 }
 
@@ -202,6 +253,7 @@ void CtrMenu_ForgetAll(void)
     sCtrYesNoOpen = FALSE;
     sCtrMenuSerial++;
     sCtrNoCancel = FALSE;
+    sCtrMenuUp = FALSE;
 }
 
 // A menu the game keeps itself, not through menu.c's cursor (the title menu):
@@ -250,6 +302,7 @@ bool8 CtrMenuField_Poll(s8 *selection)
 {
     sCtrMenuPolled = gMain.vblankCounter1;
     sCtrMenuLocked = FALSE;
+    CtrMenu_KeepOffTop();
     if (!sCtrPick.pending)
         return FALSE;
     sCtrPick.pending = FALSE;

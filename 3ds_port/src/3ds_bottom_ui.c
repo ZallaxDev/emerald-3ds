@@ -118,6 +118,10 @@
 #include "menu.h"
 #include "new_game.h"
 #include "overworld.h"
+#include "battle_pike.h"
+#include "battle_pyramid.h"
+#include "link.h"
+#include "field_specials.h"
 #include "palette.h"
 #include "party_menu.h"
 #include "pokedex.h"
@@ -142,7 +146,9 @@
 #include "text_window.h"
 #include "util.h"
 #include "wild_encounter.h"
+#include "constants/abilities.h"
 #include "constants/battle_frontier.h"
+#include "constants/battle_move_effects.h"
 #include "constants/items.h"
 #include "constants/maps.h"
 #include "constants/moves.h"
@@ -391,8 +397,29 @@ typedef struct
     u16 species, iconSpecies, hp, maxHp;
     u8 deoxys;
     u8 level, gender, live;
+    u8 effect;        /* the chosen move against it, EFF_* (3ds_bottom_battleinfo.inc) */
     u8 nick[POKEMON_NAME_LENGTH + 1];
 } TargetView;
+
+/* A battler's stats raised or lowered in the battle, -6 to 6 each. */
+#define STAGE_STATS 7
+enum { STAGE_FOE_LEFT, STAGE_FOE_RIGHT, STAGE_OWN, STAGE_LINES };
+typedef struct
+{
+    u8 shown;
+    s8 stage[STAGE_STATS];
+    u8 nick[POKEMON_NAME_LENGTH + 1];
+} StageLine;
+
+/* The weather and what holds on each side of the field, with the turns left,
+ * the one being chosen included. */
+enum { SKY_NONE, SKY_RAIN, SKY_SANDSTORM, SKY_SUN, SKY_HAIL };
+enum { SIDE_REFLECT, SIDE_LIGHT_SCREEN, SIDE_SAFEGUARD, SIDE_SPIKES, SIDE_MIST, SIDE_EFFECTS };
+typedef struct
+{
+    u8 sky, skyTurns;           /* 0 turns: it stays until another takes its place */
+    u8 side[2][SIDE_EFFECTS];   /* by B_SIDE_*: the turns left, the layers of SPIKES; 0 for none */
+} TurnsView;
 
 enum { HELD_NONE, HELD_ITEM, HELD_MAIL };
 
@@ -411,6 +438,13 @@ typedef struct
 
 /* The wild list's rows a page. */
 #define ENC_SHOWN 6
+
+/* A row of the map's berry list: the trees of one route with the same berry,
+ * ready to pick (0 hours) or growing (the hours until the first is). */
+typedef struct
+{
+    u8 mapsec, berry, trees, hours;
+} BerryRow;
 
 /* The Safari Zone's panel, in the MAP's place while the player is in it
  * (3ds_bottom_field.inc): its six areas, the visit's balls and steps, the
@@ -500,6 +534,11 @@ typedef struct
      * clock-not-restored banner. */
     u8 encOn, encView, encPage, encPages, encMethod, encCount, encTotal, encCaught;
     u8 encUncaught, encTogglePage;
+    /* The title's two lists: the wild one is on (encOn is for either), the
+     * berries' is; and of encView, that it is the berries' (encPage and
+     * encPages are its pages then). */
+    u8 wildOn, berryOn, berryView, berryCount;
+    BerryRow berry[ENC_SHOWN];
     u8 repelShown, clockNotice;
     u16 repelSteps;
     EncRow enc[ENC_SHOWN];
@@ -549,6 +588,10 @@ typedef struct
     u8 safariBalls;
     u8 partyBalls[PARTY_SIZE];        /* PARTY_BALL_*, as the game's party indicator */
     struct ChooseMoveStruct moves4;
+    u8 moveEffect[MAX_MON_MOVES][2];  /* EFF_*, a move against the foe or, with twoFoes, the left and the right one */
+    bool8 twoFoes;
+    StageLine stages[STAGE_LINES];
+    TurnsView turns;
     TargetView targets[MAX_BATTLERS_COUNT];   /* by target plate */
     u8 text[256];
     /* The game's screen drawn here from its state (3ds_bottom_game.inc),
@@ -757,7 +800,7 @@ enum { MAP_FLY_NONE, MAP_FLY_GREY, MAP_FLY_READY };
 static s16 sMapViewX, sMapViewY;
 /* Map extras: the wild list instead of the map, its page; the load
  * (CtrClockStore_LoadSerial) whose clock banner was dismissed. */
-static bool8 sEncView, sEncUncaught;
+static bool8 sEncView, sEncUncaught, sBerryView;
 static u8 sEncPage;
 /* The Safari Zone area whose wild list was asked for on its panel, or
  * SAFARI_AREAS for the one the player is in. */
@@ -805,7 +848,7 @@ enum
     HIT_QUICK_BALL_PREV,
     HIT_QUICK_BALL_NEXT,
     HIT_MAP = 0x90,
-    HIT_MAP_INFO,          /* the title: map <-> wild list (map extras) */
+    HIT_MAP_INFO,          /* the title: map, wild list, berry list (map extras) */
     HIT_MAP_FILTER,        /* the wild list: show only uncaught species */
     HIT_MAP_PAGE,          /* the wild list: its next page */
     HIT_CLOCK_NOTICE,      /* the clock banner: hide it */
@@ -844,6 +887,7 @@ static u8 HitTest(int x, int y)
 
 #include "3ds_bottom_mode.inc"
 #include "3ds_bottom_battlemenu.inc"
+#include "3ds_bottom_battleinfo.inc"
 #include "3ds_bottom_snapshot.inc"
 #include "3ds_bottom_shell.inc"
 #include "3ds_bottom_field.inc"
@@ -1209,7 +1253,7 @@ void CtrBottom_SoftReset(void)
     sCardBack = FALSE;
     sCardView = CARD_VIEW_CARD;
     sPickMapsec = MAPSEC_NONE;
-    sEncView = sEncUncaught = FALSE;
+    sEncView = sEncUncaught = sBerryView = FALSE;
     sEncPage = 0;
     sSafariListArea = SAFARI_AREAS;
     sSaveStep = SAVE_ASK;
@@ -1278,6 +1322,7 @@ void CtrBottom_Frame(void)
         sBattleTap = HIT_NONE;
 
     sFrames = frames;
+    NoteSeenSpecies();
     /* A window over the options goes with them. */
     if (!sMenuOptions && sScreen != SCR_OPTION)
         sOptPopup = OPT_POPUP_NONE;

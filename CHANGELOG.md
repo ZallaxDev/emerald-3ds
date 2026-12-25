@@ -2,6 +2,69 @@
 
 ## Unreleased
 
+- MOVE EFFECT (OPTIONS > WORLD > MOVES, off by default): in battle each
+  move's plate tells how it does against the foe, in the words the games have
+  used since the seventh generation (SUPER EFFECTIVE, EFFECTIVE, NOT VERY
+  EFFECTIVE, NO EFFECT); in a double battle there is one label for each foe,
+  and the target choice has them too. Only for species met before the battle;
+  an ability counts once it is known.
+- STAT CHANGES (OPTIONS > WORLD > HELPERS, off by default): the battle menu
+  lists the stats raised or lowered so far, the foe's and your Pokémon's.
+- WEATHER, TURNS (OPTIONS > WORLD > HELPERS, off by default): the battle menu
+  shows the weather and each side's REFLECT, LIGHT SCREEN, SAFEGUARD, SPIKES
+  and MIST with the turns (or layers) left. Not in link battles.
+- NPC NAMES (OPTIONS > WORLD > FIELD, off by default): the name of the
+  character who is talking is on a tag over the message box instead of at the
+  start of the text, and changes with the speaker. Only characters the game
+  names, trainers among them; not in the Japanese game.
+- RELEARN MOVES (OPTIONS > WORLD > MOVES, off by default): RELEARN in the
+  menu of a Pokémon with forgotten level-up moves opens the Move Relearner's
+  list, with no Heart Scale, and goes back to the party, or to the
+  field when the party menu is on the bottom screen. Not in the battle
+  facilities' challenges nor with other players.
+- SORT BAG (OPTIONS > GENERAL > MENUS, off by default): START, or a button on
+  the bottom screen, puts the ITEMS, POKé BALLS or KEY ITEMS pocket in order:
+  by type, and by name the next time.
+- MORE REGISTERED (OPTIONS > GENERAL > MENUS, off by default): up to four key
+  items registered. With more than one, Y (SELECT) opens a menu of them,
+  buttons on the bottom screen. They are kept in the save.
+- RENAME POKéMON (OPTIONS > GENERAL > MENUS, off by default): RENAME in a
+  Pokémon's menu opens the nickname keyboard. Not for traded Pokémon, eggs, nor
+  in the battle facilities' challenges.
+- NO FIELD POISON (OPTIONS > GAME > RULES, off by default): a poisoned Pokémon
+  loses no HP while walking. The battle facilities keep the original rule.
+- SWAP ON CATCH (OPTIONS > GAME > RULES, off by default): with a full party, a
+  catch asks whether to send one of the party to the PC and keep the new one in
+  its place. Not one that holds MAIL, nor the only one with SURF or DIVE.
+- MOVE HELD ITEMS (OPTIONS > GENERAL > ITEMS, off by default): MOVE in the ITEM
+  menu of a Pokémon gives what it holds to another of the party, or swaps it
+  for what that one holds.
+- KEEP FREED ITEM (OPTIONS > GENERAL > ITEMS, off by default): the item of a
+  Pokémon released in the PC goes to the Bag, or to the PC when the Bag is full.
+- PICKUP NOTICE (OPTIONS > GENERAL > ITEMS, off by default): back on
+  the map after a battle, a small notice on the top screen for each Pokémon
+  that found an item with Pickup.
+- BERRY LIST (OPTIONS > GENERAL > ITEMS, off by default): a tap on the map's
+  title shows the berry trees come across so far, by route: the berry, how many
+  trees, and whether it is ready or in how many hours.
+- NO CHAT CALLS (OPTIONS > GAME > RULES, off by default): registered Trainers do
+  not call while you walk. The story's calls still come.
+- RELEARN MORE (OPTIONS > WORLD > MOVES, off by default): the Move Relearner's
+  list, in the party menu and in Fallarbor, adds the moves of the stages a
+  Pokémon evolved from, up to its level, and those of the one-time tutors who
+  have already taught. The Battle Frontier's tutors are not included.
+- The labels and help of the bottom screen can hold parentheses.
+- FORGET HMS (OPTIONS > WORLD > MOVES, off by default): a new move can take
+  an HM move's place without the Move Deleter.
+- The scrolling lists of the field (the PC's items, letters and decorations,
+  the registry, the vendors and tutors, the day care) are no longer on both
+  screens: the top one keeps their title, description and icon. The rows below
+  now say how many of an item there are, who sent a letter, which Pokémon the
+  day care has and at what level, and which decorations are in use; and the
+  day care's list answers a tap.
+- The PC's menu is no longer on both screens after the boxes are closed. The
+  same goes for every menu set up on the way back to the field (the PC's item
+  storage, the Hall of Fame's, the shop's) and for the POKéBLOCK CASE's.
 - Luma3DS's Rosalina menu no longer freezes a New 3DS when it closes: the
   voxel world's builder runs on the console's third core. On an Old 3DS it
   stays on the system core, where it keeps up with the bike, and closing

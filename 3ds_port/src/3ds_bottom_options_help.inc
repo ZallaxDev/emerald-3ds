@@ -42,6 +42,30 @@ static const OptHelp sOptHelp[] = {
         "A tela da BOLSA mostra seus itens sem pausar o jogo. Usar um item abre a bolsa original.",
         "Der BEUTEL-Bildschirm zeigt deine Items, ohne das Spiel anzuhalten. Ein Item zu benutzen öffnet den Originalbeutel.",
         "ゲームを とめずに バッグの どうぐを みられます. どうぐを つかうと もとの バッグが ひらきます.")},
+    {"bag_sort", 0, CTR_TEXT(
+        "Puts a pocket of the Bag in order with START or the button on its screen: by type, then by name. TMs and Berries are always in order.",
+        "Ordena un bolsillo de la Bolsa con START o el botón de su pantalla: por tipo y luego por nombre. Las MT y Bayas ya están ordenadas.",
+        "Range une poche du Sac avec START ou le bouton de son écran : par type, puis par nom. CT et Baies sont toujours rangées.",
+        "Ordina una tasca della Borsa con START o il pulsante sullo schermo: per tipo, poi per nome. MT e Bacche sono già in ordine.",
+        "Organiza um bolso da BOLSA com START ou com o botão da tela: por tipo e, na vez seguinte, por nome. MTs e FRUTAS já ficam em ordem.",
+        "Sortiert eine Beuteltasche mit START oder dem Knopf auf dem Schirm: nach Art, dann nach Name. TMs und Beeren sind immer sortiert.",
+        "スタートか がめんの ボタンで バッグの ポケットを せいとんします. しゅるいじゅん, つぎは なまえじゅんです.")},
+    {"more_registered", 0, CTR_TEXT(
+        "Registers up to four key items. With more than one, Y (SELECT) opens a menu to choose which to use.",
+        "Registra hasta cuatro objetos clave. Con más de uno, Y (SELECT) abre un menú para elegir cuál usar.",
+        "Enregistre jusqu'à quatre objets rares. Avec plus d'un, Y (SELECT) ouvre un menu pour choisir.",
+        "Registra fino a quattro strumenti base. Con più di uno, Y (SELECT) apre un menu per scegliere quale usare.",
+        "Registra até quatro itens-chave. Com mais de um, o Y (SELECT) abre um menu com botões para escolher qual usar.",
+        "Registriert bis zu vier Basis-Items. Bei mehr als einem öffnet Y (SELECT) ein Menü zur Auswahl.",
+        "たいせつなものを 4つまで とうろくできます. 2つ いじょうなら Y(SELECT)で えらべます.")},
+    {"rename_mon", 0, CTR_TEXT(
+        "Adds RENAME to a Pokémon's menu, with no trip to the Name Rater. Not for traded Pokémon nor in battle facilities.",
+        "Añade MOTE al menú de un Pokémon, sin ir al Inspector de Motes. No con Pokémon intercambiados ni en instalaciones de combate.",
+        "Ajoute SURNOM au menu d'un Pokémon, sans passer par le Juge des Noms. Pas pour les Pokémon échangés ni dans les zones de combat.",
+        "Aggiunge NOME al menu di un Pokémon, senza andare dal Giudice dei Nomi. Non per i Pokémon scambiati né nelle strutture di lotta.",
+        "Põe APELIDO no menu de um Pokémon, sem ir até SLATEPORT. Não vale para Pokémon recebidos em troca nem nos desafios de batalha.",
+        "Fügt dem Menü eines Pokémon SPITZNAME hinzu, ohne den Namen-Bewerter. Nicht bei getauschten Pokémon oder in Kampfeinrichtungen.",
+        "ポケモンの メニューで ニックネームを かえられます. こうかんした ポケモンと バトルしせつでは つかえません.")},
 
     /* GENERAL > SYSTEM */
     {"speed", 0, CTR_TEXT(
@@ -230,6 +254,48 @@ static const OptHelp sOptHelp[] = {
         "Um Pokémon que possa aprender uma MO a usa fora de batalha sem saber o golpe. Ainda é preciso ter a MO e a insígnia.",
         "Ein Pokémon, das eine VM erlernen kann, setzt sie im Feld ein, ohne die Attacke zu kennen. VM und Orden sind weiter nötig.",
         "ひでんわざを おぼえられる ポケモンが わざを しらなくても フィールドで つかえます. ひでんマシンと バッジは ひつようです.")},
+    {"npc_names", 0, CTR_TEXT(
+        "Shows who is talking on a tag over the message box, instead of at the start of the text. Only characters the game gives a name.",
+        "Muestra quién habla en una etiqueta sobre el cuadro de texto, y no al principio del texto. Solo personajes a los que el juego da nombre.",
+        "Affiche qui parle sur une étiquette au-dessus du texte, et non au début du texte. Seulement les personnages que le jeu nomme.",
+        "Mostra chi parla su un'etichetta sopra il testo, invece che all'inizio del testo. Solo i personaggi a cui il gioco dà un nome.",
+        "Mostra quem está falando em uma etiqueta acima da caixa de texto, e não no começo da fala. Só os personagens que têm nome no jogo.",
+        "Zeigt auf einem Schild über dem Textfeld, wer spricht, statt am Anfang des Textes. Nur Figuren, die im Spiel einen Namen haben.",
+        "はなしている ひとの なまえを メッセージの うえに だします.")},
+
+    /* WORLD > MOVES */
+    {"relearn_moves", 0, CTR_TEXT(
+        "Adds RELEARN to a Pokémon's menu: the moves it learned by level and has forgotten, with no Heart Scale. Not in battle facilities.",
+        "Añade RECORDAR al menú de un Pokémon: los movimientos que aprendió por nivel y olvidó, sin Escama Corazón. No en las instalaciones de combate.",
+        "Ajoute RAPPELER au menu d'un Pokémon : les capacités apprises par niveau puis oubliées, sans Écaille Cœur. Pas dans les zones de combat.",
+        "Aggiunge RICORDA al menu di un Pokémon: le mosse imparate per livello e dimenticate, senza Squama Cuore. Non nelle strutture di lotta.",
+        "Põe RELEMBRAR no menu de um Pokémon: os golpes que ele aprendeu por nível e esqueceu, sem gastar Escama Coração. Não vale nos desafios de batalha.",
+        "Fügt dem Menü eines Pokémon ERINNERN hinzu: per Level erlernte, vergessene Attacken, ohne Herzschuppe. Nicht in Kampfeinrichtungen.",
+        "ポケモンの メニューに おもいだすが ふえます. レベルで おぼえて わすれた わざを ハートのウロコ なしで おもいだせます. バトルしせつでは つかえません.")},
+    {"relearn_more", 0, CTR_TEXT(
+        "RELEARN and the Move Relearner also list the moves of the stages a Pokémon evolved from, up to its level, and those of the tutors who have already taught in this game.",
+        "RECORDAR y el Recordador de movimientos muestran también los movimientos de sus formas anteriores, hasta su nivel, y los de los tutores que ya enseñaron en esta partida.",
+        "RAPPELER et le Maître des Capacités proposent aussi les capacités des stades précédents, jusqu'à son niveau, et celles des maîtres qui ont déjà enseigné dans cette partie.",
+        "RICORDA e l'Insegnamosse mostrano anche le mosse degli stadi precedenti, fino al suo livello, e quelle dei maestri che hanno già insegnato in questa partita.",
+        "RELEMBRAR e o Tutor de Golpes de Fallarbor mostram também os golpes das formas anteriores do Pokémon, até o nível dele, e os dos tutores que já ensinaram neste jogo.",
+        "ERINNERN und der Attacken-Helfer zeigen auch die Attacken der Vorstufen, bis zu seinem Level, und die der Lehrer, die in diesem Spiel schon eine gelehrt haben.",
+        "しんかまえの わざと もう おしえてもらった ひとの わざも おもいだせます. しんかまえの わざは いまの レベルまで です.")},
+    {"forget_hms", 0, CTR_TEXT(
+        "Lets a new move replace an HM move, with no trip to the Move Deleter. The HM can teach it again.",
+        "Permite que un movimiento nuevo reemplace a uno de MO, sin ir al Borramovimientos. La MO puede enseñarlo otra vez.",
+        "Une nouvelle capacité peut remplacer celle d'une CS, sans passer par l'Effaceur. La CS peut l'enseigner à nouveau.",
+        "Una mossa nuova può sostituire quella di una MN, senza andare dall'Eliminamosse. La MN può insegnarla di nuovo.",
+        "Deixa um golpe novo entrar no lugar de um golpe de MO, sem ir ao Apagador de Golpes. A MO pode ensiná-lo de novo.",
+        "Eine neue Attacke kann eine VM-Attacke ersetzen, ohne den Attacken-Verlerner. Die VM kann sie erneut beibringen.",
+        "あたらしい わざを ひでんわざの かわりに おぼえられます. わざわすれじいさんは いりません. ひでんマシンで また おぼえられます.")},
+    {"move_effect", 0, CTR_TEXT(
+        "Each move tells how it does against the foe: super effective, effective, not very effective or no effect. With two foes, one label for each. Only for species you have met before.",
+        "Cada movimiento dice su eficacia contra el rival: muy eficaz, eficaz, poco eficaz o no afecta. Con dos rivales, una etiqueta para cada uno. Solo con especies ya vistas antes.",
+        "Chaque capacité dit son effet sur l'ennemi: super efficace, efficace, peu efficace ou sans effet. Avec deux ennemis, une étiquette chacun. Seulement pour les espèces déjà vues.",
+        "Ogni mossa dice l'effetto sul nemico: superefficace, efficace, poco efficace o nessun effetto. Con due nemici, un'etichetta ciascuno. Solo per le specie già incontrate.",
+        "Cada golpe diz o efeito no inimigo: super efetivo, efetivo, pouco efetivo ou não afeta. Com dois inimigos, uma etiqueta para cada um. Só com espécies que você já enfrentou.",
+        "Jede Attacke nennt ihre Wirkung auf den Gegner: sehr effektiv, effektiv, wenig effektiv oder wirkungslos. Bei zwei Gegnern je ein Schild. Nur bei Arten, die du schon getroffen hast.",
+        "わざが あいてに どれだけ きくか だします. ばつぐん, こうかあり, いまひとつ, こうかなし. あいてが 2ひきなら それぞれに だします. まえに であった ポケモンだけです.")},
 
     /* WORLD > HELPERS */
     {"map_encounters", 0, CTR_TEXT(
@@ -264,6 +330,22 @@ static const OptHelp sOptHelp[] = {
         "Abre as caixas do PC onde o menu puder ser aberto: aperte X, depois R. Não funciona em desafios como a Elite dos Quatro ou a Fronteira de Batalha.",
         "Öffnet die PC-Boxen überall, wo das Menü aufgeht: Drücke X, dann R. Nicht bei Herausforderungen wie den Top Vier oder der Kampfzone.",
         "メニューが ひらける ところなら どこでも パソコンの ボックスを ひらけます. X の あとに R です. してんのうや バトルフロンティアの ちょうせんちゅうは つかえません.")},
+    {"stat_changes", 0, CTR_TEXT(
+        "The battle menu shows the stats raised, in red, or lowered, in blue, in this battle: the foe's at the top, your Pokémon's in the middle.",
+        "El menú de combate muestra las características subidas, en rojo, o bajadas, en azul: arriba las del rival, en medio las de tu Pokémon.",
+        "Le menu de combat montre les stats montées, en rouge, ou baissées, en bleu: en haut celles de l'ennemi, au milieu celles de votre Pokémon.",
+        "Il menu di lotta mostra le statistiche aumentate, in rosso, o diminuite, in blu: in alto quelle del nemico, al centro quelle del tuo Pokémon.",
+        "O menu de batalha mostra os atributos que subiram, em vermelho, ou caíram, em azul: em cima os do inimigo, no meio os do seu Pokémon.",
+        "Das Kampfmenü zeigt erhöhte Statuswerte in Rot und gesenkte in Blau: oben die des Gegners, in der Mitte die deines Pokémon.",
+        "バトルの メニューに あがった のうりょくを あか, さがった のうりょくを あおで だします. うえが あいて, まんなかが じぶんの ポケモンです.")},
+    {"battle_turns", 0, CTR_TEXT(
+        "The battle menu shows the weather and each side's Reflect, Light Screen and the like, with the turns left. Weather with no number does not end by itself. Not in link battles.",
+        "El menú de combate muestra el clima y los efectos de cada lado, como Reflejo, con los turnos que quedan. El clima sin número no acaba solo. No en combates con otros jugadores.",
+        "Le menu de combat montre la météo et les effets de chaque côté, comme Protection, avec les tours restants. Sans nombre, la météo ne finit pas seule. Pas en combat à plusieurs.",
+        "Il menu di lotta mostra il meteo e gli effetti di ogni lato, come Riflesso, con i turni rimasti. Il meteo senza numero non finisce da solo. Non nelle lotte in collegamento.",
+        "O menu de batalha mostra o clima e os efeitos de cada lado, como Refletir, com os turnos que faltam. Clima sem número não acaba sozinho. Não vale contra outros jogadores.",
+        "Das Kampfmenü zeigt das Wetter und Effekte jeder Seite, etwa Reflektor, mit den übrigen Runden. Wetter ohne Zahl endet nicht von selbst. Nicht in Linkkämpfen.",
+        "バトルの メニューに てんきや リフレクターなどの のこり ターンを だします. すうじの ない てんきは かってに おわりません. つうしんたいせんでは でません.")},
 
     /* WORLD > CLOCK */
     {"day_night", 0, CTR_TEXT(
@@ -340,6 +422,62 @@ static const OptHelp sOptHelp[] = {
         "As MTs não se gastam ao ensinar.",
         "TMs werden beim Lehren nicht verbraucht.",
         "わざマシンを つかっても なくなりません.")},
+    {"no_match_calls", 0, CTR_TEXT(
+        "Registered Trainers no longer call to chat while you walk. The story's calls still come, and you can still call them from the PokéNav.",
+        "Los entrenadores registrados ya no llaman para charlar mientras caminas. Las llamadas de la historia siguen llegando y aún puedes llamarlos desde el PokéNav.",
+        "Les Dresseurs enregistrés n'appellent plus pour bavarder pendant la marche. Les appels de l'histoire arrivent toujours, et le PokéNav permet encore de les appeler.",
+        "Gli Allenatori registrati non chiamano più per chiacchierare mentre cammini. Le chiamate della storia arrivano ancora e puoi sempre chiamarli dal PokéNav.",
+        "Os treinadores registrados não ligam mais para bater papo enquanto você anda. As ligações da história continuam, e você ainda pode ligar para eles pelo PokéNav.",
+        "Registrierte Trainer rufen unterwegs nicht mehr zum Plaudern an. Die Anrufe der Geschichte kommen weiter, und du kannst sie im PokéNav anrufen.",
+        "あるいているとき トレーナーから でんわが きません. おはなしの でんわは きます. ポケナビから かけることは できます.")},
+    {"move_item", 0, CTR_TEXT(
+        "Adds MOVE to the ITEM menu of a Pokémon holding one: choose another of the party to give it to. If that one holds an item too, they change places.",
+        "Añade MOVER al menú OBJETO de un Pokémon que lleva uno: elige a quién del equipo dárselo. Si ese también lleva un objeto, se intercambian.",
+        "Ajoute BOUGER au menu OBJET d'un Pokémon qui en tient un : choisissez à qui de l'équipe le donner. S'il tient aussi un objet, ils sont échangés.",
+        "Aggiunge SPOSTA al menu STRUM. di un Pokémon che ne tiene uno: scegli a chi della squadra darlo. Se anche lui ne ha uno, vengono scambiati.",
+        "Põe TROCAR no menu ITEM de um Pokémon que segura um: escolha para quem da equipe ele vai. Se esse também segura um item, os dois trocam de lugar.",
+        "Fügt dem ITEM-Menü eines Pokémon, das eines trägt, TAUSCH hinzu: Wähle, wer im Team es bekommt. Trägt es auch eines, werden beide getauscht.",
+        "どうぐを もった ポケモンの メニューに うごかすが ふえます. てもちの ほかの ポケモンに わたせます. あいても もっていたら いれかわります.")},
+    {"release_item", 0, CTR_TEXT(
+        "The item held by a Pokémon you release in the PC goes to the Bag, or to the PC's items if the Bag is full. In the original it is lost.",
+        "El objeto que lleva un Pokémon que liberas en el PC va a la mochila, o a los objetos del PC si está llena. En el original se pierde.",
+        "L'objet tenu par un Pokémon relâché dans le PC va dans le sac, ou dans les objets du PC si le sac est plein. Dans l'original, il est perdu.",
+        "Lo strumento di un Pokémon liberato nel PC va nella borsa, o tra gli strumenti del PC se è piena. Nell'originale va perso.",
+        "O item que um Pokémon solto no PC estava segurando vai para a Bolsa, ou para os itens do PC se ela estiver cheia. No original ele se perde.",
+        "Das Item eines im PC freigelassenen Pokémon kommt in den Beutel, oder zu den Items im PC, wenn der Beutel voll ist. Im Original geht es verloren.",
+        "パソコンで にがした ポケモンの どうぐが バッグに もどります. バッグが いっぱいなら パソコンに はいります. もとの ゲームでは なくなります.")},
+    {"pickup_notice", 0, CTR_TEXT(
+        "Back on the map after a battle, a notice says which Pokémon found an item with Pickup, and which item. In the original it is found in silence.",
+        "Al volver al mapa tras un combate, un aviso dice qué Pokémon encontró un objeto con Recogida y cuál. En el original lo encuentra sin avisar.",
+        "De retour sur la carte après un combat, un avis indique quel Pokémon a trouvé un objet avec Ramassage, et lequel. Dans l'original, rien ne le dit.",
+        "Tornati sulla mappa dopo una lotta, un avviso dice quale Pokémon ha trovato uno strumento con Raccolta, e quale. Nell'originale non viene detto.",
+        "De volta ao mapa depois da batalha, um aviso mostra qual Pokémon achou um item com a habilidade Pegar, e qual item. No original ele acha sem avisar.",
+        "Nach dem Kampf zeigt ein Hinweis auf der Karte, welches Pokémon mit Mitnahme ein Item gefunden hat, und welches. Im Original bleibt das unerwähnt.",
+        "せんとうの あと マップに もどると ものひろいで どうぐを ひろった ポケモンと その どうぐを おしえます.")},
+    {"berry_list", 0, CTR_TEXT(
+        "Tap the place's name over the map to see the berry trees you have come across: the route, the berry, and whether it is ready or in how many hours it will be.",
+        "Toca el nombre del lugar sobre el mapa para ver los árboles de bayas que ya encontraste: la ruta, la baya y si está lista o en cuántas horas lo estará.",
+        "Touchez le nom du lieu au-dessus de la carte pour voir les arbres à baies déjà croisés : la route, la baie, et si elle est prête ou dans combien d'heures.",
+        "Tocca il nome del luogo sopra la mappa per vedere gli alberi di bacche già incontrati: il percorso, la bacca e se è pronta o tra quante ore lo sarà.",
+        "Toque no nome do lugar em cima do mapa para ver as árvores de frutas que você já encontrou: a rota, a fruta e se está pronta ou em quantas horas ficará.",
+        "Tippe auf den Ortsnamen über der Karte, um die schon gefundenen Beerenbäume zu sehen: die Route, die Beere und ob sie reif ist oder in wie vielen Stunden.",
+        "マップの うえの ばしょの なまえを タッチすると みつけた きのみの きが みえます. どこの なんの きのみか あと なんじかんで みのるか わかります.")},
+    {"no_field_poison", 0, CTR_TEXT(
+        "A poisoned Pokémon loses no HP while you walk, only in battle. Battle facilities keep the original rule.",
+        "Un Pokémon envenenado no pierde PS al andar, solo en combate. Las instalaciones de combate siguen la regla original.",
+        "Un Pokémon empoisonné ne perd pas de PV en marchant, seulement en combat. Les zones de combat gardent la règle d'origine.",
+        "Un Pokémon avvelenato non perde PS camminando, solo in lotta. Le strutture di lotta mantengono la regola originale.",
+        "Um Pokémon envenenado não perde PS enquanto você anda, só em batalha. Os desafios de batalha seguem a regra original.",
+        "Ein vergiftetes Pokémon verliert beim Gehen keine KP, nur im Kampf. In Kampfeinrichtungen gilt die alte Regel.",
+        "どくの ポケモンは あるいても HPが へりません. せんとうちゅうだけ へります. バトルしせつは もとの ままです.")},
+    {"catch_swap", 0, CTR_TEXT(
+        "With a full party, a catch asks whether to send one of your Pokémon to the PC and keep the new one. Not one holding Mail, nor the only one with Surf or Dive.",
+        "Con el equipo lleno, al capturar puedes enviar uno de tus Pokémon al PC y quedarte el nuevo. No uno con Carta ni el único con Surf o Buceo.",
+        "Équipe pleine, une capture propose d'envoyer un de vos Pokémon au PC et de garder le nouveau. Pas s'il tient une Lettre ou est seul à savoir Surf ou Plongée.",
+        "A squadra piena, dopo una cattura puoi mandare un tuo Pokémon nel PC e tenere il nuovo. Non uno con Messaggio né l'unico con Surf o Sub.",
+        "Com a equipe cheia, a captura pergunta se você quer mandar um dos seus para o PC e ficar com o novo. Quem segura CARTA, ou é o único com SURFAR ou MERGULHO, não pode ir.",
+        "Ist das Team voll, kannst du beim Fang ein Pokémon auf den PC schicken und das neue behalten. Nicht eines mit Brief oder das einzige mit Surfer oder Taucher.",
+        "てもちが いっぱいの とき, つかまえた ポケモンと てもちを いれかえられます. メールを もつ ポケモンなどは えらべません.")},
 
     /* GAME > EXP */
     {"exp_catch", 0, CTR_TEXT(

@@ -99,6 +99,179 @@ static void ActionRowBody(const ViewState *s, int k)
     DrawSmoothStr(&sNormal, label, x + 9, oy + ROW_H - 28, 6, PLATE_DARK(hues[k]), sCream, NULL);
 }
 
+static const u8 *StageText(int stage)
+{
+    static u8 text[8];
+
+    text[0] = stage > 0 ? CHAR_PLUS : CHAR_HYPHEN;
+    StringCopy(text + 1, Number(stage > 0 ? stage : -stage, 1, STR_CONV_MODE_LEFT_ALIGN));
+    return text;
+}
+
+static int StageWidth(const Font *font, int stage)
+{
+    return StrWidth(font, StageText(stage));
+}
+
+/*
+ * STAT CHANGES: a battler's name and each stat that is not at its start, on
+ * a shaded line: raised in red, lowered in blue, as the summary's nature
+ * colours. Too long for the screen, it goes narrow, then loses the name,
+ * then the last stats.
+ */
+static void DrawStageLine(const StageLine *line, int y)
+{
+    static const char *const labels[STAGE_STATS] = {
+        CTR_TEXT("ATK", "ATQ", "ATQ", "ATT", "AT.", "ANG", "こうげき"),
+        CTR_TEXT("DEF", "DEF", "DÉF", "DIF", "DEF.", "VER", "ぼうぎょ"),
+        CTR_TEXT("SP.ATK", "AT.ESP", "ATQ SP", "ATT.SP", "AT.ESP.", "SP.ANG", "とくこう"),
+        CTR_TEXT("SP.DEF", "DEF.ESP", "DÉF SP", "DIF.SP", "DEF.ESP.", "SP.VER", "とくぼう"),
+        CTR_TEXT("SPEED", "VEL", "VIT", "VEL", "VELOC.", "INIT", "すばやさ"),
+        CTR_TEXT("ACC", "PREC", "PRÉC", "PREC", "PREC.", "GEN", "めいちゅう"),
+        CTR_TEXT("EVA", "EVAS", "ESQ", "ELUS", "EVAS.", "FLU", "かいひ"),
+    };
+    const u16 white = PackRgb(255, 255, 255), dark = PackRgb(40, 40, 48);
+    const Font *font = &sSmall;
+    int width = 0, x;
+    bool8 name = TRUE;
+
+    if (!line->shown)
+        return;
+    /* 0: whole, 1: narrow, 2: narrow and nameless. */
+    for (int fit = 0; fit < 3; ++fit)
+    {
+        font = fit ? &sSmallNarrow : &sSmall;
+        if (fit == 2)
+            name = FALSE;
+        width = name ? StrWidth(font, line->nick) + 8 : 0;
+        for (int i = 0; i < STAGE_STATS; ++i)
+            if (line->stage[i])
+                width += StrWidth(font, Ascii(labels[i])) + 2 + StageWidth(font, line->stage[i]) + 7;
+        width -= 7;
+        if (width <= 304)
+            break;
+    }
+    if (width > 304)
+        width = 304;
+    x = 160 - width / 2;
+    ShadeRect(x - 5, y, width + 10, 13);
+    ShadeRect(x - 4, y, width + 8, 13);
+    if (name)
+        x = DrawStr(font, line->nick, x, y, white, dark) + 8;
+    for (int i = 0; i < STAGE_STATS; ++i)
+    {
+        const u8 *label = Ascii(labels[i]);
+        int stage = line->stage[i];
+
+        if (!stage)
+            continue;
+        if (x + StrWidth(font, label) + 2 + StageWidth(font, stage) > 160 + 153)
+            break;
+        x = DrawStr(font, label, x, y, white, dark) + 2;
+        x = DrawStr(font, StageText(stage), x, y, stage > 0 ? PackRgb(255, 144, 120) : PackRgb(136, 200, 255), dark) + 7;
+    }
+}
+
+/* The foes' over the plates, the chooser's between the two rows. The menus
+ * made ahead (WarmView) have none. */
+static void DrawStages(const ViewState *s)
+{
+    bool8 two = s->stages[STAGE_FOE_RIGHT].shown;
+
+    DrawStageLine(&s->stages[STAGE_FOE_LEFT], two ? 0 : 7);
+    DrawStageLine(&s->stages[STAGE_FOE_RIGHT], 14);
+    /* The weather's line has the place above it (DrawTurns). */
+    DrawStageLine(&s->stages[STAGE_OWN], s->turns.sky ? 123 : 117);
+}
+
+#define TURNS_W 304   /* a line's room */
+
+/* The turns left, or the layers of SPIKES: yellow, and red on the last turn. */
+static int DrawTurnCount(const Font *font, const u8 *text, bool8 last, int x, int y)
+{
+    return DrawStr(font, text, x, y, last ? PackRgb(255, 144, 120) : PackRgb(255, 224, 96), PackRgb(40, 40, 48));
+}
+
+/* A side's line: whose it is, then each effect with its count. Too long for
+ * the screen it goes narrow; what still does not fit is left out. */
+static void DrawSideTurns(const ViewState *s, int side, int y)
+{
+    static const u16 moves[SIDE_EFFECTS] = {MOVE_REFLECT, MOVE_LIGHT_SCREEN, MOVE_SAFEGUARD, MOVE_SPIKES, MOVE_MIST};
+    const u16 white = PackRgb(255, 255, 255), dark = PackRgb(40, 40, 48);
+    const u8 *who = Ascii(side == B_SIDE_PLAYER ? CTR_TEXT("YOU", "TÚ", "VOUS", "TU", "VOCÊ", "DU", "じぶん")
+                                                : CTR_TEXT("FOE", "RIVAL", "ENNEMI", "NEMICO", "INIMIGO", "GEGNER", "あいて"));
+    const u8 *counts = s->turns.side[side];
+    const Font *font = &sSmall;
+    int width = 0, shown = 0, x;
+
+    for (int fit = 0; fit < 2; ++fit)
+    {
+        font = fit ? &sSmallNarrow : &sSmall;
+        width = StrWidth(font, who);
+        for (shown = 0; shown < SIDE_EFFECTS; ++shown)
+        {
+            u8 n = counts[shown];
+            int w = n ? 8 + StrWidth(font, gMoveNames[moves[shown]]) + 3
+                          + StrWidth(font, shown == SIDE_SPIKES ? Times(n) : Number(n, 1, STR_CONV_MODE_LEFT_ALIGN)) : 0;
+
+            if (width + w > TURNS_W)
+                break;
+            width += w;
+        }
+        if (shown == SIDE_EFFECTS)
+            break;
+    }
+    x = 160 - width / 2;
+    ShadeRect(x - 5, y, width + 10, 13);
+    ShadeRect(x - 4, y, width + 8, 13);
+    x = DrawStr(font, who, x, y, side == B_SIDE_PLAYER ? PackRgb(136, 200, 255) : PackRgb(255, 144, 120), dark);
+    for (int i = 0; i < shown; ++i)
+    {
+        u8 n = counts[i];
+
+        if (!n)
+            continue;
+        x = DrawStr(font, gMoveNames[moves[i]], x + 8, y, white, dark) + 3;
+        x = DrawTurnCount(font, i == SIDE_SPIKES ? Times(n) : Number(n, 1, STR_CONV_MODE_LEFT_ALIGN),
+                          i != SIDE_SPIKES && n == 1, x, y);
+    }
+}
+
+/* WEATHER, TURNS: the weather between the two rows of plates, above the
+ * chooser's stats; each side's effects under the plates. */
+static void DrawTurns(const ViewState *s)
+{
+    static const char *const skies[] = {
+        "",
+        CTR_TEXT("RAIN", "LLUVIA", "PLUIE", "PIOGGIA", "CHUVA", "REGEN", "あめ"),
+        CTR_TEXT("SANDSTORM", "TORM. ARENA", "TEMP. SABLE", "TEMP. SABBIA", "TEMPESTADE DE AREIA", "SANDSTURM", "すなあらし"),
+        CTR_TEXT("STRONG SUN", "SOL INTENSO", "SOLEIL INTENSE", "SOLE INTENSO", "SOL FORTE", "STARKE SONNE", "ひざしが つよい"),
+        CTR_TEXT("HAIL", "GRANIZO", "GRÊLE", "GRANDINE", "GRANIZO", "HAGEL", "あられ"),
+    };
+    const TurnsView *t = &s->turns;
+    bool8 used[2] = {FALSE, FALSE};
+
+    for (int side = 0; side < 2; ++side)
+        for (int i = 0; i < SIDE_EFFECTS; ++i)
+            used[side] |= t->side[side][i] != 0;
+    if (t->sky != SKY_NONE)
+    {
+        const u8 *name = Ascii(skies[t->sky]), *count = Number(t->skyTurns, 1, STR_CONV_MODE_LEFT_ALIGN);
+        int width = StrWidth(&sSmall, name) + (t->skyTurns ? 4 + StrWidth(&sSmall, count) : 0);
+        int x = 160 - width / 2, y = s->stages[STAGE_OWN].shown ? 108 : 117;
+
+        ShadeRect(x - 5, y, width + 10, 13);
+        ShadeRect(x - 4, y, width + 8, 13);
+        x = DrawStr(&sSmall, name, x, y, PackRgb(255, 255, 255), PackRgb(40, 40, 48));
+        if (t->skyTurns)
+            DrawTurnCount(&sSmall, count, t->skyTurns == 1, x + 4, y);
+    }
+    if (used[B_SIDE_OPPONENT])
+        DrawSideTurns(s, B_SIDE_OPPONENT, used[B_SIDE_PLAYER] ? 213 : 220);
+    if (used[B_SIDE_PLAYER])
+        DrawSideTurns(s, B_SIDE_PLAYER, used[B_SIDE_OPPONENT] ? 227 : 220);
+}
+
 static void DrawBattleActions(const ViewState *s)
 {
     static const s16 rowX[3] = {6, 110, 214};
@@ -118,6 +291,8 @@ static void DrawBattleActions(const ViewState *s)
         DrawCached(CP_BAG + k, PlateState(s, HIT_ACTION + idx, s->cursor == idx), stamp, rowX[k], ROW_Y, BTA_BOTTOM,
                    ROW_W, ROW_H, HIT_ACTION + idx, ActionRowBody, s, k);
     }
+    DrawStages(s);
+    DrawTurns(s);
 }
 
 /* The PP's colour as the game warns: at 0 red, then orange to a quarter,
@@ -136,6 +311,58 @@ static void PpColours(u8 pp, u8 maxPp, u16 *fg, u16 *shadow)
 
 #define MOVE_W 150
 #define MOVE_H 80
+
+/* MOVE EFFECT: how a move does, in the words the games have used for it since
+ * the seventh generation: green for super effective, red for not very, grey
+ * for no effect. Drawn over the kept picture of the plate, which knows no foe,
+ * from its left edge or up to its right one. `brief`: two fit side by side. */
+#define EFFECT_TAG_H 14
+
+static void DrawEffectTag(u8 effect, int x0, int x1, int y, bool8 right, bool8 brief)
+{
+    static const char *const texts[] = {
+        CTR_TEXT("NO EFFECT", "NO AFECTA", "SANS EFFET", "NESSUN EFFETTO", "NÃO AFETA", "WIRKUNGSLOS", "こうかなし"),
+        CTR_TEXT("NOT VERY EFFECTIVE", "POCO EFICAZ", "PEU EFFICACE", "POCO EFFICACE", "POUCO EFETIVO", "WENIG EFFEKTIV", "いまひとつ"),
+        CTR_TEXT("EFFECTIVE", "EFICAZ", "EFFICACE", "EFFICACE", "EFETIVO", "EFFEKTIV", "こうかあり"),
+        CTR_TEXT("SUPER EFFECTIVE", "MUY EFICAZ", "SUPER EFFICACE", "SUPEREFFICACE", "SUPER EFETIVO", "SEHR EFFEKTIV", "ばつぐん"),
+    };
+    static const char *const briefs[] = {
+        CTR_TEXT("NO EFFECT", "NO AFECTA", "SANS EFFET", "NESSUN EFF.", "NÃO AFETA", "WIRKUNGSL.", "こうかなし"),
+        CTR_TEXT("NOT VERY EFF.", "POCO EFICAZ", "PEU EFFICACE", "POCO EFFIC.", "POUCO EFETIVO", "WENIG EFF.", "いまひとつ"),
+        CTR_TEXT("EFFECTIVE", "EFICAZ", "EFFICACE", "EFFICACE", "EFETIVO", "EFFEKTIV", "こうかあり"),
+        CTR_TEXT("SUPER EFF.", "MUY EFICAZ", "SUPER EFFIC.", "SUPEREFFIC.", "SUPER EFETIVO", "SEHR EFF.", "ばつぐん"),
+    };
+    const u16 white = PackRgb(255, 255, 255);
+    const u8 *text;
+    u16 colour;
+    int k, w, x;
+
+    if (effect == EFF_NONE || effect > EFF_QUAD)
+        return;
+    k = effect == EFF_IMMUNE ? 0 : effect < EFF_ONE ? 1 : effect == EFF_ONE ? 2 : 3;
+    text = Ascii(brief ? briefs[k] : texts[k]);
+    w = StrWidth(&sSmall, text) + 7;
+    x = right ? x1 - w : x0;
+    colour = k == 0 ? PackRgb(72, 72, 80) : k == 1 ? PackRgb(184, 48, 40) : k == 2 ? PackRgb(96, 104, 120)
+           : PackRgb(16, 128, 64);
+    FillRect(x + 1, y - 1, w - 2, EFFECT_TAG_H + 2, white);
+    FillRect(x, y, w, EFFECT_TAG_H, white);
+    FillRect(x + 1, y, w - 2, EFFECT_TAG_H, colour);
+    DrawStr(&sSmall, text, x + 4, y + 1, white, PackRgb(40, 40, 48));
+}
+
+/* On the plate's top edge, clear of the move's name under it; it stays where
+ * it is as the plate sinks. With two foes there is one for each, at the left
+ * and at the right as they stand. */
+static void DrawMoveEffects(const ViewState *s, int i, int x, int y)
+{
+    int x0 = x + 6, x1 = x + MOVE_W - 6;
+
+    y -= EFFECT_TAG_H - 4;
+    DrawEffectTag(s->moveEffect[i][0], x0, x1, y, !s->twoFoes, s->twoFoes);
+    if (s->twoFoes)
+        DrawEffectTag(s->moveEffect[i][1], x0, x1, y, TRUE, TRUE);
+}
 
 static void MoveBody(const ViewState *s, int i)
 {
@@ -190,6 +417,7 @@ static void DrawMovePlate(const ViewState *s, int i)
     else
         DrawCached(pid, PlateState(s, HIT_MOVE + i, s->cursor == i), stamp, x, y, BTA_MOVE, MOVE_W, MOVE_H,
                    HIT_MOVE + i, MoveBody, s, i);
+    DrawMoveEffects(s, i, x, y);
 }
 
 static void CancelBody(const ViewState *s, int unused)
@@ -293,6 +521,11 @@ static void DrawBattleTarget(const ViewState *s)
         DrawCached(CP_TARGET0 + i, t->live ? PlateState(s, HIT_TARGET + i, s->cursor == i) : BTA_NORMAL, stamp,
                    i & 1 ? 164 : 6, i & 2 ? 106 : 20, BTA_MOVE, MOVE_W, MOVE_H, t->live ? HIT_TARGET + i : HIT_NONE,
                    TargetBody, s, i);
+        /* Under the bar, where a foe's plate has no figures; the nickname has the top. */
+        DrawEffectTag(t->effect, 0, (i & 1 ? 164 : 6) + MOVE_W - 9,
+                      (i & 2 ? 106 : 20) + 55
+                          + (t->live && PlateState(s, HIT_TARGET + i, s->cursor == i) == BTA_PRESSED ? BTA_SINK : 0),
+                      TRUE, FALSE);
     }
     DrawCached(CP_CANCEL, PlateState(s, HIT_CANCEL, FALSE), 5, 84, 192, BTA_CANCEL, 152, 26, HIT_CANCEL, CancelBody,
                s, 0);

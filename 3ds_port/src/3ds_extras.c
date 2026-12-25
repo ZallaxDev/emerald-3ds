@@ -311,13 +311,40 @@ const CtrExtra gCtrExtras[] =
     {CTR_EXTRAS_ENHANCEMENTS, CTR_TEXT("PARTY EXP SHARE", "EXP TODO EQUIPO", "MULTI EXP.", "CONDIV. ESP.", "EXP. PARA EQUIPE", "EP FÜR TEAM", "みんなに けいけんち"), "exp_share", 3, 0, sExpShare, NULL, NULL, NULL},
     {CTR_EXTRAS_ENHANCEMENTS, CTR_TEXT("TRADE EVO LV. 40", "EVOL. INTERC. N40", "ÉVOL. NIV. 40", "SCAMBIO LIV. 40", "EVO. TROCA NV. 40", "TAUSCH-ENTW. LV.40", "つうしん しんか Lv40"), "trade_evo", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},
     {CTR_EXTRAS_ENHANCEMENTS, CTR_TEXT("HMS WITHOUT MOVE", "MO SIN APRENDER", "CS SANS CAP.", "MN SENZA MOSSA", "MOS SEM GOLPE", "VM OHNE ATTACKE", "ひでんわざ なしで"), "field_hms", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},
+    /* Who is talking, on a tag over the message box (3ds_npc_names.c). */
+    {CTR_EXTRAS_ENHANCEMENTS, CTR_TEXT("NPC NAMES", "NOMBRES DE PNJ", "NOMS DES PNJ", "NOMI DEI PNG", "NOMES DOS NPCS", "NPC-NAMEN", "はなしての なまえ"), "npc_names", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},
     {CTR_EXTRAS_ENHANCEMENTS, CTR_TEXT("VISIBLE WILD", "SALVAJES VISIBLES", "SAUV. VISIBLES", "SELV. VISIBILI", "SELVAGEM VISÍVEL", "WILDE SICHTBAR", "やせいが みえる"), "visible_wild", 4, 0, sVisibleWild, NULL, NULL, NULL},
     {CTR_EXTRAS_SCREEN(CTR_EXTRAS_ENHANCEMENTS, 1), CTR_TEXT("WILD CHASE", "PERSECUCIÓN", "POURSUITE", "INSEGUIMENTO", "SELV. BRAVOS", "VERFOLGUNG", "おいかけてくる"), "wild_chase", 3, 1, sWildChase, NULL, NULL, NULL},
     {CTR_EXTRAS_ENHANCEMENTS, CTR_TEXT("IVS AND EVS", "IV Y EV", "IV ET EV", "IV ED EV", "IVS E EVS", "IS UND FP", "こたいち どりょくち"), "ivs_evs", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},
     {CTR_EXTRAS_ENHANCEMENTS, CTR_TEXT("REPEL PROMPT", "AVISO REPELENTE", "RAPPEL REPOUSSE", "AVVISO REPELL.", "AVISO REPELENTE", "SCHUTZ-HINWEIS", "むしよけ かくにん"), "repel_prompt", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},
     {CTR_EXTRAS_ENHANCEMENTS, CTR_TEXT("INFINITE TMS", "MT INFINITAS", "CT INFINIES", "MT INFINITE", "MTS INFINITAS", "ENDLOSE TMS", "わざマシン むげん"), "infinite_tms", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},
+    /* The Move Relearner's list from a Pokémon's menu, and an HM's move given
+     * up as any other (party_menu.c, move_relearner.c, pokemon.c). */
+    {CTR_EXTRAS_ENHANCEMENTS, CTR_TEXT("RELEARN MOVES", "RECORDAR MOVIM.", "RAPPEL CAPAC.", "RICORDA MOSSE", "RELEMBRAR GOLPES", "ATT. ERINNERN", "わざ おもいだし"), "relearn_moves", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},
+    {CTR_EXTRAS_ENHANCEMENTS, CTR_TEXT("FORGET HMS", "OLVIDAR MO", "OUBLIER LES CS", "SCORDA MN", "ESQUECER MOS", "VM VERLERNEN", "ひでんわざ わすれ"), "forget_hms", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},
+    {CTR_EXTRAS_ENHANCEMENTS, CTR_TEXT("RELEARN MORE", "RECORDAR MÁS", "RAPPEL ÉTENDU", "RICORDA DI PIÙ", "RELEMBRAR MAIS", "MEHR ERINNERN", "もっと おもいだす"), "relearn_more", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},
     {CTR_EXTRAS_ENHANCEMENTS, CTR_TEXT("RUN INDOORS", "CORRER DENTRO", "COURSE INTÉR.", "CORRI DENTRO", "CORRER DENTRO", "DRINNEN RENNEN", "へやでも はしる"), "run_indoors", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},
     {CTR_EXTRAS_ENHANCEMENTS, CTR_TEXT("REMOTE PC", "PC A DISTANCIA", "PC À DISTANCE", "PC REMOTO", "PC REMOTO", "FERN-PC", "どこでもPC"), "remote_pc", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},
+    /* The game's own menus and rules, as later games have them (item_menu.c,
+     * item.c, party_menu.c, field_control_avatar.c, battle_script_commands.c). */
+    {CTR_EXTRAS_ENHANCEMENTS, CTR_TEXT("SORT BAG", "ORDENAR BOLSA", "TRIER LE SAC", "ORDINA BORSA", "ORGANIZAR BOLSA", "BEUTEL SORTIEREN", "バッグ せいとん"), "bag_sort", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},
+    {CTR_EXTRAS_ENHANCEMENTS, CTR_TEXT("MORE REGISTERED", "MÁS REGISTRADOS", "PLUS D'ENREG.", "PIÙ REGISTRATI", "MAIS REGISTRADOS", "MEHR REGISTR.", "とうろく 4つ"), "more_registered", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},
+    {CTR_EXTRAS_ENHANCEMENTS, CTR_TEXT("RENAME POKÉMON", "MOTE EN EL MENÚ", "SURNOM AU MENU", "NOME DAL MENU", "APELIDO NO MENU", "SPITZNAME ÄNDERN", "ニックネーム へんこう"), "rename_mon", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},
+    {CTR_EXTRAS_ENHANCEMENTS, CTR_TEXT("NO FIELD POISON", "MAPA SIN VENENO", "POISON: COMBAT", "NO VELENO MAPPA", "MAPA SEM VENENO", "GIFT NUR IM KAMPF", "どく せんとうだけ"), "no_field_poison", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},
+    {CTR_EXTRAS_ENHANCEMENTS, CTR_TEXT("SWAP ON CATCH", "CAMBIO CAPTURA", "ÉCHANGE CAPT.", "SCAMBIO CATTURA", "TROCA NA CAPTURA", "TAUSCH B. FANG", "つかまえて いれかえ"), "catch_swap", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},
+    /* Held items: moved between the party's, kept when a mon is released, told
+     * when found (party_menu.c, pokemon_storage_system.c,
+     * battle_script_commands.c); the berries planted, on the map
+     * (3ds_bottom_snapshot.inc); the calls of the walk (match_call.c). */
+    {CTR_EXTRAS_ENHANCEMENTS, CTR_TEXT("MOVE HELD ITEMS", "MOVER OBJETOS", "ÉCHANGER OBJETS", "SPOSTA STRUMENTI", "TROCAR ITENS", "ITEMS TAUSCHEN", "どうぐの いれかえ"), "move_item", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},
+    {CTR_EXTRAS_ENHANCEMENTS, CTR_TEXT("KEEP FREED ITEM", "OBJETO AL SOLTAR", "OBJET RELÂCHÉ", "STRUM. LIBERATO", "ITEM AO SOLTAR", "ITEM BEIM FREIL.", "にがすとき どうぐ"), "release_item", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},
+    {CTR_EXTRAS_ENHANCEMENTS, CTR_TEXT("PICKUP NOTICE", "AVISO RECOGIDA", "AVIS RAMASSAGE", "AVVISO RACCOLTA", "AVISO DE PEGAR", "MITNAHME-INFO", "ものひろい つうち"), "pickup_notice", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},
+    {CTR_EXTRAS_ENHANCEMENTS, CTR_TEXT("BERRY LIST", "LISTA DE BAYAS", "LISTE DES BAIES", "LISTA BACCHE", "LISTA DE FRUTAS", "BEERENLISTE", "きのみ リスト"), "berry_list", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},
+    {CTR_EXTRAS_ENHANCEMENTS, CTR_TEXT("NO CHAT CALLS", "SIN LLAMADAS", "SANS APPELS", "NIENTE CHIAMATE", "SEM LIGAÇÕES", "KEINE ANRUFE", "でんわ なし"), "no_match_calls", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},
+    /* What the battle menus tell on top of the game's (3ds_bottom_battleinfo.inc). */
+    {CTR_EXTRAS_ENHANCEMENTS, CTR_TEXT("MOVE EFFECT", "EFICACIA", "EFFICACITÉ", "EFFICACIA", "EFICÁCIA", "EFFEKTIVITÄT", "わざの こうか"), "move_effect", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},
+    {CTR_EXTRAS_ENHANCEMENTS, CTR_TEXT("STAT CHANGES", "CAMBIOS CARACT.", "CHANG. STATS", "MODIF. STAT.", "MUDANÇAS ATRIB.", "STATUSÄNDER.", "のうりょく へんか"), "stat_changes", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},
+    {CTR_EXTRAS_ENHANCEMENTS, CTR_TEXT("WEATHER, TURNS", "CLIMA Y TURNOS", "MÉTÉO, TOURS", "METEO E TURNI", "CLIMA E TURNOS", "WETTER, RUNDEN", "てんきと ターン"), "battle_turns", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},
     /* Moves physical or special by their own category, as from Gen IV on
      * (pokemon.c, MoveSplitEnabled). */
     {CTR_EXTRAS_ENHANCEMENTS, CTR_TEXT("PHYS/SPEC SPLIT", "FÍSICO / ESPECIAL", "PHYS./SPÉC.", "FIS./SPEC.", "FÍS./ESP.", "PHYS./SPEZ.", "ぶつり/とくしゅ"), "move_split", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},

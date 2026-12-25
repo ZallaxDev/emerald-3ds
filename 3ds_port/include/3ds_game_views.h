@@ -161,6 +161,7 @@ struct CtrBagView
     u8 flags[CTR_BAG_ROWS];
     u8 names[CTR_BAG_ROWS][CTR_BAG_NAME];
     u16 item;               /* the item described or acted on */
+    u8 sort;                /* SORT BAG's button: 0 none, 1 by kind, 2 by name */
     u8 numEntries;
     s8 entryCursor;         /* among the entries shown */
     u8 entryPos[CTR_BAG_ENTRIES];  /* each one's place in the game's menu */
@@ -178,6 +179,10 @@ bool8 CtrBag_InWindow(void);
 /* A point of the item list, its rows counted in 1/256s from its top, in
  * pixels of the bag's picture (for CtrBag_Touch). */
 void CtrBag_ListPoint(s32 row256, s16 *x, s16 *y);
+/* SORT BAG's button (START does the same). */
+void CtrBag_TapSort(void);
+/* The key item is registered (MORE REGISTERED: one of up to four). */
+bool8 CtrRegistered_Has(u16 item);
 /* The pocket name's arrows: the previous (-1) or next (1) pocket. */
 void CtrBag_TapPocket(s8 dir);
 /* How many: delta more (fewer), as the d-pad would count. */
@@ -751,6 +756,7 @@ void CtrFactory_Act(u8 kind, u8 a);
 /* ------------------------------------------------------------ a list in the field */
 
 #define CTR_FL_ROWS 8
+#define CTR_FL_EXTRA 16
 
 /*
  * The game's own scrolling list (list_menu.c: a script's long choice, the
@@ -768,7 +774,16 @@ struct CtrFieldListView
     u8 first;               /* the rows of the game's window above the first shown: it has more than CTR_FL_ROWS */
     u8 serial;              /* which list this is: a tap is given back with it (CtrFieldList_Pick) */
     u8 text[CTR_FL_ROWS][CTR_FM_TEXT];
+    u8 extra[CTR_FL_ROWS][CTR_FL_EXTRA]; /* what the row says at its right (how many of an item, a level), or nothing */
+    u8 mark[CTR_FL_ROWS];   /* 1: the red ball beside it (a decoration in the secret base), 2: the blue one (in the room) */
 };
+
+/* A string printed into a window (menu.c), for the row of a list being printed. */
+void CtrList_NotePrint(const u8 *str);
+/* The field's list the bottom screen has is off the top screen: kept so, and asked. */
+void CtrList_KeepOffTop(void);
+bool8 CtrList_OffTop(void);
+void CtrMenu_KeepWindowOffTop(u8 windowId);
 
 enum { CTR_FL_ROW, CTR_FL_SCROLL, CTR_FL_CANCEL };
 
