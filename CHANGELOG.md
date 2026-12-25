@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The foe's info box no longer disappears for a few frames as it slides in.
 - The Pokémon shown when a field move is used, the Poké Balls that roll as a
   battle starts and the field's other effects no longer take another sprite's
   colours when the field has run out of palettes.

@@ -239,6 +239,22 @@ static bool HudEntry(unsigned i, unsigned *priority, int *x, int *y, int *w, int
 }
 
 /*
+ * A left half's entry with the extent of its box's picture, which is wider
+ * than the half: sliding in from the left the half is still wholly outside,
+ * at x 409-448 of the GBA's 512, while the picture already shows. Wrapped as
+ * the half alone the picture was drawn past the right edge, and the foe's box
+ * was gone for some frames of its way in.
+ */
+static bool HudPictureEntry(unsigned i, unsigned *priority, int *x, int *y, int *w, int *h)
+{
+    if (!HudEntry(i, priority, x, y, w, h)) return false;
+    *w = (int)ceilf(CTR_HUD_W / CTR_BATTLE_ZOOM);
+    *h = (int)ceilf(CTR_HUD_H / CTR_BATTLE_ZOOM);
+    if (*x + *w > 512) *x -= 512;
+    return true;
+}
+
+/*
  * Whether the boxes can be drawn after the scene: no window shapes the
  * sprites, no background in front of them drew anything, and no sprite in
  * front of a box overlaps its picture.
@@ -292,11 +308,8 @@ static bool HudCrispPossible(void)
         unsigned p;
         int x, y, w, h, k = HudLeftHalf(i);
 
-        if (k < 0 || !HudEntry(i, &p, &x, &y, &w, &h))
+        if (k < 0 || !HudPictureEntry(i, &p, &x, &y, &w, &h))
             continue;
-        /* The picture's extent in GBA pixels. */
-        w = (int)ceilf(CTR_HUD_W / CTR_BATTLE_ZOOM);
-        h = (int)ceilf(CTR_HUD_H / CTR_BATTLE_ZOOM);
         if (!HudWindowsShow(x, y, w, h)) return false;
         for (unsigned j = 0; j < 128; ++j)
         {
@@ -400,12 +413,13 @@ static void HudDrawCrisp(unsigned depth)
         int x, y, w, h, k = HudLeftHalf((unsigned)i);
         float shift = 0;
 
-        if (k < 0 || !HudEntry((unsigned)i, &p, &x, &y, &w, &h))
+        if (k < 0 || !HudPictureEntry((unsigned)i, &p, &x, &y, &w, &h))
             continue;
         /* With the 3D slider up, this eye's: where the box's sprites would
          * be (BattleSpriteShift, as the slots place them), or the scenery's
          * when the scene is put behind the screen whole. Whole pixels. */
-        if (depth == HUD_SPRITE_DEPTH) shift = BattleSpriteShift(y + h / 2);
+        if (depth == HUD_SPRITE_DEPTH)
+            shift = BattleSpriteShift(y + gCtrObjDims[sMemory.oam[i * 4] >> 14][sMemory.oam[i * 4 + 1] >> 14][1] / 2);
         else if (depth == HUD_SCENERY_DEPTH) shift = BattleSceneryShift();
         if (!any) HudBlend(4, true);
         any = true;
