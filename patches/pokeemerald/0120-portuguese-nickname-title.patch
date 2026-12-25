@@ -1,0 +1,20 @@
+diff --git a/src/naming_screen.c b/src/naming_screen.c
+index e65960b..2f60433 100644
+--- a/src/naming_screen.c
++++ b/src/naming_screen.c
+@@ -1808,13 +1808,13 @@ static void DrawNormalTextEntryBox(void)
+ 
+ static void DrawMonTextEntryBox(void)
+ {
+-#if defined(PORT_BRIDGE) && GAME_LANGUAGE == LANGUAGE_GERMAN
++#if defined(PORT_BRIDGE) && (GAME_LANGUAGE == LANGUAGE_GERMAN || CTR_LANG_PT_BR)
+     u8 buffer[48];
+ #else
+     u8 buffer[32];
+ #endif
+ 
+-#if defined(PORT_BRIDGE) && GAME_LANGUAGE == LANGUAGE_GERMAN
++#if defined(PORT_BRIDGE) && (GAME_LANGUAGE == LANGUAGE_GERMAN || CTR_LANG_PT_BR)
+     StringCopy(gStringVar1, gSpeciesNames[sNamingScreen->monSpecies]);
+     StringExpandPlaceholders(buffer, sNamingScreen->template->title);
+ #else
