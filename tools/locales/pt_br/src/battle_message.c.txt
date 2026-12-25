@@ -920,7 +920,7 @@ anulou {B_CURRENT_MOVE}!
 curou {B_BUFF1}!
 
 [sText_ItSuckedLiquidOoze] 39a9e71a71
-Sugou o LODO LÍQUIDO!
+Sugou CORROSÃO LÍQUIDA!
 
 [sText_PkmnTransformed] 63460b92e8
 {B_SCR_ACTIVE_NAME_WITH_PREFIX} se transformou!

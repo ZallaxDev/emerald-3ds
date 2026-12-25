@@ -42,7 +42,7 @@ BELO
 BELEZA
 
 [gEasyChatWord_AirLock] 2311877388 width=72
-ECLUSA DE AR
+TRAVA AÉREA
 
 [gEasyChatWord_Psychic] 65eb456898 width=72
 PSÍQUICO
@@ -240,7 +240,7 @@ PARA-RAIOS
 OLHOS COMP.
 
 [gEasyChatWord_MarvelScale] 90fd75002a width=72
-ESC. MARAVIL
+ESC. MARAV.
 
 [gEasyChatWord_WonderGuard] 40135006f6 width=72
 DEF. MISTER.
@@ -258,7 +258,7 @@ MAIS
 PRESSÃO
 
 [gEasyChatWord_LiquidOoze] 3c5f50cc1e width=72
-LODO LÍQUIDO
+CORR.LÍQUIDA
 
 [gEasyChatWord_ColorChange] 06c31dba97 width=72
 TROCA DE COR
