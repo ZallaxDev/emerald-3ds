@@ -1,5 +1,5 @@
 Emerald 3DS changes to pret/pokeemerald 76463dac15cad36aca5e2b3f6366abf9e53f814f: the field's effects and the mon a field move shows keep their own colours with every sprite palette taken
-Applies after 0119-field-lists-off-the-top-screen.patch; apply with tools/bootstrap.py.
+Applies after 0111-match-call-box-low.patch; apply with tools/bootstrap.py.
 
 diff --git a/src/field_effect.c b/src/field_effect.c
 --- a/src/field_effect.c
