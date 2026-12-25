@@ -548,6 +548,13 @@ build/randomizer_test$(EXESUFFIX): tests/randomizer_test.c src/3ds_randomizer_co
 	@mkdir -p build
 	$(HOSTCC) -std=c99 -O2 -Wall -Wextra -Werror -Iinclude tests/randomizer_test.c src/3ds_randomizer_core.c -o $@
 
+VERIFY_HOST_CHECKS += verify-sprite-fixes
+.PHONY: verify-sprite-fixes
+verify-sprite-fixes:
+	HOSTCC="$(HOSTCC)" "$(PYTHON)" -B tests/target_cursor_test.py --tree "$(ROOT)"
+	HOSTCC="$(HOSTCC)" "$(PYTHON)" -B tests/field_sprite_palettes_test.py --tree "$(ROOT)"
+	HOSTCC="$(HOSTCC)" "$(PYTHON)" -B tests/hud_slide_test.py
+
 VERIFY_HOST_CHECKS += verify-pak
 .PHONY: verify-pak
 verify-pak: build/pak_test.exe tests/make_test_pak.py

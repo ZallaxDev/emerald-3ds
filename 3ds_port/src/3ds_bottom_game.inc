@@ -1223,8 +1223,10 @@ static void DrawBagYesNo(const ViewState *s)
 static void DrawBagMessage(const ViewState *s)
 {
     int oy = Plate(AREA_X, BAG_FOOT_Y, AREA_W, BAG_FOOT_H, sCreamPlate, PLATE_STATE_NORMAL);
+    u8 joined[CTR_VIEW_TEXT];
 
-    TextLines(s->bv.msg, AREA_X + 10, oy + 2, AREA_W - 20, 13, 3, &sNormal, STYLE_INK, TRUE);
+    TextLinesFit(Rewrapped(joined, sizeof(joined), s->bv.msg), AREA_X + 10, oy + 2, AREA_W - 20, 13, 3, &sNormal,
+                 STYLE_INK, TRUE);
     AddHit(AREA_X, BAG_FOOT_Y, AREA_W, BAG_FOOT_H, HIT_NAT_MSG);
 }
 

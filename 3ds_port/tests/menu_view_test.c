@@ -42,7 +42,15 @@ typedef u8 bool8;
 struct CtrFieldMenuView { u8 count, columns, cursor, yesNo; u8 locked; u8 noCancel; u8 serial; u8 text[CTR_FM_MAX][CTR_FM_TEXT]; };
 
 static struct { u8 windowId, minCursorPos, maxCursorPos, cursorPos, columns, optionWidth; s16 left, top, optionHeight; } sMenu;
-static struct { void *tileData; } gWindows[32];
+static struct { void *tileData; struct { u8 bg, tilemapLeft, tilemapTop; u16 baseBlock; } window; } gWindows[32];
+/* A background's tilemap, its first tile 0x100: a window is on it where the game put it. */
+#define BG_ATTR_BASETILE 10
+static u16 sTilemap[32 * 32];
+static int sCopies, sScheduled;
+static void *GetBgTilemapBuffer(u8 bg) { return bg == 0 ? sTilemap : NULL; }
+static u16 GetBgAttribute(u8 bg, u8 attribute) { (void)bg; (void)attribute; return 0x100; }
+static void CopyBgTilemapBufferToVram(u8 bg) { (void)bg; sCopies++; }
+void __real_DoScheduledBgTilemapCopiesToVram(void) { sScheduled++; }
 static struct { u32 vblankCounter1; } gMain;
 static bool8 sCtrYesNoOpen;
 static u8 sYesNoWindowId;
@@ -114,6 +122,7 @@ static void CtrMenu_TakeOffTop(u8 windowId)
         return;     /* as menu.c has it: no window of the menu's to take off */
     sTakenOff++;
     sTakenWindow = windowId;
+    sTilemap[gWindows[windowId].window.tilemapTop * 32 + gWindows[windowId].window.tilemapLeft] = 0;
 }
 
 /* A game string from ASCII, with \n as the game's newline. */
@@ -258,6 +267,38 @@ int main(void)
     sShownBelow = FALSE;
     Menu(1, 3);
     assert(sTakenOff == 1 && CtrFieldMenu_GetView(&v) && v.count == 3);
+    /* The PC's menu, set up while its boxes were still what the bottom screen
+     * showed: off the top one once the field is, before it is asked for an
+     * answer, and once only. */
+    gWindows[6].tileData = &gWindows;
+    gWindows[6].window.tilemapLeft = 1; gWindows[6].window.tilemapTop = 1; gWindows[6].window.baseBlock = 1;
+    sTilemap[33] = 0xF101;
+    sMenu.windowId = 6;
+    sTakenOff = sCopies = sScheduled = 0;
+    CtrMenu_NewMenu();
+    __wrap_DoScheduledBgTilemapCopiesToVram();
+    assert(sTakenOff == 0 && sTilemap[33] == 0xF101 && sScheduled == 1);
+    sShownBelow = TRUE;
+    __wrap_DoScheduledBgTilemapCopiesToVram();
+    __wrap_DoScheduledBgTilemapCopiesToVram();
+    assert(sTakenOff == 1 && sTakenWindow == 6 && sCopies == 1 && sTilemap[33] == 0 && sScheduled == 3);
+    /* Put back by the game after its menu was set up: off again. */
+    sTilemap[33] = 0xE101;
+    CtrMenuField_Poll(&selection);
+    assert(sTakenOff == 2 && sTilemap[33] == 0);
+    /* Something else drawn there is left alone, and so is the window once it
+     * is no menu's. */
+    sTilemap[33] = 0xE105;
+    CtrMenuField_Poll(&selection);
+    assert(sTakenOff == 2 && sTilemap[33] == 0xE105);
+    sTilemap[33] = 0xE101;
+    CtrMenu_ForgetWindow(6);
+    __wrap_DoScheduledBgTilemapCopiesToVram();
+    assert(sTakenOff == 2);
+    sTilemap[33] = 0;
+    sShownBelow = FALSE;
+    sTakenOff = 1;
+    Menu(1, 3);
     sShownBelow = TRUE;
     /* A window added again under a number it had (AddWindow) starts with nothing printed. */
     CtrMenu_ForgetWindow(1);
