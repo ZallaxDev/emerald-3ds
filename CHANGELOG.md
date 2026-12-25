@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- In a double battle, a foe chosen by a tap no longer disappears at times: the
+  blinking of the target ended with a wrong idea of whether it was shown.
 - Teaching a TM or HM from the bottom screen's bag: the question is no longer
   cut off under the first page of the message (issue 354).
 - The PC's menu is no longer on both screens after the boxes are closed. The

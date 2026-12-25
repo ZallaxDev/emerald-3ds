@@ -253,16 +253,23 @@ static u8 TargetStep(u8 plate, u8 axis, u8 user)
     return plate;
 }
 
-/* What the game's left and right do to the cursor, straight to a battler. */
+/*
+ * What the game's left and right do to the cursor, straight to a battler.
+ * The blinking is stopped and started here and not left to the sprites'
+ * callbacks: a tap answers in this same frame, and the callback that starts it
+ * - which keeps whether the sprite was shown - would be replaced by the one
+ * that ends it before it ever ran. The sprite was then put back as an old
+ * value of its data said, and sometimes left hidden.
+ */
 static void SetTargetCursor(u8 battler)
 {
     if (battler == gMultiUsePlayerCursor)
         return;
     PlaySE(SE_SELECT);
-    gSprites[gBattlerSpriteIds[gMultiUsePlayerCursor]].callback = SpriteCB_HideAsMoveTarget;
+    SpriteCB_HideAsMoveTarget(&gSprites[gBattlerSpriteIds[gMultiUsePlayerCursor]]);
     EndBounceEffect(gMultiUsePlayerCursor, BOUNCE_HEALTHBOX);
     gMultiUsePlayerCursor = battler;
-    gSprites[gBattlerSpriteIds[battler]].callback = SpriteCB_ShowAsMoveTarget;
+    SpriteCB_ShowAsMoveTarget(&gSprites[gBattlerSpriteIds[battler]]);
 }
 
 void CtrBattleMenu_TargetInput(void)
