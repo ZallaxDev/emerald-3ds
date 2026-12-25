@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Contests: the game no longer crashes as the appeals end. The contest's last
+  frame read its resources just after they were freed (issue #362).
+- Contests: Rollout, Ice Ball, Fury Cutter, Spite, Odor Sleuth and Snatch no
+  longer crash the game: their animations read data only a battle had.
 - Luma3DS's Rosalina menu no longer freezes a New 3DS when it closes: the
   voxel world's builder runs on the console's third core. On an Old 3DS it
   stays on the system core, where it keeps up with the bike, and closing
