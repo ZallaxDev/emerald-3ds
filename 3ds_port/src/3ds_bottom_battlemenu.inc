@@ -207,6 +207,8 @@ void CtrBattleMenu_MoveInput(u8 *cursor, const u16 *moves)
     /* A on CANCEL is B. */
     if (sMoveCancel && (gMain.newKeys & A_BUTTON))
         gMain.newKeys = (gMain.newKeys & ~A_BUTTON) | B_BUTTON;
+    /* The target's blinking takes the sprite over an idle animation. */
+    if (gMain.newKeys & A_BUTTON) CtrBattleTaunt_Stop();
 }
 
 /*

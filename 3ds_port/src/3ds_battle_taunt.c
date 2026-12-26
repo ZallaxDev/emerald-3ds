@@ -37,6 +37,19 @@ enum { ACT_FRAME, ACT_MOVE, ACT_TAUNT };
 #define IDLE_MIN_MS 2500u
 #define IDLE_SPREAD_MS 1001u
 
+/* Longer than any species' movement, waits included, at any battle speed. */
+#define ACT_LAST_FRAMES 900u
+
+void CtrMonAnim_Stop(struct Sprite *sprite); /* pokemon_animation.c */
+
+/* The movements started here: whose, and in which frame. */
+static struct
+{
+    u64 start;
+    u32 personality;
+    bool8 on;
+} sActing[MAX_BATTLERS_COUNT];
+
 static u32 sSeed = 0x3d5u;
 
 /* xorshift32, stirred with the frame count: an LCG's low bits, which the
@@ -116,6 +129,9 @@ static void Act(u8 b, u8 act)
         if (HasFrame(b)) StartSpriteAnim(sprite, 1);
         return;
     }
+    sActing[b].start = CtrPlatform_FrameCount();
+    sActing[b].personality = gBattleMons[b].personality;
+    sActing[b].on = TRUE;
     if (GetBattlerSide(b) == B_SIDE_PLAYER)
     {
         BattleAnimateBackSprite(sprite, species);
@@ -125,6 +141,22 @@ static void Act(u8 b, u8 act)
     /* With its cry the game starts the frames itself. */
     if (!cry && HasFrame(b)) StartSpriteAnim(sprite, 1);
     DoMonFrontSpriteAnimation(sprite, species, !cry, 1);
+}
+
+void CtrBattleTaunt_Stop(void)
+{
+    for (u8 b = 0; b < MAX_BATTLERS_COUNT; ++b)
+    {
+        bool8 on = sActing[b].on;
+
+        sActing[b].on = FALSE;
+        /* One of a battle left behind says nothing of this one's Pokémon,
+         * whose entrance is the game's. */
+        if (on && b < gBattlersCount && gBattlerSpriteIds[b] < MAX_SPRITES
+         && gBattleMons[b].personality == sActing[b].personality
+         && CtrPlatform_FrameCount() - sActing[b].start < ACT_LAST_FRAMES)
+            CtrMonAnim_Stop(&gSprites[gBattlerSpriteIds[b]]);
+    }
 }
 
 /* How much each defending type lets an attacking type through, x10. */
@@ -365,6 +397,7 @@ void CtrBattleTaunt_FaintCry(u8 battler)
 #else
 
 void CtrBattleTaunt_Waiting(void) {}
+void CtrBattleTaunt_Stop(void) {}
 void CtrBattleTaunt_FaintCry(u8 battler) { (void)battler; }
 
 #endif
