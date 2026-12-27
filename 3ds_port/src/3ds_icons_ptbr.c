@@ -1732,7 +1732,9 @@ static void DrawLogo(unsigned char *data)
 
 /*
  * The contest results' title (graphics/contest/results_screen/tiles.4bpp,
- * 16 tiles to a row): the rank and the category, each 40x16, in a tall
+ * 16 tiles to a row): the rank and the category, each 40x16, and CONTEST,
+ * 48x16, put first by the game's code (LoadContestResultsTitleBarTilemaps):
+ * CONCURSO, the category, the rank. In a tall
  * narrow font of 2-pixel strokes that no font of the game matches, drawn
  * here: ink 1, its shadow 9 to the right and below, on 8. The four ranks
  * share the tiles of RANK, after the rank's own: those become NÍVEL and the
@@ -1780,9 +1782,9 @@ static const char *TitleGlyph(char ch, int row, int *width)
     return NULL;
 }
 
-static void DrawContestTitle(unsigned char *tiles, int x0, int y0, const char *text)
+static void DrawContestTitle(unsigned char *tiles, int x0, int y0, int room, const char *text)
 {
-    unsigned char ink[16][40];
+    unsigned char ink[16][48];
     int width = -1, x, y, w;
     const char *p;
 
@@ -1792,7 +1794,7 @@ static void DrawContestTitle(unsigned char *tiles, int x0, int y0, const char *t
         width += w + 1;
     }
     memset(ink, 0, sizeof(ink));
-    x = (40 - width) / 2;
+    x = (room - width) / 2;
     for (p = text; *p; p++)
     {
         int r, c;
@@ -1800,30 +1802,30 @@ static void DrawContestTitle(unsigned char *tiles, int x0, int y0, const char *t
         {
             const char *row = TitleGlyph(*p, r, &w);
             for (c = 0; row != NULL && c < w; c++)
-                if (row[c] == '#' && x + c >= 0 && x + c < 40)
+                if (row[c] == '#' && x + c >= 0 && x + c < room)
                     ink[r + 2][x + c] = 1;
         }
         if (*p == 'i') /* the acute, two rows above */
         {
-            if (x + 2 < 40) ink[0][x + 2] = 1;
-            if (x + 1 < 40) ink[1][x + 1] = 1;
+            if (x + 2 < room) ink[0][x + 2] = 1;
+            if (x + 1 < room) ink[1][x + 1] = 1;
         }
-        if (*p == 'c' && x + 2 < 40) /* the cedilla, below */
+        if (*p == 'c' && x + 2 < room) /* the cedilla, below */
             ink[13][x + 2] = 1;
         x += w + 1;
     }
     for (y = 0; y < 16; y++)
-        for (x = 0; x < 40; x++)
+        for (x = 0; x < room; x++)
             SetSheetPixel(tiles, x0 + x, y0 + y, ink[y][x] ? 0x1 : 0x8);
     for (y = 0; y < 16; y++)
-        for (x = 0; x < 40; x++)
+        for (x = 0; x < room; x++)
         {
             int dx, dy;
             if (!ink[y][x])
                 continue;
             for (dy = 0; dy <= 1; dy++)
                 for (dx = 0; dx <= 1; dx++)
-                    if ((dx || dy) && x + dx < 40 && y + dy < 16 && SheetPixel(tiles, x0 + x + dx, y0 + y + dy) == 0x8)
+                    if ((dx || dy) && x + dx < room && y + dy < 16 && SheetPixel(tiles, x0 + x + dx, y0 + y + dy) == 0x8)
                         SetSheetPixel(tiles, x0 + x + dx, y0 + y + dy, 0x9);
         }
 }
@@ -1843,6 +1845,7 @@ static const struct
     {80, 96, "FOFURA"}, /* 202-206 */
     {0, 112, "ESPERT."}, /* SMART, 224-228 */
     {40, 112, "FORcA"}, /* TOUGH, 229-233 */
+    {80, 112, "CONCURSO"}, /* CONTEST, 234-239, 48 wide */
 };
 
 /* A rank's title tilemap, 10x2: its own five tiles, then RANK's. */
@@ -1897,7 +1900,8 @@ void Port_TransformAsset(const char *path, unsigned char *data, unsigned size)
     else if (EndsWith(path, "contest/results_screen/tiles.4bpp") && size >= 256 * 32)
     {
         for (i = 0; i < sizeof(sContestTitles) / sizeof(sContestTitles[0]); i++)
-            DrawContestTitle(data, sContestTitles[i].x, sContestTitles[i].y, sContestTitles[i].text);
+            DrawContestTitle(data, sContestTitles[i].x, sContestTitles[i].y,
+                             sContestTitles[i].x == 80 && sContestTitles[i].y == 112 ? 48 : 40, sContestTitles[i].text);
     }
     else if ((EndsWith(path, "results_screen/title_normal.bin") || EndsWith(path, "results_screen/title_super.bin")
            || EndsWith(path, "results_screen/title_hyper.bin") || EndsWith(path, "results_screen/title_master.bin"))

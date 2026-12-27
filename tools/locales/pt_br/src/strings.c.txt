@@ -2657,8 +2657,8 @@ DECORAR
 [gText_PutAway] 17efaae8bd
 GUARDAR
 
-[gText_Toss2] 4e8ae1245c width=48
-JOGAR
+[gText_Toss2] 4e8ae1245c width=56
+DESCARTAR
 
 [gText_PutOutSelectedDecorItem] 33ddec06a2 width=208
 Coloca a decoração escolhida.
@@ -2832,7 +2832,7 @@ TCHAU!
 # direita em 216 px.
 
 [gText_TrainerCardName] fec4d1213b width=54
-NOME:
+NOME: 
 
 [gText_TrainerCardIDNo] 8b9d3d695a width=54
 Nº ID 
@@ -3215,7 +3215,7 @@ DESAFIO EXPERT
 TEMPOS
 
 [gText_TimeCleared] 804a3163a6 width=80
-TEMPO
+TEMPO 
 
 [gText_XMinYDotZSec] 67b734ba10
 {STR_VAR_1} min. {STR_VAR_2}.{STR_VAR_3} s
@@ -3275,19 +3275,19 @@ NATUR./
  ganha um {POKEBLOCK}?
 
 [gText_Coolness] d8b69bdec6 width=80
-O ESTILO
+O ESTILO 
 
 [gText_Beauty3] 43834164d5 width=80
-A BELEZA
+A BELEZA 
 
 [gText_Cuteness] a993d4ad0f width=80
-A FOFURA
+A FOFURA 
 
 [gText_Smartness] 021fd70718 width=80
-A ESPERTEZA
+A ESPERTEZA 
 
 [gText_Toughness] e7651a149e width=80
-A FORÇA
+A FORÇA 
 
 [gText_WasEnhanced] d85e61a9cf width=100
 melhorou!
@@ -3479,7 +3479,7 @@ Erro de comunicação…
 Chegue mais perto dos parceiros.\nEvite obstáculos entre vocês.
 
 [gText_FromSpace] 6e9b4e1652
-De
+De 
 
 [gText_Friend] 2394299d6f
 Amigo

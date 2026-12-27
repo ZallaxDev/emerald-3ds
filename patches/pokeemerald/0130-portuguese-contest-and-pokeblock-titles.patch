@@ -1,0 +1,49 @@
+Emerald 3DS changes to pret/pokeemerald 76463dac15cad36aca5e2b3f6366abf9e53f814f: the Portuguese contest results' title, a long POKeBLOCK CASE title
+Applies after 0121-portuguese-trainer-titles.patch; apply with tools/bootstrap.py.
+
+diff --git a/src/contest_util.c b/src/contest_util.c
+--- a/src/contest_util.c
++++ b/src/contest_util.c
+@@ -1438,9 +1438,10 @@ static void HideLinkResultsTextBox(void)
+ #define CONTEST_TITLE_SPANISH 0
+ #endif
+ 
+-#if defined(PORT_BRIDGE) && GAME_LANGUAGE == LANGUAGE_GERMAN
++#if defined(PORT_BRIDGE) && (GAME_LANGUAGE == LANGUAGE_GERMAN || CTR_LANG_PT_BR)
+ // German: the rank title is one 12-tile piece, the category follows at a
+ // fixed column and the separate "contest" piece is not drawn.
++// Portuguese: "contest" first, a tile apart from the category, then the rank.
+ static void LoadContestResultsTitleBarTilemaps(void)
+ {
+     static const u32 *const sCategoryTilemaps[] = {
+@@ -1463,8 +1464,14 @@ static void LoadContestResultsTitleBarTilemaps(void)
+         rank = gContestResultsTitle_Hyper_Tilemap;
+     else
+         rank = gContestResultsTitle_Master_Tilemap;
++#if CTR_LANG_PT_BR
++    CopyToBgTilemapBufferRect(2, gContestResultsTitle_Tilemap, 6, 1, 6, 2);
++    CopyToBgTilemapBufferRect(2, sCategoryTilemaps[palette], 13, 1, 5, 2);
++    CopyToBgTilemapBufferRect(2, rank, 18, 1, rank == gContestResultsTitle_Link_Tilemap ? 5 : 10, 2);
++#else
+     CopyToBgTilemapBufferRect(2, rank, 5, 1, 12, 2);
+     CopyToBgTilemapBufferRect(2, sCategoryTilemaps[palette], 17, 1, 7, 2);
++#endif
+     CopyToBgTilemapBufferRect_ChangePalette(2, sContestResults->tilemapBuffers[2], 0, 0, 32, 4, palette);
+ }
+ #else
+diff --git a/src/pokeblock.c b/src/pokeblock.c
+--- a/src/pokeblock.c
++++ b/src/pokeblock.c
+@@ -700,6 +700,12 @@ static void DrawPokeblockMenuTitleText(void)
+     u8 i;
+ 
+     const u8 *itemName = GetItemName(ITEM_POKEBLOCK_CASE);
++#ifdef PLATFORM_3DS
++    // A name wider than its window (the Portuguese one) takes the narrow font.
++    if (GetStringWidth(FONT_NORMAL, itemName, 0) > 0x48)
++        AddTextPrinterParameterized4(WIN_TITLE, FONT_NARROW, GetStringCenterAlignXOffset(FONT_NARROW, itemName, 0x48), 1, 0, 0, sTextColor, 0, itemName);
++    else
++#endif
+     PrintOnPokeblockWindow(WIN_TITLE, itemName, GetStringCenterAlignXOffset(FONT_NORMAL, itemName, 0x48));
+ 
+     PrintOnPokeblockWindow(WIN_SPICY,  gText_Spicy, 0);
