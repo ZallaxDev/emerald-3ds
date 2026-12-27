@@ -993,6 +993,15 @@ static void SnapshotMapFly(ViewState *s)
 static void ContestAnimate(ViewState *s);
 static void BlenderAnimate(ViewState *s);
 
+/* The game's menu, as buttons. One whose last entry is the game's CANCEL
+ * has its way out: no plate for B under it, saying the same twice. */
+static void SnapshotFieldMenu(ViewState *s)
+{
+    CtrFieldMenu_GetView(&s->fm);
+    if (s->fm.count && StringCompare(s->fm.text[s->fm.count - 1], gText_Cancel2) == 0)
+        s->fm.noCancel = TRUE;
+}
+
 static void Snapshot(ViewState *s, u8 mode, u8 pressed)
 {
     memset(s, 0, sizeof(*s));
@@ -1024,7 +1033,7 @@ static void Snapshot(ViewState *s, u8 mode, u8 pressed)
             return;
         }
         /* The title menu, the professor's questions: the game's own menus, as buttons. */
-        CtrFieldMenu_GetView(&s->fm);
+        SnapshotFieldMenu(s);
         CtrFieldList_GetView(&s->fl);
         return;
     }
@@ -1043,13 +1052,13 @@ static void Snapshot(ViewState *s, u8 mode, u8 pressed)
         for (int i = 0; i < s->fac.count && i < CTR_FAC_MONS; ++i)
             if (!MonIconIn(GetIconSpecies(s->fac.species[i], s->fac.personality[i])))
                 s->fac.loaded = FALSE;
-        CtrFieldMenu_GetView(&s->fm);
+        SnapshotFieldMenu(s);
         CtrFieldList_GetView(&s->fl);
         return;
     }
     if (mode == MODE_FIELD)
     {
-        CtrFieldMenu_GetView(&s->fm);
+        SnapshotFieldMenu(s);
         CtrFieldList_GetView(&s->fl);
     }
     if (s->mode == MODE_NAMING)

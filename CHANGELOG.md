@@ -16,6 +16,13 @@
 - Battles: a Pokémon moving at the action menu (IDLE TAUNTS) goes back to its
   place as a target is chosen or a move begins. Cut halfway, it stayed up and
   to the left of it, floating, for the rest of the battle.
+- The decoration categories on the bottom screen show their names, not only how
+  many are owned; the Easy Chat word list's page buttons have arrows; and an
+  evolution's YES/NO box is only on the bottom screen, after a battle too.
+- The TRAINER CARD and the Frontier Pass opened on the bottom screen take the
+  buttons: A turns the card, B goes back. A used to act on the darkened map,
+  talking to whoever was there. A menu with its own CANCEL has no second one
+  under it, and the Easy Chat groups' names are off their buttons' edge.
 - Luma3DS's Rosalina menu no longer freezes a New 3DS when it closes: the
   voxel world's builder runs on the console's third core. On an Old 3DS it
   stays on the system core, where it keeps up with the bike, and closing
