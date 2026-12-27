@@ -58,7 +58,7 @@ CASA DOS ESCAVADORES
 TÚNEL RUSTURF
 
 [LandmarkName_PokemonDayCare] f7f5acccd2 width=117
-CENTRO DE CUIDADOS
+CRECHE POKéMON
 
 [LandmarkName_SafariZoneEntrance] 505e7bfa66 width=117
 ENTRADA DO SAFÁRI

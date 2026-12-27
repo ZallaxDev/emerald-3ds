@@ -1695,7 +1695,7 @@ Vou dobrar o treino.\nVocê viria ver como estamos?$
 Os POKéMON que ando criando estão\nindo bem, como antes.$
 
 [Route117_Text_IsaacRematchDefeat] 3c4385778e
-Você sabe criar POKéMON direitinho.\nTalvez tenha jeito pra CENTRO DE\lCUIDADOS…$
+Você sabe criar POKéMON direitinho.\nTalvez tenha jeito pra CRECHE…$
 
 [Route117_Text_IsaacPostRematch] 7f7aa0c4a5
 Os seus POKéMON estão crescendo bem!\nDevia inscrever eles em CONCURSOS.$

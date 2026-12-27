@@ -199,7 +199,7 @@ index b25708d..46b24ae 100644
 +static const u8 sText_CooltrainerF[] = _("TREINADORA ÁS");
 +static const u8 sText_BreederF[] = _("CRIADORA {PKMN}");
 +static const u8 sText_Leaders[] = _("LÍDERES");
-+static const u8 sText_GruntOf[] = _("CAPANGA DA");
++static const u8 sText_GruntOf[] = _("RECRUTA DA");
 +
 +const u8 *GetTrainerTitle(u32 trainerClass, bool32 female)
 +{

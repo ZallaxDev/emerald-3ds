@@ -322,7 +322,7 @@ O maior volume do projeto, sem equivalente no wiki.
   - [x] Treinadores comuns das rotas (`data/text/trainers.inc`, 1.142
         textos) e a ZONA DE SAFÁRI (`data/scripts/safari_zone.inc`), 09/10
   - [x] Os outros `data/scripts` compartilhados (homem de MAUVILLE, salão
-        de concursos, moça de LILYCOVE, LIQUIDIFICADOR, CENTRO DE CUIDADOS,
+        de concursos, moça de LILYCOVE, LIQUIDIFICADOR, CRECHE,
         BASES SECRETAS, árvores de FRUTA, golpes de campo, ROLETA e os
         PRESENTES MISTERIOSOS: 22 arquivos, cerca de 470 textos), 09/10
   - [x] O resto de `src/strings.c` (09/10, a pedido do usuário): todos os

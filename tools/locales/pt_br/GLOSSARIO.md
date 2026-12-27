@@ -17,10 +17,12 @@ houver um, e registre a escolha na segunda tabela.
 | Berry | FRUTA | jogos, anime |
 | Elite Four | ELITE DOS QUATRO | |
 | Champion | CAMPEÃO / CAMPEÃ | flexiona: evite quando vale para o jogador |
+| Day Care | CRECHE POKéMON | Bulbapedia pt_br: animações; “Creche” no mangá; nas falas, CRECHE. Era CENTRO DE CUIDADOS (só no manual de Red e Blue) até 27/12 |
 | Egg | OVO | |
 | Evolution | EVOLUÇÃO | |
 | Experience | EXPERIÊNCIA | |
 | Fainted | DESMAIADO | |
+| Grunt | RECRUTA | o cargo, e na batalha RECRUTA DA EQUIPE AQUA / MAGMA (Pokémon GO: “Recruta da Equipe GO Rocket”). Era CAPANGA até 27/12; “goon” e “thug”, o xingamento, continuam capanga |
 | Gym | GINÁSIO | |
 | Gym Leader | LÍDER DE GINÁSIO | |
 | HM | MÁQUINA OCULTA (MO) | |
@@ -137,7 +139,6 @@ Os nomes dos POKéMON não se traduzem.
 | Record Corner / Colosseum | CANTO DOS RECORDES / COLISEU | nomes de menus de `strings.c`: o PC dos menus deve usar os mesmos |
 | Cable Club / Union Room / Pokémon Jump / Dodrio Berry-Picking | CLUBE DO CABO POKéMON / SALA UNIÃO / PULO POKéMON / COLHEITA DO DODRIO | `cable_club.inc`; o PC dos menus deve usar os mesmos |
 | + Control Pad | Botão Direcional | |
-| Pokémon Day Care | CENTRO DE CUIDADOS POKéMON | |
 | Mirage Tower | TORRE MIRAGEM | |
 | Old Lady's Rest Stop | CANTINHO DA VOVÓ | |
 | Trainer Hill | COLINA DOS TREINADORES | |
@@ -148,7 +149,7 @@ Os nomes dos POKéMON não se traduzem.
 | Altering Cave | CAVERNA MUTANTE | sem nome oficial no Brasil; os POKéMON dela mudam com o evento |
 | Trading Board / Wireless Communication System / Greetings (SALA UNIÃO) | QUADRO DE TROCAS / SISTEMA DE COMUNICAÇÃO SEM FIO / CUMPRIMENTO | `union_room.h`, 10/10 |
 | Tunneler's Rest House / Ocean Current / Hunter's House / Safari Zone Entrance | CASA DOS ESCAVADORES / CORRENTE MARINHA / CASA DO CAÇADOR / ENTRADA DO SAFÁRI | pontos do mapa da POKéNAV (`landmark.c`), 10/10 |
-| Pontos do mapa da POKéNAV que não cabem | CAT. DOS METEOROS, COL. DOS TREINADORES, CAV. DO BANCO DE AREIA, CASA DO MAN. FÓSSEIS, CASA DO MESTRE FRUTAS, CENTRO DE CUIDADOS (Day Care); placa da PIRÂMIDE: PIRÂMIDE ANDAR 1 | 10/10 |
+| Pontos do mapa da POKéNAV que não cabem | CAT. DOS METEOROS, COL. DOS TREINADORES, CAV. DO BANCO DE AREIA, CASA DO MAN. FÓSSEIS, CASA DO MESTRE FRUTAS, CRECHE POKéMON (Day Care); placa da PIRÂMIDE: PIRÂMIDE ANDAR 1 | 10/10 |
 | Stamp Card / Battle Count Card / Wonder Card / Wonder News / Stamp | CARTÃO DE SELOS / CARTÃO DE BATALHAS / CARTÃO MARAVILHA / NOTÍCIAS MARAVILHA / SELO | PRESENTE MISTERIOSO |
 | Mystery Event Club | CLUBE DO EVENTO MISTERIOSO | homem dos perfis |
 | Favor Lady / Quiz Lady / Contest Lady | MOÇA DOS FAVORES / MOÇA DO QUIZ / MOÇA DOS CONCURSOS | CENTRO POKéMON de LILYCOVE |
@@ -173,7 +174,6 @@ Os nomes dos POKéMON não se traduzem.
 | Magma Hideout | ESCONDERIJO MAGMA | |
 | Cave of Origin | CAVERNA DA ORIGEM | |
 | Mt. Pyre | MONTE PYRE | |
-| Grunt | CAPANGA | |
 | Bird Pokémon | POKéMON PÁSSARO | |
 | Super Repel | SUPER REPELENTE | SUPER REPEL. no nome do item |
 | Contest Hall / Master Rank | SALÃO DE CONCURSOS / NÍVEL MESTRE (no título do resultado, NÍVEL NORMAL, SUPER, HIPER, MESTRE e ESPERT. para SMART) | concursos: CONCURSO DE ESTILO, BELEZA, FOFURA, ESPERTEZA, FORÇA |

@@ -136,7 +136,7 @@ Q-quem é você?!\n
 Eu só estava falando sozinho!$
 
 [LilycoveCity_Text_ChanceToDoBigThings] d1a0c5b6ac
-Sou só um CAPANGA, não sei o que o\n
+Sou só um RECRUTA, não sei o que o\n
 CHEFE está pensando…\p
 Mas, na EQUIPE AQUA, sei que vou ter\n
 chance de fazer grandes coisas!\p

@@ -1,7 +1,7 @@
-# CENTRO DE CUIDADOS POKéMON (ROTA 117): o casal e os OVOS.
+# CRECHE POKéMON (ROTA 117): o casal e os OVOS.
 
 [Route117_Text_SeeWifeIfYoudLikeMeToRaiseMon] 4f2045cbbd
-Eu cuido do CENTRO DE CUIDADOS.\pA gente cuida dos POKéMON\nqueridos dos TREINADORES.\pSe quiser que eu crie um POKéMON,\nfala com a minha esposa.$
+Eu cuido da CRECHE.\pA gente cuida dos POKéMON\nqueridos dos TREINADORES.\pSe quiser que eu crie um POKéMON,\nfala com a minha esposa.$
 
 [Route117_Text_DoYouWantEgg] 3bef200773
 Ah, é você!\pA gente tava cuidando dos seus\nPOKéMON e, minha nossa, que susto!\pSeus POKéMON tinham um OVO!\pNão sei como ele foi parar lá,\nmas seus POKéMON tinham um OVO.\pVocê quer, né?$
@@ -16,7 +16,7 @@ Então eu fico com ele.\nValeu!$
 Você não tem espaço pra ele…\nVolta quando abrir espaço.$
 
 [Route117_Text_ReceivedEgg] 1dafe4a4f1
-{PLAYER} recebeu o OVO do\ndono do CENTRO DE CUIDADOS.$
+{PLAYER} recebeu o OVO do\ndono da CRECHE.$
 
 [Route117_Text_TakeGoodCareOfIt] 2c5004b5c4
 Cuida bem dele.$
@@ -34,7 +34,7 @@ Ah, é você! {STR_VAR_1} e\n{STR_VAR_2} tão muito bem.$
 Olha que eu fico com ele mesmo.\nVocê quer, né?$
 
 [Route117_PokemonDayCare_Text_WouldYouLikeUsToRaiseAMon] b30ea43a1f
-Eu cuido do CENTRO DE CUIDADOS.\pA gente pode criar POKéMON\npra você.\pQuer deixar um com a gente?$
+Eu cuido da CRECHE.\pA gente pode criar POKéMON\npra você.\pQuer deixar um com a gente?$
 
 [Route117_PokemonDayCare_Text_WhichMonShouldWeRaise] 060710fe8e
 Qual POKéMON a gente vai criar\npra você?$
@@ -79,7 +79,7 @@ Pra levar seu {STR_VAR_1} de volta,\nfica ¥{STR_VAR_2}.$
 Perfeito!\nAqui tá seu POKéMON.$
 
 [Route117_PokemonDayCare_Text_TookBackMon] 4d38483e76
-{PLAYER} buscou {STR_VAR_1}\nno CENTRO DE CUIDADOS.$
+{PLAYER} buscou {STR_VAR_1}\nna CRECHE.$
 
 [Route117_PokemonDayCare_Text_YouHaveJustOneMon] 4312d92451
 Ué? Mas você só tem um\nPOKéMON.\pVolta outra hora.$
