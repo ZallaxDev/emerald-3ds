@@ -29,6 +29,8 @@ typedef u8 bool8;
 #define EXT_CTRL_CODE_PAUSE_UNTIL_PRESS 0x09
 #define EXT_CTRL_CODE_PLAY_BGM 0x0B
 #define EXT_CTRL_CODE_FILL_WINDOW 0x0F
+#define EXT_CTRL_CODE_SKIP 0x12
+#define EXT_CTRL_CODE_CLEAR_TO 0x13
 #define EXT_CTRL_CODE_JPN 0x15
 #define EXT_CTRL_CODE_ENG 0x16
 #define EXT_CTRL_CODE_PAUSE_MUSIC 0x17
@@ -390,6 +392,19 @@ int main(void)
         /* A long list scrolled through: the rows printed last are the ones kept. */
         for (i = 0; i < 60; i++) { CtrList_RowBegin(i); CtrList_NotePrint(G(i == 45 ? "HERE" : "x")); CtrList_RowEnd(); }
         assert(CtrList_FindRow(45) && Same(CtrList_FindRow(45)->last, "HERE") && !CtrList_FindRow(30));
+
+        /* A jump to a column in a name (the POKeBLOCK CASE's level): the rest is at the row's right. */
+        {
+            static const u8 block[] = {'P', 'O', 'K', 'E', 'B', 'L', 'O', 'C', 'K', 0, 'V', 'E', 'R', 'M', 'E', 'L', 'H', 'O',
+                                       0xFC, 0x12, 0x7A, 'L', 'v', '1', '2', '0', 0xFF};
+            const u8 *was = rows[0].name;
+
+            rows[0].name = block;
+            CtrList_NewList(); CtrListField_Poll(2, &answer);
+            assert(CtrFieldList_GetView(&v) && v.text[0][17] == 'O' && v.text[0][18] == EOS && Same(v.extra[0], "Lv120"));
+            assert(Clean(v.text[0]));
+            rows[0].name = was;
+        }
 
         /* Off the top screen: over the field, with the bottom one showing it, and
          * not a list that prints more than the rows below say. */

@@ -252,6 +252,27 @@ void CtrList_NotePrint(const u8 *str)
     CtrList_Expand(row->last, CTR_FM_TEXT - 1, str);
 }
 
+// A row's name with a jump to a column in it (the POKeBLOCK CASE's level) is
+// two texts: what the row says, and what it says at its right.
+static void CtrList_SplitName(u8 *text, u8 *extra)
+{
+    u8 *s = sCtrListExpanded;
+    u8 len;
+
+    while (*s != EOS && (len = CtrList_UnitLength(s)) != 0)
+    {
+        if (s != sCtrListExpanded && s[0] == EXT_CTRL_CODE_BEGIN
+         && (s[1] == EXT_CTRL_CODE_SKIP || s[1] == EXT_CTRL_CODE_CLEAR_TO))
+        {
+            CtrList_CopyUnits(extra, CTR_FL_EXTRA - 1, s + len, 0);
+            *s = EOS;
+            CtrList_CopyUnits(text, CTR_FM_TEXT - 1, sCtrListExpanded, 0);
+            return;
+        }
+        s += len;
+    }
+}
+
 static bool8 CtrList_IsBlank(const u8 *str)
 {
     while (*str == CHAR_SPACE)
@@ -355,7 +376,10 @@ bool8 CtrFieldList_GetView(struct CtrFieldListView *view)
         view->text[i][0] = EOS;
         view->extra[i][0] = EOS;
         if (item->name != NULL)
+        {
             CtrList_Expand(view->text[i], CTR_FM_TEXT - 1, item->name);
+            CtrList_SplitName(view->text[i], view->extra[i]);
+        }
         row = item->id == LIST_HEADER ? NULL : CtrList_FindRow(item->id);
         if (row == NULL)
             continue;
@@ -367,7 +391,8 @@ bool8 CtrFieldList_GetView(struct CtrFieldListView *view)
             if (row->text[0] == EOS)
                 continue;
         }
-        CtrList_CopyUnits(view->extra[i], CTR_FL_EXTRA - 1, row->last, 0);
+        if (row->last[0] != EOS)
+            CtrList_CopyUnits(view->extra[i], CTR_FL_EXTRA - 1, row->last, 0);
     }
     return TRUE;
 }

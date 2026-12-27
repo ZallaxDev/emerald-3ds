@@ -61,7 +61,8 @@
   screens: the top one keeps their title, description and icon. The rows below
   now say how many of an item there are, who sent a letter, which Pokémon the
   day care has and at what level, and which decorations are in use; and the
-  day care's list answers a tap.
+  day care's list answers a tap. The POKéBLOCK CASE's list keeps the level apart
+  from the name.
 - The PC's menu is no longer on both screens after the boxes are closed. The
   same goes for every menu set up on the way back to the field (the PC's item
   storage, the Hall of Fame's, the shop's) and for the POKéBLOCK CASE's.
