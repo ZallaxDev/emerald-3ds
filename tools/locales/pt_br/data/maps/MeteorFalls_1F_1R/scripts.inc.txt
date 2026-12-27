@@ -1,4 +1,4 @@
-# CATARATA DOS METEOROS: as EQUIPES MAGMA e AQUA e o PROF. COZMO.
+# CACHOEIRA DO METEORO: as EQUIPES MAGMA e AQUA e o PROF. COZMO.
 
 [MeteorFalls_1F_1R_Text_WithThisMeteorite] 4b83844b42
 Hehehe!\p
@@ -61,7 +61,7 @@ Adeus!$
 Eu… Eu sou o COZMO…\n
 Sou PROFESSOR…\p
 A EQUIPE MAGMA me pediu pra guiar\n
-eles até a CATARATA DOS METEOROS…\p
+eles até a CACHOEIRA DO METEORO…\p
 Mas me enganaram.\n
 Até levaram o meu METEORITO…\p
 E aí outro bando parecido, a\n

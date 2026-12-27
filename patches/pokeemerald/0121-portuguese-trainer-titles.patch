@@ -164,7 +164,7 @@ diff --git a/src/pokemon.c b/src/pokemon.c
 index b25708d..46b24ae 100644
 --- a/src/pokemon.c
 +++ b/src/pokemon.c
-@@ -7094,10 +7094,105 @@ void HandleSetPokedexFlag(u16 nationalNum, u8 caseId, u32 personality)
+@@ -7094,10 +7094,104 @@ void HandleSetPokedexFlag(u16 nationalNum, u8 caseId, u32 personality)
      }
  }
  
@@ -177,7 +177,6 @@ index b25708d..46b24ae 100644
 +    u8 title[20];
 +} sTrainerTitles[] =
 +{
-+    {TRAINER_CLASS_BIRD_KEEPER, _("CRIADOR DE AVES")},
 +    {TRAINER_CLASS_TUBER_F, _("NADADORA MIRIM")},
 +    {TRAINER_CLASS_TUBER_M, _("NADADOR MIRIM")},
 +    {TRAINER_CLASS_PICNICKER, _("PIQUENIQUEIRA")},
@@ -270,7 +269,7 @@ index b25708d..46b24ae 100644
  #if defined(PORT_BRIDGE) && GAME_LANGUAGE == LANGUAGE_GERMAN
      return GetTrainerClassNameGenderSpecific(gTrainers[trainerId].trainerClass, gTrainers[trainerId].encounterMusic_gender, gTrainers[trainerId].trainerName);
  #else
-@@ -7109,6 +7204,33 @@ const u8 *GetTrainerNameFromId(u16 trainerId)
+@@ -7109,6 +7203,33 @@ const u8 *GetTrainerNameFromId(u16 trainerId)
  {
      if (trainerId >= TRAINERS_COUNT)
          trainerId = TRAINER_NONE;

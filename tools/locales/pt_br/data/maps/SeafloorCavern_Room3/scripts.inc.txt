@@ -1,4 +1,4 @@
-# CAMINHO SUBMARINO: sala 3, com a SHELLY.
+# CAVERNA DO FUNDO DO MAR: sala 3, com a SHELLY.
 
 [SeafloorCavern_Room3_Text_ShellyIntro] 5b7f9f7407
 Ahahahaha!\p
@@ -7,7 +7,7 @@ Que criança impressionante!\p
 Mas… Não dá pra deixar você se\n
 metendo aqui.\p
 E eu quero o troco pelo que houve\n
-no INSTITUTO DO CLIMA…\p
+no INSTITUTO DE METEOROLOGIA…\p
 Vou te dar um gostinho de dor!\n
 Conforme-se!$
 

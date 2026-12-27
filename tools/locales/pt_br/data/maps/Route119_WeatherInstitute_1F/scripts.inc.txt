@@ -1,4 +1,4 @@
-# INSTITUTO DO CLIMA: térreo.
+# INSTITUTO DE METEOROLOGIA: térreo.
 
 [Route119_WeatherInstitute_1F_Text_Grunt1Intro] 3735724464
 O CHEFE se interessou pela pesquisa\n

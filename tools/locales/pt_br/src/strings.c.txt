@@ -2025,13 +2025,13 @@ SLATEPORT
 FRONTEIRA
 
 [gText_SouthernIsland] 900820999a width=81
-ILHA DO SUL
+ILHA SUL
 
 [gText_NavelRock] 5deb0fc318 width=81
 ROCHA UMBIGO
 
 [gText_BirthIsland] 8d9285fdd2 width=81
-ILHA NATAL
+ILHA DA ORIGEM
 
 [gText_FarawayIsland] 527c87e057 width=81
 ILHA DISTANTE

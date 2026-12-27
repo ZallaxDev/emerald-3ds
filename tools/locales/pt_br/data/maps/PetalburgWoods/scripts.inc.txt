@@ -1,4 +1,4 @@
-# BOSQUE DE PETALBURG: o pesquisador da DEVON, a EQUIPE AQUA, os garotos
+# FLORESTA DE PETALBURG: o pesquisador da DEVON, a EQUIPE AQUA, os garotos
 # dos POKéMON INSETO e as DICAS DE TREINADOR.
 
 [PetalburgWoods_Text_NotAOneToBeFound] 5ab5114ce3
@@ -12,7 +12,7 @@ Eu adoro esse POKéMON.$
 
 [PetalburgWoods_Text_IWasGoingToAmbushYou] 56c4d49330
 Eu ia te emboscar, mas você tinha\n
-que ficar enrolando no BOSQUE DE\l
+que ficar enrolando na FLORESTA DE\l
 PETALBURG pra sempre, né?\p
 Cansei de esperar, então aqui estou!$
 

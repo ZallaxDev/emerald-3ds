@@ -90,12 +90,12 @@ Continue assim!\p
 [Route119_Text_StayAwayFromWeatherInstitute] e56b59cbb2
 Estamos de vigia aqui.\p
 Ei, você! Fique longe do INSTITUTO\n
-DO CLIMA. Não é seguro.$
+DE METEOROLOGIA. Não é seguro.$
 
 [Route119_Text_DontGoNearWeatherInstitute] ff851c88c9
 Ficar de vigia é chato demais.\p
 Ei, você! Por favor, não chegue perto\n
-do INSTITUTO DO CLIMA.$
+do INSTITUTO DE METEOROLOGIA.$
 
 [Route119_Text_ThoughtFlyByCatchingBirdMons] d10fb73950
 Eu achava que pra VOAR era preciso\n
@@ -122,7 +122,7 @@ ROTA 119\n
 {RIGHT_ARROW} CIDADE DE FORTREE$
 
 [Route119_Text_WeatherInstitute] f69ce00ceb
-INSTITUTO DO CLIMA$
+INSTITUTO DE METEOROLOGIA$
 
 [Route119_Text_TrainerTipsDecoration] 6351deecaa
 DICAS DE TREINADOR\p

@@ -1,4 +1,4 @@
-# CAVERNA GRANITO, 1º andar: o alpinista da MO CLARÃO.
+# CAVERNA GRANITO, 1º andar: o montanhista da MO CLARÃO.
 
 [GraniteCave_1F_Text_GetsDarkAheadHereYouGo] d963773136
 Ei, você.\n
@@ -8,7 +8,7 @@ Aquele cara que passou aqui antes…\n
 STEVEN, acho que era isso.\p
 Ele sabia usar CLARÃO, então deve\n
 estar bem, mas…\p
-Bom, pra nós, ALPINISTAS, ajudar quem\n
+Bom, pra nós, MONTANHISTAS, ajudar quem\n
 a gente encontra é o nosso lema.\p
 Tome, vou passar isto pra você.$
 

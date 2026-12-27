@@ -47,11 +47,11 @@ d'água assim um dia.$
 Pra um navio navegar seguro, a gente\n
 precisa conhecer o tempo!\p
 Falando em tempo, ouvi uma coisa de\n
-um cara do INSTITUTO DO CLIMA.\p
+um cara do INSTITUTO DE METEOROLOGIA.\p
 Ele disse que estão registrando clima\n
 anormal em tudo quanto é lugar!\p
-Você devia visitar o INSTITUTO DO\n
-CLIMA e perguntar por aí!$
+Você devia visitar o INSTITUTO DE\n
+METEOROLOGIA e perguntar por aí!$
 
 [SlateportCity_Harbor_Text_SubTooSmallForMe] 1c6ea362a4
 Eu queria ir com o CAP. STERN na\n

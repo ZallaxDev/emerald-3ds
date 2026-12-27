@@ -1,4 +1,4 @@
-# CAMINHO SUBMARINO: sala 4.
+# CAVERNA DO FUNDO DO MAR: sala 4.
 
 [SeafloorCavern_Room4_Text_Grunt3Intro] 3d42ae2356
 Quem é você?\n

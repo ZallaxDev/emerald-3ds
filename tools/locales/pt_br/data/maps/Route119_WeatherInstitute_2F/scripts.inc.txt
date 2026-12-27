@@ -1,4 +1,4 @@
-# INSTITUTO DO CLIMA: 2º andar, a SHELLY e o CASTFORM.
+# INSTITUTO DE METEOROLOGIA: 2º andar, a SHELLY e o CASTFORM.
 
 [Route119_WeatherInstitute_2F_Text_Grunt2Intro] 8b7c44a06b
 O INSTITUTO criou um tipo de POKéMON\n
@@ -62,7 +62,8 @@ nos nossos assuntos?$
 [Route119_WeatherInstitute_2F_Text_TeamMagmaJustPassedBy] a99a086402
 Temos um problema!\p
 Um bando da EQUIPE MAGMA acabou de\n
-passar pelo INSTITUTO DO CLIMA.\p
+passar pelo INSTITUTO DE\l
+METEOROLOGIA.\p
 Parece que estão indo pro\n
 MONTE PYRE!$
 

@@ -1,4 +1,4 @@
-# CATARATA DOS METEOROS: a câmara escondida da rocha branca.
+# CACHOEIRA DO METEORO: a câmara escondida da rocha branca.
 
 [MeteorFalls_JirachiChamber_Text_WhiteRock] bd7085415a
 É uma rocha branca…\p

@@ -1,4 +1,4 @@
-# CATARATA DOS METEOROS: a caverna do STEVEN (pós-jogo).
+# CACHOEIRA DO METEORO: a caverna do STEVEN (pós-jogo).
 
 [MeteorFalls_StevensCave_Text_ShouldKnowHowGoodIAmExpectWorst] 4fe1efd46e
 STEVEN: Nossa, {PLAYER}{KUN}.\n
@@ -33,7 +33,7 @@ Fufufu, nem eu sei te dizer.$
 STEVEN: Ah, sim. Talvez você também\n
 tenha ouvido.\p
 O CENTRO ESPACIAL capta um sinal\n
-fraco do fundo desta catarata.\p
+fraco do fundo desta cachoeira.\p
 Eu o analisei. Não é mera geologia.\n
 Ele cresce e diminui como\l
 {STR_VAR_1}, o golpe que tira\n

@@ -1,4 +1,4 @@
-# CAMINHO SUBMARINO: sala 1.
+# CAVERNA DO FUNDO DO MAR: sala 1.
 
 [SeafloorCavern_Room1_Text_Grunt1Intro] 9b6df9b0c3
 Não precisamos de criança aqui!\n
