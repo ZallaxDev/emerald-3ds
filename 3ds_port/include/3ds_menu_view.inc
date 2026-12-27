@@ -26,6 +26,7 @@ bool8 CtrMenu_YesNoOpen(void);
 
 #define CTR_PRINT_RING 48
 #define CTR_PRINT_RAW 64            /* bytes of a printed string kept */
+#define CTR_PRINT_APART 32          /* pixels a text starts after another of its line that it goes on from */
 #define CTR_PRINT_PLACEHOLDERS 2    /* placeholders of it kept: each can expand to a whole gStringVar */
 #define CTR_EXPANDED_SIZE (CTR_PRINT_RAW + CTR_PRINT_PLACEHOLDERS * 0x100 + 1)
 
@@ -388,10 +389,12 @@ bool8 CtrMenu_CustomTake(s8 *entry)
 
 // The text printed at an entry's place in the menu's window, expanded. A
 // string of several lines (the yes/no box's "YES\nNO") gives one entry a line.
-// Where several prints reach the same place, the last one printed is it.
+// Where several prints reach the same place, the last one printed is it - but
+// one printed on the same line right after another at its left goes on from it
+// (the decoration categories: the name, then "3/10" at the right).
 static void CtrFieldMenu_EntryText(u8 windowId, s16 x0, s16 x1, s16 y0, s16 y1, s16 height, u8 *out)
 {
-    u8 i, k;
+    u8 i, k, last = CTR_PRINT_RING;
     u32 newest = 0;
 
     memset(out, 0, CTR_FM_TEXT);
@@ -429,6 +432,33 @@ static void CtrFieldMenu_EntryText(u8 windowId, s16 x0, s16 x1, s16 y0, s16 y1, 
         }
         CtrMenu_CopyUnits(out, CTR_FM_TEXT - 1, line, 0, TRUE);
         newest = sCtrPrints[i].seq;
+        last = i;
+    }
+    if (last == CTR_PRINT_RING || sCtrPrints[last].multi)
+        return;
+    for (i = 0; i < CTR_PRINT_RING; i++)
+    {
+        const u8 *rest = sCtrPrints[last].text;
+        u8 n, len;
+
+        if (!sCtrPrints[i].used || sCtrPrints[i].multi || sCtrPrints[i].window != windowId
+         || sCtrPrints[i].seq + 1 != newest || sCtrPrints[i].y != sCtrPrints[last].y
+         || sCtrPrints[i].x < x0 || sCtrPrints[i].x + CTR_PRINT_APART > sCtrPrints[last].x || sCtrPrints[i].text[0] == EOS)
+            continue;
+        // Its colours are said again, and its padding is the space between.
+        while (*rest == CHAR_SPACE || (*rest == EXT_CTRL_CODE_BEGIN && CtrMenu_UnitLength(rest) != 0))
+            rest += CtrMenu_UnitLength(rest);
+        for (len = 0; rest[len] != EOS; len++)
+            ;
+        CtrMenu_CopyUnits(out, CTR_FM_TEXT - 1, sCtrPrints[i].text, 0, TRUE);
+        for (n = 0; out[n] != EOS; n++)
+            ;
+        if (len != 0 && n + 1 + len <= CTR_FM_TEXT - 1)
+        {
+            out[n++] = CHAR_SPACE;
+            CtrMenu_CopyUnits(out + n, CTR_FM_TEXT - 1 - n, rest, 0, TRUE);
+        }
+        return;
     }
 }
 
