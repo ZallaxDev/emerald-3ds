@@ -17,6 +17,27 @@
   frame read its resources just after they were freed (issue #362).
 - Contests: Rollout, Ice Ball, Fury Cutter, Spite, Odor Sleuth and Snatch no
   longer crash the game: their animations read data only a battle had.
+- The foe's info box no longer disappears for a few frames as it slides in.
+- The Pokémon shown when a field move is used, the Poké Balls that roll as a
+  battle starts and the field's other effects no longer take another sprite's
+  colours when the field has run out of palettes.
+- In a double battle, a foe chosen by a tap no longer disappears at times: the
+  blinking of the target ended with a wrong idea of whether it was shown.
+- Teaching a TM or HM from the bottom screen's bag: the question is no longer
+  cut off under the first page of the message (issue 354).
+- The PC's menu is no longer on both screens after the boxes are closed. The
+  same goes for every menu set up on the way back to the field (the PC's item
+  storage, the Hall of Fame's, the shop's) and for the POKéBLOCK CASE's.
+- Battles: a Pokémon moving at the action menu (IDLE TAUNTS) goes back to its
+  place as a target is chosen or a move begins. Cut halfway, it stayed up and
+  to the left of it, floating, for the rest of the battle.
+- The decoration categories on the bottom screen show their names, not only how
+  many are owned; the Easy Chat word list's page buttons have arrows; and an
+  evolution's YES/NO box is only on the bottom screen, after a battle too.
+- The TRAINER CARD and the Frontier Pass opened on the bottom screen take the
+  buttons: A turns the card, B goes back. A used to act on the darkened map,
+  talking to whoever was there. A menu with its own CANCEL has no second one
+  under it, and the Easy Chat groups' names are off their buttons' edge.
 - Luma3DS's Rosalina menu no longer freezes a New 3DS when it closes: the
   voxel world's builder runs on the console's third core. On an Old 3DS it
   stays on the system core, where it keeps up with the bike, and closing

@@ -1238,8 +1238,13 @@ static void DrawFrontierPass(const ViewState *s)
     oy = Plate(PASS_SIDE_X, AREA_Y + CARD_H - PASS_BUTTON_H, CARD_FLIP_W, PASS_BUTTON_H,
                recordPressed && s->passRecord ? sEmerald : s->passRecord ? sSlate : sOffGrey,
                recordPressed && s->passRecord ? PLATE_STATE_PRESSED : PLATE_STATE_NORMAL);
-    TextLines(gText_BattleRecord, PASS_SIDE_X + 6, oy + (PASS_BUTTON_H - 6 - 2 * 14) / 2, CARD_FLIP_W - 12, 14, 2,
-              &sSmall, s->passRecord ? STYLE_WHITE : STYLE_GRAY, TRUE);
+    /* One line (the Portuguese) as MAP's, in the middle; more, one under the other. */
+    if (TextLines(gText_BattleRecord, 0, 0, CARD_FLIP_W - 12, 14, 2, &sSmall, STYLE_WHITE, FALSE) == 1)
+        TextIn(gText_BattleRecord, PASS_SIDE_X, oy, CARD_FLIP_W, PASS_BUTTON_H, &sSmall, 'c',
+               s->passRecord ? STYLE_WHITE : STYLE_GRAY, 4);
+    else
+        TextLines(gText_BattleRecord, PASS_SIDE_X + 6, oy + (PASS_BUTTON_H - 6 - 2 * 14) / 2, CARD_FLIP_W - 12, 14, 2,
+                  &sSmall, s->passRecord ? STYLE_WHITE : STYLE_GRAY, TRUE);
     AddHit(PASS_SIDE_X, AREA_Y + CARD_H - PASS_BUTTON_H, CARD_FLIP_W, PASS_BUTTON_H, HIT_PASS_RECORD);
 
     if (s->passPick >= PASS_PICK_SYMBOL && s->passPick < PASS_PICK_SYMBOL + NUM_FRONTIER_FACILITIES)

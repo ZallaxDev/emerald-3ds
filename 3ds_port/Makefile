@@ -471,6 +471,11 @@ verify-contest-end:
 	HOSTCC="$(HOSTCC)" "$(PYTHON)" -B tests/contest_end_test.py
 	HOSTCC="$(HOSTCC)" "$(PYTHON)" -B tests/contest_moves_test.py --tree $(ROOT)
 
+.PHONY: verify-idle-anim-end
+VERIFY_HOST_CHECKS += verify-idle-anim-end
+verify-idle-anim-end:
+	HOSTCC="$(HOSTCC)" "$(PYTHON)" -B tests/idle_anim_end_test.py --tree $(ROOT)
+
 .PHONY: verify-field-view
 verify-field-view: build/field_view_test$(EXESUFFIX)
 	./build/field_view_test$(EXESUFFIX)
@@ -553,6 +558,13 @@ verify-randomizer-locales:
 build/randomizer_test$(EXESUFFIX): tests/randomizer_test.c src/3ds_randomizer_core.c include/3ds_randomizer.h
 	@mkdir -p build
 	$(HOSTCC) -std=c99 -O2 -Wall -Wextra -Werror -Iinclude tests/randomizer_test.c src/3ds_randomizer_core.c -o $@
+
+VERIFY_HOST_CHECKS += verify-sprite-fixes
+.PHONY: verify-sprite-fixes
+verify-sprite-fixes:
+	HOSTCC="$(HOSTCC)" "$(PYTHON)" -B tests/target_cursor_test.py --tree "$(ROOT)"
+	HOSTCC="$(HOSTCC)" "$(PYTHON)" -B tests/field_sprite_palettes_test.py --tree "$(ROOT)"
+	HOSTCC="$(HOSTCC)" "$(PYTHON)" -B tests/hud_slide_test.py
 
 VERIFY_HOST_CHECKS += verify-pak
 .PHONY: verify-pak

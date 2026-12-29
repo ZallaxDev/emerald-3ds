@@ -26,6 +26,7 @@ bool8 CtrMenu_YesNoOpen(void);
 
 #define CTR_PRINT_RING 48
 #define CTR_PRINT_RAW 64            /* bytes of a printed string kept */
+#define CTR_PRINT_APART 32          /* pixels a text starts after another of its line that it goes on from */
 #define CTR_PRINT_PLACEHOLDERS 2    /* placeholders of it kept: each can expand to a whole gStringVar */
 #define CTR_EXPANDED_SIZE (CTR_PRINT_RAW + CTR_PRINT_PLACEHOLDERS * 0x100 + 1)
 
@@ -41,6 +42,7 @@ static u8 sCtrMenuSerial;
 static bool8 sCtrMenuLocked;
 static bool8 sCtrNoCancel;
 static u8 sCtrNoCancelWindow;
+static bool8 sCtrMenuUp;            /* a menu was set up and its window is still its own */
 static u8 sCtrExpanded[CTR_EXPANDED_SIZE];
 static struct {
     bool8 pending;
@@ -169,8 +171,47 @@ static void CtrMenu_NewMenu(void)
     sCtrMenuSerial++;
     sCtrMenuLocked = FALSE;
     sCtrNoCancel = FALSE;
+    sCtrMenuUp = TRUE;
     if (CtrMenu_ShownBelow())
         CtrMenu_TakeOffTop(sMenu.windowId);
+}
+
+// The menu's window is on its background's tilemap: its first tile is there.
+static bool8 CtrMenu_IsOnTop(u8 windowId)
+{
+    const u16 *tilemap;
+
+    if (windowId >= WINDOWS_MAX || gWindows[windowId].tileData == NULL)
+        return FALSE;
+    tilemap = GetBgTilemapBuffer(gWindows[windowId].window.bg);
+    if (tilemap == NULL || gWindows[windowId].window.tilemapTop >= 32 || gWindows[windowId].window.tilemapLeft >= 32)
+        return FALSE;
+    return (tilemap[gWindows[windowId].window.tilemapTop * 32 + gWindows[windowId].window.tilemapLeft] & 0x3FF)
+        == ((GetBgAttribute(gWindows[windowId].window.bg, BG_ATTR_BASETILE) + gWindows[windowId].window.baseBlock) & 0x3FF);
+}
+
+// A menu can be back on the top screen, or never have left it: one set up on
+// the way back to the field (the PC's after its boxes, its item storage after
+// the bag, the Hall of Fame's) is set up while the bottom screen still shows
+// the screen before, and some code puts the window on the tilemap again after
+// setting its menu up (the POKeBLOCK CASE's, the trade's). It is taken off as
+// soon as the bottom screen has it.
+static void CtrMenu_KeepOffTop(void)
+{
+    if (!sCtrMenuUp || !CtrMenu_ShownBelow() || !CtrMenu_IsOnTop(sMenu.windowId))
+        return;
+    CtrMenu_TakeOffTop(sMenu.windowId);
+    CopyBgTilemapBufferToVram(gWindows[sMenu.windowId].window.bg);
+}
+
+// Every frame of the field and of most screens, before the backgrounds are
+// copied (full.mk, MENU_WRAPPED).
+void __real_DoScheduledBgTilemapCopiesToVram(void);
+void __wrap_DoScheduledBgTilemapCopiesToVram(void);
+void __wrap_DoScheduledBgTilemapCopiesToVram(void)
+{
+    CtrMenu_KeepOffTop();
+    __real_DoScheduledBgTilemapCopiesToVram();
 }
 
 // A window is gone or whole again, and its number will serve another one. What
@@ -189,6 +230,7 @@ void CtrMenu_ForgetWindow(u8 windowId)
     {
         sCtrMenuSerial++;
         sCtrNoCancel = FALSE;
+        sCtrMenuUp = FALSE;
     }
 }
 
@@ -202,6 +244,7 @@ void CtrMenu_ForgetAll(void)
     sCtrYesNoOpen = FALSE;
     sCtrMenuSerial++;
     sCtrNoCancel = FALSE;
+    sCtrMenuUp = FALSE;
 }
 
 // A menu the game keeps itself, not through menu.c's cursor (the title menu):
@@ -250,6 +293,7 @@ bool8 CtrMenuField_Poll(s8 *selection)
 {
     sCtrMenuPolled = gMain.vblankCounter1;
     sCtrMenuLocked = FALSE;
+    CtrMenu_KeepOffTop();
     if (!sCtrPick.pending)
         return FALSE;
     sCtrPick.pending = FALSE;
@@ -345,10 +389,12 @@ bool8 CtrMenu_CustomTake(s8 *entry)
 
 // The text printed at an entry's place in the menu's window, expanded. A
 // string of several lines (the yes/no box's "YES\nNO") gives one entry a line.
-// Where several prints reach the same place, the last one printed is it.
+// Where several prints reach the same place, the last one printed is it - but
+// one printed on the same line right after another at its left goes on from it
+// (the decoration categories: the name, then "3/10" at the right).
 static void CtrFieldMenu_EntryText(u8 windowId, s16 x0, s16 x1, s16 y0, s16 y1, s16 height, u8 *out)
 {
-    u8 i, k;
+    u8 i, k, last = CTR_PRINT_RING;
     u32 newest = 0;
 
     memset(out, 0, CTR_FM_TEXT);
@@ -386,6 +432,33 @@ static void CtrFieldMenu_EntryText(u8 windowId, s16 x0, s16 x1, s16 y0, s16 y1, 
         }
         CtrMenu_CopyUnits(out, CTR_FM_TEXT - 1, line, 0, TRUE);
         newest = sCtrPrints[i].seq;
+        last = i;
+    }
+    if (last == CTR_PRINT_RING || sCtrPrints[last].multi)
+        return;
+    for (i = 0; i < CTR_PRINT_RING; i++)
+    {
+        const u8 *rest = sCtrPrints[last].text;
+        u8 n, len;
+
+        if (!sCtrPrints[i].used || sCtrPrints[i].multi || sCtrPrints[i].window != windowId
+         || sCtrPrints[i].seq + 1 != newest || sCtrPrints[i].y != sCtrPrints[last].y
+         || sCtrPrints[i].x < x0 || sCtrPrints[i].x + CTR_PRINT_APART > sCtrPrints[last].x || sCtrPrints[i].text[0] == EOS)
+            continue;
+        // Its colours are said again, and its padding is the space between.
+        while (*rest == CHAR_SPACE || (*rest == EXT_CTRL_CODE_BEGIN && CtrMenu_UnitLength(rest) != 0))
+            rest += CtrMenu_UnitLength(rest);
+        for (len = 0; rest[len] != EOS; len++)
+            ;
+        CtrMenu_CopyUnits(out, CTR_FM_TEXT - 1, sCtrPrints[i].text, 0, TRUE);
+        for (n = 0; out[n] != EOS; n++)
+            ;
+        if (len != 0 && n + 1 + len <= CTR_FM_TEXT - 1)
+        {
+            out[n++] = CHAR_SPACE;
+            CtrMenu_CopyUnits(out + n, CTR_FM_TEXT - 1 - n, rest, 0, TRUE);
+        }
+        return;
     }
 }
 

@@ -1,0 +1,51 @@
+Emerald 3DS changes to pret/pokeemerald 76463dac15cad36aca5e2b3f6366abf9e53f814f: the evolution's YES/NO box off the top screen
+Applies after 0128-idle-animations-end.patch; apply with tools/bootstrap.py.
+
+diff --git a/src/battle_script_commands.c b/src/battle_script_commands.c
+--- a/src/battle_script_commands.c
++++ b/src/battle_script_commands.c
+@@ -10653,6 +10653,7 @@ void CtrMenu_CustomYesNo(void);
+ bool8 CtrMenu_CustomTake(s8 *entry);
+ extern const u8 gText_Yes[];
+ extern const u8 gText_No[];
++bool8 CtrEvolution_IsScene(void);
+ 
+ /*
+  * A YES/NO box of the battle's (this file's, battle_main.c's, the player's
+@@ -10662,13 +10663,13 @@ extern const u8 gText_No[];
+  */
+ /*
+  * TRUE where the bottom screen shows a YES/NO box of the battle's as its
+- * buttons (the battle's own screen, 3ds_bottom_mode.inc): there the box, its
+- * YES/NO and its cursor are not drawn on the top screen. The evolution
+- * scene's stays.
++ * buttons (the battle's own screen and the evolution scene's,
++ * 3ds_bottom_mode.inc): there the box, its YES/NO and its cursor are not
++ * drawn on the top screen.
+  */
+ bool8 CtrBattle_YesNoOnBottom(void)
+ {
+-    return gMain.callback2 == BattleMainCB2;
++    return gMain.callback2 == BattleMainCB2 || CtrEvolution_IsScene();
+ }
+ 
+ void CtrBattle_YesNoTouch(u8 *cursor)
+diff --git a/src/evolution_scene.c b/src/evolution_scene.c
+--- a/src/evolution_scene.c
++++ b/src/evolution_scene.c
+@@ -562,6 +562,15 @@ static void CB2_EvolutionSceneUpdate(void)
+     RunTasks();
+ }
+ 
++#ifdef PLATFORM_3DS
++// The scene's own frames (CtrBattle_YesNoOnBottom), not the trade's, which
++// asks with a menu of the game's.
++bool8 CtrEvolution_IsScene(void)
++{
++    return gMain.callback2 == CB2_EvolutionSceneUpdate;
++}
++#endif
++
+ static void CB2_TradeEvolutionSceneUpdate(void)
+ {
+     AnimateSprites();
