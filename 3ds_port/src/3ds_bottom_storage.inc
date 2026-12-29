@@ -1005,13 +1005,14 @@ static void StorageTap(const ViewState *s, u8 id)
     }
 }
 
-/* A slot whose contents a drag can take: a Pokémon (in MOVE ITEMS, one with an item), nothing in hand. */
+/* A slot whose contents a drag can take: a Pokémon (in MOVE ITEMS, one with
+ * an item), nothing in hand, and the game waiting for input: while it is busy
+ * (a box scrolling) the slots on show may not be the ones the drag acts on. */
 static bool8 StorageDraggable(const ViewState *s, u8 id)
 {
     const StorageSlot *slot;
 
-    if (!StorageSlotHit(id) || s->sto.v.multi || StorageInHand(s)
-     || (s->sto.v.state != CTR_STORAGE_VIEW_IDLE && s->sto.v.state != CTR_STORAGE_VIEW_BUSY))
+    if (!StorageSlotHit(id) || s->sto.v.multi || StorageInHand(s) || s->sto.v.state != CTR_STORAGE_VIEW_IDLE)
         return FALSE;
     slot = StorageSlotOfHit(s, id);
     if (slot->iconSpecies == SPECIES_NONE)
@@ -1107,10 +1108,13 @@ static void StorageDrop(const ViewState *s, u8 from, int x, int y)
 /* A touch let go on the boxes (3ds_bottom_actions.inc). */
 static void StorageReleased(const ViewState *s, u8 pressed, bool8 dragged, int x, int y)
 {
+    /* The drag was carrying it until now (StorageTouchMoved). */
+    bool8 carried = sStoDrag.from == pressed;
+
     sStoDrag.from = HIT_NONE;
     if (dragged)
     {
-        if (StorageDraggable(s, pressed))
+        if (carried && StorageDraggable(s, pressed))
             StorageDrop(s, pressed, x, y);
         /* With something in hand, a slot let go on takes it, as a tap. */
         else if (StorageInHand(s) && StorageSlotHit(HitTest(x, y)))
