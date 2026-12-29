@@ -1084,6 +1084,12 @@ static void StorageDrop(const ViewState *s, u8 from, int x, int y)
         if (!StorageSlotHit(to))
             return;
         StorageHitPlace(to, &toArea, &toPos);
+        /* A Pokémon picked up from the party closes the party's gap
+         * (Task_HandleMovingMonFromParty): a slot below it is one up by
+         * the time it is put down. Items leave no gap. */
+        if (v->option == CTR_STORAGE_MOVE_MONS && fromArea == CTR_STORAGE_AREA_PARTY
+         && toArea == CTR_STORAGE_AREA_PARTY && toPos > fromPos)
+            toPos--;
         CtrStorage_NativeTap(CTR_STORAGE_TAP_QUICK, fromArea, fromPos);
         CtrStorage_NativeTap(CTR_STORAGE_TAP_QUICK, toArea, toPos);
         break;
