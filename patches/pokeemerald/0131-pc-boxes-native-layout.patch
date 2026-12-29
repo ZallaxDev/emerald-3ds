@@ -39,7 +39,19 @@ diff --git a/src/pokemon_storage_system.c b/src/pokemon_storage_system.c
  #define StorageYesNoInput Menu_ProcessInputNoWrapClearOnChoose
  #endif
  static void AddBoxOptionsMenu(void);
-@@ -4428,6 +4439,9 @@
+@@ -3901,6 +3912,11 @@
+     TilemapUtil_Free();
+     MultiMove_Free();
+     FREE_AND_SET_NULL(sStorage);
++#ifdef PLATFORM_3DS
++    // Its message text goes with it: the boxes come back with none up
++    // (from the summary, the bag, the naming screen).
++    sCtrMessageUp = FALSE;
++#endif
+     FreeAllWindowBuffers();
+ #ifdef PORTABLE
+     ResetSpriteData(); // UB: sprites reference sStorage after free
+@@ -4428,6 +4444,9 @@
      }
  
      DynamicPlaceholderTextUtil_ExpandPlaceholders(sStorage->messageText, sMessages[id].text);
@@ -49,7 +61,7 @@ diff --git a/src/pokemon_storage_system.c b/src/pokemon_storage_system.c
      FillWindowPixelBuffer(WIN_MESSAGE, PIXEL_FILL(1));
      AddTextPrinterParameterized(WIN_MESSAGE, FONT_NORMAL, sStorage->messageText, 0, 1, TEXT_SKIP_DRAW, NULL);
      DrawTextBorderOuter(WIN_MESSAGE, 2, 14);
-@@ -4444,6 +4458,9 @@
+@@ -4444,6 +4463,9 @@
  
  static void ClearBottomWindow(void)
  {
@@ -59,7 +71,7 @@ diff --git a/src/pokemon_storage_system.c b/src/pokemon_storage_system.c
      ClearStdWindowAndFrameToTransparent(WIN_MESSAGE, FALSE);
      ScheduleBgCopyTilemapToVram(0);
  }
-@@ -7148,24 +7165,139 @@
+@@ -7148,24 +7170,139 @@
      u32 frame;
  } sCtrTap;
  
@@ -74,7 +86,7 @@ diff --git a/src/pokemon_storage_system.c b/src/pokemon_storage_system.c
 +    u8 action;
      s8 area, position;
  } sCtrTarget;
- 
++
 +// The native layout's taps (3ds_bottom_storage.inc, CtrStorage_NativeTap),
 +// in order. The first is taken by what waits for input, if it is what that
 +// is for; if not, it and those after it are dropped (a drag whose pick-up
@@ -91,7 +103,7 @@ diff --git a/src/pokemon_storage_system.c b/src/pokemon_storage_system.c
 +static bool8 sCtrScrollHid;
 +// The option the boxes are opened again in (CTR_STORAGE_TAP_MODE).
 +static u8 sCtrSwitchTo;
-+
+ 
 +// What waited for input last, and in which frame (CtrStorage_GetView).
 +enum {
 +    CTR_WAIT_INPUT,
@@ -202,7 +214,7 @@ diff --git a/src/pokemon_storage_system.c b/src/pokemon_storage_system.c
  void CtrStorage_Tap(s16 x, s16 y)
  {
      sCtrTap.pending = TRUE;
-@@ -7190,7 +7322,11 @@
+@@ -7190,7 +7327,11 @@
  static bool8 CtrStorage_TakeAck(void)
  {
      s16 x, y;
@@ -214,7 +226,7 @@ diff --git a/src/pokemon_storage_system.c b/src/pokemon_storage_system.c
      return CtrStorage_TakeTap(&x, &y);
  }
  
-@@ -7256,15 +7392,143 @@
+@@ -7256,15 +7397,143 @@
      return CTR_TOUCH_NONE;
  }
  
@@ -359,7 +371,7 @@ diff --git a/src/pokemon_storage_system.c b/src/pokemon_storage_system.c
      if (CtrStorage_TakeTap(&x, &y))
      {
          sCtrTarget.active = FALSE;
-@@ -7284,6 +7548,8 @@
+@@ -7284,6 +7553,8 @@
          case CTR_TOUCH_SLOT:
              sCtrTarget.active = TRUE;
              sCtrTarget.leftParty = FALSE;
@@ -368,10 +380,11 @@ diff --git a/src/pokemon_storage_system.c b/src/pokemon_storage_system.c
              sCtrTarget.area = area;
              sCtrTarget.position = position;
              break;
-@@ -7294,6 +7560,23 @@
+@@ -7293,6 +7564,23 @@
+     }
      if (!sCtrTarget.active)
          return INPUT_NONE;
- 
++
 +    // Into the party, which is not up: it comes up first, as PARTY POKéMON
 +    // brings it (in MOVE POKéMON and MOVE ITEMS only, once).
 +    if (sCtrTarget.area == CURSOR_AREA_IN_PARTY && sCursorArea != CURSOR_AREA_IN_PARTY)
@@ -388,11 +401,10 @@ diff --git a/src/pokemon_storage_system.c b/src/pokemon_storage_system.c
 +            return INPUT_NONE;
 +        }
 +    }
-+
+ 
      if (sCtrTarget.area != CURSOR_AREA_IN_PARTY && sCursorArea == CURSOR_AREA_IN_PARTY)
      {
-         // Out of the party, as right or B takes the cursor to the box; once,
-@@ -7319,7 +7602,10 @@
+@@ -7319,7 +7607,10 @@
          return INPUT_MOVE_CURSOR;
      }
      sCtrTarget.active = FALSE;
@@ -403,7 +415,7 @@ diff --git a/src/pokemon_storage_system.c b/src/pokemon_storage_system.c
      return INPUT_NONE;
  }
  
-@@ -7327,8 +7613,22 @@
+@@ -7327,8 +7618,22 @@
  static bool8 CtrStorage_MenuTap(s16 *input)
  {
      s16 x, y;
@@ -427,7 +439,7 @@ diff --git a/src/pokemon_storage_system.c b/src/pokemon_storage_system.c
      if (!CtrStorage_TakeTap(&x, &y))
          return FALSE;
      entry = CtrMenu_EntryAt(x, y);
-@@ -7348,7 +7648,34 @@
+@@ -7348,7 +7653,34 @@
  static u8 CtrStorage_ChooseBoxTap(void)
  {
      s16 x, y;
@@ -462,7 +474,7 @@ diff --git a/src/pokemon_storage_system.c b/src/pokemon_storage_system.c
      if (!CtrStorage_TakeTap(&x, &y))
          return BOXID_NONE_CHOSEN;
      PlaySE(SE_SELECT);
-@@ -7367,8 +7694,23 @@
+@@ -7367,8 +7699,23 @@
  static bool8 CtrStorage_MarkingsTap(bool8 *open)
  {
      s16 x, y, left, top;
@@ -487,7 +499,7 @@ diff --git a/src/pokemon_storage_system.c b/src/pokemon_storage_system.c
      if (!CtrStorage_TakeTap(&x, &y) || !CtrMonMarkings_Menu(&cursor, &left, &top))
          return FALSE;
      // The markings, then OK and CANCEL.
-@@ -7465,8 +7807,21 @@
+@@ -7465,8 +7812,21 @@
  static s8 StorageYesNoInput(void)
  {
      s16 x, y;
@@ -510,7 +522,7 @@ diff --git a/src/pokemon_storage_system.c b/src/pokemon_storage_system.c
      if (CtrStorage_TakeTap(&x, &y) && (entry = CtrMenu_EntryAt(x, y)) >= 0)
      {
          entry = CtrMenu_Choose(entry, TRUE);
-@@ -7475,6 +7830,196 @@
+@@ -7475,6 +7835,196 @@
      }
      return Menu_ProcessInputNoWrapClearOnChoose();
  }
@@ -707,7 +719,7 @@ diff --git a/src/pokemon_storage_system.c b/src/pokemon_storage_system.c
  #endif // PLATFORM_3DS
  
  
-@@ -7579,10 +8124,10 @@
+@@ -7579,10 +8129,10 @@
  
          if ((STORAGE_A_PRESSED()) && SetSelectionMenuTexts())
          {
@@ -720,7 +732,7 @@ diff --git a/src/pokemon_storage_system.c b/src/pokemon_storage_system.c
              {
                  switch (GetMenuItemTextId(0))
                  {
-@@ -7862,7 +8407,7 @@
+@@ -7862,7 +8412,7 @@
              }
              else if (SetSelectionMenuTexts())
              {
