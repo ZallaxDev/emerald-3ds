@@ -384,7 +384,7 @@ enum
     CTR_STORAGE_TAP_SUMMARY,  /* the summary of the Pokémon at the cursor */
     CTR_STORAGE_TAP_MODE,     /* the boxes opened again in option a, as the PC's menu opens them */
     CTR_STORAGE_TAP_CLOSE,    /* CLOSE BOX */
-    CTR_STORAGE_TAP_ENTRY,    /* a menu's or a question's entry a; -1 away from it (B) */
+    CTR_STORAGE_TAP_ENTRY,    /* a menu's or a question's entry a; -1 away from a menu (B; a question takes none) */
     CTR_STORAGE_TAP_ACK,      /* on with the message */
     CTR_STORAGE_TAP_BOX,      /* the box chooser: a = -1/1 its arrows, 0 a box chosen (b, or -1 the one shown), 2 CANCEL */
     CTR_STORAGE_TAP_MARK,     /* the markings menu's row a (a marking, OK, CANCEL); -1 away from it */

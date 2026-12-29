@@ -509,15 +509,15 @@ diff --git a/src/pokemon_storage_system.c b/src/pokemon_storage_system.c
 +    CtrStorage_Waiting(CTR_WAIT_YESNO);
 +    if (CtrStorage_TakeNative(CTR_STORAGE_TAP_ENTRY, &entry, &b))
 +    {
++        // Away from YES and NO: nothing, as a tap away from the classic
++        // box. B is NO, which closes the PC on "Continue BOX operations?".
 +        if (entry == 0 || entry == 1)
 +        {
 +            entry = CtrMenu_Choose(entry, TRUE);
 +            EraseYesNoWindow();
 +            return entry;
 +        }
-+        PlaySE(SE_SELECT);
-+        EraseYesNoWindow();
-+        return MENU_B_PRESSED;
++        return MENU_NOTHING_CHOSEN;
 +    }
      if (CtrStorage_TakeTap(&x, &y) && (entry = CtrMenu_EntryAt(x, y)) >= 0)
      {

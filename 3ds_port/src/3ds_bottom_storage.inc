@@ -952,7 +952,10 @@ static void StorageTap(const ViewState *s, u8 id)
             CtrStorage_NativeTap(CTR_STORAGE_TAP_ENTRY, -1, 0);
         return;
     case CTR_STORAGE_VIEW_YESNO:
-        CtrStorage_NativeTap(CTR_STORAGE_TAP_ENTRY, id == HIT_ST_YES ? 0 : id == HIT_ST_NO ? 1 : -1, 0);
+        /* Away from YES and NO: nothing. B is NO, which on "Continue BOX
+         * operations?" closes the PC. */
+        if (id == HIT_ST_YES || id == HIT_ST_NO)
+            CtrStorage_NativeTap(CTR_STORAGE_TAP_ENTRY, id == HIT_ST_YES ? 0 : 1, 0);
         return;
     case CTR_STORAGE_VIEW_CHOOSE_BOX:
         CtrStorage_NativeTap(CTR_STORAGE_TAP_BOX, id == HIT_ST_BOX_PREV ? -1 : id == HIT_ST_BOX_NEXT ? 1
