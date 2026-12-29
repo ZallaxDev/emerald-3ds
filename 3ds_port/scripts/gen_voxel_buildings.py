@@ -162,14 +162,17 @@ def prop_specs(spec):
                     apx[X + k % 8, Y + k // 8] = rgb + (255,)
             ci, cj = X // 16, Y // 16
             quads[(ci, cj)] = quads.get((ci, cj), 0) | 1 << ((Y % 16) // 8 * 2 + (X % 16) // 8)
-        if obj.get("cut_floor"):
+        if obj.get("cut_floor") or obj.get("floor") is not None:
             # the floor the tile draws round the object (a cave's rocks):
             # the pixels drawn as the lower layer draws them, reached from
             # the drawing's edge - a pixel of the rock that happens to be
-            # the floor's colour stays the rock's
+            # the floor's colour stays the rock's. An object drawn on the
+            # lower layer itself (the sea floor's rock) is drawn over its
+            # `floor` metatile: the pixels that one draws alike
             lower = {}
             for (ci, cj) in quads:
-                img = layout.cell_image(layout.metatile(cx0 + ci, cy0 + cj), (0,)).convert("RGB").load()
+                img = (layout.cell_image(obj["floor"]) if obj.get("floor") is not None else
+                       layout.cell_image(layout.metatile(cx0 + ci, cy0 + cj), (0,))).convert("RGB").load()
                 for j in range(16):
                     for i in range(16):
                         lower[(ci * 16 + i, cj * 16 + j)] = img[i, j]
@@ -189,6 +192,10 @@ def prop_specs(spec):
                         seen.add(q)
                         todo.append(q)
         drawing = art
+        if obj.get("layer", 1) == 0:
+            # drawn on the lower layer: no quarter of the cell is left to
+            # draw under the model, which stands on its ground metatile
+            quads = {}
         art = vb.Mound.with_ring(art, spec.get("ring", ()))
         # the commonest copy is the object's plain name, its variants numbered
         variant = spec["name"] if not out else "%s_%d" % (spec["name"], len(out))
