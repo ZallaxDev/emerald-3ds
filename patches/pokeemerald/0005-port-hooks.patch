@@ -9966,9 +9966,7 @@ index c4b059fdd78b852be9e39667e6c8c704d2d36ea3..e289a0567a33fe9512b23e5bd9b92b21
  }
  
 diff --git a/src/item_menu.c b/src/item_menu.c
-old mode 100755
-new mode 100644
-index 09bc25c90b99e98c0097771871daa4384159047c..cd43b441a112a4cbdbef818bed57991d2847a724
+index 09bc25c90b99e98c0097771871daa4384159047c..cd43b441a112a4cbdbef818bed57991d2847a724 100755
 --- a/src/item_menu.c
 +++ b/src/item_menu.c
 @@ -24,6 +24,7 @@
