@@ -38,6 +38,13 @@
   buttons: A turns the card, B goes back. A used to act on the darkened map,
   talking to whoever was there. A menu with its own CANCEL has no second one
   under it, and the Easy Chat groups' names are off their buttons' edge.
+- Battles: a move's background that is one picture no longer repeats its top
+  row in streaks above the battle. Icy Wind, Sheer Cold, Ice Ball, Thunder and
+  Aurora Beam show their art with its top on the screen's top edge, carried
+  on sideways by its own pattern and below by its last row, at the battle's
+  scale. Guillotine, Solar Beam and the impact moves (Focus Punch, Mega
+  Punch, Mega Kick, Hyper Fang), whose art has no pattern to carry on, are
+  magnified to fill the screen as Dark moves already were.
 - Luma3DS's Rosalina menu no longer freezes a New 3DS when it closes: the
   voxel world's builder runs on the console's third core. On an Old 3DS it
   stays on the system core, where it keeps up with the bike, and closing

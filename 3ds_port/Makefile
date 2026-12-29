@@ -448,6 +448,16 @@ VERIFY_HOST_CHECKS += verify-battle-hud-fill
 verify-battle-hud-fill:
 	"$(PYTHON)" tests/battle_hud_fill_test.py --cc "$(HOSTCC)" --python "$(PYTHON)"
 
+# The decomp's move backgrounds are read from the bootstrapped tree.
+.PHONY: verify-move-bg
+VERIFY_HOST_CHECKS += verify-move-bg
+verify-move-bg: build/move_bg_test$(EXESUFFIX)
+	./build/move_bg_test$(EXESUFFIX) $(ROOT)/graphics/battle_anims/backgrounds
+
+build/move_bg_test$(EXESUFFIX): tests/move_bg_test.c include/ctr_move_bg.h
+	@mkdir -p build
+	$(HOSTCC) -std=c99 -O2 -Wall -Wextra -Werror -Iinclude tests/move_bg_test.c -o $@
+
 .PHONY: verify-rng-seeding
 VERIFY_HOST_CHECKS += verify-rng-seeding
 .PHONY: verify-battle-speed

@@ -38,25 +38,48 @@ static int BattleTerrainLine(int y)
 }
 
 /*
- * A move's background that is one picture for the GBA's screen - Psychic,
- * Thunder, Ice, Dark, Solar Beam, the impacts: art over the 240x160 picture
- * and nothing in the rows the GBA never shows - has nothing of its own to
- * carry into the margins the battle has round that picture: the GBA's wrap
- * left bands above it and at its sides, or its top row repeated. Such a layer
- * is drawn magnified instead, uniformly, to cover the whole top screen with a
- * few pixels to spare for the 3D slider's displacement: a GBA point p at
- * f + k (p - f). The fixed point f is the lowest that still brings the
- * picture's top edge over the screen's, so the battlers' part of the art
- * moves as little as it can. Backgrounds made to wrap (Sandstorm, the
- * water, the fog) keep the wrap, which is art; a battler copied into a
- * background covers a corner of the picture, not all of it, and keeps its
- * place; the terrain is never one.
+ * A move's background that is one picture for the GBA's screen - Ice,
+ * Thunder, Aurora, Dark, Guillotine, Solar Beam, the impacts: art over the
+ * 240x160 picture and nothing in the rows the GBA never shows - has nothing
+ * of its own above it to carry into the band the battle has over that
+ * picture: the GBA's wrap repeated its top row there. battle_anim.c tells
+ * such a picture as it loads it, and carries its art over the rest of the
+ * map: sideways by the art's own column period, downwards by its last row
+ * (ctr_move_bg.h, CtrBattleAnim_MoveBgPicture). One with a period is drawn
+ * 1:1, as the battle is, moved up by BATTLE_PICTURE_LIFT lines so that its
+ * top is on the screen's top edge, and the map's wrap carries it on at the
+ * sides and below: only this layer moves, never the battlers. One without a
+ * period has nothing to carry on sideways and is drawn magnified instead,
+ * uniformly, to cover the whole top screen with a few pixels to spare for
+ * the 3D slider's displacement: a GBA point p at f + k (p - f). The fixed
+ * point f is the lowest that still brings the picture's top edge over the
+ * screen's, so the battlers' part of the art moves as little as it can.
+ * Other pictures (Dark: its empty rows are blank tiles, not empty entries)
+ * are found from the tiles: >= 80% of the 30x20 shown, <= 10% of the rest.
+ * Backgrounds made to wrap (Sandstorm, the water, the fog, Psychic, Ghost)
+ * keep the wrap, which is art; a battler copied into a background covers a
+ * corner of the picture, not all of it, and keeps its place; the terrain is
+ * never one.
  */
 #define BATTLE_PICTURE_SPARE 4.0f
 #define BATTLE_PICTURE_SCALE ((CTR_GAME_WIDTH / CTR_BATTLE_ZOOM + 2 * BATTLE_PICTURE_SPARE) / 240.0f)
 /* GBA line on the screen's top edge: (120, 112) is on screen (200, 192). */
 #define BATTLE_PICTURE_SCREEN_TOP (112.0f - (CTR_GAME_HEIGHT - 48) / CTR_BATTLE_ZOOM)
 #define BATTLE_PICTURE_FIX_Y ((BATTLE_PICTURE_SCREEN_TOP - BATTLE_PICTURE_SPARE) / (1.0f - BATTLE_PICTURE_SCALE))
+/* Whole GBA lines a picture with a period is moved up by: the first at or
+ * above the screen's top edge (-25.1: 26), so the tiles keep the layer's
+ * grid and no line of the band above is left showing. */
+#define BATTLE_PICTURE_LIFT ((int)(-BATTLE_PICTURE_SCREEN_TOP) + 1)
+
+/* battle_anim.c: the move's background as one picture (ctr_move_bg.h), 0 for none. */
+uint32_t CtrBattleAnim_MoveBgPicture(void);
+
+/* The column period, in tiles, of BG layer bg as one picture drawn 1:1; 0 for none. */
+static unsigned BattlePicturePeriod(unsigned bg)
+{
+    if (!sBattle || bg != 3 || !CtrBattleBg_MoveBgShown()) return 0;
+    return CtrBattleAnim_MoveBgPicture() & CTR_MOVE_BG_PERIOD_MASK;
+}
 
 static bool BattleLayerReady(unsigned bg);
 static const uint32_t *LayerCellSigs(unsigned bg);
@@ -71,6 +94,8 @@ static bool BattlePicture(unsigned bg)
     const uint32_t *cells;
 
     if (!sBattle || bg == 0 || bg > 3 || (bg == 3 && !CtrBattleBg_MoveBgShown())) return false;
+    /* Told by the game as it loaded it. */
+    if (bg == 3 && CtrBattleAnim_MoveBgPicture() != 0) return true;
     /* Once a frame: the frame's number, one on so that none is 0. */
     if (frame[bg] == sStats.frames + 1) return picture[bg];
     frame[bg] = sStats.frames + 1;
@@ -124,9 +149,10 @@ typedef struct
 } BattlePictureView;
 
 /*
- * The magnified view of a picture layer (BattlePicture), or false to draw it
- * as it is. The clip becomes the part of the picture that lands in it, and
- * the scissor keeps what is drawn to where it was; BattlePictureEnd after.
+ * The view of a picture layer (BattlePicture) - moved up to the screen's top
+ * edge, or magnified - or false to draw it as it is. The clip becomes the
+ * part of the picture that lands in it, and the scissor keeps what is drawn
+ * to where it was; BattlePictureEnd after.
  */
 static bool BattlePictureBegin(unsigned bg, BattlePictureView *saved)
 {
@@ -137,6 +163,15 @@ static bool BattlePictureBegin(unsigned bg, BattlePictureView *saved)
     C2D_Flush();
     Scissor(sClipX0, sClipY0, sClipX1, sClipY1);
     sScissored = true;
+    if (BattlePicturePeriod(bg))
+    {
+        /* 1:1, line y showing the map's line y + lift; the map's wrap - the
+         * art's period at the sides, its last row below - is the rest. */
+        sClipY0 += BATTLE_PICTURE_LIFT;
+        sClipY1 += BATTLE_PICTURE_LIFT;
+        sOffY -= sZoom * BATTLE_PICTURE_LIFT;
+        return true;
+    }
     sClipX0 = (int)floorf(fx + (saved->clipX0 - fx) / k);
     sClipX1 = (int)ceilf(fx + (saved->clipX1 - fx) / k);
     sClipY0 = (int)floorf(fy + (saved->clipY0 - fy) / k);
