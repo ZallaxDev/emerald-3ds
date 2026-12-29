@@ -106,6 +106,8 @@ struct CtrPartyView { u8 state, cursor, data[350]; u8 iconFrame[6]; s8 iconLift[
 struct CtrSummaryView { u8 state, page, data[400]; const u8 *picTiles; u32 picSum; };
 struct CtrBagView { u8 state, pocket, data[700]; };
 struct CtrDexView { u8 state, national, data[300]; };
+/* The PC's boxes drawn natively (3ds_bottom_storage.inc): only compared here. */
+struct StorageState { u8 data[1200]; };
 #define CTR_VIEW_TEXT 160
 #define CTR_FM_MAX 12
 #define CTR_FM_TEXT 24
@@ -343,6 +345,9 @@ static u8 BattleCursorHit(const ViewState *s,u8 cursor) {(void)s;return cursor;}
     source += statement(bottom, 'static u8 sDirtyMoreCount')
     source += ('static bool8 BlenderDirty(const ViewState *now, const ViewState *shown, Rect *r) '
                '{(void)now;(void)shown;(void)r;(void)sDirtyMore;return FALSE;}\n')
+    # The boxes' parts (StorageDirty) are not this test's either.
+    source += ('static bool8 StorageDirty(const ViewState *now, const ViewState *shown, Rect *r) '
+               '{(void)now;(void)shown;(void)r;return FALSE;}\n')
     source += function(bottom, 'static bool8 DirtyRect(').replace('RectAddPlate(r,', 'RectAddPlate((void *)r,')
     source += r'''
 static void Extras(ViewState *s) {
