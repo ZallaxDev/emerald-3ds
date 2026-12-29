@@ -11,8 +11,11 @@ host over romfs/voxel/*.bin, chunk by chunk as ctr_voxel.c JobStep builds
 them, at the console's capacity. What it shows is what the console has.
 
     python voxel_engine_view.py view LAYOUT X,Y OUT.png [--pitch 40]
-                                [--yaw 0] [--dist 9] [--scale 2]
-        the game's camera on cell X,Y
+                                [--yaw 0] [--dist 9] [--scale 2] [--belt N]
+        the game's camera on cell X,Y; with --belt, N cells of the belt
+        past the map's edges too (VoxelMesh_EmitBorder: the layout's border
+        block tiled from its origin, a black one left out as the console
+        leaves it; no edge fills, no neighbouring maps)
     python voxel_engine_view.py gba LAYOUT OUT.png [--top 40]
         the console's scene drawn as the GBA sees it, unlit, against the
         map's drawing: OUT_console/_drawing/_diff.png and the cells that
@@ -264,14 +267,26 @@ def layout_entry(layout_id):
     return entry, L.index(entry) + 1
 
 
-def dump(layout_id):
+def dump(layout_id, belt=0):
     """[chunk dicts] of the layout as the console builds it."""
     build_dump()
     entry, index = layout_entry(layout_id)
-    return dump_layout(entry, index, vc.MapEvents()), index
+    return dump_layout(entry, index, vc.MapEvents(), belt=belt), index
 
 
-def dump_layout(entry, index, events, *, geometry=True):
+def border_block(entry):
+    """The layout's 2x2 border block, and whether each draws nothing but
+    black (voxel_atlas.c VoidBits: what an interior is filled with)."""
+    ids = [b_ & 0x3FF for b_ in vb.read_u16(os.path.join(vb.ROOT, entry["border_filepath"]))[:4]]
+    art = vb.LayoutArt(entry["id"])
+    black = []
+    for m in ids:
+        px = art.cell_image(m).convert("RGBA").getdata()
+        black.append(all(p[3] < 128 or p[:3] == (0, 0, 0) for p in px))
+    return ids, black
+
+
+def dump_layout(entry, index, events, *, geometry=True, belt=0):
     layout_id = entry["id"]
     w, h = entry["width"], entry["height"]
     blocks = vb.read_u16(os.path.join(vb.ROOT, entry["blockdata_filepath"]))
@@ -287,6 +302,9 @@ def dump_layout(entry, index, events, *, geometry=True):
         f.write(struct.pack("<HHHH", index, w, h, flags))
         f.write(struct.pack("<%dH" % (w * h), *[b_ & 0x3FF for b_ in blocks[:w * h]]))
         f.write(shapes)
+        if belt:
+            ids, black = border_block(entry)
+            f.write(struct.pack("<4H4BB", *ids, *[int(b_) for b_ in black], belt))
     r = subprocess.run([DUMP, tmp + ".in", tmp + ".out"], cwd=PORT, capture_output=True, text=True)
     if r.returncode:
         raise SystemExit("voxel_scene_dump failed (%d): %s" % (r.returncode, r.stderr))
@@ -318,10 +336,10 @@ def dump_layout(entry, index, events, *, geometry=True):
 
 # ── the picture ────────────────────────────────────────────────────────────
 
-def scene(layout_id):
+def scene(layout_id, belt=0):
     """The layout's triangles as the console builds them, by texture: the
     terrain atlas, the trees, each building page; and its chunks."""
-    chunks, index = dump(layout_id)
+    chunks, index = dump(layout_id, belt)
     groups = {"atlas": [], "trees": [], }
     pages = {}
     bld = Buildings()
@@ -392,7 +410,7 @@ def textures(layout_id, groups, bld, pages):
 
 
 def view(args):
-    groups, pages, bld, chunks = scene(args.layout)
+    groups, pages, bld, chunks = scene(args.layout, args.belt)
     at = tuple(int(v) for v in args.at.split(","))
     allt = groups["atlas"] + groups["trees"] + [t for ts in pages.values() for t in ts]
     cam = vl.camera(allt, at, args.pitch, args.dist, args.yaw, leant=vl.lean())
@@ -770,6 +788,7 @@ def main():
     v.add_argument("--yaw", type=float, default=0.0)
     v.add_argument("--dist", type=float, default=9.0)
     v.add_argument("--scale", type=int, default=2)
+    v.add_argument("--belt", type=int, default=0)
     g = sub.add_parser("gba")
     g.add_argument("layout")
     g.add_argument("out")
