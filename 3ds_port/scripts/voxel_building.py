@@ -1826,6 +1826,65 @@ class ProjHull:
                 mesh.poly([P(*q) for q in quad], 1.0, tag)
 
 
+class ProjSpindle:
+    """A thing turned about an axis lying along x - a submarine's or a
+    torpedo's body, its nose rounded - as a smooth surface, its drawing
+    projected (see ProjDome). `profile` lists (x, radius) from one end to
+    the other (a radius of 0 at an end: a point; otherwise a flat lid
+    closes it); the axis at height `yc`, `zc` deep; the section an
+    ellipse `squash` as deep as tall. `seg` points round.
+
+    The faces the 45-degree view sees take the drawing; the others (the
+    back and the underside, '~behind') take it too, mirrored about the
+    view's grazing line as any projected surface is, and Grown/Banded can
+    send them to a grown band, where an outline drawn tighter than the
+    body (cut at 45 degrees by the texture's transparency) leaves no hole
+    in a face only the side cameras see."""
+
+    def __init__(self, name, profile, yc, zc, squash=1.0, seg=16):
+        self.name, self.profile = name, [tuple(map(float, p)) for p in profile]
+        self.yc, self.zc, self.squash, self.seg = float(yc), float(zc), squash, seg
+
+    def emit(self, mesh):
+        # the polygon round each ring circumscribes it: the outline stays
+        # covered
+        grow = 1.0 / math.cos(math.pi / self.seg)
+        n = self.seg
+
+        def P(x, a, r):
+            y = self.yc + r * grow * math.cos(a)
+            z = self.zc + r * grow * self.squash * math.sin(a)
+            return (x, y, z, x, z - y)
+
+        def emit_tri(tri, normal):
+            seen = normal[1] + normal[2] > 1e-6
+            tag = self.name + ("~proj" if seen else ".back~behind~proj")
+            PlanPrism._tri(mesh, tri, normal, 1.0, tag)
+
+        angles = [2 * math.pi * (i + 0.5) / n for i in range(n)]
+        for (xa, ra), (xb, rb) in zip(self.profile, self.profile[1:]):
+            for i in range(n):
+                a0, a1 = 2 * math.pi * i / n, 2 * math.pi * (i + 1) / n
+                am = angles[i]
+                # the face's outward normal: the section's at its middle,
+                # leant by the profile's slope
+                ny, nz = math.cos(am), math.sin(am) / self.squash
+                k = math.hypot(ny, nz)
+                ny, nz = ny / k, nz / k
+                nx = -(rb - ra) / max(abs(xb - xa), 1e-6) * math.copysign(1.0, xb - xa)
+                normal = (nx, ny, nz)
+                q = [P(xa, a0, ra), P(xa, a1, ra), P(xb, a1, rb), P(xb, a0, rb)]
+                if ra > 1e-6:
+                    emit_tri((q[0], q[1], q[2]), normal)
+                if rb > 1e-6:
+                    emit_tri((q[0], q[2], q[3]), normal)
+        for (x, r), nx in ((self.profile[0], -1.0), (self.profile[-1], 1.0)):
+            if r > 1e-6:
+                ring = [P(x, 2 * math.pi * i / n, r) for i in range(n)]
+                for i in range(1, n - 1):
+                    emit_tri((ring[0], ring[i], ring[i + 1]), (nx, 0.0, 0.0))
+
+
 class Volume:
     """A rough solid a drawing is laid on (HeightSolid): a union of shapes,
     each a test of whether a point (x, y, z) in pixels is inside it."""

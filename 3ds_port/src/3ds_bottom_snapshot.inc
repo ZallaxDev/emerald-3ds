@@ -405,6 +405,32 @@ static u8 NativeKind(const ViewState *s)
     return NATIVE_NONE;
 }
 
+/* The page of the bag's message the game's window shows (the last once it is
+ * printed), as the party's (CtrParty_MessagePage): the view's text is all of
+ * it, and a TM's "Teach...?" hung out of the box under the page before it. */
+s16 CtrText_PrinterPage(u8 windowId, const u8 *str); /* text.c */
+
+static void BagMessagePage(u8 *msg, s16 page)
+{
+    u16 i, start = 0, end = 0;
+
+    for (i = 0; i < CTR_VIEW_TEXT && msg[i] != EOS; ++i)
+    {
+        if (msg[i] == EXT_CTRL_CODE_BEGIN && i + 1 < CTR_VIEW_TEXT && msg[i + 1] != EOS)
+            i += GetExtCtrlCodeLength(msg[i + 1]);
+        else if (msg[i] == CHAR_PROMPT_CLEAR && i + 1 < CTR_VIEW_TEXT && msg[i + 1] != EOS)
+        {
+            if (page == 0)
+                break;
+            --page;
+            start = i + 1;
+        }
+    }
+    end = i < CTR_VIEW_TEXT ? i : CTR_VIEW_TEXT - 1;
+    memmove(msg, msg + start, end - start);
+    msg[end - start] = EOS;
+}
+
 /* The game's screen on show, drawn by the bottom screen itself: what it
  * reads of it. With nothing to read for a moment (the menu coming in or
  * going out, a state it has no view of) what was drawn stays; with nothing
@@ -453,6 +479,8 @@ static void SnapshotNative(ViewState *s)
         break;
     case NATIVE_BAG:
         got = CtrBag_GetView(&s->bv) && s->bv.state != CTR_BAG_VIEW_NONE;
+        if (got && s->bv.state == CTR_BAG_VIEW_MESSAGE && gBagMenu->windowIds[ITEMWIN_MESSAGE] != WINDOW_NONE)
+            BagMessagePage(s->bv.msg, CtrText_PrinterPage(gBagMenu->windowIds[ITEMWIN_MESSAGE], gStringVar4));
         break;
     case NATIVE_PARTY:
         got = CtrParty_GetView(&s->pv) && s->pv.state != CTR_PARTY_VIEW_NONE;
@@ -1042,6 +1070,15 @@ static void SnapshotMapFly(ViewState *s)
 static void ContestAnimate(ViewState *s);
 static void BlenderAnimate(ViewState *s);
 
+/* The game's menu, as buttons. One whose last entry is the game's CANCEL
+ * has its way out: no plate for B under it, saying the same twice. */
+static void SnapshotFieldMenu(ViewState *s)
+{
+    CtrFieldMenu_GetView(&s->fm);
+    if (s->fm.count && StringCompare(s->fm.text[s->fm.count - 1], gText_Cancel2) == 0)
+        s->fm.noCancel = TRUE;
+}
+
 static void Snapshot(ViewState *s, u8 mode, u8 pressed)
 {
     memset(s, 0, sizeof(*s));
@@ -1073,7 +1110,7 @@ static void Snapshot(ViewState *s, u8 mode, u8 pressed)
             return;
         }
         /* The title menu, the professor's questions: the game's own menus, as buttons. */
-        CtrFieldMenu_GetView(&s->fm);
+        SnapshotFieldMenu(s);
         CtrFieldList_GetView(&s->fl);
         return;
     }
@@ -1092,13 +1129,13 @@ static void Snapshot(ViewState *s, u8 mode, u8 pressed)
         for (int i = 0; i < s->fac.count && i < CTR_FAC_MONS; ++i)
             if (!MonIconIn(GetIconSpecies(s->fac.species[i], s->fac.personality[i])))
                 s->fac.loaded = FALSE;
-        CtrFieldMenu_GetView(&s->fm);
+        SnapshotFieldMenu(s);
         CtrFieldList_GetView(&s->fl);
         return;
     }
     if (mode == MODE_FIELD)
     {
-        CtrFieldMenu_GetView(&s->fm);
+        SnapshotFieldMenu(s);
         CtrFieldList_GetView(&s->fl);
     }
     if (s->mode == MODE_NAMING)

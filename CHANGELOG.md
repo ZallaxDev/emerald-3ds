@@ -7,9 +7,10 @@
   used since the seventh generation (SUPER EFFECTIVE, EFFECTIVE, NOT VERY
   EFFECTIVE, NO EFFECT); in a double battle there is one label for each foe,
   and the target choice has them too. Only for species met before the battle;
-  an ability counts once it is known.
+  an ability counts once it is known. Not in link battles.
 - STAT CHANGES (OPTIONS > WORLD > HELPERS, off by default): the battle menu
-  lists the stats raised or lowered so far, the foe's and your Pokémon's.
+  lists the stats raised or lowered so far, the foe's and your Pokémon's. Not
+  in link battles.
 - WEATHER, TURNS (OPTIONS > WORLD > HELPERS, off by default): the battle menu
   shows the weather and each side's REFLECT, LIGHT SCREEN, SAFEGUARD, SPIKES
   and MIST with the turns (or layers) left. Not in link battles.
@@ -27,7 +28,8 @@
   by type, and by name the next time.
 - MORE REGISTERED (OPTIONS > GENERAL > MENUS, off by default): up to four key
   items registered. With more than one, Y (SELECT) opens a menu of them,
-  buttons on the bottom screen. They are kept in the save.
+  buttons on the bottom screen. The three besides the first are kept in
+  settings.txt on the SD card, not in the save.
 - RENAME POKéMON (OPTIONS > GENERAL > MENUS, off by default): RENAME in a
   Pokémon's menu opens the nickname keyboard. Not for traded Pokémon, eggs, nor
   in the battle facilities' challenges.
@@ -40,7 +42,8 @@
   menu of a Pokémon gives what it holds to another of the party, or swaps it
   for what that one holds.
 - KEEP FREED ITEM (OPTIONS > GENERAL > ITEMS, off by default): the item of a
-  Pokémon released in the PC goes to the Bag, or to the PC when the Bag is full.
+  Pokémon released in the PC goes to the Bag, or to the PC when the Bag is
+  full. With both full it is lost, as in the original.
 - PICKUP NOTICE (OPTIONS > GENERAL > ITEMS, off by default): back on
   the map after a battle, a small notice on the top screen for each Pokémon
   that found an item with Pickup.
@@ -52,7 +55,8 @@
 - RELEARN MORE (OPTIONS > WORLD > MOVES, off by default): the Move Relearner's
   list, in the party menu and in Fallarbor, adds the moves of the stages a
   Pokémon evolved from, up to its level, and those of the one-time tutors who
-  have already taught. The Battle Frontier's tutors are not included.
+  have already taught. The Battle Frontier's tutors are not included. Legality
+  checkers may reject some of the combinations this allows.
 - The labels and help of the bottom screen can hold parentheses.
 - FORGET HMS (OPTIONS > WORLD > MOVES, off by default): a new move can take
   an HM move's place without the Move Deleter.
@@ -60,12 +64,52 @@
   the registry, the vendors and tutors, the day care) are no longer on both
   screens: the top one keeps their title, description and icon. The rows below
   now say how many of an item there are, who sent a letter, which Pokémon the
-  day care has and at what level, and which decorations are in use; and the
-  day care's list answers a tap. The POKéBLOCK CASE's list keeps the level apart
-  from the name.
+  day care has and at what level, which decorations are in use and which item
+  of the PC is being moved; and the day care's list answers a tap. The POKéBLOCK
+  CASE's list keeps the level apart from the name.
+- Japanese: battle texts put やせいの and あいての in front of the Pokémon's
+  name, and the EXP. Points text shows its number again. Money is written
+  with 円 after the amount, in windows wide enough for six digits, and the
+  Pokédex's heights and weights with a point instead of 。 and labelled
+  たかさ and おもさ instead of HT and WT. With CLASSIC MENUS on, a
+  Pokédex entry's description no longer runs over the top of its box, and
+  its name, category, height and weight stand where the Japanese game has
+  them. A Pokémon only seen shows ???.?m and ???.?kg instead of feet and
+  pounds.
+- Japanese: the battle info box and the bottom screen show Lv, + and % where
+  they showed ゃ, ん and サ, and a point in "IDNo." and the game speed.
+- Contests: the game no longer crashes as the appeals end. The contest's last
+  frame read its resources just after they were freed (issue #362).
+- Contests: Rollout, Ice Ball, Fury Cutter, Spite, Odor Sleuth and Snatch no
+  longer crash the game: their animations read data only a battle had.
+- The foe's info box no longer disappears for a few frames as it slides in.
+- The Pokémon shown when a field move is used, the Poké Balls that roll as a
+  battle starts and the field's other effects no longer take another sprite's
+  colours when the field has run out of palettes.
+- In a double battle, a foe chosen by a tap no longer disappears at times: the
+  blinking of the target ended with a wrong idea of whether it was shown.
+- Teaching a TM or HM from the bottom screen's bag: the question is no longer
+  cut off under the first page of the message (issue 354).
 - The PC's menu is no longer on both screens after the boxes are closed. The
   same goes for every menu set up on the way back to the field (the PC's item
   storage, the Hall of Fame's, the shop's) and for the POKéBLOCK CASE's.
+- Battles: a Pokémon moving at the action menu (IDLE TAUNTS) goes back to its
+  place as a target is chosen or a move begins. Cut halfway, it stayed up and
+  to the left of it, floating, for the rest of the battle.
+- The decoration categories on the bottom screen show their names, not only how
+  many are owned; the Easy Chat word list's page buttons have arrows; and an
+  evolution's YES/NO box is only on the bottom screen, after a battle too.
+- The TRAINER CARD and the Frontier Pass opened on the bottom screen take the
+  buttons: A turns the card, B goes back. A used to act on the darkened map,
+  talking to whoever was there. A menu with its own CANCEL has no second one
+  under it, and the Easy Chat groups' names are off their buttons' edge.
+- Battles: a move's background that is one picture no longer repeats its top
+  row in streaks above the battle. Icy Wind, Sheer Cold, Ice Ball, Thunder and
+  Aurora Beam show their art with its top on the screen's top edge, carried
+  on sideways by its own pattern and below by its last row, at the battle's
+  scale. Guillotine, Solar Beam and the impact moves (Focus Punch, Mega
+  Punch, Mega Kick, Hyper Fang), whose art has no pattern to carry on, are
+  magnified to fill the screen as Dark moves already were.
 - Luma3DS's Rosalina menu no longer freezes a New 3DS when it closes: the
   voxel world's builder runs on the console's third core. On an Old 3DS it
   stays on the system core, where it keeps up with the bike, and closing

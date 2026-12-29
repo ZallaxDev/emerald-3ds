@@ -123,23 +123,30 @@ static void DrawFieldList(const ViewState *s)
     rowH = pitch - 2;
     for (int i = 0; i < v->count; ++i)
     {
-        int y = AREA_Y + i * pitch, textW = listW;
+        int y = AREA_Y + i * pitch, textX = AREA_X, textW = listW;
         bool8 header = (v->header >> i) & 1, pressed = s->pressed == HIT_FL_ROW + i;
 
         oy = Plate(AREA_X, y, listW, rowH, pressed ? sEmerald : header ? sGroupOff : sCreamPlate,
                    pressed ? PLATE_STATE_PRESSED : v->selected == i && !header ? PLATE_STATE_FOCUS : PLATE_STATE_NORMAL);
         /* What the row says at its right, and the ball of a decoration in use, keep their room. */
-        if (v->mark[i])
+        if (v->mark[i] == CTR_FL_MARK_MOVING)
+        {
+            /* The top screen's arrow, at the row's left. */
+            PadArrow(AREA_X + 12, oy + rowH / 2, 3, pressed ? PackRgb(255, 255, 255) : PackRgb(sMarkRed.r, sMarkRed.g, sMarkRed.b));
+            textX += 18;
+            textW -= 18;
+        }
+        else if (v->mark[i])
         {
             EntryDot(AREA_X + textW - 12, oy + rowH / 2, v->mark[i] == 1 ? sMarkRed : sMarkBlue);
             textW -= 18;
         }
         if (v->extra[i][0] != EOS)
         {
-            TextIn(v->extra[i], AREA_X, oy, textW, rowH, &sNormal, 'r', pressed ? STYLE_WHITE : STYLE_INK, 8);
+            TextIn(v->extra[i], textX, oy, textW, rowH, &sNormal, 'r', pressed ? STYLE_WHITE : STYLE_INK, 8);
             textW -= StrWidth(&sNormal, v->extra[i]) + 8;
         }
-        TextIn(v->text[i], AREA_X, oy, textW, rowH, &sNormal, 'l', pressed ? STYLE_WHITE : header ? STYLE_GRAY : STYLE_INK, 8);
+        TextIn(v->text[i], textX, oy, textW, rowH, &sNormal, 'l', pressed ? STYLE_WHITE : header ? STYLE_GRAY : STYLE_INK, 8);
         if (!header)
             AddHit(AREA_X, y, listW, rowH, HIT_FL_ROW + i);
     }

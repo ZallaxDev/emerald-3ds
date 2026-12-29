@@ -39,6 +39,12 @@ def function(text, start):
 script = (args.tree / "data/battle_scripts_2.s").read_text(encoding="utf-8")
 nick = script[script.index("BattleScript_TryNicknameCaughtMon::"):]
 assert nick.index("VARIOUS_CTR_SWAP_ON_CATCH") < nick.index("STRINGID_GIVENICKNAMECAPTURED")
+# Not asked, it takes no frame (one more would move the RNG): the next command runs in its place.
+assert nick.split("\n")[1].split() == ["various", "BS_ATTACKER,", "VARIOUS_CTR_SWAP_ON_CATCH"]
+case = battle[battle.index("    case VARIOUS_CTR_SWAP_ON_CATCH:"):]
+assert re.match(r".*?if \(sCtrCatch\.state == 0 && !CtrCatch_Offered\(\)\)\s*\{[^}]*gBattlescriptCurrInstr \+= 3;\s*"
+                r"gBattleScriptingCommandsTable\[gBattlescriptCurrInstr\[0\]\]\(\);\s*return;\s*\}", case, re.S)
+assert "unused_9C2" not in item
 
 COMMON = r'''
 #include <stdio.h>
@@ -89,7 +95,11 @@ static void CompactItemsInBagPocket(struct BagPocket *p)
             p->itemSlots[n++] = p->itemSlots[i];
     memset(p->itemSlots + n, 0, (p->capacity - n) * sizeof(*p->itemSlots));
 }
-''' + "#define CTR_MORE_REGISTERED 3\n#define CtrMoreRegistered() ((u16 *)gSaveBlock1Ptr->unused_9C2)\n" + "\n".join(function(item, f) for f in (
+static int sSet[3], sWrites;
+static int CtrSettings_GetInt(const char *k, int d) { int v = sSet[k[11] - '2']; return v ? v : d; }
+static void CtrSettings_SetInt(const char *k, int v) { ++sWrites; sSet[k[11] - '2'] = v; }
+''' + "#define CTR_MORE_REGISTERED 3\n" + re.search(r"static const char \*const sCtrRegisteredKeys.*?\n", item)[0] + "\n".join(function(item, f) for f in (
+    "static u16 CtrRegistered_Extra(u8 i)", "static void CtrRegistered_SwapBike(void)",
     "static u8 CtrItem_Kind(u16 item)", "static u16 CtrItem_Letter(u8 c)", "static s32 CtrItem_CompareNames(u16 a, u16 b)",
     "void CtrItem_SortPocket(struct BagPocket *bagPocket, bool8 byName)", "u8 CtrRegistered_List(u16 *items)",
     "bool8 CtrRegistered_Has(u16 item)", "bool8 CtrRegistered_Toggle(u16 item)", "void SwapRegisteredBike(void)")) + r'''
@@ -126,7 +136,10 @@ int main(void)
     sOn = 0; sMissing = 0; CHECK(CtrRegistered_List(items) == 1 && !CtrRegistered_Has(ITEM_ACRO_BIKE));
     /* set again while off: not twice in the list */
     sSave.registeredItem = ITEM_COIN_CASE; sOn = 1; CHECK(CtrRegistered_List(items) == 3);
-    memset(sSave.unused_9C2, 0xFF, 6); CHECK(CtrRegistered_List(items) == 1);     /* nonsense in the save */
+    sSet[0] = -5; sSet[1] = 0xFFFF; sSet[2] = 0; CHECK(CtrRegistered_List(items) == 1);     /* nonsense in the file */
+    /* the save's own bytes are never written, nor the file for nothing */
+    for (int i = 0; i < 6; i++) CHECK(sSave.unused_9C2[i] == 0);
+    sOn = 0; sWrites = 0; CtrRegistered_Toggle(ITEM_MACH_BIKE); SwapRegisteredBike(); CHECK(sWrites == 0 && sSave.registeredItem == ITEM_ACRO_BIKE);
     return sBad != 0;
 }
 '''
@@ -183,12 +196,12 @@ static void CtrBattle_YesNoTouch(u8 *c) { if (sTap >= 0) { *c = sTap; sKeys = A_
 static void CtrMenu_Custom(u8 n, u8 c, const u8 *const *t) { (void)n; (void)c; (void)t; }
 static bool8 CtrMenu_CustomTake(s8 *e) { if (sTap == -9) return FALSE; *e = sTap; sTap = -9; return TRUE; }
 enum { CTR_CATCH_ASK, CTR_CATCH_WHICH, CTR_CATCH_MAIL, CTR_CATCH_HM, CTR_CATCH_SENT, CTR_CATCH_LEVEL };
-#define sCtrCatchTimer gBattleCommunication[MSG_DISPLAY]
-''' + "\n".join(function(battle, f) for f in ("static void CtrCatch_Print(const u8 *text)",
+static struct { u8 state, cursor, timer; } sCtrCatch;
+''' + "\n".join(function(battle, f) for f in ("static bool8 CtrCatch_Offered(void)", "static void CtrCatch_Print(const u8 *text)",
     "static bool8 CtrCatch_NeededHm(u8 slot)", "static bool8 CtrCatch_Swap(void)")) + r'''
 static void Start(void)
 {
-    memset(gBattleCommunication, 0, sizeof(gBattleCommunication)); memset(gPlayerParty, 0, sizeof(gPlayerParty));
+    memset(&sCtrCatch, 0, sizeof(sCtrCatch)); memset(gPlayerParty, 0, sizeof(gPlayerParty));
     for (int i = 0; i < PARTY_SIZE; i++) gPlayerParty[i].id = i + 1;
     sInPc = sFails = 0; gLeveledUpInBattle = 0x3F;
 }
@@ -197,17 +210,18 @@ static int Tap(int t) { sTap = t; return Key(0); }
 int main(void)
 {
     int n;
-    Start(); CHECK(Key(0));                                      /* off */
-    sOn = 1; gPlayerParty[5].id = 0; CHECK(Key(0));              /* room */
+    Start(); CHECK(!CtrCatch_Offered());                         /* off */
+    sOn = 1; gPlayerParty[5].id = 0; CHECK(!CtrCatch_Offered()); /* room */
+    gPlayerParty[5].id = 6; CHECK(CtrCatch_Offered());
     Start(); CHECK(!Key(0)); CHECK(Key(A_BUTTON) && !sInPc);     /* A at once is NO */
     Start(); CHECK(!Key(0)); CHECK(Key(B_BUTTON) && !sInPc);
-    Start(); Key(0); CHECK(!Tap(0) && gBattleCommunication[0] == 2);
+    Start(); Key(0); CHECK(!Tap(0) && sCtrCatch.state == 2);
     CHECK(Tap(-1) && !sInPc);                                    /* CANCEL */
     Start(); Key(0); Key(DPAD_UP); CHECK(!Key(A_BUTTON));
-    Key(DPAD_DOWN); Key(DPAD_RIGHT); CHECK(gBattleCommunication[1] == 3);
-    Key(DPAD_DOWN); Key(DPAD_LEFT); CHECK(gBattleCommunication[1] == 4);
-    Key(DPAD_DOWN); CHECK(gBattleCommunication[1] == 5);
-    Key(DPAD_UP); CHECK(gBattleCommunication[1] == 3);
+    Key(DPAD_DOWN); Key(DPAD_RIGHT); CHECK(sCtrCatch.cursor == 3);
+    Key(DPAD_DOWN); Key(DPAD_LEFT); CHECK(sCtrCatch.cursor == 4);
+    Key(DPAD_DOWN); CHECK(sCtrCatch.cursor == 5);
+    Key(DPAD_UP); CHECK(sCtrCatch.cursor == 3);
     gPlayerParty[3].mail = 1; CHECK(!Key(A_BUTTON) && sFails == 1 && !sInPc && sText == 102);
     gPlayerParty[2].move = MOVE_SURF; CHECK(!Tap(2) && sFails == 2 && !sInPc && sText == 103);
     gPlayerParty[4].move = MOVE_SURF; CHECK(!Tap(2) && sInPc == 1 && sPc[0].id == 3 && !gPlayerParty[2].id);

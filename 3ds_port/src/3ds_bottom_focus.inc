@@ -12,7 +12,9 @@
  * still. Opened with A, the options take the focus into their panel (up and
  * down through the rows, left and right or A to change one, L and R through
  * the groups, B back to the dock) and the save screen takes A for YES and B
- * for NO; the game's own screens (party, bag, Pokédex, PokéNav) take the
+ * for NO; the TRAINER CARD, opened either way, takes A to turn it and B to
+ * go back (from the Frontier Pass to the card, from the card to the map);
+ * the game's own screens (party, bag, Pokédex, PokéNav) take the
  * buttons themselves, and X inside them brings the focus back to the dock
  * to go somewhere else.
  */
@@ -150,6 +152,11 @@ static void ChooseColumnItem(u8 mode, u8 item)
         if (item == SCR_OPTION)
             sOptFocus = OptionStep(0xFF, 1) == 0xFF ? 0 : OptionStep(0xFF, 1);
     }
+    else if (item == SCR_CARD)
+    {
+        sFocus = FOCUS_NONE;
+        sInside = INSIDE_CARD;
+    }
 }
 
 static void SaveKeys(u8 mode, u16 down)
@@ -218,6 +225,25 @@ static bool8 FieldMenuCancelKeys(u8 mode, u16 down)
     return TRUE;
 }
 
+/* The card, or the Frontier Pass over it: B closes what is on top, and from
+ * the card gives the buttons back to the game with the map. */
+static void CardKeys(u8 mode, u16 down)
+{
+    if (down & B_BUTTON)
+    {
+        if (sCardView != CARD_VIEW_CARD)
+        {
+            PassBack();
+            return;
+        }
+        PlaySE(SE_SELECT);
+        sScreen = SCR_MAP;
+        LeaveFocus();
+    }
+    else if ((down & A_BUTTON) && sCardView == CARD_VIEW_CARD)
+        Activate(HIT_OK, mode);
+}
+
 static void ProcessKeys(u8 mode)
 {
     const CtrInput *in = CtrInput_Get();
@@ -263,12 +289,21 @@ static void ProcessKeys(u8 mode)
         sInside = INSIDE_NONE;
         sFocus = sScreen;
     }
+    /* The card left by a tap, or something the game does over it (a call, a
+     * message), which needs the buttons. */
+    if (sInside == INSIDE_CARD && (sScreen != SCR_CARD || mode != MODE_FIELD || !FieldIdle()))
+        LeaveFocus();
     /* The save screen opened by a tap on its dock button takes the buttons as
      * the one opened with A does: otherwise A would talk to whoever is in
      * front of the player and B go unheard. */
     if (sInside == INSIDE_NONE && sFocus == FOCUS_NONE && !sSwallow && !x && sScreen == SCR_SAVE
         && mode == MODE_FIELD && FieldIdle())
         sInside = INSIDE_SAVE;
+    /* The card too: the top screen is darkened, and A talked to whoever was
+     * in front of the player there. */
+    if (sInside == INSIDE_NONE && sFocus == FOCUS_NONE && !sSwallow && !x && sScreen == SCR_CARD
+        && mode == MODE_FIELD && !sClassicMenus && FieldIdle())
+        sInside = INSIDE_CARD;
     if (sInside != INSIDE_NONE)
     {
         if (x)
@@ -279,6 +314,8 @@ static void ProcessKeys(u8 mode)
         }
         else if (sInside == INSIDE_OPTIONS)
             OptionKeys(down);
+        else if (sInside == INSIDE_CARD)
+            CardKeys(mode, down);
         else
             SaveKeys(mode, down);
         return;

@@ -22,6 +22,7 @@
 #include "3ds_data.h"
 #include "3ds_bottom.h"
 #include "ctr_battle_layout.h"
+#include "ctr_move_bg.h"
 #include "ctr_contest_layout.h"
 #include "3ds_battle_hud.h"
 #include "3ds_local.h"

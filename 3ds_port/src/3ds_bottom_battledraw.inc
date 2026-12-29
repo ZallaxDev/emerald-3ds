@@ -103,8 +103,13 @@ static const u8 *StageText(int stage)
 {
     static u8 text[8];
 
-    text[0] = stage > 0 ? CHAR_PLUS : CHAR_HYPHEN;
-    StringCopy(text + 1, Number(stage > 0 ? stage : -stage, 1, STR_CONV_MODE_LEFT_ALIGN));
+    u8 *end = text;
+
+    if (stage > 0)
+        end = CtrChars_Plus(end);
+    else
+        *end++ = CHAR_HYPHEN;
+    StringCopy(end, Number(stage > 0 ? stage : -stage, 1, STR_CONV_MODE_LEFT_ALIGN));
     return text;
 }
 
@@ -474,8 +479,7 @@ static void TargetBody(const ViewState *s, int i)
     }
     DrawSmoothStr(&sNormal, t->nick, x + MOVE_W / 2 - SmoothInkWidth(&sNormal, t->nick, 4) / 2, oy + 5, 4, sWhite,
                   dark, &shadow);
-    text[0] = CHAR_LV;
-    StringCopy(text + 1, Number(t->level, 3, STR_CONV_MODE_LEFT_ALIGN));
+    StringCopy(CtrChars_Lv(text), Number(t->level, 3, STR_CONV_MODE_LEFT_ALIGN));
     tx = DrawStr(&sSmall, text, x + 50, oy + 32, t->live ? TXT_DARK : dim, t->live ? TXT_LIGHT : faint);
     if (t->gender != MON_GENDERLESS && t->species != SPECIES_NIDORAN_F && t->species != SPECIES_NIDORAN_M)
     {

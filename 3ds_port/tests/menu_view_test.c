@@ -18,6 +18,7 @@ typedef u8 bool8;
 #define FALSE 0
 #define NULL ((void *)0)
 #define EOS 0xFF
+#define CHAR_SPACE 0x00
 #define CHAR_NEWLINE 0xFE
 #define CHAR_BLACK_TRIANGLE 0xEF
 #define PLACEHOLDER_BEGIN 0xFD
@@ -224,6 +225,30 @@ int main(void)
     CtrMenu_ForgetWindow(4);
     assert(!sCtrYesNoOpen);
     sCtrYesNoOpen = FALSE;
+
+    /* The decoration categories: the name, then what is owned of it further along the same line. */
+    {
+        static const u8 name[] = {0xFC, 1, 2, 0xFC, 3, 3, 'D', 'E', 'S', 'K', 0xFF};
+        static const u8 owned[] = {0xFC, 1, 2, 0xFC, 3, 3, 0x00, '3', '/', '1', '0', 0xFF};
+        static const u8 both[] = {0xFC, 1, 2, 0xFC, 3, 3, 'D', 'E', 'S', 'K', 0x00, '3', '/', '1', '0', 0xFF};
+
+        sMenu.windowId = 6; sMenu.maxCursorPos = 2; gWindows[6].tileData = &gWindows;
+        CtrMenu_NotePrint(6, 8, 1, name); CtrMenu_NotePrint(6, 80, 1, owned);
+        CtrMenu_NotePrint(6, 8, 17, G("ORNAMENTATIONS")); CtrMenu_NotePrint(6, 80, 17, G("10/10xxxxxx"));
+        CtrMenu_NotePrint(6, 8, 33, G("CANCEL"));
+        CtrMenuField_Poll(&selection);
+        assert(CtrFieldMenu_GetView(&v) && v.count == 3);
+        assert(!memcmp(v.text[0], both, sizeof(both)) && Clean(v.text[0]));
+        assert(Same(v.text[1], "ORNAMENTATIONS"));      /* both do not fit: the name, never half a number */
+        assert(Same(v.text[2], "CANCEL"));
+        /* Another text further along, not printed with it, is not its rest: the newest is what it says. */
+        CtrMenu_NotePrint(6, 40, 33, G("OTHER"));
+        assert(CtrFieldMenu_GetView(&v) && v.text[2][0] == 'C');
+        CtrMenu_NotePrint(6, 8, 17, G("MAT")); CtrMenu_NotePrint(6, 48, 33, G("ALONE"));
+        assert(CtrFieldMenu_GetView(&v) && Same(v.text[2], "ALONE"));
+        CtrMenu_ForgetWindow(6);
+        sMenu.maxCursorPos = 1;
+    }
 
     /* A grid of two columns, 80 wide, printed at x = 8 and 88. */
     sMenu.windowId = 5; sMenu.maxCursorPos = 3; sMenu.columns = 2; sMenu.optionWidth = 80; sMenu.left = 0; gWindows[5].tileData = &gWindows;

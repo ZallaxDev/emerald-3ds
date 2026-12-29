@@ -1,8 +1,10 @@
+Emerald 3DS changes to pret/pokeemerald 76463dac15cad36aca5e2b3f6366abf9e53f814f: NPC NAMES: who speaks in the messages that do not say it, for the 3DS port (3ds_npc_names.c)
+Applies after 0123-later-games-comforts.patch; apply with tools/bootstrap.py.
+
 diff --git a/data/event_scripts.s b/data/event_scripts.s
-index 3f19897..6e02e58 100644
 --- a/data/event_scripts.s
 +++ b/data/event_scripts.s
-@@ -1068,3 +1068,4 @@ Common_EventScript_LegendaryFlewAway::
+@@ -1064,3 +1064,4 @@ Common_EventScript_LegendaryFlewAway::
  	.include "data/text/frontier_brain.inc"
  	.include "data/text/save.inc"
  	.include "data/text/birch_speech.inc"

@@ -98,24 +98,24 @@ def unlean_tri(tri, amount=None):
 
     What stands on the ground does not lean (voxel_mesh_builder.h `slope`):
     it moves north with the ground at its foot only. Those come back as one
-    body, by their lowest corner's height: the atlas' ground variants
-    (METATILE_REAL..CUT_FIRST, level where they stand) and any wall facing
-    north or south with no lean in it - the relief's own would fall `amount`
-    of its height - a sign's board, a post. (A relief wall the engine forgot
-    to lean would pass for one of those: its pixels are then compared with
-    the drawing as an upright thing's.) Lean 0 hands the triangle back
-    untouched."""
+    body, by their lowest corner's height: any wall facing north or south
+    with no lean in it - the relief's own would fall `amount` of its height -
+    a sign's board, a post. (A relief wall the engine forgot to lean would
+    pass for one of those: its pixels are then compared with the drawing as
+    an upright thing's.) The atlas' ground variants (METATILE_REAL..CUT_FIRST)
+    are told the same way: laid level under a model, either way gives them
+    back alike; drawn on a face of the relief (a relief_bare model's cell,
+    the face a cave's ladder rests on), they lean with it, point by point.
+    Lean 0 hands the triangle back untouched."""
     amount = lean() if amount is None else amount
     if amount == 0.0:
         return tri
     low = min(p[1] for p in tri)
-    upright = METATILE_REAL <= atlas_id(tri) < CUT_FIRST
-    if not upright:
-        (x0, y0, z0), (x1, y1, z1), (x2, y2, z2) = [p[:3] for p in tri]
-        ax, ay, az, bx, by, bz = x1 - x0, y1 - y0, z1 - z0, x2 - x0, y2 - y0, z2 - z0
-        nx, ny, nz = ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx
-        n = math.sqrt(nx * nx + ny * ny + nz * nz)
-        upright = n > 1e-12 and abs(nx / n) < 0.5 * amount and abs(ny / n) < 0.5 * amount
+    (x0, y0, z0), (x1, y1, z1), (x2, y2, z2) = [p[:3] for p in tri]
+    ax, ay, az, bx, by, bz = x1 - x0, y1 - y0, z1 - z0, x2 - x0, y2 - y0, z2 - z0
+    nx, ny, nz = ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx
+    n = math.sqrt(nx * nx + ny * ny + nz * nz)
+    upright = n > 1e-12 and abs(nx / n) < 0.5 * amount and abs(ny / n) < 0.5 * amount
     if upright:
         return tuple((p[0], p[1], p[2] + amount * low) + tuple(p[3:]) for p in tri)
     return tuple((p[0], p[1], p[2] + amount * p[1]) + tuple(p[3:]) for p in tri)

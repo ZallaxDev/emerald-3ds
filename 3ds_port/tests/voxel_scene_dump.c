@@ -13,7 +13,16 @@
  * u16 width, u16 height, u16 flags (1 indoor, 2 the General primary
  * tileset, 4 Dewford's secondary), width*height u16 metatile ids, then
  * width*height u8 visual shapes (voxel_world.c ClassifyTile as the script
- * reads the behaviours: VoxelVisualShape).
+ * reads the behaviours: VoxelVisualShape); optionally u16 n and n u8, one per
+ * layout id 1..n: bit 0 its primary tileset is this map's, bit 1 its
+ * secondary (voxel_world.c VariantFits: which ground variant of a metatile
+ * id is drawn from this map's tilesets - two tilesets can both have one of
+ * 0x20F less its upper layer). Optionally, then: u16 the layout's 2x2 border
+ * block, u8 for each of them whether it draws nothing but black
+ * (voxel_atlas.c VoidBits), u8 how many cells of the belt past the map to
+ * build: the belt (VoxelMesh_EmitBorder) round the map, each chunk of it
+ * after the map's chunks, as ctr_voxel.c JOB_BORDER builds it (the border
+ * tiled from the map's origin; no edge fills, no neighbours).
  *
  * OUT: u32 chunks; per chunk: i16 cx, cy, u32 count, dropped, terrainCount,
  * buildingFirst, statics, i32 page; per static: u32 pageModel, u32 lit,
@@ -115,8 +124,23 @@ VoxelVisualShape VoxelWorld_ClassifyTile(int x, int y)
         return VOXEL_SHAPE_SIGN;
     return (VoxelVisualShape)sShapes[y * sMap.width + x];
 }
-int VoxelWorld_BorderMetatile(int x, int y) { (void)x; (void)y; return -1; }
-bool VoxelAtlas_IsVoid(const VoxelMapInstance *inst, int metatile) { (void)inst; (void)metatile; return false; }
+static uint16_t sBorder[4];
+static uint8_t sBorderVoid[4];
+static int sBelt;
+int VoxelWorld_BorderMetatile(int x, int y)
+{
+    if (sBelt == 0)
+        return -1;
+    return sBorder[(x & 1) | (y & 1) << 1];
+}
+bool VoxelAtlas_IsVoid(const VoxelMapInstance *inst, int metatile)
+{
+    (void)inst;
+    for (unsigned i = 0; i < 4; ++i)
+        if (sBelt != 0 && sBorderVoid[i] && sBorder[i] == metatile)
+            return true;
+    return false;
+}
 bool VoxelWorld_BorderIsWater(int x, int y) { (void)x; (void)y; return false; }
 unsigned VoxelWorld_InstanceCount(void) { return 1; }
 /* (one map a run: what the belt keeps by it is good throughout) */
@@ -143,6 +167,18 @@ void VoxelAtlas_SolidUV(VoxelSolidColor c, float *u, float *v, float *ue, float 
 }
 
 static void Put32(FILE *f, uint32_t v) { fwrite(&v, 4, 1, f); }
+
+/* the IN file's tilesets per layout (voxel_world.c VariantFits) */
+static uint8_t *sSameTilesets;
+static unsigned sSameCount;
+
+static bool DumpVariantFits(const VoxelMapInstance *inst, unsigned layout, unsigned metatile)
+{
+    (void)inst;
+    if (layout < 1 || layout > sSameCount)
+        return false;
+    return (sSameTilesets[layout - 1] & (metatile < 512u ? 1u : 2u)) != 0;
+}
 
 int main(int argc, char **argv)
 {
@@ -179,6 +215,25 @@ int main(int argc, char **argv)
     if (fread(sCells, 2, (size_t)head[1] * head[2], in) != (size_t)head[1] * head[2]
      || fread(sShapes, 1, (size_t)head[1] * head[2], in) != (size_t)head[1] * head[2])
         return 2;
+    {
+        uint16_t n;
+
+        if (fread(&n, 2, 1, in) == 1 && n > 0)
+        {
+            sSameTilesets = malloc(n);
+            if (sSameTilesets == NULL || fread(sSameTilesets, 1, n, in) != n)
+                return 2;
+            sSameCount = n;
+            VoxelBuildings_SetVariantFits(DumpVariantFits);
+        }
+    }
+    {
+        uint8_t ring;
+
+        if (fread(sBorder, 2, 4, in) == 4 && fread(sBorderVoid, 1, 4, in) == 4
+         && fread(&ring, 1, 1, in) == 1)
+            sBelt = ring;
+    }
     fclose(in);
     for (unsigned i = 0; i < VOXEL_METATILE_IDS; ++i)
         sAtlas.slotOf[i] = (uint16_t)(i + 1);
@@ -261,6 +316,48 @@ int main(int argc, char **argv)
             {
                 const VoxelVertex *v = &b.vertices[i];
                 float f[6] = { v->x + x0, v->y, v->z + y0, v->u, v->v, v->shade };
+                fwrite(f, 4, 6, out);
+            }
+            ++chunks;
+            total += b.count;
+            dropped += b.dropped;
+        }
+    /* the belt past the map, a chunk of it at a time round the map */
+    for (int cy = -1; sBelt != 0 && (cy - 1) * CHUNK < sMap.height + sBelt; ++cy)
+        for (int cx = -1; (cx - 1) * CHUNK < sMap.width + sBelt; ++cx)
+        {
+            int x0 = cx * CHUNK, y0 = cy * CHUNK, x1 = x0 + CHUNK, y1 = y0 + CHUNK;
+            VoxelBuilder b;
+            int16_t c[2] = { (int16_t)cx, (int16_t)cy };
+            int page = -1;
+
+            if (x1 <= -sBelt || y1 <= -sBelt || x0 >= sMap.width + sBelt || y0 >= sMap.height + sBelt)
+                continue;
+            if (x0 < -sBelt) x0 = -sBelt;
+            if (y0 < -sBelt) y0 = -sBelt;
+            if (x1 > sMap.width + sBelt) x1 = sMap.width + sBelt;
+            if (y1 > sMap.height + sBelt) y1 = sMap.height + sBelt;
+            VoxelBuilder_Init(&b, verts, SCRATCH);
+            VoxelBuilder_SetAtlas(&b, &sAtlas);
+            VoxelBuilder_SetOrigin(&b, cx * CHUNK, cy * CHUNK);
+            b.base = VoxelRelief_Base(&sMap);
+            VoxelMesh_BeginWindow(x0 - 1, y0 - VOXEL_CHUNK_MARGIN_NORTH, x1 + 1, y1 + 1);
+            for (int row = y0; row < y1; ++row)
+                for (int col = x0; col < x1; ++col)
+                    VoxelMesh_EmitBorder(&b, col, row, col + 1, row + 1);
+            if (b.count == 0)
+                continue;
+            fwrite(c, 2, 2, out);
+            Put32(out, b.count);
+            Put32(out, b.dropped);
+            Put32(out, b.count);
+            Put32(out, b.count);
+            Put32(out, 0);
+            fwrite(&page, 4, 1, out);
+            for (unsigned i = 0; i < b.count; ++i)
+            {
+                const VoxelVertex *v = &b.vertices[i];
+                float f[6] = { v->x + cx * CHUNK, v->y, v->z + cy * CHUNK, v->u, v->v, v->shade };
                 fwrite(f, 4, 6, out);
             }
             ++chunks;

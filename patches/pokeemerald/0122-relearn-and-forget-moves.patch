@@ -1,5 +1,5 @@
 Emerald 3DS changes to pret/pokeemerald 76463dac15cad36aca5e2b3f6366abf9e53f814f: the Move Relearner's list from the party menu, and HMs that can be forgotten
-Applies after 0111-match-call-box-low.patch; apply with tools/bootstrap.py.
+Applies after 0118-field-sprite-palettes.patch; apply with tools/bootstrap.py.
 
 diff --git a/src/move_relearner.c b/src/move_relearner.c
 --- a/src/move_relearner.c

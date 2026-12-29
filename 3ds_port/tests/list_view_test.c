@@ -40,6 +40,7 @@ typedef u8 bool8;
 #define CHAR_BLACK_TRIANGLE 0xEF
 #define GUARD_3DS_GAME_VIEWS_H
 #define CTR_FL_EXTRA 16
+#define CTR_FL_MARK_MOVING 3
 #define CTR_FM_TEXT 24
 #define CTR_FL_ROWS 8
 struct CtrFieldListView { u8 count, selected; u16 total, scroll; u8 header; u8 first; u8 serial; u8 text[CTR_FL_ROWS][CTR_FM_TEXT]; u8 extra[CTR_FL_ROWS][CTR_FL_EXTRA]; u8 mark[CTR_FL_ROWS]; };
@@ -386,6 +387,10 @@ int main(void)
         assert(Same(v.text[1], "SENDER") && Same(v.extra[1], "") && v.mark[1] == 0);
         assert(v.text[2][3] == CHAR_SPACE && v.text[2][4] == 'M' && Same(v.extra[2], "Lv5") && Clean(v.text[2]));
         assert(Same(v.text[3], "CLOSE") && Same(v.extra[3], ""));
+        /* The item being moved, until the next list. */
+        CtrList_SetMoving(0); assert(CtrFieldList_GetView(&v) && v.mark[0] == CTR_FL_MARK_MOVING && v.mark[1] == 0 && v.mark[3] == 0 && Same(v.extra[0], "x12"));
+        CtrList_NewList(); assert(sCtrListMoving == CTR_LIST_NOT_MOVING);
+        CtrList_SetMoving(CTR_LIST_NOT_MOVING);
         /* Printed again: what it says now, once. */
         CtrList_RowBegin(0); CtrList_NotePrint(G("x3")); CtrList_RowEnd();
         assert(CtrFieldList_GetView(&v) && Same(v.extra[0], "x3") && v.mark[0] == 0);

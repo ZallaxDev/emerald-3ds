@@ -90,6 +90,7 @@
 #include "3ds_daynight.h"
 #include "3ds_encounters.h"
 #include "3ds_locale_text.h"
+#include "3ds_locale_chars.h"
 #ifdef CTR_STEREO_BATTLE
 #include "3ds_stereo_mon.h"
 #endif
@@ -775,7 +776,7 @@ static u16 ExtraShownValue(const CtrExtra *extra)
 /* The keyboard focus (X) on the dock and the header, and where it is inside
  * a screen. */
 #define FOCUS_NONE 0xFF
-enum { INSIDE_NONE, INSIDE_OPTIONS, INSIDE_SAVE };
+enum { INSIDE_NONE, INSIDE_OPTIONS, INSIDE_SAVE, INSIDE_CARD };
 static u8 sFocus = FOCUS_NONE, sInside, sOptFocus;
 /* Leaving the focus, the buttons stay the bottom screen's until let go:
  * the B or A that left it must not reach the game. */

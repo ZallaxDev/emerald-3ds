@@ -68,6 +68,14 @@ int main(void)
     assert(tiny[0] == 0x06 && tiny[1] == 0xE8 && tiny[2] == 0xff && tiny[3] == 0x77);
     assert(CtrLocale_ToGame(tiny, 2, "éé") == 1);
     assert(tiny[0] == 0x1B && tiny[1] == 0xff);
+    /* a point between digits; the Japanese font has \u3002 at the Latin one's code */
+    {
+        const uint8_t point = GAME_LANGUAGE == LANGUAGE_JAPANESE ? 0xB8 : 0xAD;
+        const uint8_t version[] = {0xEA, 0xA1, point, 0xA7, point, 0xA2};
+        const uint8_t end[] = {0xA2, 0xAD, 0x00, 0xAD, 0xA2, 0xAD};
+        expect("v0.6.1", version, sizeof(version));
+        expect("1. .1.", end, sizeof(end));
+    }
     /* kana in the Japanese game's codes: あ, ン, ッ, ー */
     assert(CtrLocale_ToGame(tiny, 4, "あン") == 2);
     assert(tiny[0] == 0x01 && tiny[1] == 0x7E && tiny[2] == 0xff);

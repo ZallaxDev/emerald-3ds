@@ -180,6 +180,12 @@ int main(void)
     memset(&s, 0, sizeof(s)); sOption = 0; s.moves4.moves[0] = MOVE_WATER_GUN;
     SnapshotStages(&s, 2); SnapshotMoveEffects(&s, 0);
     CHECK(s.stages[0].shown, 0); CHECK(s.moveEffect[0][0], EFF_NONE);
+    /* None in a link battle. */
+    sOption = 1; gBattleTypeFlags = BATTLE_TYPE_LINK;
+    SnapshotStages(&s, 2); SnapshotMoveEffects(&s, 0); CHECK(s.stages[0].shown, 0); CHECK(s.moveEffect[0][0], EFF_NONE);
+    for (int i = 0; i < 4; ++i) s.targets[i].species = 1, s.targets[i].live = 1, s.targets[i].effect = EFF_NONE;
+    SnapshotTargetEffects(&s, 0); CHECK(s.targets[0].effect, EFF_NONE); CHECK(s.targets[1].effect, EFF_NONE);
+    gBattleTypeFlags = 0; SnapshotTargetEffects(&s, 0); CHECK(s.targets[1].effect != EFF_NONE, 1);
     /* The weather and the sides: counted, lasting, one of each side; none in
      * a link battle nor with the option off. */
     sOption = 1; gBattleWeather = B_WEATHER_RAIN_TEMPORARY; gWishFutureKnock.weatherDuration = 4;

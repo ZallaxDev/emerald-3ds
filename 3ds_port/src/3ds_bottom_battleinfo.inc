@@ -147,6 +147,7 @@ static u8 MoveEffectTold(u16 move, u8 user, u8 foe)
 
 /* The four moves of the menu: against the one foe there or, with two, against
  * each, the one at the left of the screen first, as the target choice has them.
+ * Not in a link battle: only the leader's console has all of gBattleMons there.
  * The game names the places from the foes' side: OPPONENT_RIGHT is drawn at the
  * left (sBattlerCoords). */
 static void SnapshotMoveEffects(ViewState *s, u8 user)
@@ -154,7 +155,7 @@ static void SnapshotMoveEffects(ViewState *s, u8 user)
     u8 left = GetBattlerAtPosition(B_POSITION_OPPONENT_RIGHT), right = GetBattlerAtPosition(B_POSITION_OPPONENT_LEFT);
     bool8 leftThere = gBattlersCount > 2 && BattlerThere(left), rightThere = BattlerThere(right);
 
-    if (!CtrExtras_Get("move_effect"))
+    if ((gBattleTypeFlags & BATTLE_TYPE_LINK) || !CtrExtras_Get("move_effect"))
         return;
     s->twoFoes = leftThere && rightThere;
     for (int i = 0; i < MAX_MON_MOVES; ++i)
@@ -171,7 +172,7 @@ static void SnapshotTargetEffects(ViewState *s, u8 user)
 {
     u16 move = gBattleMons[user].moves[gMoveSelectionCursor[user] & 3];
 
-    if (!CtrExtras_Get("move_effect"))
+    if ((gBattleTypeFlags & BATTLE_TYPE_LINK) || !CtrExtras_Get("move_effect"))
         return;
     for (int i = 0; i < MAX_BATTLERS_COUNT; ++i)
     {
@@ -199,12 +200,13 @@ static void SnapshotStageLine(StageLine *line, u8 b)
     line->nick[k] = EOS;
 }
 
-/* The action menu's: the foes', one line each, and the one choosing's. */
+/* The action menu's: the foes', one line each, and the one choosing's. Not
+ * in a link battle, as the moves' effects. */
 static void SnapshotStages(ViewState *s, u8 user)
 {
     int n = 0;
 
-    if (s->safari || !CtrExtras_Get("stat_changes"))
+    if (s->safari || (gBattleTypeFlags & BATTLE_TYPE_LINK) || !CtrExtras_Get("stat_changes"))
         return;
     for (int i = 0; i < 2; ++i)
     {

@@ -210,6 +210,8 @@ static void CtrContest_WidenAudience(void)
  * The boxes' sprites - the heart sliders, the NEXT TURN marks, the blink of
  * a box for its turn - are drawn on the bottom screen: they are left out of
  * the OAM the top screen is composed from, and nothing else of them changes.
+ * The contest's last frame gets here with its resources already freed
+ * (Task_ContestReturnToField, run just before by CB2_ContestMain).
  */
 static void CtrContest_BuildOamBuffer(void)
 {
@@ -217,6 +219,11 @@ static void CtrContest_BuildOamBuffer(void)
     bool8 hidden[CONTESTANT_COUNT * 4];
     u32 i, n = 0;
 
+    if (gContestResources == NULL)
+    {
+        BuildOamBuffer();
+        return;
+    }
     for (i = 0; i < CONTESTANT_COUNT; i++)
     {
         ids[n++] = eContestGfxState[i].sliderHeartSpriteId;

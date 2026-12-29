@@ -56,12 +56,15 @@ static struct {
     u8 task;
 } sCtrListTop;
 static bool8 sCtrListRowsBelow;
+#define CTR_LIST_NOT_MOVING LIST_HEADER /* a heading is no item */
+static s32 sCtrListMoving = CTR_LIST_NOT_MOVING; // the item being moved in the list, by its id
 
 // A list is created (list_menu.c): a tap made on the one before is not for it.
 static void CtrList_NewList(void)
 {
     sCtrListSerial++;
     sCtrListTop.set = FALSE;
+    sCtrListMoving = CTR_LIST_NOT_MOVING;
     sCtrListRow = NULL;
     memset(sCtrListRows, 0, sizeof(sCtrListRows));
 }
@@ -145,6 +148,13 @@ static bool8 CtrList_IsList(u8 taskId)
 void CtrList_RowsBelow(void)
 {
     sCtrListRowsBelow = TRUE;
+}
+
+// The item of that id is being moved to another place of its list (the PC's
+// items): its row is marked until the next list, which has it in its place.
+void CtrList_SetMoving(s32 id)
+{
+    sCtrListMoving = id;
 }
 
 // A list is put on the screen (ListMenuInit). Over the field the bottom screen
@@ -383,7 +393,7 @@ bool8 CtrFieldList_GetView(struct CtrFieldListView *view)
         row = item->id == LIST_HEADER ? NULL : CtrList_FindRow(item->id);
         if (row == NULL)
             continue;
-        view->mark[i] = row->mark;
+        view->mark[i] = item->id == sCtrListMoving ? CTR_FL_MARK_MOVING : row->mark;
         // The name is the item's, or what was printed where it has none.
         if (CtrList_IsBlank(view->text[i]) && row->last[0] != EOS)
         {

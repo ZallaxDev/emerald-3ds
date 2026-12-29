@@ -11,8 +11,11 @@ host over romfs/voxel/*.bin, chunk by chunk as ctr_voxel.c JobStep builds
 them, at the console's capacity. What it shows is what the console has.
 
     python voxel_engine_view.py view LAYOUT X,Y OUT.png [--pitch 40]
-                                [--yaw 0] [--dist 9] [--scale 2]
-        the game's camera on cell X,Y
+                                [--yaw 0] [--dist 9] [--scale 2] [--belt N]
+        the game's camera on cell X,Y; with --belt, N cells of the belt
+        past the map's edges too (VoxelMesh_EmitBorder: the layout's border
+        block tiled from its origin, a black one left out as the console
+        leaves it; no edge fills, no neighbouring maps)
     python voxel_engine_view.py gba LAYOUT OUT.png [--top 40]
         the console's scene drawn as the GBA sees it, unlit, against the
         map's drawing: OUT_console/_drawing/_diff.png and the cells that
@@ -137,9 +140,14 @@ class Buildings:
                       for width, height, offset in raw_pages]
         o += npages * 8
         self.models = []
+        # the models that lean with the relief (vertexCount's bit 30: a
+        # cave's ladder on its face, voxel_building.c)
+        self.leans = set()
         for i in range(nmodels):
             w, h, ground, first, count, heights = struct.unpack_from("<BBHIII", b, o + 16 * i)
-            self.models.append((w, h, first, count & 0x7FFFFFFF, bool(count & 0x80000000)))
+            self.models.append((w, h, first, count & 0x3FFFFFFF, bool(count & 0x80000000)))
+            if count & 0x40000000:
+                self.leans.add(i)
         o += nmodels * 16
         self.page_models = [struct.unpack_from("<HHhh", b, o + 8 * i) for i in range(npm)]
         o += npm * 8
@@ -186,6 +194,18 @@ class Buildings:
                                 255 if t & 1 else 0)
             self._pages[k] = img
         return self._pages[k]
+
+    def leant_rects(self, layout_index):
+        """[(x0, z0, x1, z1)]: the cells of a layout's placements whose model
+        leans with the relief (`unlean` gives their points back one by one,
+        as the relief's)."""
+        out = []
+        for lay, pm, x, y, _, _, _ in self.placements:
+            model = self.page_models[pm][0]
+            if lay == layout_index and model in self.leans:
+                w, h = self.models[model][:2]
+                out.append((x, y, x + w, y + h))
+        return out
 
     def model_tris(self, page_model):
         """A static model's triangles as StaticBuildSlice packs them: page uv,
@@ -264,14 +284,26 @@ def layout_entry(layout_id):
     return entry, L.index(entry) + 1
 
 
-def dump(layout_id):
+def dump(layout_id, belt=0):
     """[chunk dicts] of the layout as the console builds it."""
     build_dump()
     entry, index = layout_entry(layout_id)
-    return dump_layout(entry, index, vc.MapEvents()), index
+    return dump_layout(entry, index, vc.MapEvents(), belt=belt), index
 
 
-def dump_layout(entry, index, events, *, geometry=True):
+def border_block(entry):
+    """The layout's 2x2 border block, and whether each draws nothing but
+    black (voxel_atlas.c VoidBits: what an interior is filled with)."""
+    ids = [b_ & 0x3FF for b_ in vb.read_u16(os.path.join(vb.ROOT, entry["border_filepath"]))[:4]]
+    art = vb.LayoutArt(entry["id"])
+    black = []
+    for m in ids:
+        px = art.cell_image(m).convert("RGBA").getdata()
+        black.append(all(p[3] < 128 or p[:3] == (0, 0, 0) for p in px))
+    return ids, black
+
+
+def dump_layout(entry, index, events, *, geometry=True, belt=0):
     layout_id = entry["id"]
     w, h = entry["width"], entry["height"]
     blocks = vb.read_u16(os.path.join(vb.ROOT, entry["blockdata_filepath"]))
@@ -287,6 +319,15 @@ def dump_layout(entry, index, events, *, geometry=True):
         f.write(struct.pack("<HHHH", index, w, h, flags))
         f.write(struct.pack("<%dH" % (w * h), *[b_ & 0x3FF for b_ in blocks[:w * h]]))
         f.write(shapes)
+        # which layouts share its tilesets: the ground variant of a metatile
+        # id drawn from them (voxel_world.c VariantFits)
+        L = vl.layouts()
+        f.write(struct.pack("<H", len(L)))
+        f.write(bytes((1 if e.get("primary_tileset") == primary else 0)
+                      | (2 if e.get("secondary_tileset") == secondary else 0) for e in L))
+        if belt:
+            ids, black = border_block(entry)
+            f.write(struct.pack("<4H4BB", *ids, *[int(b_) for b_ in black], belt))
     r = subprocess.run([DUMP, tmp + ".in", tmp + ".out"], cwd=PORT, capture_output=True, text=True)
     if r.returncode:
         raise SystemExit("voxel_scene_dump failed (%d): %s" % (r.returncode, r.stderr))
@@ -318,10 +359,10 @@ def dump_layout(entry, index, events, *, geometry=True):
 
 # ── the picture ────────────────────────────────────────────────────────────
 
-def scene(layout_id):
+def scene(layout_id, belt=0):
     """The layout's triangles as the console builds them, by texture: the
     terrain atlas, the trees, each building page; and its chunks."""
-    chunks, index = dump(layout_id)
+    chunks, index = dump(layout_id, belt)
     groups = {"atlas": [], "trees": [], }
     pages = {}
     bld = Buildings()
@@ -342,7 +383,7 @@ def scene(layout_id):
     return groups, pages, bld, chunks
 
 
-def unlean(groups, pages, row_of=None, amount=None):
+def unlean(groups, pages, row_of=None, amount=None, leant=()):
     """`scene`'s triangles in the drawing's own space, before the engine's
     lean (voxel_relief.h): same groups, same order, so it lines up with
     `scene`'s by index. The terrain's points, each h up, were drawn lean * h
@@ -351,7 +392,9 @@ def unlean(groups, pages, row_of=None, amount=None):
     foot is high, so all of it comes back by that ground's height: found
     where the terrain, once given back, stands under it. `row_of(z, y)` is
     the row of the drawing a point at height y drawn at z stands on (the
-    default is a drawn map's, z - y)."""
+    default is a drawn map's, z - y). `leant`: the cells (x0, z0, x1, z1) of
+    the models that lean with the relief (Buildings.leant_rects): their
+    points come back one by one, each by its own height, as the relief's."""
     amount = vl.lean() if amount is None else amount
     if amount == 0.0:
         return groups, pages
@@ -365,6 +408,14 @@ def unlean(groups, pages, row_of=None, amount=None):
                 ground[cell] = y
 
     def stand(t):
+        if leant:
+            # (found by the drawing's row its centre is drawn on: a model
+            # on lifted ground stands that much further south in the world)
+            back = tuple((p[0], p[1], p[2] + amount * p[1]) + tuple(p[3:]) for p in t)
+            bx, by, bz = (sum(p[k] for p in back) / 3 for k in range(3))
+            row = row_of(bz, by)
+            if any(x0 <= bx <= x1 and z0 <= row < z1 for (x0, z0, x1, z1) in leant):
+                return back
         x = sum(p[0] for p in t) / 3
         z = sum(p[2] for p in t) / 3
         g = 0.0
@@ -392,7 +443,7 @@ def textures(layout_id, groups, bld, pages):
 
 
 def view(args):
-    groups, pages, bld, chunks = scene(args.layout)
+    groups, pages, bld, chunks = scene(args.layout, args.belt)
     at = tuple(int(v) for v in args.at.split(","))
     allt = groups["atlas"] + groups["trees"] + [t for ts in pages.values() for t in ts]
     cam = vl.camera(allt, at, args.pitch, args.dist, args.yaw, leant=vl.lean())
@@ -438,10 +489,10 @@ def gba(args):
     (a tree is a model of its own; a cliff's real depth): their cells show
     as differences, the rest should not."""
     groups, pages, bld, chunks = scene(args.layout)
+    entry, index = layout_entry(args.layout)
     # (in the drawing's own space: the engine's lean would shear every
     # surface off the picture it is compared with)
-    groups, pages = unlean(groups, pages)
-    entry, _ = layout_entry(args.layout)
+    groups, pages = unlean(groups, pages, leant=bld.leant_rects(index))
     w, h = entry["width"], entry["height"]
     W, H = w * 16, h * 16
     ras = vl.Raster(W, H, bg=(255, 0, 255))
@@ -550,7 +601,7 @@ def under(args):
     # the same triangles in the drawing's space: where a pixel's ground is
     # compared with the drawing and which cell a triangle is in; the camera
     # looks at the leant ones
-    fgroups, fpages = unlean(groups, pages)
+    fgroups, fpages = unlean(groups, pages, leant=bld.leant_rects(layout_entry(args.layout)[1]))
     flat_tex = groups_tex if fgroups is groups else textures(args.layout, fgroups, bld, fpages)
     allt = groups["atlas"] + groups["trees"] + [t for ts in pages.values() for t in ts]
     bad, views = {}, 0
@@ -770,6 +821,7 @@ def main():
     v.add_argument("--yaw", type=float, default=0.0)
     v.add_argument("--dist", type=float, default=9.0)
     v.add_argument("--scale", type=int, default=2)
+    v.add_argument("--belt", type=int, default=0)
     g = sub.add_parser("gba")
     g.add_argument("layout")
     g.add_argument("out")

@@ -190,7 +190,7 @@ diff --git a/src/menu_specialized.c b/src/menu_specialized.c
 diff --git a/src/player_pc.c b/src/player_pc.c
 --- a/src/player_pc.c
 +++ b/src/player_pc.c
-@@ -11,6 +11,12 @@
+@@ -11,6 +11,13 @@
  #include "item_icon.h"
  #include "item_menu.h"
  #include "constants/items.h"
@@ -198,12 +198,13 @@ diff --git a/src/player_pc.c b/src/player_pc.c
 +#ifdef PLATFORM_3DS
 +// 3ds_list_view.inc: the bottom screen's rows say all that this list's do.
 +void CtrList_RowsBelow(void);
++void CtrList_SetMoving(s32 id);
 +bool8 CtrList_OffTop(void);
 +#endif
  #include "list_menu.h"
  #include "mail.h"
  #include "main.h"
-@@ -1182,6 +1188,9 @@ static void ItemStorage_CreateListMenu(u8 taskId)
+@@ -1182,6 +1189,9 @@ static void ItemStorage_CreateListMenu(u8 taskId)
      ItemStorage_CompactList();
      ItemStorage_CompactCursor();
      ItemStorage_RefreshListMenu();
@@ -213,7 +214,18 @@ diff --git a/src/player_pc.c b/src/player_pc.c
      tListTaskId = ListMenuInit(&gMultiuseListMenuTemplate, gPlayerPCItemPageInfo.itemsAbove, gPlayerPCItemPageInfo.cursorPos);
      ItemStorage_AddScrollIndicator();
      ScheduleBgCopyTilemapToVram(0);
-@@ -1323,7 +1332,11 @@ static void ItemStorage_ProcessItemSwapInput(u8 taskId)
+@@ -1304,6 +1314,10 @@ static void ItemStorage_StartItemSwap(u8 taskId)
+     sItemStorageMenu->toSwapPos = gPlayerPCItemPageInfo.itemsAbove + gPlayerPCItemPageInfo.cursorPos;
+     ItemStorage_SetSwapArrow(tListTaskId, 0, 0);
+     ItemStorage_UpdateSwapLinePos(sItemStorageMenu->toSwapPos);
++#ifdef PLATFORM_3DS
++    // The arrow beside it, on the bottom screen's row too.
++    CtrList_SetMoving(sItemStorageMenu->toSwapPos);
++#endif
+     CopyItemName(gSaveBlock1Ptr->pcItems[sItemStorageMenu->toSwapPos].itemId, gStringVar1);
+     ItemStorage_PrintMessage(ItemStorage_GetMessage(MSG_SWITCH_WHICH_ITEM));
+     gTasks[taskId].func = ItemStorage_ProcessItemSwapInput;
+@@ -1323,7 +1337,11 @@ static void ItemStorage_ProcessItemSwapInput(u8 taskId)
      }
      id = ListMenu_ProcessInput(tListTaskId);
      ListMenuGetScrollAndRow(tListTaskId, &gPlayerPCItemPageInfo.itemsAbove, &gPlayerPCItemPageInfo.cursorPos);
@@ -225,7 +237,7 @@ diff --git a/src/player_pc.c b/src/player_pc.c
      ItemStorage_UpdateSwapLinePos(gPlayerPCItemPageInfo.cursorPos);
      switch (id)
      {
-@@ -1358,6 +1371,9 @@ static void ItemStorage_FinishItemSwap(u8 taskId, bool8 canceled)
+@@ -1358,6 +1376,9 @@ static void ItemStorage_FinishItemSwap(u8 taskId, bool8 canceled)
  
      SetSwapLineSpritesInvisibility(sItemStorageMenu->swapLineSpriteIds, SWAP_LINE_LENGTH, TRUE);
      sItemStorageMenu->toSwapPos = NOT_SWAPPING;
@@ -235,15 +247,13 @@ diff --git a/src/player_pc.c b/src/player_pc.c
      tListTaskId = ListMenuInit(&gMultiuseListMenuTemplate, gPlayerPCItemPageInfo.itemsAbove, gPlayerPCItemPageInfo.cursorPos);
      ScheduleBgCopyTilemapToVram(0);
      gTasks[taskId].func = ItemStorage_ProcessInput;
-@@ -1514,7 +1530,10 @@ static void ItemStorage_HandleRemoveItem(u8 taskId)
+@@ -1514,6 +1535,9 @@ static void ItemStorage_HandleRemoveItem(u8 taskId)
          ItemStorage_CompactList();
          ItemStorage_CompactCursor();
          ItemStorage_RefreshListMenu();
--        tListTaskId = ListMenuInit(&gMultiuseListMenuTemplate, gPlayerPCItemPageInfo.itemsAbove, gPlayerPCItemPageInfo.cursorPos);
-+    #ifdef PLATFORM_3DS
-+    CtrList_RowsBelow();
++#ifdef PLATFORM_3DS
++        CtrList_RowsBelow();
 +#endif
-+    tListTaskId = ListMenuInit(&gMultiuseListMenuTemplate, gPlayerPCItemPageInfo.itemsAbove, gPlayerPCItemPageInfo.cursorPos);
+         tListTaskId = ListMenuInit(&gMultiuseListMenuTemplate, gPlayerPCItemPageInfo.itemsAbove, gPlayerPCItemPageInfo.cursorPos);
          ItemStorage_ReturnToListInput(taskId);
      }
- }

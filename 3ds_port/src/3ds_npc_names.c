@@ -359,7 +359,8 @@ void __wrap_AddTextPrinterForMessage(bool8 allowSkippingDelayWithButtonPress)
     if (sFieldMessage)
     {
         u8 taskId = FindTaskIdByFunc(Task_NpcNames);
-        bool8 on = CtrExtras_Get("npc_names");
+        /* The Japanese game has no row for it: a settings.txt from another one may. */
+        bool8 on = GAME_LANGUAGE != LANGUAGE_JAPANESE && CtrExtras_Get("npc_names");
 
         /* Another speaker's words are not in the box yet, nor its tag. */
         sTagName = CTR_NPC_NONE;

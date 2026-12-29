@@ -1,0 +1,96 @@
+Emerald 3DS changes to pret/pokeemerald 76463dac15cad36aca5e2b3f6366abf9e53f814f: an idle animation ends as a target or a move takes the sprite
+Applies after 0118-field-sprite-palettes.patch; apply with tools/bootstrap.py.
+
+diff --git a/src/battle_gfx_sfx_util.c b/src/battle_gfx_sfx_util.c
+--- a/src/battle_gfx_sfx_util.c
++++ b/src/battle_gfx_sfx_util.c
+@@ -1135,10 +1135,19 @@ void HandleBattleLowHpMusicChange(void)
+     }
+ }
+ 
++#ifdef PLATFORM_3DS
++void CtrBattleTaunt_Stop(void); // 3ds_port/src/3ds_battle_taunt.c
++#endif
++
+ void SetBattlerSpriteAffineMode(u8 affineMode)
+ {
+     s32 i;
+ 
++#ifdef PLATFORM_3DS
++    // A move's animation begins: no idle animation goes on under it.
++    if (affineMode == ST_OAM_AFFINE_OFF)
++        CtrBattleTaunt_Stop();
++#endif
+     for (i = 0; i < gBattlersCount; i++)
+     {
+         if (IsBattlerSpritePresent(i))
+diff --git a/src/pokemon.c b/src/pokemon.c
+--- a/src/pokemon.c
++++ b/src/pokemon.c
+@@ -6986,6 +6986,14 @@ static void Task_PokemonSummaryAnimateAfterDelay(u8 taskId)
+     }
+ }
+ 
++#ifdef PLATFORM_3DS
++// Whether a task is this sprite's front animation still waiting for its delay.
++bool8 CtrMonAnim_IsWaiting(u8 taskId, struct Sprite *sprite)
++{
++    return gTasks[taskId].func == Task_AnimateAfterDelay && READ_PTR_FROM_TASK(taskId, 0) == (void *)sprite;
++}
++#endif
++
+ void BattleAnimateFrontSprite(struct Sprite *sprite, u16 species, bool8 noCry, u8 panMode)
+ {
+     if (gHitMarker & HITMARKER_NO_ANIMATIONS && !(gBattleTypeFlags & (BATTLE_TYPE_LINK | BATTLE_TYPE_RECORDED_LINK)))
+diff --git a/src/pokemon_animation.c b/src/pokemon_animation.c
+--- a/src/pokemon_animation.c
++++ b/src/pokemon_animation.c
+@@ -969,6 +969,48 @@ void LaunchAnimationTaskForBackSprite(struct Sprite *sprite, u8 backAnimSet)
+     gTasks[taskId].tAnimId = sBackAnimationIds[animId];
+ }
+ 
++#ifdef PLATFORM_3DS
++static void HandleSetAffineData(struct Sprite *sprite, s16 xScale, s16 yScale, u16 rotation);
++static void ResetSpriteAfterAnim(struct Sprite *sprite);
++bool8 CtrMonAnim_IsWaiting(u8 taskId, struct Sprite *sprite); // pokemon.c
++
++// Ends a battler's animation where it is, the sprite left as at its end. Only
++// the port's idle animations (3ds_battle_taunt.c) can still be playing when a
++// target or a move wants the sprite; the game waits for its own.
++void CtrMonAnim_Stop(struct Sprite *sprite)
++{
++    u8 taskId;
++
++    for (taskId = 0; taskId < NUM_TASKS; taskId++)
++    {
++        if (!gTasks[taskId].isActive)
++            continue;
++        if (CtrMonAnim_IsWaiting(taskId, sprite))
++        {
++            sprite->callback = SpriteCallbackDummy;
++            DestroyTask(taskId);
++        }
++        else if (gTasks[taskId].func == Task_HandleMonAnimation && ANIM_SPRITE(taskId) == sprite)
++        {
++            if (gTasks[taskId].tState != 0)
++            {
++                sprite->x2 = 0;
++                sprite->y2 = 0;
++                sprite->invisible = FALSE;
++                HandleSetAffineData(sprite, 256, 256, 0);
++                ResetSpriteAfterAnim(sprite);
++                BlendPalette(OBJ_PLTT_ID(sprite->oam.paletteNum), 16, 0, RGB_BLACK);
++                memset(sprite->data, 0, sizeof(sprite->data));
++                sprite->data[0] = gTasks[taskId].tBattlerId;
++                sprite->data[2] = gTasks[taskId].tSpeciesId;
++            }
++            sprite->callback = SpriteCallbackDummy;
++            DestroyTask(taskId);
++        }
++    }
++}
++#endif
++
+ #undef tState
+ #undef tPtrHi
+ #undef tPtrLo

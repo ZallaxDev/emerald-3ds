@@ -4,11 +4,10 @@ Applies after 0122-relearn-and-forget-moves.patch; apply with tools/bootstrap.py
 diff --git a/data/battle_scripts_2.s b/data/battle_scripts_2.s
 --- a/data/battle_scripts_2.s
 +++ b/data/battle_scripts_2.s
-@@ -74,6 +74,8 @@ BattleScript_PrintCaughtMonInfo::
+@@ -74,6 +74,7 @@ BattleScript_PrintCaughtMonInfo::
  	setbyte gBattleCommunication, 0
  	displaydexinfo
  BattleScript_TryNicknameCaughtMon::
-+	setbyte gBattleCommunication, 0
 +	various BS_ATTACKER, VARIOUS_CTR_SWAP_ON_CATCH
  	printstring STRINGID_GIVENICKNAMECAPTURED
  	waitstate
@@ -27,7 +26,7 @@ diff --git a/include/constants/battle_script_commands.h b/include/constants/batt
 diff --git a/src/battle_script_commands.c b/src/battle_script_commands.c
 --- a/src/battle_script_commands.c
 +++ b/src/battle_script_commands.c
-@@ -6478,6 +6478,171 @@ static void Cmd_useitemonopponent(void)
+@@ -6489,6 +6489,173 @@ static void Cmd_useitemonopponent(void)
      gBattlescriptCurrInstr++;
  }
  
@@ -45,7 +44,15 @@ diff --git a/src/battle_script_commands.c b/src/battle_script_commands.c
 +u8 CtrParty_MonToPC(struct Pokemon *mon);   // pokemon.c
 +enum { CTR_CATCH_ASK, CTR_CATCH_WHICH, CTR_CATCH_MAIL, CTR_CATCH_HM, CTR_CATCH_SENT, CTR_CATCH_LEVEL };
 +
-+#define sCtrCatchTimer gBattleCommunication[MSG_DISPLAY]
++// Of its own: nothing of the battle's is written to know that it is not asked.
++// Set to 0 as a ball is thrown.
++static struct { u8 state, cursor, timer; } sCtrCatch;
++
++// Asked only then: without it the script goes on in the same frame.
++static bool8 CtrCatch_Offered(void)
++{
++    return CtrExtras_Get("catch_swap") && CalculatePlayerPartyCount() == PARTY_SIZE;
++}
 +
 +static void CtrCatch_Print(const u8 *text)
 +{
@@ -78,7 +85,7 @@ diff --git a/src/battle_script_commands.c b/src/battle_script_commands.c
 +static bool8 CtrCatch_Swap(void)
 +{
 +    static u8 sNames[PARTY_SIZE][POKEMON_NAME_LENGTH + 12];
-+    u8 *state = &gBattleCommunication[MULTIUSE_STATE], *cursor = &gBattleCommunication[CURSOR_POSITION];
++    u8 *state = &sCtrCatch.state, *cursor = &sCtrCatch.cursor;
 +    const u8 *names[PARTY_SIZE];
 +    u8 i, *end;
 +    s8 entry;
@@ -86,8 +93,6 @@ diff --git a/src/battle_script_commands.c b/src/battle_script_commands.c
 +    switch (*state)
 +    {
 +    case 0:
-+        if (!CtrExtras_Get("catch_swap") || CalculatePlayerPartyCount() != PARTY_SIZE)
-+            return TRUE;
 +        CtrCatch_Print(CtrCatch_Text(CTR_CATCH_ASK));
 +        *cursor = 1;    // NO: A held through the messages changes nothing
 +        (*state)++;
@@ -179,32 +184,35 @@ diff --git a/src/battle_script_commands.c b/src/battle_script_commands.c
 +        StringAppend(gDisplayedStringBattle, CtrCatch_Text(CTR_CATCH_SENT));
 +        ZeroMonData(&gPlayerParty[entry]);
 +        BattlePutTextOnWindow(gDisplayedStringBattle, B_WIN_MSG);
-+        sCtrCatchTimer = 0;
++        sCtrCatch.timer = 0;
 +        (*state)++;
 +        break;
 +    case 3:
-+        if (!IsTextPrinterActive(B_WIN_MSG) && ++sCtrCatchTimer >= B_WAIT_TIME_LONG)
-+        {
-+            sCtrCatchTimer = 0;
++        if (!IsTextPrinterActive(B_WIN_MSG) && ++sCtrCatch.timer >= B_WAIT_TIME_LONG)
 +            return TRUE;
-+        }
 +        break;
 +    }
 +    return FALSE;
 +}
 +
-+#undef sCtrCatchTimer
 +#endif
 +
  static void Cmd_various(void)
  {
      u8 side;
-@@ -6657,6 +6822,12 @@ static void Cmd_various(void)
+@@ -6668,6 +6835,19 @@ static void Cmd_various(void)
          BtlController_EmitPlayFanfareOrBGM(B_COMM_TO_CONTROLLER, MUS_VICTORY_TRAINER, TRUE);
          MarkBattlerForControllerExec(gActiveBattler);
          break;
 +#ifdef PLATFORM_3DS
 +    case VARIOUS_CTR_SWAP_ON_CATCH:
++        if (sCtrCatch.state == 0 && !CtrCatch_Offered())
++        {
++            // No frame spent, nor the RNG's step of one.
++            gBattlescriptCurrInstr += 3;
++            gBattleScriptingCommandsTable[gBattlescriptCurrInstr[0]]();
++            return;
++        }
 +        if (!CtrCatch_Swap())
 +            return;
 +        break;
@@ -212,7 +220,17 @@ diff --git a/src/battle_script_commands.c b/src/battle_script_commands.c
      }
  
      gBattlescriptCurrInstr += 3;
-@@ -10245,6 +10416,10 @@ static void Cmd_givecaughtmon(void)
+@@ -10083,6 +10263,9 @@ static void Cmd_handleballthrow(void)
+     if (gBattleControllerExecFlags)
+         return;
+ 
++#ifdef PLATFORM_3DS
++    sCtrCatch.state = 0;
++#endif
+     gActiveBattler = gBattlerAttacker;
+     gBattlerTarget = BATTLE_OPPOSITE(gBattlerAttacker);
+ 
+@@ -10256,6 +10439,10 @@ static void Cmd_givecaughtmon(void)
          if (FlagGet(FLAG_SYS_PC_LANETTE))
              gBattleCommunication[MULTISTRING_CHOOSER]++;
      }
@@ -255,38 +273,30 @@ diff --git a/src/field_control_avatar.c b/src/field_control_avatar.c
 diff --git a/src/item.c b/src/item.c
 --- a/src/item.c
 +++ b/src/item.c
-@@ -14,6 +14,9 @@
+@@ -14,6 +14,12 @@
  #include "battle_pyramid_bag.h"
  #include "constants/items.h"
  #include "constants/hold_effects.h"
 +#ifdef PLATFORM_3DS
 +#include "3ds_extras.h" // optional settings (OPTIONS pages)
++int CtrSettings_GetInt(const char *key, int fallback); // 3ds_platform.h: settings.txt
++void CtrSettings_SetInt(const char *key, int value);
++static void CtrRegistered_SwapBike(void);
 +#endif
  
  static bool8 CheckPyramidBagHasItem(u16 itemId, u16 count);
  static bool8 CheckPyramidBagHasSpace(u16 itemId, u16 count);
-@@ -611,6 +614,20 @@ void SwapRegisteredBike(void)
+@@ -611,6 +617,9 @@ void SwapRegisteredBike(void)
          gSaveBlock1Ptr->registeredItem = ITEM_MACH_BIKE;
          break;
      }
 +#ifdef PLATFORM_3DS
-+    {
-+        u16 *more = (u16 *)gSaveBlock1Ptr->unused_9C2;
-+        u8 i;
-+
-+        for (i = 0; i < 3; i++)
-+        {
-+            if (more[i] == ITEM_MACH_BIKE)
-+                more[i] = ITEM_ACRO_BIKE;
-+            else if (more[i] == ITEM_ACRO_BIKE)
-+                more[i] = ITEM_MACH_BIKE;
-+        }
-+    }
++    CtrRegistered_SwapBike();
 +#endif
  }
  
  u16 BagGetItemIdByPocketPosition(u8 pocketId, u16 pocketPos)
-@@ -663,6 +680,172 @@ void SortBerriesOrTMHMs(struct BagPocket *bagPocket)
+@@ -663,6 +672,204 @@ void SortBerriesOrTMHMs(struct BagPocket *bagPocket)
      }
  }
  
@@ -385,11 +395,38 @@ diff --git a/src/item.c b/src/item.c
 +    }
 +}
 +
-+// MORE REGISTERED: up to three key items besides registeredItem, in bytes of
-+// the save no game uses (0 in every save). Off, only registeredItem counts,
-+// and the others wait there.
++// MORE REGISTERED: up to three key items besides registeredItem, in
++// settings.txt on the SD card and never in the save: a save that has not one
++// of them in the Bag skips it. Off, only registeredItem counts, and the others
++// wait there.
 +#define CTR_MORE_REGISTERED 3
-+#define CtrMoreRegistered() ((u16 *)gSaveBlock1Ptr->unused_9C2)
++
++static const char *const sCtrRegisteredKeys[CTR_MORE_REGISTERED] = {"registered_2", "registered_3", "registered_4"};
++
++static u16 CtrRegistered_Extra(u8 i)
++{
++    int item = CtrSettings_GetInt(sCtrRegisteredKeys[i], ITEM_NONE);
++
++    return item > ITEM_NONE && item < ITEMS_COUNT ? item : ITEM_NONE;
++}
++
++// The bike given in exchange takes the place of the other one.
++static void CtrRegistered_SwapBike(void)
++{
++    u8 i;
++
++    if (!CtrExtras_Get("more_registered"))
++        return;
++    for (i = 0; i < CTR_MORE_REGISTERED; i++)
++    {
++        u16 item = CtrRegistered_Extra(i);
++
++        if (item == ITEM_MACH_BIKE)
++            CtrSettings_SetInt(sCtrRegisteredKeys[i], ITEM_ACRO_BIKE);
++        else if (item == ITEM_ACRO_BIKE)
++            CtrSettings_SetInt(sCtrRegisteredKeys[i], ITEM_MACH_BIKE);
++    }
++}
 +
 +// The items registered and in the bag, in order: how many.
 +u8 CtrRegistered_List(u16 *items)
@@ -398,7 +435,7 @@ diff --git a/src/item.c b/src/item.c
 +
 +    for (i = 0; i <= CTR_MORE_REGISTERED; i++)
 +    {
-+        u16 item = i == 0 ? gSaveBlock1Ptr->registeredItem : CtrMoreRegistered()[i - 1];
++        u16 item = i == 0 ? gSaveBlock1Ptr->registeredItem : CtrRegistered_Extra(i - 1);
 +
 +        if (i != 0 && !CtrExtras_Get("more_registered"))
 +            break;
@@ -451,7 +488,12 @@ diff --git a/src/item.c b/src/item.c
 +    }
 +    gSaveBlock1Ptr->registeredItem = count > 0 ? items[0] : ITEM_NONE;
 +    for (i = 0; i < CTR_MORE_REGISTERED; i++)
-+        CtrMoreRegistered()[i] = i + 1 < count ? items[i + 1] : ITEM_NONE;
++    {
++        u16 extra = i + 1 < count ? items[i + 1] : ITEM_NONE;
++
++        if (CtrRegistered_Extra(i) != extra)
++            CtrSettings_SetInt(sCtrRegisteredKeys[i], extra);
++    }
 +    return TRUE;
 +}
 +#endif
@@ -490,7 +532,7 @@ diff --git a/src/item_menu.c b/src/item_menu.c
          }
      }
 @@ -1270,6 +1282,48 @@ static void PrintItemSoldAmount(int windowId, int numSold, int moneyEarned)
-     PrintMoneyAmount(windowId, 38, 1, moneyEarned, 0);
+     PrintMoneyAmount(windowId, MONEY_AMOUNT_X, 1, moneyEarned, 0);
  }
  
 +#ifdef PLATFORM_3DS

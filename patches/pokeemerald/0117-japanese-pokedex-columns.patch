@@ -1,0 +1,116 @@
+Emerald 3DS changes to pret/pokeemerald 76463dac15cad36aca5e2b3f6366abf9e53f814f: the Japanese Pokedex page's number, name, category and measurements in its own columns
+Applies after 0116-japanese-pokedex-description.patch; apply with tools/bootstrap.py.
+
+diff --git a/src/pokedex.c b/src/pokedex.c
+index 99fce19..ef8f76d 100644
+--- a/src/pokedex.c
++++ b/src/pokedex.c
+@@ -292,6 +292,32 @@ static void PrintMonInfo(u32 num, u32, u32 owned, u32 newEntry);
+ #define NATIVE_DEX_MEASUREMENT_X 0x81
+ #endif
+ 
++#if defined(PORT_BRIDGE) && GAME_LANGUAGE == LANGUAGE_JAPANESE
++// The Japanese page: its background has the No., and its texts are a pixel
++// lower, in columns of 8: the category ends at 176, the point is always at 152.
++static const u8 sText_UnkHeight[] = {CHAR_QUESTION_MARK, CHAR_QUESTION_MARK, CHAR_QUESTION_MARK, CHAR_COMMA, CHAR_QUESTION_MARK, CHAR_m, EOS};
++static const u8 sText_UnkWeight[] = {CHAR_QUESTION_MARK, CHAR_QUESTION_MARK, CHAR_QUESTION_MARK, CHAR_COMMA, CHAR_QUESTION_MARK, CHAR_k, CHAR_g, EOS};
++#define DEX_UNKNOWN_HEIGHT sText_UnkHeight
++#define DEX_UNKNOWN_WEIGHT sText_UnkWeight
++#define DEX_NUMBER_PREFIX gText_EmptyString2
++#define DEX_NUMBER_X 104
++#define DEX_NAME_X 136
++#define DEX_CATEGORY_X(text) (176 - 8 * StringLength(text))
++#define DEX_MEASUREMENT_X(value) (128 + 8 * (((value) < 100) + ((value) < 1000)))
++#define DEX_UNKNOWN_X 128
++#define DEX_ROW_Y(y) ((y) + 1)
++#else
++#define DEX_UNKNOWN_HEIGHT gText_UnkHeight
++#define DEX_UNKNOWN_WEIGHT gText_UnkWeight
++#define DEX_NUMBER_PREFIX gText_NumberClear01
++#define DEX_NUMBER_X 0x60
++#define DEX_NAME_X 0x84
++#define DEX_CATEGORY_X(text) 0x64
++#define DEX_MEASUREMENT_X(value) NATIVE_DEX_MEASUREMENT_X
++#define DEX_UNKNOWN_X NATIVE_DEX_MEASUREMENT_X
++#define DEX_ROW_Y(y) (y)
++#endif
++
+ static void PrintMonHeight(u16 height, u8 left, u8 top);
+ static void PrintMonWeight(u16 weight, u8 left, u8 top);
+ static void ResetOtherVideoRegisters(u16);
+@@ -4387,14 +4413,14 @@ static void PrintMonInfo(u32 num, u32 value, u32 owned, u32 newEntry)
+         value = NationalToHoennOrder(num);
+     else
+         value = num;
+-    ConvertIntToDecimalStringN(StringCopy(str, gText_NumberClear01), value, STR_CONV_MODE_LEADING_ZEROS, 3);
+-    PrintInfoScreenText(str, 0x60, 0x19);
++    ConvertIntToDecimalStringN(StringCopy(str, DEX_NUMBER_PREFIX), value, STR_CONV_MODE_LEADING_ZEROS, 3);
++    PrintInfoScreenText(str, DEX_NUMBER_X, DEX_ROW_Y(0x19));
+     natNum = NationalPokedexNumToSpecies(num);
+     if (natNum)
+         name = gSpeciesNames[natNum];
+     else
+         name = sText_TenDashes2;
+-    PrintInfoScreenText(name, 0x84, 0x19);
++    PrintInfoScreenText(name, DEX_NAME_X, DEX_ROW_Y(0x19));
+     if (owned)
+     {
+         CopyMonCategoryText(num, str2);
+@@ -4404,7 +4430,7 @@ static void PrintMonInfo(u32 num, u32 value, u32 owned, u32 newEntry)
+     {
+         category = gText_5MarksPokemon;
+     }
+-    PrintInfoScreenText(category, 0x64, 0x29);
++    PrintInfoScreenText(category, DEX_CATEGORY_X(category), DEX_ROW_Y(0x29));
+ #if !defined(PORT_BRIDGE) || GAME_LANGUAGE != LANGUAGE_JAPANESE
+ // (the Japanese page's background has たかさ and おもさ drawn there)
+     PrintInfoScreenText(gText_HTHeight, 0x60, 0x39);
+@@ -4412,13 +4438,13 @@ static void PrintMonInfo(u32 num, u32 value, u32 owned, u32 newEntry)
+ #endif
+     if (owned)
+     {
+-        PrintMonHeight(gPokedexEntries[num].height, NATIVE_DEX_MEASUREMENT_X, 0x39);
+-        PrintMonWeight(gPokedexEntries[num].weight, NATIVE_DEX_MEASUREMENT_X, 0x49);
++        PrintMonHeight(gPokedexEntries[num].height, DEX_MEASUREMENT_X(gPokedexEntries[num].height), DEX_ROW_Y(0x39));
++        PrintMonWeight(gPokedexEntries[num].weight, DEX_MEASUREMENT_X(gPokedexEntries[num].weight), DEX_ROW_Y(0x49));
+     }
+     else
+     {
+-        PrintInfoScreenText(gText_UnkHeight, NATIVE_DEX_MEASUREMENT_X, 0x39);
+-        PrintInfoScreenText(gText_UnkWeight, NATIVE_DEX_MEASUREMENT_X, 0x49);
++        PrintInfoScreenText(DEX_UNKNOWN_HEIGHT, DEX_UNKNOWN_X, DEX_ROW_Y(0x39));
++        PrintInfoScreenText(DEX_UNKNOWN_WEIGHT, DEX_UNKNOWN_X, DEX_ROW_Y(0x49));
+     }
+     if (owned)
+         description = gPokedexEntries[num].description;
+@@ -4445,7 +4471,9 @@ static void PrintMonHeight(u16 height, u8 left, u8 top)
+     *end++ = CHAR_PERIOD;
+ #endif
+     *end++ = CHAR_0 + height % 10;
++#if GAME_LANGUAGE != LANGUAGE_JAPANESE
+     *end++ = CHAR_SPACE;
++#endif
+     *end++ = CHAR_m;
+     *end = EOS;
+     PrintInfoScreenText(buffer, left, top);
+@@ -4495,7 +4523,9 @@ static void PrintMonWeight(u16 weight, u8 left, u8 top)
+     *end++ = CHAR_PERIOD;
+ #endif
+     *end++ = CHAR_0 + weight % 10;
++#if GAME_LANGUAGE != LANGUAGE_JAPANESE
+     *end++ = CHAR_SPACE;
++#endif
+     *end++ = CHAR_k;
+     *end++ = CHAR_g;
+     *end = EOS;
+@@ -6766,8 +6796,8 @@ static void CtrDex_Entry(struct CtrDexView *view, u16 dexNum, bool8 owned)
+         else
+         {
+             StringCopy(sMade.category, gText_5MarksPokemon);
+-            StringCopy(sMade.height, gText_UnkHeight);
+-            StringCopy(sMade.weight, gText_UnkWeight);
++            StringCopy(sMade.height, DEX_UNKNOWN_HEIGHT);
++            StringCopy(sMade.weight, DEX_UNKNOWN_WEIGHT);
+             sMade.description = sExpandedPlaceholder_PokedexDescription;
+         }
+     }

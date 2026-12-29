@@ -164,7 +164,8 @@ class Scene:
         # the triangles as the console draws them (leant) and in the
         # drawing's space (what is judged, and what the overlay draws)
         fgroups, fpages = ev.unlean(groups, pages, lambda z, y: int(math.floor(
-            z - (y - self.base) if self.depth else z)), self.lean)
+            z - (y - self.base) if self.depth else z)), self.lean,
+            leant=bld.leant_rects(vrf.layout_index(layout)))
         flat_tex = None if fgroups is groups else ev.textures(layout, fgroups, bld, fpages)
         self.tris, self.flat, self.tex, self.texs, self.cls, self.cell = [], [], [], [], [], []
         self.judged = []                # a terrain triangle of a cell this judges

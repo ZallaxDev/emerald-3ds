@@ -1,5 +1,5 @@
 Emerald 3DS changes to pret/pokeemerald 76463dac15cad36aca5e2b3f6366abf9e53f814f: held items moved in the party menu, kept on release and told when picked up; no chat calls; more moves to relearn
-Applies after 0117-portuguese-trainer-titles.patch; apply with tools/bootstrap.py.
+Applies after 0124-npc-names-same-speaker.patch; apply with tools/bootstrap.py.
 
 diff --git a/include/constants/pokemon.h b/include/constants/pokemon.h
 --- a/include/constants/pokemon.h
@@ -15,11 +15,10 @@ diff --git a/include/constants/pokemon.h b/include/constants/pokemon.h
 diff --git a/src/battle_script_commands.c b/src/battle_script_commands.c
 --- a/src/battle_script_commands.c
 +++ b/src/battle_script_commands.c
-@@ -6641,6 +6641,39 @@ static bool8 CtrCatch_Swap(void)
+@@ -6654,6 +6654,38 @@ static bool8 CtrCatch_Swap(void)
+     return FALSE;
  }
  
- #undef sCtrCatchTimer
-+
 +/*
 + * PICKUP NOTICE: which mons have just found an item with Pickup, told by a
 + * notice once back on the field (3ds_pickup_notice.c). The party that held
@@ -55,7 +54,7 @@ diff --git a/src/battle_script_commands.c b/src/battle_script_commands.c
  #endif
  
  static void Cmd_various(void)
-@@ -9991,6 +10024,9 @@ static void Cmd_pickup(void)
+@@ -10011,6 +10043,9 @@ static void Cmd_pickup(void)
      u16 species, heldItem;
      u8 ability;
  
@@ -65,7 +64,7 @@ diff --git a/src/battle_script_commands.c b/src/battle_script_commands.c
      if (InBattlePike())
      {
  
-@@ -10059,6 +10095,9 @@ static void Cmd_pickup(void)
+@@ -10079,6 +10114,9 @@ static void Cmd_pickup(void)
          }
      }
  

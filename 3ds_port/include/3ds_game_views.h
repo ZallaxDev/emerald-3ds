@@ -757,6 +757,7 @@ void CtrFactory_Act(u8 kind, u8 a);
 
 #define CTR_FL_ROWS 8
 #define CTR_FL_EXTRA 16
+#define CTR_FL_MARK_MOVING 3
 
 /*
  * The game's own scrolling list (list_menu.c: a script's long choice, the
@@ -775,7 +776,8 @@ struct CtrFieldListView
     u8 serial;              /* which list this is: a tap is given back with it (CtrFieldList_Pick) */
     u8 text[CTR_FL_ROWS][CTR_FM_TEXT];
     u8 extra[CTR_FL_ROWS][CTR_FL_EXTRA]; /* what the row says at its right (how many of an item, a level), or nothing */
-    u8 mark[CTR_FL_ROWS];   /* 1: the red ball beside it (a decoration in the secret base), 2: the blue one (in the room) */
+    u8 mark[CTR_FL_ROWS];   /* 1: the red ball beside it (a decoration in the secret base), 2: the blue one (in the room),
+                             * CTR_FL_MARK_MOVING: the item being moved to another place */
 };
 
 /* A string printed into a window (menu.c), for the row of a list being printed. */
