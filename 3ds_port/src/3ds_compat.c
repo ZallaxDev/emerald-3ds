@@ -23,6 +23,7 @@
 #include "3ds_audio.h"
 #include "gba/flash_internal.h"
 #include "characters.h"
+#include "3ds_locale_chars.h"
 
 /*
  * global.h redirects these four GBA registers to RAM under the bridge; this is
@@ -280,6 +281,33 @@ static void ComposeTildeLetters(u8 *font, u32 size, const u8 *widths)
         }
     }
 }
+#else
+/*
+ * The Japanese fonts have no "%" (the game writes パーセント), which the port's
+ * narrow columns need. The port's own is drawn into a blank extra symbol of the
+ * 8-pixel sheets when they load: a row of a glyph is one u16, the leftmost pixel
+ * in the high bits, 1 the ink and 2 its shadow, the lower tile 0x80 further on.
+ * Each is as tall as its font's digits.
+ */
+static void DrawPercentSign(u8 *font, u32 size, bool small)
+{
+    static const u16 sNormalRows[16] = {
+        0x0000, 0x0000, 0x5818, 0x5818, 0xA868, 0x0060, 0x01A0, 0x0680,
+        0x0600, 0x1A16, 0x1816, 0x282A, 0x0000, 0x0000, 0x0000, 0x0000,
+    };
+    static const u16 sSmallRows[16] = {
+        0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x5818, 0x5868, 0xA9A0,
+        0x0680, 0x1A58, 0x6858, 0xA0A8, 0x0000, 0x0000, 0x0000, 0x0000,
+    };
+    const u16 *rows = small ? sSmallRows : sNormalRows;
+    const unsigned glyph = 0x100 | CTR_CHAR_PERCENT_2;
+    u16 *top = (u16 *)font + 0x100 * (glyph >> 4) + 8 * (glyph & 0xF);
+
+    if (size < 0x4000)
+        return;
+    memcpy(top, rows, 8 * sizeof(u16));
+    memcpy(top + 0x80, rows + 8, 8 * sizeof(u16));
+}
 #endif
 
 static bool LoadLatinFont(unsigned index)
@@ -315,6 +343,10 @@ static bool LoadLatinFont(unsigned index)
     sLatinFonts[index].size = (u32)size;
 #if GAME_LANGUAGE != LANGUAGE_JAPANESE
     ComposeTildeLetters(sLatinFonts[index].raw, sLatinFonts[index].size, sLatinFontWidths[index]);
+#else
+    if (sLatinFonts[index].stubBase != gFontShortJapaneseGlyphs)
+        DrawPercentSign(sLatinFonts[index].raw, sLatinFonts[index].size,
+                        sLatinFonts[index].stubBase == gFontSmallJapaneseGlyphs);
 #endif
     return true;
 }

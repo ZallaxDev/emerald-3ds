@@ -34,6 +34,7 @@
 #include "constants/characters.h"
 
 #include "3ds_battle_hud.h"
+#include "3ds_locale_chars.h"
 #include "3ds_log.h"
 #include "3ds_video.h"
 #include "3ds_platform.h"
@@ -750,8 +751,12 @@ static int NextGlyph(const uint8_t **str, bool *japanese)
         case CHAR_EXTRA_SYMBOL:
             if (**str == EOS)
                 return -1;
+#if GAME_LANGUAGE == LANGUAGE_JAPANESE
+            return 0x100 | *(*str)++; /* the sheet's second half (text.c) */
+#else
             ++*str;
             break;
+#endif
         case CHAR_NEWLINE:
         case CHAR_PROMPT_SCROLL:
         case CHAR_PROMPT_CLEAR:
@@ -987,8 +992,7 @@ static void Compose(int index, int top, int bottom)
                 DrawGlyph(pic, FontGlyphs(), CHAR_MALE, x, y, TEXT_MALE, TEXT_SHADOW);
             else if (slot->gender == 1)
                 DrawGlyph(pic, FontGlyphs(), CHAR_FEMALE, x, y, TEXT_FEMALE, TEXT_SHADOW);
-            text[0] = CHAR_LV;
-            Digits(text + 1, slot->level);
+            Digits(CtrChars_Lv(text), slot->level);
             DrawTextRight(pic, text, Px(layout->levelRight + 0.5f), y);
             if (layout->hpText)
             {

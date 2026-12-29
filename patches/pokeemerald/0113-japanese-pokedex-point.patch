@@ -1,0 +1,27 @@
+Emerald 3DS changes to pret/pokeemerald 76463dac15cad36aca5e2b3f6366abf9e53f814f: the Japanese Pokedex's decimal point
+Applies after 0112-japanese-battle-text.patch; apply with tools/bootstrap.py.
+
+diff --git a/src/pokedex.c b/src/pokedex.c
+index 4f14b1c..8f4d3aa 100644
+--- a/src/pokedex.c
++++ b/src/pokedex.c
+@@ -4430,7 +4430,8 @@ static void PrintMonHeight(u16 height, u8 left, u8 top)
+     u8 buffer[16];
+     u8 *end = ConvertIntToDecimalStringN(buffer, height / 10, STR_CONV_MODE_LEFT_ALIGN, 4);
+ 
+-#if GAME_LANGUAGE == LANGUAGE_FRENCH || GAME_LANGUAGE == LANGUAGE_ITALIAN || GAME_LANGUAGE == LANGUAGE_GERMAN || CTR_LANG_PT_BR
++// (in the Japanese font the comma's code is the point and the period's 。)
++#if GAME_LANGUAGE == LANGUAGE_FRENCH || GAME_LANGUAGE == LANGUAGE_ITALIAN || GAME_LANGUAGE == LANGUAGE_GERMAN || CTR_LANG_PT_BR || GAME_LANGUAGE == LANGUAGE_JAPANESE
+     *end++ = CHAR_COMMA;
+ #else
+     *end++ = CHAR_PERIOD;
+@@ -4479,7 +4480,8 @@ static void PrintMonWeight(u16 weight, u8 left, u8 top)
+     u8 buffer[16];
+     u8 *end = ConvertIntToDecimalStringN(buffer, weight / 10, STR_CONV_MODE_LEFT_ALIGN, 4);
+ 
+-#if GAME_LANGUAGE == LANGUAGE_FRENCH || GAME_LANGUAGE == LANGUAGE_ITALIAN || GAME_LANGUAGE == LANGUAGE_GERMAN || CTR_LANG_PT_BR
++// (in the Japanese font the comma's code is the point and the period's 。)
++#if GAME_LANGUAGE == LANGUAGE_FRENCH || GAME_LANGUAGE == LANGUAGE_ITALIAN || GAME_LANGUAGE == LANGUAGE_GERMAN || CTR_LANG_PT_BR || GAME_LANGUAGE == LANGUAGE_JAPANESE
+     *end++ = CHAR_COMMA;
+ #else
+     *end++ = CHAR_PERIOD;

@@ -672,6 +672,7 @@ static void DrawEncounters(const ViewState *s)
     {
         const EncRow *row = &s->enc[i];
         int y = ENC_ROW_Y + i * ENC_ROW_H;
+        u8 percent[8];
 
         if (i & 1)
             FillRgb(ENC_X + 4, y, ENC_W - 8, ENC_ROW_H, sOddRow);
@@ -697,8 +698,8 @@ static void DrawEncounters(const ViewState *s)
         else
             snprintf(text, sizeof(text), "%s%u-%u", level, (unsigned)row->minLevel, (unsigned)row->maxLevel);
         StyledStr(&sSmall, Ascii(text), ENC_COL_LEVEL, TextY(y, ENC_ROW_H, &sSmall), STYLE_INK);
-        snprintf(text, sizeof(text), "%u%%", (unsigned)row->percent);
-        StyledRight(&sSmall, Ascii(text), ENC_COL_PERCENT, TextY(y, ENC_ROW_H, &sSmall), STYLE_GREEN);
+        CtrChars_Percent(StringCopy(percent, Number(row->percent, 3, STR_CONV_MODE_LEFT_ALIGN)));
+        StyledRight(&sSmall, percent, ENC_COL_PERCENT, TextY(y, ENC_ROW_H, &sSmall), STYLE_GREEN);
     }
 }
 
@@ -1351,10 +1352,9 @@ static void DrawTrainerCard(const ViewState *s)
     if (!s->cardBack)
     {
         CardRow(row++, oy, Ascii(CTR_TEXT("NAME", "NOMBRE", "NOM", "NOME", "NOME", "NAME", "なまえ")), s->name);
-        CardRow(row++, oy, Ascii(CTR_TEXT("ID No.", "Nº ID", "No. ID", "N. ID", "Nº ID", "ID-Nr.", "IDNo.")),
+        CardRow(row++, oy, Ascii(CTR_TEXT("ID No.", "Nº ID", "No. ID", "N. ID", "Nº ID", "ID-Nr.", "IDNo．")),
                 Number(s->id, 5, STR_CONV_MODE_LEADING_ZEROS));
-        text[0] = CHAR_CURRENCY;
-        StringCopy(text + 1, Number(s->money, 6, STR_CONV_MODE_LEFT_ALIGN));
+        CtrChars_Money(text, Number(s->money, 6, STR_CONV_MODE_LEFT_ALIGN));
         CardRow(row++, oy, Ascii(CTR_TEXT("MONEY", "DINERO", "ARGENT", "SOLDI", "DINHEIRO", "GELD", "おこづかい")), text);
         if (s->hasDex)
             CardRow(row++, oy, gText_MenuPokedex, Number(s->dex, 3, STR_CONV_MODE_LEFT_ALIGN));
