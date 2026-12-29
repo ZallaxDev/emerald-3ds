@@ -92,7 +92,21 @@ static void EcButton(const ViewState *s, int x, int y, int w, int h, u8 hit, Rgb
 {
     int oy = Plate(x, y, w, h, colour, EcState(s, hit, focused));
 
+    /* On a plate this low (the groups under a long phrase) TextIn's highest
+     * line stands on the bottom edge: one up, no more for the accents' sake. */
+    if (h < 16)
+        --oy;
     TextIn(text, x, oy, w, h, &sSmall, 'c', colour.r == sCreamPlate.r && colour.g == sCreamPlate.g ? STYLE_INK : STYLE_WHITE, 2);
+    AddHit(x, y, w, h, hit);
+}
+
+/* One that turns the page of the words: its arrow, five rows tall, is drawn, as the font read by Ascii has no "^". */
+static void EcPageButton(const ViewState *s, int x, int y, int w, int h, u8 hit)
+{
+    int oy = Plate(x, y, w, h, sCreamPlate, EcState(s, hit, FALSE));
+
+    for (int i = 0; i < 5; ++i)
+        FillRect(x + w / 2 - i, oy + h / 2 + (hit == EC_HIT_PAGE_UP ? i - 3 : 1 - i), 2 * i + 1, 1, PackRgb(72, 72, 80));
     AddHit(x, y, w, h, hit);
 }
 
@@ -185,8 +199,8 @@ static void DrawEcWords(const ViewState *s, int y0)
     oy = Plate(8, y0, 172, 16, sEmerald, PLATE_STATE_NORMAL);
     if (v->groupOpen)
         TextIn(v->groupOpen, 8, oy, 172, 16, &sSmall, 'c', STYLE_WHITE, 3);
-    EcButton(s, 184, y0, 60, 16, EC_HIT_PAGE_UP, sCreamPlate, Ascii("^"), FALSE);
-    EcButton(s, 248, y0, 64, 16, EC_HIT_PAGE_DOWN, sCreamPlate, Ascii("v"), FALSE);
+    EcPageButton(s, 184, y0, 60, 16, EC_HIT_PAGE_UP);
+    EcPageButton(s, 248, y0, 64, 16, EC_HIT_PAGE_DOWN);
     for (int i = 0; i < EC_SHOWN; ++i)
     {
         int index = v->first + i, x = 8 + (i % EC_WORD_COLS) * 102, y = y0 + 20 + (i / EC_WORD_COLS) * step;

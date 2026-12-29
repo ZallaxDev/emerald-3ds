@@ -143,7 +143,7 @@ index f28bd52..bb6d816 100644
              }
  #else
 -                toCpy = gTrainerClassNames[GetFrontierOpponentClass(gPartnerTrainerId)];
-+                toCpy = GetTrainerTitle(GetFrontierOpponentClass(gPartnerTrainerId), IsFrontierTrainerFemale(gPartnerTrainerId));
++                toCpy = GetTrainerTitle(GetFrontierOpponentClass(gPartnerTrainerId), gPartnerTrainerId != TRAINER_STEVEN_PARTNER && IsFrontierTrainerFemale(gPartnerTrainerId));
                  break;
  #endif
              case B_TXT_PARTNER_NAME:

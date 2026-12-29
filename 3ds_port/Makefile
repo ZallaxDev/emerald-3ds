@@ -448,6 +448,16 @@ VERIFY_HOST_CHECKS += verify-battle-hud-fill
 verify-battle-hud-fill:
 	"$(PYTHON)" tests/battle_hud_fill_test.py --cc "$(HOSTCC)" --python "$(PYTHON)"
 
+# The decomp's move backgrounds are read from the bootstrapped tree.
+.PHONY: verify-move-bg
+VERIFY_HOST_CHECKS += verify-move-bg
+verify-move-bg: build/move_bg_test$(EXESUFFIX)
+	./build/move_bg_test$(EXESUFFIX) $(ROOT)/graphics/battle_anims/backgrounds
+
+build/move_bg_test$(EXESUFFIX): tests/move_bg_test.c include/ctr_move_bg.h
+	@mkdir -p build
+	$(HOSTCC) -std=c99 -O2 -Wall -Wextra -Werror -Iinclude tests/move_bg_test.c -o $@
+
 .PHONY: verify-rng-seeding
 VERIFY_HOST_CHECKS += verify-rng-seeding
 .PHONY: verify-battle-speed
@@ -465,6 +475,17 @@ verify-rng-seeding:
 VERIFY_HOST_CHECKS += verify-bottom-taps
 verify-bottom-taps:
 	"$(PYTHON)" tests/bottom_taps_test.py --cc "$(HOSTCC)"
+.PHONY: verify-contest-end
+VERIFY_HOST_CHECKS += verify-contest-end
+verify-contest-end:
+	HOSTCC="$(HOSTCC)" "$(PYTHON)" -B tests/contest_end_test.py
+	HOSTCC="$(HOSTCC)" "$(PYTHON)" -B tests/contest_moves_test.py --tree $(ROOT)
+
+.PHONY: verify-idle-anim-end
+VERIFY_HOST_CHECKS += verify-idle-anim-end
+verify-idle-anim-end:
+	HOSTCC="$(HOSTCC)" "$(PYTHON)" -B tests/idle_anim_end_test.py --tree $(ROOT)
+
 .PHONY: verify-field-view
 verify-field-view: build/field_view_test$(EXESUFFIX)
 	./build/field_view_test$(EXESUFFIX)
@@ -547,6 +568,13 @@ verify-randomizer-locales:
 build/randomizer_test$(EXESUFFIX): tests/randomizer_test.c src/3ds_randomizer_core.c include/3ds_randomizer.h
 	@mkdir -p build
 	$(HOSTCC) -std=c99 -O2 -Wall -Wextra -Werror -Iinclude tests/randomizer_test.c src/3ds_randomizer_core.c -o $@
+
+VERIFY_HOST_CHECKS += verify-sprite-fixes
+.PHONY: verify-sprite-fixes
+verify-sprite-fixes:
+	HOSTCC="$(HOSTCC)" "$(PYTHON)" -B tests/target_cursor_test.py --tree "$(ROOT)"
+	HOSTCC="$(HOSTCC)" "$(PYTHON)" -B tests/field_sprite_palettes_test.py --tree "$(ROOT)"
+	HOSTCC="$(HOSTCC)" "$(PYTHON)" -B tests/hud_slide_test.py
 
 VERIFY_HOST_CHECKS += verify-pak
 .PHONY: verify-pak

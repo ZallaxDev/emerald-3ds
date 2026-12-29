@@ -77,7 +77,7 @@ part by what the thing is:
 - **Hip-roofed houses**: `pitched_house` (Oldale's method: courses laid
   parallel to each eave, sides from the plaster column).
 - **Smooth round things**: the projected surfaces below (`ProjDome`,
-  `ProjLathe`, `ProjHull`, `ProjCanopy`, `ProjSection`).
+  `ProjLathe`, `ProjHull`, `ProjSpindle`, `ProjCanopy`, `ProjSection`).
 - **Organic things** (statues, rockets, bushes, a tent's cloth): a rough
   `Volume` (dome, drum, tube, box) read off the drawing, cut to it pixel
   column by pixel column by `HeightSolid`. The volume must never stand past
@@ -166,6 +166,11 @@ The rule for every room, now and in the future:
    stands there - the workshop's girder and submarine are 1F's, and stood at
    2F's level they would rise out of a painting of the floor below. The pit
    stays drawn.
+6. A place under the open sky drawn with a room's tiles (the Sky Pillar's
+   top, with its floors' rubble) is outdoors, and nothing is found again in
+   an outdoor map unless a `furnish` spec names it: `{"name": ...,
+   "furnish": LAYOUT}`. Its known pieces then stand as in a room nobody
+   modelled, each lifted onto the terrace its cell lies on.
 
 This way Pokemon Center 2F uses the 1F stools, May's house uses Brendan's
 fridge, sink, TVs, cabinet and chair seats (on her pink rug), the lab with the table uses the whole lab minus the
@@ -272,6 +277,11 @@ column, which is what left steps and fins on `HeightSolid` flanks:
 - `ProjHull`: a boat - outside, then a deck along its sheer, or open with
   its rim, inside, floor and boxes standing in it (the sailboats' hulls,
   now exact; the rowboat, 272 smooth triangles for 682 in steps).
+- `ProjSpindle`: a thing turned about an axis lying along x from an (x,
+  radius) profile on an elliptical section, its hidden half `~behind` (for
+  `Grown`): Team Aqua's submarine in the Seafloor Cavern, its blunt round
+  bow (a dome standing on the floor there had read as a lump; 428
+  triangles with its cabin, periscope and fins, exact).
 - `ProjCanopy`: a parasol's canopy, a shallow cone on a round plan closed
   underneath. The drawing's rings are flatter than deep, so a round rim
   stands past the drawing at the front; the rim's front half is lifted
@@ -289,6 +299,16 @@ column, which is what left steps and fins on `HeightSolid` flanks:
   a sailboat's sails and mast (`SailCards`, the hull's `HeightSolid` told by
   `mask` that their pixels are not its own), an awning's or a stall's legs,
   the fan club's door posts.
+- A thing resting on a face of the relief leans with it: spec `"lean"`
+  (buildings.bin: vertexCount's bit 30) has the console place each of its
+  points as the relief's, `lean` of its height further north
+  (voxel_relief.h), so it stays against the face whatever the lean; never
+  static. The caves' ladders (`cave_ladder`): the ladder the Cave tileset
+  draws on the upper layer of a face's lowest cell and of the floor cell
+  south of it, one plane (Fortree's `ProjPoly`) from its feet on the floor
+  to its top on the face, the face's cell drawn without it (`relief_bare`)
+  and its shadow left on the floor (`patch_cells`). One spec a colouring
+  (`cave_ladder_spec`); each finds every copy in its tileset.
 
 A thing of several parts (a canopy over its pole) gives
 each part a band of its own pixels (`own_bands`, `offset` on the part), so
@@ -527,7 +547,7 @@ fixed it:
   either side of its facade, a curb's lawn, a path's edge in the fan club's
   last row) is lost unless it is the map's: `keep` leaves only the model's
   own pixels, and the patches lay the rest as the map paints it.
-- `clip_art`: projected shapes (ProjDome, ProjLathe, ProjHull, cards) standing
+- `clip_art`: projected shapes (ProjDome, ProjLathe, ProjHull, ProjSpindle, cards) standing
   past their drawing read, on the console, the next model's texels on the
   page; the generator cuts them to the drawing's opaque box.
 - `voxel_cells.NOT_POSTS`: a blocked cell open on three sides with no sign

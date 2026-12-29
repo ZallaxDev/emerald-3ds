@@ -672,6 +672,7 @@ static void DrawEncounters(const ViewState *s)
     {
         const EncRow *row = &s->enc[i];
         int y = ENC_ROW_Y + i * ENC_ROW_H;
+        u8 percent[8];
 
         if (i & 1)
             FillRgb(ENC_X + 4, y, ENC_W - 8, ENC_ROW_H, sOddRow);
@@ -697,8 +698,8 @@ static void DrawEncounters(const ViewState *s)
         else
             snprintf(text, sizeof(text), "%s%u-%u", level, (unsigned)row->minLevel, (unsigned)row->maxLevel);
         StyledStr(&sSmall, Ascii(text), ENC_COL_LEVEL, TextY(y, ENC_ROW_H, &sSmall), STYLE_INK);
-        snprintf(text, sizeof(text), "%u%%", (unsigned)row->percent);
-        StyledRight(&sSmall, Ascii(text), ENC_COL_PERCENT, TextY(y, ENC_ROW_H, &sSmall), STYLE_GREEN);
+        CtrChars_Percent(StringCopy(percent, Number(row->percent, 3, STR_CONV_MODE_LEFT_ALIGN)));
+        StyledRight(&sSmall, percent, ENC_COL_PERCENT, TextY(y, ENC_ROW_H, &sSmall), STYLE_GREEN);
     }
 }
 
@@ -1237,8 +1238,13 @@ static void DrawFrontierPass(const ViewState *s)
     oy = Plate(PASS_SIDE_X, AREA_Y + CARD_H - PASS_BUTTON_H, CARD_FLIP_W, PASS_BUTTON_H,
                recordPressed && s->passRecord ? sEmerald : s->passRecord ? sSlate : sOffGrey,
                recordPressed && s->passRecord ? PLATE_STATE_PRESSED : PLATE_STATE_NORMAL);
-    TextLines(gText_BattleRecord, PASS_SIDE_X + 6, oy + (PASS_BUTTON_H - 6 - 2 * 14) / 2, CARD_FLIP_W - 12, 14, 2,
-              &sSmall, s->passRecord ? STYLE_WHITE : STYLE_GRAY, TRUE);
+    /* One line (the Portuguese) as MAP's, in the middle; more, one under the other. */
+    if (TextLines(gText_BattleRecord, 0, 0, CARD_FLIP_W - 12, 14, 2, &sSmall, STYLE_WHITE, FALSE) == 1)
+        TextIn(gText_BattleRecord, PASS_SIDE_X, oy, CARD_FLIP_W, PASS_BUTTON_H, &sSmall, 'c',
+               s->passRecord ? STYLE_WHITE : STYLE_GRAY, 4);
+    else
+        TextLines(gText_BattleRecord, PASS_SIDE_X + 6, oy + (PASS_BUTTON_H - 6 - 2 * 14) / 2, CARD_FLIP_W - 12, 14, 2,
+                  &sSmall, s->passRecord ? STYLE_WHITE : STYLE_GRAY, TRUE);
     AddHit(PASS_SIDE_X, AREA_Y + CARD_H - PASS_BUTTON_H, CARD_FLIP_W, PASS_BUTTON_H, HIT_PASS_RECORD);
 
     if (s->passPick >= PASS_PICK_SYMBOL && s->passPick < PASS_PICK_SYMBOL + NUM_FRONTIER_FACILITIES)
@@ -1351,10 +1357,9 @@ static void DrawTrainerCard(const ViewState *s)
     if (!s->cardBack)
     {
         CardRow(row++, oy, Ascii(CTR_TEXT("NAME", "NOMBRE", "NOM", "NOME", "NOME", "NAME", "なまえ")), s->name);
-        CardRow(row++, oy, Ascii(CTR_TEXT("ID No.", "Nº ID", "No. ID", "N. ID", "Nº ID", "ID-Nr.", "IDNo.")),
+        CardRow(row++, oy, Ascii(CTR_TEXT("ID No.", "Nº ID", "No. ID", "N. ID", "Nº ID", "ID-Nr.", "IDNo．")),
                 Number(s->id, 5, STR_CONV_MODE_LEADING_ZEROS));
-        text[0] = CHAR_CURRENCY;
-        StringCopy(text + 1, Number(s->money, 6, STR_CONV_MODE_LEFT_ALIGN));
+        CtrChars_Money(text, Number(s->money, 6, STR_CONV_MODE_LEFT_ALIGN));
         CardRow(row++, oy, Ascii(CTR_TEXT("MONEY", "DINERO", "ARGENT", "SOLDI", "DINHEIRO", "GELD", "おこづかい")), text);
         if (s->hasDex)
             CardRow(row++, oy, gText_MenuPokedex, Number(s->dex, 3, STR_CONV_MODE_LEFT_ALIGN));

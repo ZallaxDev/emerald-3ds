@@ -162,14 +162,17 @@ def prop_specs(spec):
                     apx[X + k % 8, Y + k // 8] = rgb + (255,)
             ci, cj = X // 16, Y // 16
             quads[(ci, cj)] = quads.get((ci, cj), 0) | 1 << ((Y % 16) // 8 * 2 + (X % 16) // 8)
-        if obj.get("cut_floor"):
+        if obj.get("cut_floor") or obj.get("floor") is not None:
             # the floor the tile draws round the object (a cave's rocks):
             # the pixels drawn as the lower layer draws them, reached from
             # the drawing's edge - a pixel of the rock that happens to be
-            # the floor's colour stays the rock's
+            # the floor's colour stays the rock's. An object drawn on the
+            # lower layer itself (the sea floor's rock) is drawn over its
+            # `floor` metatile: the pixels that one draws alike
             lower = {}
             for (ci, cj) in quads:
-                img = layout.cell_image(layout.metatile(cx0 + ci, cy0 + cj), (0,)).convert("RGB").load()
+                img = (layout.cell_image(obj["floor"]) if obj.get("floor") is not None else
+                       layout.cell_image(layout.metatile(cx0 + ci, cy0 + cj), (0,))).convert("RGB").load()
                 for j in range(16):
                     for i in range(16):
                         lower[(ci * 16 + i, cj * 16 + j)] = img[i, j]
@@ -189,6 +192,10 @@ def prop_specs(spec):
                         seen.add(q)
                         todo.append(q)
         drawing = art
+        if obj.get("layer", 1) == 0:
+            # drawn on the lower layer: no quarter of the cell is left to
+            # draw under the model, which stands on its ground metatile
+            quads = {}
         art = vb.Mound.with_ring(art, spec.get("ring", ()))
         # the commonest copy is the object's plain name, its variants numbered
         variant = spec["name"] if not out else "%s_%d" % (spec["name"], len(out))
@@ -935,10 +942,14 @@ _REUSED_PIXELS = {}
 
 
 def reuse_everywhere():
-    """The known furniture in every indoor room no spec models."""
+    """The known furniture in every indoor room no spec models, and in the
+    outdoor layouts a `furnish` spec names: a place under the open sky
+    drawn with a room's tiles (the Sky Pillar's top, its floors' rubble),
+    whose terraces the relief raises and the furniture stands on."""
     import voxel_cells as vc
     modelled = {s["interior"]["layout"] for s in specs.SPECS if "interior" in s}
-    outdoor = vc.MapEvents().outdoor
+    furnished = {s["furnish"] for s in specs.SPECS if "furnish" in s}
+    outdoor = vc.MapEvents().outdoor - furnished
     entries = json.load(open(os.path.join(vb.ROOT, "data", "layouts", "layouts.json"),
                              encoding="utf-8"))["layouts"]
     for entry in entries:
@@ -2837,6 +2848,10 @@ def interior_specs(spec, prepared=None):
             extra["live_map"] = live_map
         if pc.get("found"):
             extra["found"] = True
+        if pc.get("lean"):
+            # the spec's "lean", for a room's piece (a wall that is the edge
+            # of a floor the relief raises: it leans with the relief, export)
+            extra["lean"] = True
         if room.get("draw"):
             extra["layout_art"] = layout
         out.append({"name": "%s_%s" % (spec["name"], pc["name"]), "layout": room["layout"],
@@ -3063,6 +3078,8 @@ def expand_model_specs(layouts, prepared_rooms=None):
             expanded += interior_specs(spec, room)
         elif "bridge" in spec:
             expanded += voxel_bridge.block_specs(spec)
+        elif "furnish" in spec:
+            continue        # (reuse_everywhere: no model of its own)
         else:
             expanded.append(spec)
     return expanded
@@ -3715,6 +3732,15 @@ def find_placements(model, layouts_json):
                            or same_building_pixels(model, entry["id"],
                                                    blocks[(py + j) * lw + px + i] & 0x3FF, i, j)
                            for i, j in core):
+                    continue
+                # `same_cells`: cells drawn whole as the reference draws them,
+                # not only its own pixels (a cave's ladder rests on the face
+                # its top is drawn on: the same ladder drawn on a plateau's
+                # top, no face behind it, is no copy)
+                if any((blocks[(py + j) * lw + px + i] & 0x3FF) != template[j * w + i]
+                       and _layout_art(entry["id"]).cell_image(blocks[(py + j) * lw + px + i] & 0x3FF)
+                       .tobytes() != ref.cell_image(template[j * w + i]).tobytes()
+                       for (i, j) in model.spec.get("same_cells", ())):
                     continue
                 if "owned" in model.spec and (px, py) not in model.spec.get("repeat_at", [(x, y)]):
                     continue
@@ -4679,11 +4705,16 @@ def export(models, path, *, placement_cache=None):
         # copied into a chunk (ctr_voxel.c StaticMeshPrepare) - vertexCount's top bit
         # and the heavy and the repeated (STATIC_TRIANGLES)
         tris = len(m.mesh.tris)
-        static = 0x80000000 if ((getattr(m, "spec", None) or {}).get("static")
-                                or tris > STATIC_TRIANGLES
-                                or (tris >= STATIC_REPEATED
-                                    and max(per_map[index].values() or [0]) >= STATIC_TIMES)) else 0
-        records.append(struct.pack("<BBHIII", w, h, m.ground_metatile, first, count | static,
+        # a model resting on a face (spec "lean": a cave's ladder) leans with
+        # the relief on the console (voxel_building.c) - bit 30; drawn in
+        # the chunk, where its points are placed one by one, never static
+        lean = 0x40000000 if (getattr(m, "spec", None) or {}).get("lean") else 0
+        static = 0x80000000 if not lean and ((getattr(m, "spec", None) or {}).get("static")
+                                             or tris > STATIC_TRIANGLES
+                                             or (tris >= STATIC_REPEATED
+                                                 and max(per_map[index].values() or [0]) >= STATIC_TIMES)) else 0
+        assert count < 0x40000000
+        records.append(struct.pack("<BBHIII", w, h, m.ground_metatile, first, count | static | lean,
                                    len(heights)))
         # 255: a cell of the rectangle the object does not own (a hedge's
         # rectangle holds the house it runs round)

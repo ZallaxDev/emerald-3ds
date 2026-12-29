@@ -1,0 +1,75 @@
+Emerald 3DS changes to pret/pokeemerald 76463dac15cad36aca5e2b3f6366abf9e53f814f: the Japanese money amounts and window as its game places them
+Applies after 0113-japanese-pokedex-point.patch; apply with tools/bootstrap.py.
+
+diff --git a/include/money.h b/include/money.h
+index e7a8379..8ef814b 100644
+--- a/include/money.h
++++ b/include/money.h
+@@ -1,6 +1,19 @@
+ #ifndef GUARD_MONEY_H
+ #define GUARD_MONEY_H
+ 
++#if defined(PORT_BRIDGE) && GAME_LANGUAGE == LANGUAGE_JAPANESE
++// The Japanese game's window and amount positions: its glyphs are 8 pixels wide,
++// so six digits and the 円 after them take 56 pixels, past the English window's
++// end. (The Bag's and the shop's windows come from the ROM, as wide as these.)
++#define MONEY_WINDOW_WIDTH 12
++#define MONEY_AMOUNT_X     40
++#define MONEY_PRICE_X      32 // the shop's price, in a window of 11
++#else
++#define MONEY_WINDOW_WIDTH 10
++#define MONEY_AMOUNT_X     38
++#define MONEY_PRICE_X      38
++#endif
++
+ u32 GetMoney(u32 *moneyPtr);
+ void SetMoney(u32 *moneyPtr, u32 newValue);
+ bool8 IsEnoughMoney(u32 *moneyPtr, u32 cost);
+diff --git a/src/item_menu.c b/src/item_menu.c
+index 519944e..9cf7784 100755
+--- a/src/item_menu.c
++++ b/src/item_menu.c
+@@ -1267,7 +1267,7 @@ static void PrintItemSoldAmount(int windowId, int numSold, int moneyEarned)
+     ConvertIntToDecimalStringN(gStringVar1, numSold, STR_CONV_MODE_LEADING_ZEROS, numDigits);
+     StringExpandPlaceholders(gStringVar4, gText_xVar1);
+     AddTextPrinterParameterized(windowId, FONT_NORMAL, gStringVar4, 0, 1, TEXT_SKIP_DRAW, 0);
+-    PrintMoneyAmount(windowId, 38, 1, moneyEarned, 0);
++    PrintMoneyAmount(windowId, MONEY_AMOUNT_X, 1, moneyEarned, 0);
+ }
+ 
+ static void Task_BagMenu_HandleInput(u8 taskId)
+diff --git a/src/money.c b/src/money.c
+index e72e2d8..2592383 100644
+--- a/src/money.c
++++ b/src/money.c
+@@ -142,7 +142,7 @@ void SubtractMoneyFromVar0x8005(void)
+ 
+ void PrintMoneyAmountInMoneyBox(u8 windowId, int amount, u8 speed)
+ {
+-    PrintMoneyAmount(windowId, 38, 1, amount, speed);
++    PrintMoneyAmount(windowId, MONEY_AMOUNT_X, 1, amount, speed);
+ }
+ 
+ void PrintMoneyAmount(u8 windowId, u8 x, u8 y, int amount, u8 speed)
+@@ -177,7 +177,7 @@ void DrawMoneyBox(int amount, u8 x, u8 y)
+ {
+     struct WindowTemplate template;
+ 
+-    SetWindowTemplateFields(&template, 0, x + 1, y + 1, 10, 2, 15, 8);
++    SetWindowTemplateFields(&template, 0, x + 1, y + 1, MONEY_WINDOW_WIDTH, 2, 15, 8);
+     sMoneyBoxWindowId = AddWindow(&template);
+     FillWindowPixelBuffer(sMoneyBoxWindowId, PIXEL_FILL(0));
+     PutWindowTilemap(sMoneyBoxWindowId);
+diff --git a/src/shop.c b/src/shop.c
+index 5b0fc90..468479f 100644
+--- a/src/shop.c
++++ b/src/shop.c
+@@ -1267,7 +1267,7 @@ static void BuyMenuPrintItemQuantityAndPrice(u8 taskId)
+     s16 *data = gTasks[taskId].data;
+ 
+     FillWindowPixelBuffer(WIN_QUANTITY_PRICE, PIXEL_FILL(1));
+-    PrintMoneyAmount(WIN_QUANTITY_PRICE, 38, 1, sShopData->totalCost, TEXT_SKIP_DRAW);
++    PrintMoneyAmount(WIN_QUANTITY_PRICE, MONEY_PRICE_X, 1, sShopData->totalCost, TEXT_SKIP_DRAW);
+     ConvertIntToDecimalStringN(gStringVar1, tItemCount, STR_CONV_MODE_LEADING_ZEROS, BAG_ITEM_CAPACITY_DIGITS);
+     StringExpandPlaceholders(gStringVar4, gText_xVar1);
+     BuyMenuPrint(WIN_QUANTITY_PRICE, gStringVar4, 0, 1, 0, COLORID_NORMAL);

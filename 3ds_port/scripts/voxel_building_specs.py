@@ -43,7 +43,7 @@ from PIL import Image
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import voxel_fortree  # noqa: E402
 
-from voxel_building import (Band, Banded, ProjCanopy, ProjDome, ProjHull, ProjLathe, ProjSection, BakedLathe, VoxelLathe, Card, Grown, PlanHip, PlanPrism, PlanPyramid, PlatePrism, SectionPrism, Cylinder, Frustum, HeightSolid, HipRoof, Mound, PlainWall, Prism, Proj,
+from voxel_building import (Band, Banded, ProjCanopy, ProjDome, ProjHull, ProjLathe, ProjSection, ProjSpindle, BakedLathe, VoxelLathe, Card, Grown, PlanHip, PlanPrism, PlanPyramid, PlatePrism, SectionPrism, Cylinder, Frustum, HeightSolid, HipRoof, Mound, PlainWall, Prism, Proj,
                             Strip, Tile, Vault, Volume, Walls, clip, own_bands, _unit, strip_face,
                             LayoutArt, anim_frame,
                             SHADE_ART, SHADE_BACK, SHADE_EAST, SHADE_WEST)
@@ -1540,6 +1540,107 @@ def space_center(art):
     return parts, tex
 
 
+LADDER_WALL = 16.25     # px: where a cave ladder's top rests, a quarter pixel off its face
+
+
+def cave_ladder(layout_id, x, y):
+    """A cave's ladder up a face (art 16x32): the ladder the Cave tileset
+    draws on the upper layer of a face's lowest cell (x, y) and of the floor
+    cell south of it, the warp walked onto to climb. Painted as it is drawn,
+    its upper half lay on the face and its feet flat on the floor, folded
+    at the face's foot; seen from the side, the ladder bent through a right
+    angle.
+
+    Its feet stand on the floor where the drawing ends its rails (the east
+    rail 4 rows lower than the west: the ladder stands turned a little, its
+    east foot further out), and its top rests on the face: one plane
+    (ProjPoly, Fortree's ladders' face) through the two feet and the west
+    rail's top on the face, the drawing projected on it - exact at 45
+    degrees, a ladder leaning on the rock from any other angle. It leans
+    with the face as the world leans (spec "lean").
+
+    Its pixels are the wood (the upper layer's two light colours of the
+    face's cell) and the dark outline round it; the rest of the upper layer
+    is its shadow, on the face (dropped with the ladder: the face's cell is
+    drawn without its upper layer, relief_bare) and on the floor (left on
+    the ground, patch_cells)."""
+    lay = LayoutArt(layout_id)
+    upper = {}
+    for j in range(2):
+        q = lay.subtiles(lay.metatile(x, y + j), 1)
+        for k in range(4):
+            for n, (rgb, idx) in enumerate(q[k]):
+                if idx:
+                    upper[((k & 1) * 8 + n % 8, j * 16 + (k >> 1) * 8 + n // 8)] = rgb
+
+    def lum(c):
+        return 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]
+    head = {c for p, c in upper.items() if p[1] < 16}
+    outline = min(head, key=lum)
+    wood = {p for p, c in upper.items() if c in head and c != outline}
+    ladder = wood | {p for p, c in upper.items() if c == outline and any(
+        (p[0] + dx, p[1] + dy) in wood for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)))}
+    tex = Image.new("RGBA", (16, 32), (0, 0, 0, 0))
+    tpx = tex.load()
+    for p in ladder:
+        tpx[p] = upper[p] + (255,)
+
+    us = [p[0] for p in ladder]
+    u0, u1 = min(us), max(us) + 1
+
+    def rail(cols):
+        rows = [p[1] for p in ladder if p[0] in cols]
+        return min(rows), max(rows) + 1
+    west_top, west_foot = rail(range(u0, u0 + 3))
+    _, east_foot = rail(range(u1 - 3, u1))
+
+    # the feet's line on the floor, moved out until no column's lowest
+    # pixel is under it (the floor would hide it)
+    bottoms = {}
+    for (u, v) in ladder:
+        bottoms[u] = max(bottoms.get(u, 0), v + 1)
+    slope = (east_foot - west_foot) / (u1 - u0)
+    out = max(0.0, max(b - (west_foot + slope * (u + k - u0))
+                       for u, b in bottoms.items() for k in (0, 1)))
+
+    def foot(u):            # z of the feet's line at y = 0
+        return west_foot + out + slope * (u - u0)
+    # the west rail's top on the face: z = LADDER_WALL where z - y = west_top
+    rise = LADDER_WALL - west_top
+    lean = (foot(u0) - LADDER_WALL) / rise
+
+    def at(u, v):           # the plane's point drawn at row v of column u
+        yy = (foot(u) - v) / (1.0 + lean)
+        return (u, yy, foot(u) - lean * yy)
+    # from a pixel under the floor (no slit at its feet) to its top row
+    bottom = [(u, -1.0, foot(u) + lean) for u in (u0, u1)]
+    top = [at(u, west_top) for u in (u1, u0)]
+    return [voxel_fortree.ProjPoly("ladder", bottom + top)], tex
+
+
+def cave_ladder_spec(name, layout_id, x, y, ground):
+    """The spec of a cave's ladder whose drawing is at (x, y) of a layout
+    (cave_ladder): one for each colouring the cave draws it in, each found
+    wherever the same two metatiles (or others drawing the same pixels)
+    stand in the tileset."""
+    return {
+        "name": name,
+        "layout": layout_id,
+        "rect": (x, y, 1, 2),
+        "ground": ground,
+        "parts_art": lambda art: cave_ladder(layout_id, x, y),
+        # the face it rests on stays the relief's, drawn without the ladder;
+        # only where its top is drawn on that face
+        "relief_bare": True,
+        "same_cells": [(0, 0)],
+        # its shadow on the floor, as the map paints it
+        "patch_cells": [(0, 1)],
+        # leant with the face behind it (voxel_relief.h's lean)
+        "lean": True,
+        "exact": [(0, 0, 16, 32)],
+    }
+
+
 HUT_THATCH = {(180, 189, 123), (222, 230, 164), (90, 98, 41), (156, 164, 98), (131, 139, 74)}
 
 
@@ -2995,7 +3096,8 @@ def piece(name, shape, height, base=0, fill=None, leave=(), side=None, solid=Non
           back=None, card=False, top=None, foot=None, walls=(), cells=(), against=None,
           claim=(), through=False, round=None, legs=None, run=(), plan=None, skip=(),
           when=None, at=(), tiles=None, anim=None, ribbon=None, found=False, flat=False,
-          variants=False, posts=None, squash=None, turn=None, stand=False, flank=False):
+          variants=False, posts=None, squash=None, turn=None, stand=False, flank=False,
+          lean=False):
     """`back`: the Z its top runs back to, where the cartridge's collision
     says it ends (or the wall it stands against); `against`: that wall's Z,
     where a top drawn deeper than the room in front of it stops, flat, the
@@ -3058,7 +3160,11 @@ def piece(name, shape, height, base=0, fill=None, leave=(), side=None, solid=Non
     a railing running down a column, drawn as its top line alone: its sides
     are one plane of bars down its middle, its `side` tile (vb.Relief
     flank_tile, as a town's railings), not its drawn edge carried along
-    them."""
+    them; `lean`: its model leans with the relief as a spec's "lean" does
+    (a cave's ladder) - a wall that is the edge of a floor the relief
+    raises, its top that floor's own level, meets the relief's tops at that
+    height; stood upright, its top lay south of theirs by the lean times its
+    height."""
     return {"name": name, "shape": shape, "height": height, "base": base,
             "fill": fill, "leave": leave, "side": side, "solid": solid,
             "back": back, "card": card, "top": top, "foot": foot, "walls": walls,
@@ -3066,7 +3172,7 @@ def piece(name, shape, height, base=0, fill=None, leave=(), side=None, solid=Non
             "round": round, "legs": legs, "run": run, "plan": plan, "skip": skip,
             "when": when, "at": at, "tiles": tiles, "anim": anim, "ribbon": ribbon,
             "found": found, "flat": flat, "variants": variants, "posts": posts,
-            "squash": squash, "turn": turn, "stand": stand, "flank": flank}
+            "squash": squash, "turn": turn, "stand": stand, "flank": flank, "lean": lean}
 
 
 def own_shell(pieces):
@@ -5734,10 +5840,18 @@ def fortree_gym():
 # walls' gaps (setmetatile): both lie on the floor, and stay drawn, as do the
 # two holes in it. B1F: the ice cave's rock walls, the same way. The floor's
 # white is the walls' tops' too: only its blues are left round them.
+# Along the room's sides the bands fall a row north of the tiers' (the
+# outer floors' edges): there a band's face, a row tall, is a block of its
+# own on the floor below it (relief_fixes.json lays that floor at the
+# face's foot), and the floor in the wall's shadow under it (0x220) is
+# floor, not wall - but under the 1F's lowest band, whose face falls two
+# levels to the entrance's, where it is the face's lower half; a row of
+# rock top that a tier's cut would leave standing alone over the tier (B1F)
+# is the map's, flat at its level.
 
 SOOTOPOLIS_GYM_ICE = ("5abdd5", "83cdde", "acdee6", "d5eeee")
 SOOTOPOLIS_GYM_1F_WALLS = [
-    [(0, 0, 25), (1, 0, 11), (1, 18, 20), (2, 0, 11), (2, 18, 20)],
+    [(0, 0, 25), (1, 0, 10), (1, 18, 20), (2, 0, 10), (2, 18, 20)],
     [(3, 0, 1), (3, 4, 5), (3, 10, 15), (3, 18, 25), (4, 0, 2), (4, 4, 5), (4, 10, 15),
      (4, 18, 25), (5, 0, 2), (5, 4, 5), (5, 10, 11), (5, 15, 21)],
     [(6, 0, 1), (6, 4, 5), (6, 10, 11), (6, 15, 21), (7, 0, 1), (7, 4, 5), (7, 10, 11),
@@ -5745,29 +5859,33 @@ SOOTOPOLIS_GYM_1F_WALLS = [
     [(9, 0, 1), (9, 4, 5), (9, 10, 11), (9, 15, 16), (9, 20, 21), (10, 0, 1), (10, 4, 5),
      (10, 10, 11), (10, 15, 21), (11, 0, 2), (11, 4, 5), (11, 10, 11), (11, 15, 21)],
     [(12, 0, 2), (12, 4, 5), (12, 10, 15), (12, 18, 25), (13, 0, 1), (13, 4, 5), (13, 10, 15),
-     (13, 18, 25), (14, 0, 11), (14, 18, 20)],
-    [(15, 0, 11), (15, 18, 20), (16, 2, 3), (16, 9, 11), (16, 14, 15), (16, 18, 20)],
+     (13, 18, 25), (14, 0, 10), (14, 18, 20)],
+    [(15, 0, 10), (15, 18, 20), (16, 3, 3), (16, 10, 10), (16, 15, 15), (16, 18, 20)],
 ]
 SOOTOPOLIS_GYM_ROCKS = [(4, 8), (6, 13), (7, 8), (9, 7), (9, 19), (10, 13), (11, 9), (12, 7)]
 SOOTOPOLIS_GYM_B1F_WALLS = [
-    [(0, 4, 11), (0, 14, 16), (0, 18, 20), (1, 4, 11), (1, 14, 16), (1, 18, 20), (2, 4, 5),
+    [(0, 4, 11), (0, 15, 16), (0, 18, 20), (1, 4, 11), (1, 15, 16), (1, 18, 20), (2, 4, 5),
      (2, 10, 16), (2, 18, 20)],
-    [(3, 4, 5), (3, 10, 16), (3, 18, 25), (4, 4, 5), (4, 10, 11), (4, 15, 25), (5, 4, 5),
-     (5, 10, 11), (5, 15, 16), (5, 19, 21)],
+    [(3, 4, 5), (3, 10, 16), (3, 18, 25), (4, 4, 5), (4, 10, 11), (4, 15, 18), (4, 20, 25),
+     (5, 4, 5), (5, 10, 11), (5, 15, 16), (5, 20, 21)],
     [(6, 4, 5), (6, 10, 11), (6, 15, 21), (7, 4, 5), (7, 10, 11), (7, 15, 16), (7, 20, 21),
      (8, 4, 5)],
     [(9, 4, 5), (9, 10, 11), (9, 15, 16), (9, 20, 21), (10, 4, 5), (10, 10, 11), (10, 15, 21),
      (11, 4, 5), (11, 10, 11), (11, 15, 16), (11, 19, 20)],
-    [(12, 4, 5), (12, 10, 11), (12, 15, 25), (13, 4, 5), (13, 10, 16), (13, 18, 25),
-     (14, 4, 5), (14, 10, 16), (14, 18, 20)],
-    [(15, 4, 11), (15, 14, 16), (15, 18, 20), (16, 4, 11), (16, 14, 16), (16, 18, 20)],
+    [(12, 4, 5), (12, 10, 11), (12, 15, 25), (13, 4, 5), (13, 10, 16),
+     (13, 18, 25), (14, 4, 5), (14, 10, 16), (14, 18, 20)],
+    [(15, 4, 11), (15, 15, 16), (15, 18, 20), (16, 4, 11), (16, 15, 16), (16, 18, 20)],
 ]
 
 
 # The 1F's tiers rise to the north, a level (16 px) each, from the entrance
 # to the leader (relief_fixes.json): its walls stand on the tier each
 # reaches down to, so a run of them is cut where the floor beside it changes
-# level - the first rows of the tiers above the entrance's.
+# level - the first rows of the tiers above the entrance's. The walls are the
+# tiers' edges, their tops the tiers' own levels: they lean with the relief
+# (`lean`), or upright each top stood south of the tier it meets by the lean
+# times its height - a doubled band and the void through the gap at every
+# tier's edge, at the console's default lean.
 SOOTOPOLIS_GYM_1F_TIERS = (4, 10, 15, 20)
 SOOTOPOLIS_GYM_B1F_TIERS = (10, 15, 20)
 
@@ -5806,7 +5924,7 @@ def sootopolis_gym_1f():
     ice = SOOTOPOLIS_GYM_ICE
     walls = rect_pieces("walls", cut_runs([r for runs in SOOTOPOLIS_GYM_1F_WALLS for r in runs],
                                           SOOTOPOLIS_GYM_1F_TIERS), 16, leave=ice,
-                        whole=True, per=tier_tops(SOOTOPOLIS_GYM_1F_TIERS))
+                        whole=True, per=tier_tops(SOOTOPOLIS_GYM_1F_TIERS), lean=True)
     rocks = [piece("rock_%d_%d" % c, cells_rects([c]), 10, leave=ice)
              for c in SOOTOPOLIS_GYM_ROCKS]
     return walls + rocks
@@ -5822,7 +5940,7 @@ def sootopolis_gym_b1f():
                                         SOOTOPOLIS_GYM_B1F_TIERS), 16,
                        leave=("acdee6", "d5eeee", "ffffff", "000000"), solid=True,
                        side=lambda x0, y0, x1, y1: "cell", whole=True,
-                       per=tier_tops(SOOTOPOLIS_GYM_B1F_TIERS))
+                       per=tier_tops(SOOTOPOLIS_GYM_B1F_TIERS), lean=True)
 
 
 
@@ -6874,6 +6992,15 @@ SPECS = [
         "parts": lambda: [ProjLathe("beacon", 8, BEACON_Z, BEACON, squash=0.5, seg=10)],
         "exact": [(0, 0, 16, 32)],
     },
+    # The caves' ladders up a face (cave_ladder): one drawing in three
+    # colourings of the Cave tileset (the Cave of Origin's grey, the brown of
+    # Victory Road, Shoal Cave and Artisan Cave, the Shoal Cave ice room's
+    # blue), and Meteor Falls' and Navel Rock's own copies of it
+    cave_ladder_spec("cave_ladder_grey", "LAYOUT_CAVE_OF_ORIGIN_B1F", 9, 2, [0x31B]),
+    cave_ladder_spec("cave_ladder_brown", "LAYOUT_VICTORY_ROAD_B1F", 8, 2, [0x201]),
+    cave_ladder_spec("cave_ladder_blue", "LAYOUT_SHOAL_CAVE_LOW_TIDE_ICE_ROOM", 17, 9, [0x385]),
+    cave_ladder_spec("cave_ladder_meteor_falls", "LAYOUT_METEOR_FALLS_B1F_1R", 5, 5, [0x201]),
+    cave_ladder_spec("cave_ladder_navel_rock", "LAYOUT_NAVEL_ROCK_FORK", 4, 5, [0x201]),
     {
         # Route 109's beach parasols (red, blue and green: found by their own
         # pixels from this one when the drawing matches)
@@ -8493,6 +8620,11 @@ SPECS = [
                          ("cave_stone_front_dark", 0x2F5), ("cave_boulder_grey", 0x201),
                          ("cave_moss_mound", 0x201))
 ] + [
+    # the rock lying on the sea floor's plateaus (voxel_props: drawn on the
+    # lower layer over the plateau's top, 213, which is laid under it): a
+    # dome off its drawing, as the caves' rocks
+    {"name": "underwater_rock", "props": "underwater_rock", "ground": [0x213], "rise": 1.0, "step": 2},
+] + [
     {
         "name": "devon_corporation",
         "layout": "LAYOUT_RUSTBORO_CITY",
@@ -9676,18 +9808,48 @@ SPECS += [{"name": n, "interior": {"layout": lid, "ground": [g], "pieces": own_s
 # corner posts (x 0-6 and 74-80, their feet on row 86, sand drawn under
 # them), the door in the middle's foot, its last row 95. As deep as it is wide and as tall as the Battle
 # Tower, its sides and roof laid with the brick beside its windows.
-SPECS += [{
-    "name": "sky_pillar_tower",
-    "layout": "LAYOUT_SKY_PILLAR_OUTSIDE",
-    "rect": (12, 0, 5, 6),
-    "ground": [0x121, 0x2b7, 0x2ba],
-    # under the corner posts, beside the middle's foot, the tiles draw sand
-    "keep": [(0, 0, 80, 86), (6, 86, 74, 96)],
-    "parts_art": flat(lambda: [
-        PlanPrism("tower", [(0, 16), (80, 16), (80, 86), (74, 86), (74, 96), (6, 96), (6, 86),
-                            (0, 86)], 0, 320, (8, 16, 96), top=Tile(8, 8, 16, 24))]),
-    "exact": [(0, 0, 80, 96)],
-}]
+#
+# The door (cells 14,4 and 14,5) is drawn shut in the layout; once Wallace
+# has gone up (FLAG_WALLACE_GOES_TO_SKY_PILLAR) the map's OnLoad paints it
+# open (setmetatile: 0x2AA, its foot 0x2B2). The tower is drawn with its door in
+# both ways, one model each, and each stands only while the door's top cell
+# holds its own metatile (`when`, voxel_building.c PlacementLive): the
+# console reads the live grid, so a save loaded with the door open, or the
+# door opened in front of the player, shows the open tower.
+SKY_PILLAR_DOOR = {(14, 4): 0x2C2, (14, 5): 0x2CA}
+SKY_PILLAR_DOOR_OPEN = {(14, 4): 0x2AA, (14, 5): 0x2B2}
+
+
+def sky_pillar_outside(cells):
+    """The Sky Pillar's outside with its door drawn in these metatiles."""
+    layout = LayoutArt("LAYOUT_SKY_PILLAR_OUTSIDE")
+    layout.blocks = list(layout.blocks)
+    for (x, y), mt in cells.items():
+        k = y * layout.w + x
+        layout.blocks[k] = (layout.blocks[k] & ~0x3FF) | mt
+    return layout
+
+
+def sky_pillar_tower(name, door):
+    return {
+        "name": name,
+        "layout": "LAYOUT_SKY_PILLAR_OUTSIDE",
+        "layout_art": sky_pillar_outside(door),
+        "placed": [("LAYOUT_SKY_PILLAR_OUTSIDE", 12, 0, 0x2BA)],
+        "rect": (12, 0, 5, 6),
+        "ground": [0x121, 0x2b7, 0x2ba],
+        "when": (2, 4, door[(14, 4)]),
+        # under the corner posts, beside the middle's foot, the tiles draw sand
+        "keep": [(0, 0, 80, 86), (6, 86, 74, 96)],
+        "parts_art": flat(lambda: [
+            PlanPrism("tower", [(0, 16), (80, 16), (80, 86), (74, 86), (74, 96), (6, 96), (6, 86),
+                                (0, 86)], 0, 320, (8, 16, 96), top=Tile(8, 8, 16, 24))]),
+        "exact": [(0, 0, 80, 96)],
+    }
+
+
+SPECS += [sky_pillar_tower("sky_pillar_tower", SKY_PILLAR_DOOR),
+          sky_pillar_tower("sky_pillar_tower_open", SKY_PILLAR_DOOR_OPEN)]
 
 
 # Its floors (224 x 224): the back wall, the stairs' doorways painted on it,
@@ -9799,6 +9961,17 @@ SPECS += [{"name": "sky_pillar_%s%s" % (f.lower(), clean.lower()),
                         "ground": [SKY_PILLAR_GROUND[f]],
                         "pieces": own_shell(sky_pillar_floor(None if clean else f))}}
           for f in SKY_PILLAR_FLOORS for clean in ("", "_CLEAN")]
+
+
+# Its top (27 x 24, under the open sky, drawn with the floors' tiles): the
+# terraces (relief_fixes.json, the `_CLEAN` layout its twin) raise the roof
+# behind its wall and the ledge before it; on them lies the floors' rubble,
+# each tile the piece the floors model, found again (reuse_everywhere) - the
+# boulders, the stones, the boulders under the wall. The stairs up the wall
+# are the relief's steps (gen_voxel_relief fine_riser_mask); the cracked
+# floor and the doorway down to 5F stay drawn, as they do on the floors.
+SPECS += [{"name": "sky_pillar_top%s" % clean.lower(), "furnish": "LAYOUT_SKY_PILLAR_TOP%s" % clean}
+          for clean in ("", "_CLEAN")]
 
 
 # The Abandoned Ship (#179): the S.S. Tidal's twin, wrecked. Its cabins are
@@ -9995,12 +10168,25 @@ ABANDONED_SHIP_ROOMS = [
      lambda: [piece("locker", [(0, 47, 16, 80)], 20),
               piece("wall", [(0, 0, 144, 32)], 32, fill=16, foot=32, side=(32, 0, 48, 32))]),
     ("abandoned_ship_deck", "LAYOUT_ABANDONED_SHIP_DECK", 0x228, ship_deck),
-    # the flooded rooms the player dives to: their back walls (Underwater 2's
-    # hole through to Underwater 1 painted on); the breaches stay drawn
+    # the flooded rooms the player dives to, and the hold under Room B1F
+    # (reached through its cracked floor after the League), in Underwater
+    # 2's tiles: their back walls (Underwater 2's hole through to
+    # Underwater 1 painted on). On their floors stay drawn:
+    # - the breaches (blocked): holes the drawing shows going down into the
+    #   dark, its lit rim the far edge; the console's floor has no opening
+    #   for them (the ground pass lays every cell, as under Stern's
+    #   Shipyard 2F's balcony), and sinking their cells as terrain would
+    #   sink the floor drawn round each hole with them, its faces drawn
+    #   nowhere;
+    # - the lighter floor (0x2c9): light from above - flat, its edge a
+    #   stair of whole cells with no rim, face or shadow, round the bright
+    #   way through to Underwater 2 (0x2ca, 0x2cb, a warp) in Underwater 1.
     ("abandoned_ship_underwater1", "LAYOUT_ABANDONED_SHIP_UNDERWATER1", 0x2c9,
      lambda: [piece("wall", [(0, 0, 128, 32)], 32, fill=16, foot=32, side=(16, 0, 32, 32))]),
     ("abandoned_ship_underwater2", "LAYOUT_ABANDONED_SHIP_UNDERWATER2", 0x2cf,
      lambda: [piece("wall", [(0, 0, 336, 32)], 32, fill=16, foot=32, side=(16, 0, 32, 32))]),
+    ("abandoned_ship_flooded_hold", "LAYOUT_ABANDONED_SHIP_FLOODED_HOLD", 0x2cf,
+     lambda: [piece("wall", [(0, 0, 240, 32)], 32, fill=16, foot=32, side=(16, 0, 32, 32))]),
 ]
 SPECS += [{"name": n, "interior": {"layout": lid, "ground": [g], "pieces": own_shell(f())}}
           for (n, lid, g, f) in ABANDONED_SHIP_ROOMS]
@@ -10229,3 +10415,122 @@ SPECS += [{"name": "magma_hideout_%s" % f.lower(),
                                          ht, leave=MAGMA_FLOOR)
                                    for (k, x, y, w, h, ht) in machines]}}
           for f, machines in MAGMA_MACHINES.items()]
+
+
+
+# Team Aqua's stolen submarine, moored in the Seafloor Cavern's entrance
+# chamber under the sea (LAYOUT_UNDERWATER_SEAFLOOR_CAVERN, cells 5-8,3-4:
+# metatiles 2e0-2e7, art 64x32 over the rock wall behind it). In Slateport's
+# harbor and the Aqua Hideout the game shows it only as a shadow sprite
+# (OBJ_EVENT_GFX_SUBMARINE_SHADOW): this drawing is its one appearance.
+#
+# The drawing (u across, v down): the hull a long body lit on top (v 7-24)
+# with a row of portholes along its side (v 24-31), its nose round at
+# u 0-9, its stern ending at u 51 under the propeller shaft; the cabin a
+# dome on its back (u 18-37, v 0-18), the periscope a post (u 7-16,
+# v 0-13); the tail fins and the shaft edge on past the stern (u 51-64).
+# The hull is turned about an axis along x (ProjSpindle), its nose blunt
+# and round: from the game's camera and the sides a submarine's bow (a
+# dome standing on the floor there, taller than the hull, read as a lump,
+# and stretched the drawing down its far flank). Its axis 8.5 up and 28.1
+# deep puts its outline at 45 degrees on v 7-32; lying on the floor its
+# belly runs 5 px past the cells' last row, as a body round in section
+# must to reach the drawing's bottom row.
+SUB_AXIS_Y, SUB_AXIS_Z, SUB_R = 8.5, 28.1, 8.8
+# the nose a blunt superellipse's quarter (exponent 2.7) 9.5 long in five
+# rings, a submarine's bow (more, its tip was a fan of slivers); the stern
+# tapering to its lid under the shaft
+SUB_HULL = ([(9.0 - 9.5 * (1 - t / 5.0), SUB_R * (1 - (1 - t / 5.0) ** 2.7) ** (1 / 2.7))
+             for t in range(6)]
+            + [(46.0, SUB_R), (50.0, 8.5), (51.5, 7.6)])
+
+
+class SubTailCard:
+    """The submarine's tail fins and propeller shaft, drawn edge on: a flat
+    card standing in the plane z = `cz` (the fins' middle, the shaft's
+    height, a little above and behind the hull's axis: the lower fin stays
+    over the floor), over `box` of its art (u0, v0, u1, v1). Its back
+    faces the same drawing ('~behind'), cut by its transparency as the
+    front is: grown, it stood as a plate round the fins."""
+
+    def __init__(self, name, cz, box):
+        self.name, self.cz, self.box = name, cz, box
+
+    def emit(self, mesh):
+        u0, v0, u1, v1 = self.box
+        z = self.cz
+        quad = [(x, z - v, z, x, v) for (x, v) in ((u0, v1), (u1, v1), (u1, v0), (u0, v0))]
+        PlanPrism._tri(mesh, (quad[0], quad[1], quad[2]), (0.0, 0.0, 1.0), 1.0, self.name + "~proj")
+        PlanPrism._tri(mesh, (quad[0], quad[2], quad[3]), (0.0, 0.0, 1.0), 1.0, self.name + "~proj")
+        PlanPrism._tri(mesh, (quad[0], quad[2], quad[1]), (0.0, 0.0, -1.0), 1.0,
+                       self.name + ".back~behind~proj")
+        PlanPrism._tri(mesh, (quad[0], quad[3], quad[2]), (0.0, 0.0, -1.0), 1.0,
+                       self.name + ".back~behind~proj")
+
+
+def drop_specks(art):
+    """The drawing's opaque pixels apart from its body (not joined to its
+    largest 4-connected group) made clear: specks of the floor drawn in its
+    own tiles, no ground metatile's."""
+    px = art.load()
+    W, H = art.size
+    seen, best = set(), []
+    for v0 in range(H):
+        for u0 in range(W):
+            if (u0, v0) in seen or px[u0, v0][3] < 128:
+                continue
+            group, todo = [], [(u0, v0)]
+            seen.add((u0, v0))
+            while todo:
+                u, v = todo.pop()
+                group.append((u, v))
+                for (a, b) in ((u + 1, v), (u - 1, v), (u, v + 1), (u, v - 1)):
+                    if 0 <= a < W and 0 <= b < H and (a, b) not in seen and px[a, b][3] >= 128:
+                        seen.add((a, b))
+                        todo.append((a, b))
+            best = max(best, group, key=len)
+    keep = set(best)
+    out = art.copy()
+    opx = out.load()
+    for v in range(H):
+        for u in range(W):
+            if opx[u, v][3] and (u, v) not in keep:
+                opx[u, v] = (0, 0, 0, 0)
+    return out
+
+
+def stolen_submarine(art):
+    """The hull a ProjSpindle (its hidden half reading the drawing grown,
+    Mound.with_ring: no hole where the outline is tighter than the body),
+    the cabin a squat turned dome on its back, a low dome over the stern,
+    the periscope a turned post, the fins a card. The floor drawn under its
+    nose and stern in its own tiles (seven specks) is dropped: the ground
+    laid there shows."""
+    art = drop_specks(art)
+    H = art.size[1]
+    tex = Mound.with_ring(art, ())
+    return [Grown(ProjSpindle("hull", SUB_HULL, SUB_AXIS_Y, SUB_AXIS_Z, seg=16), 2 * H),
+            # the cabin a squat turned dome, its sides near upright as drawn
+            ProjLathe("cabin", 27.5, SUB_AXIS_Z,
+                      [(14.0, 12.6), (21.0, 12.2), (24.5, 10.6), (26.8, 7.5), (28.0, 0.0)],
+                      squash=0.52, seg=12),
+            # the stern's housing behind it, a low dome (u 40-51, v 4-14)
+            ProjDome("stern", 45.5, 24.0, 6.5, 5.0, 8.5, y0=11.5, seg=10, rings=2),
+            ProjLathe("periscope", 12.0, 24.5, [(14.0, 5.0), (24.6, 5.0)], seg=8),
+            SubTailCard("tail", 24.5, (50, 4, 64, 25))], tex
+
+
+SPECS += [{
+    "name": "stolen_submarine",
+    "clip_art": True,
+    "layout": "LAYOUT_UNDERWATER_SEAFLOOR_CAVERN",
+    "rect": (5, 3, 4, 2),
+    # gone once Kyogre has escaped (the map's OnLoad paints rock and floor
+    # over it): it stands only while its first cell holds its own metatile
+    "when": (0, 0, 0x2E4),
+    # the rock wall drawn round it, pixel by pixel, is the map's
+    "ground": [0x21e, 0x206, 0x207, 0x21f, 0x21c, 0x21a, 0x21d, 0x213, 0x228],
+    "ground_px": True,
+    "parts_art": stolen_submarine,
+    "exact": [(0, 0, 64, 32)],
+}]

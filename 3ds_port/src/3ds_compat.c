@@ -23,6 +23,7 @@
 #include "3ds_audio.h"
 #include "gba/flash_internal.h"
 #include "characters.h"
+#include "3ds_locale_chars.h"
 
 /*
  * global.h redirects these four GBA registers to RAM under the bridge; this is
@@ -283,7 +284,7 @@ static void ComposeTildeLetters(u8 *font, u32 size, const u8 *widths)
 
 #if CTR_LANG_PT_BR
 /*
- * The level symbols (CHAR_LV, and CHAR_LV_2 among the extra symbols) read Lv:
+ * The level symbols (CTR_GLYPH_LV, and CHAR_LV_2 among the extra symbols) read Lv:
  * a small L and v in one glyph. The Portuguese level is NÍVEL, Nv (the
  * glossary). The N is drawn where the L was, as tall as it and four columns
  * wide, the font's v kept beside it. Only the normal font's L is four
@@ -364,20 +365,47 @@ static void ComposeLevelSymbols(u8 *font, u32 size, unsigned index)
 {
     if (size < (u32)(0x100 + CHAR_LV_2 + 1) * GLYPH_BYTES)
         return;
-    ComposeLevelSymbol(font + CHAR_LV * GLYPH_BYTES, LevelSymbolExtra(index));
+    ComposeLevelSymbol(font + CTR_GLYPH_LV * GLYPH_BYTES, LevelSymbolExtra(index));
     ComposeLevelSymbol(font + (0x100 + CHAR_LV_2) * GLYPH_BYTES, LevelSymbolExtra(index));
 }
 
 /* A glyph's width in one of the Latin fonts, the level symbols' as drawn above. */
 u8 CtrFont_LatinWidth(const u8 *widths, u16 glyphId)
 {
-    if (glyphId == CHAR_LV || glyphId == (0x100 | CHAR_LV_2))
+    if (glyphId == CTR_GLYPH_LV || glyphId == (0x100 | CHAR_LV_2))
         for (unsigned i = 0; i < ARRAY_COUNT(sLatinFontWidths); i++)
             if (widths == sLatinFontWidths[i])
                 return widths[glyphId] + LevelSymbolExtra(i);
     return widths[glyphId];
 }
 #endif
+#else
+/*
+ * The Japanese fonts have no "%" (the game writes パーセント), which the port's
+ * narrow columns need. The port's own is drawn into a blank extra symbol of the
+ * 8-pixel sheets when they load: a row of a glyph is one u16, the leftmost pixel
+ * in the high bits, 1 the ink and 2 its shadow, the lower tile 0x80 further on.
+ * Each is as tall as its font's digits.
+ */
+static void DrawPercentSign(u8 *font, u32 size, bool small)
+{
+    static const u16 sNormalRows[16] = {
+        0x0000, 0x0000, 0x5818, 0x5818, 0xA868, 0x0060, 0x01A0, 0x0680,
+        0x0600, 0x1A16, 0x1816, 0x282A, 0x0000, 0x0000, 0x0000, 0x0000,
+    };
+    static const u16 sSmallRows[16] = {
+        0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x5818, 0x5868, 0xA9A0,
+        0x0680, 0x1A58, 0x6858, 0xA0A8, 0x0000, 0x0000, 0x0000, 0x0000,
+    };
+    const u16 *rows = small ? sSmallRows : sNormalRows;
+    const unsigned glyph = 0x100 | CTR_CHAR_PERCENT_2;
+    u16 *top = (u16 *)font + 0x100 * (glyph >> 4) + 8 * (glyph & 0xF);
+
+    if (size < 0x4000)
+        return;
+    memcpy(top, rows, 8 * sizeof(u16));
+    memcpy(top + 0x80, rows + 8, 8 * sizeof(u16));
+}
 #endif
 
 static bool LoadLatinFont(unsigned index)
@@ -416,6 +444,10 @@ static bool LoadLatinFont(unsigned index)
 #if CTR_LANG_PT_BR
     ComposeLevelSymbols(sLatinFonts[index].raw, sLatinFonts[index].size, index);
 #endif
+#else
+    if (sLatinFonts[index].stubBase != gFontShortJapaneseGlyphs)
+        DrawPercentSign(sLatinFonts[index].raw, sLatinFonts[index].size,
+                        sLatinFonts[index].stubBase == gFontSmallJapaneseGlyphs);
 #endif
     return true;
 }

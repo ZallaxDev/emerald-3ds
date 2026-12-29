@@ -61,6 +61,14 @@ generators and every build, the builder's included, gets the same terrain.
                                             lit as any map outdoors
                                             (VoxelRelief_OpenAir); a name that
                                             is no layout is an error
+      "flat": ["LAYOUT_UNDERWATER_ROUTE105"]   layouts the game types as caves
+                                            or underwater whose rock is not read
+                                            as terraces (gen_voxel_relief.
+                                            _underground): they stay as the
+                                            generic reading lays them, the sea
+                                            floor flat, until their drawing
+                                            has a clean reading; a name that
+                                            is no layout is an error
     }
 
 In a cell, the order is: the generated lattice, then a piece (the cell's own
@@ -107,7 +115,10 @@ EDGE_TOP, EDGE_WATER_SHIFT = 2, 4
 # own - Route 111 without its Mirage Tower is Route 111, and its marks (its
 # edge fills too: they stood at the edge's level on a save past the tower)
 # were lost the day the tower fell. voxel_terraces reads its hand marks so.
-TWINS = {"LAYOUT_ROUTE111_NO_MIRAGE_TOWER": "LAYOUT_ROUTE111"}
+TWINS = {"LAYOUT_ROUTE111_NO_MIRAGE_TOWER": "LAYOUT_ROUTE111",
+         # the Sky Pillar's top until Rayquaza has left for Sootopolis: the
+         # same roof, less rubble and no cracks
+         "LAYOUT_SKY_PILLAR_TOP_CLEAN": "LAYOUT_SKY_PILLAR_TOP"}
 # "UNDR", after "EDGE": u16 count, u16 0, count x (u16 layout, u8 x, u8 y, u16
 # the metatile it is drawn with, u16 the metatile of its walls or 0xFFFF, s16
 # heights[25] in pixels over the base), by layout, y, x - the ground under a
@@ -493,6 +504,19 @@ def open_air_layouts(fixes):
             raise ValueError("open_air: %r is no layout" % (name,))
         out.add(index)
     return out
+
+
+def flat_layouts(fixes):
+    """The layout names of the fixes' "flat" list: maps the game types as
+    caves or underwater whose rock is left unread. Every name must be a
+    layout's."""
+    names = fixes.get("flat", [])
+    if not isinstance(names, list) or not all(isinstance(n, str) for n in names):
+        raise ValueError("flat: a list of layout names, not %r" % (names,))
+    for name in names:
+        if layout_index(name) is None:
+            raise ValueError("flat: %r is no layout" % (name,))
+    return list(names)
 
 
 def apply(relief, fixes, report=None):

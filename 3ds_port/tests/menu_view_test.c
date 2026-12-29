@@ -18,6 +18,7 @@ typedef u8 bool8;
 #define FALSE 0
 #define NULL ((void *)0)
 #define EOS 0xFF
+#define CHAR_SPACE 0x00
 #define CHAR_NEWLINE 0xFE
 #define CHAR_BLACK_TRIANGLE 0xEF
 #define PLACEHOLDER_BEGIN 0xFD
@@ -42,7 +43,15 @@ typedef u8 bool8;
 struct CtrFieldMenuView { u8 count, columns, cursor, yesNo; u8 locked; u8 noCancel; u8 serial; u8 text[CTR_FM_MAX][CTR_FM_TEXT]; };
 
 static struct { u8 windowId, minCursorPos, maxCursorPos, cursorPos, columns, optionWidth; s16 left, top, optionHeight; } sMenu;
-static struct { void *tileData; } gWindows[32];
+static struct { void *tileData; struct { u8 bg, tilemapLeft, tilemapTop; u16 baseBlock; } window; } gWindows[32];
+/* A background's tilemap, its first tile 0x100: a window is on it where the game put it. */
+#define BG_ATTR_BASETILE 10
+static u16 sTilemap[32 * 32];
+static int sCopies, sScheduled;
+static void *GetBgTilemapBuffer(u8 bg) { return bg == 0 ? sTilemap : NULL; }
+static u16 GetBgAttribute(u8 bg, u8 attribute) { (void)bg; (void)attribute; return 0x100; }
+static void CopyBgTilemapBufferToVram(u8 bg) { (void)bg; sCopies++; }
+void __real_DoScheduledBgTilemapCopiesToVram(void) { sScheduled++; }
 static struct { u32 vblankCounter1; } gMain;
 static bool8 sCtrYesNoOpen;
 static u8 sYesNoWindowId;
@@ -114,6 +123,7 @@ static void CtrMenu_TakeOffTop(u8 windowId)
         return;     /* as menu.c has it: no window of the menu's to take off */
     sTakenOff++;
     sTakenWindow = windowId;
+    sTilemap[gWindows[windowId].window.tilemapTop * 32 + gWindows[windowId].window.tilemapLeft] = 0;
 }
 
 /* A game string from ASCII, with \n as the game's newline. */
@@ -212,6 +222,30 @@ int main(void)
     assert(!sCtrYesNoOpen);
     sCtrYesNoOpen = FALSE;
 
+    /* The decoration categories: the name, then what is owned of it further along the same line. */
+    {
+        static const u8 name[] = {0xFC, 1, 2, 0xFC, 3, 3, 'D', 'E', 'S', 'K', 0xFF};
+        static const u8 owned[] = {0xFC, 1, 2, 0xFC, 3, 3, 0x00, '3', '/', '1', '0', 0xFF};
+        static const u8 both[] = {0xFC, 1, 2, 0xFC, 3, 3, 'D', 'E', 'S', 'K', 0x00, '3', '/', '1', '0', 0xFF};
+
+        sMenu.windowId = 6; sMenu.maxCursorPos = 2; gWindows[6].tileData = &gWindows;
+        CtrMenu_NotePrint(6, 8, 1, name); CtrMenu_NotePrint(6, 80, 1, owned);
+        CtrMenu_NotePrint(6, 8, 17, G("ORNAMENTATIONS")); CtrMenu_NotePrint(6, 80, 17, G("10/10xxxxxx"));
+        CtrMenu_NotePrint(6, 8, 33, G("CANCEL"));
+        CtrMenuField_Poll(&selection);
+        assert(CtrFieldMenu_GetView(&v) && v.count == 3);
+        assert(!memcmp(v.text[0], both, sizeof(both)) && Clean(v.text[0]));
+        assert(Same(v.text[1], "ORNAMENTATIONS"));      /* both do not fit: the name, never half a number */
+        assert(Same(v.text[2], "CANCEL"));
+        /* Another text further along, not printed with it, is not its rest: the newest is what it says. */
+        CtrMenu_NotePrint(6, 40, 33, G("OTHER"));
+        assert(CtrFieldMenu_GetView(&v) && v.text[2][0] == 'C');
+        CtrMenu_NotePrint(6, 8, 17, G("MAT")); CtrMenu_NotePrint(6, 48, 33, G("ALONE"));
+        assert(CtrFieldMenu_GetView(&v) && Same(v.text[2], "ALONE"));
+        CtrMenu_ForgetWindow(6);
+        sMenu.maxCursorPos = 1;
+    }
+
     /* A grid of two columns, 80 wide, printed at x = 8 and 88. */
     sMenu.windowId = 5; sMenu.maxCursorPos = 3; sMenu.columns = 2; sMenu.optionWidth = 80; sMenu.left = 0; gWindows[5].tileData = &gWindows;
     CtrMenu_NotePrint(5, 8, 1, G("A")); CtrMenu_NotePrint(5, 88, 1, G("B"));
@@ -258,6 +292,38 @@ int main(void)
     sShownBelow = FALSE;
     Menu(1, 3);
     assert(sTakenOff == 1 && CtrFieldMenu_GetView(&v) && v.count == 3);
+    /* The PC's menu, set up while its boxes were still what the bottom screen
+     * showed: off the top one once the field is, before it is asked for an
+     * answer, and once only. */
+    gWindows[6].tileData = &gWindows;
+    gWindows[6].window.tilemapLeft = 1; gWindows[6].window.tilemapTop = 1; gWindows[6].window.baseBlock = 1;
+    sTilemap[33] = 0xF101;
+    sMenu.windowId = 6;
+    sTakenOff = sCopies = sScheduled = 0;
+    CtrMenu_NewMenu();
+    __wrap_DoScheduledBgTilemapCopiesToVram();
+    assert(sTakenOff == 0 && sTilemap[33] == 0xF101 && sScheduled == 1);
+    sShownBelow = TRUE;
+    __wrap_DoScheduledBgTilemapCopiesToVram();
+    __wrap_DoScheduledBgTilemapCopiesToVram();
+    assert(sTakenOff == 1 && sTakenWindow == 6 && sCopies == 1 && sTilemap[33] == 0 && sScheduled == 3);
+    /* Put back by the game after its menu was set up: off again. */
+    sTilemap[33] = 0xE101;
+    CtrMenuField_Poll(&selection);
+    assert(sTakenOff == 2 && sTilemap[33] == 0);
+    /* Something else drawn there is left alone, and so is the window once it
+     * is no menu's. */
+    sTilemap[33] = 0xE105;
+    CtrMenuField_Poll(&selection);
+    assert(sTakenOff == 2 && sTilemap[33] == 0xE105);
+    sTilemap[33] = 0xE101;
+    CtrMenu_ForgetWindow(6);
+    __wrap_DoScheduledBgTilemapCopiesToVram();
+    assert(sTakenOff == 2);
+    sTilemap[33] = 0;
+    sShownBelow = FALSE;
+    sTakenOff = 1;
+    Menu(1, 3);
     sShownBelow = TRUE;
     /* A window added again under a number it had (AddWindow) starts with nothing printed. */
     CtrMenu_ForgetWindow(1);

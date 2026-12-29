@@ -1,0 +1,62 @@
+Emerald 3DS changes to pret/pokeemerald 76463dac15cad36aca5e2b3f6366abf9e53f814f: move animations in a contest have the battle data they read
+Applies after 0111-match-call-box-low.patch; apply with tools/bootstrap.py.
+
+diff --git a/src/contest.c b/src/contest.c
+--- a/src/contest.c
++++ b/src/contest.c
+@@ -4,6 +4,9 @@
+ #include "malloc.h"
+ #include "battle.h"
+ #include "battle_anim.h"
++#ifdef PLATFORM_3DS
++#include "battle_gfx_sfx_util.h"
++#endif
+ #include "contest.h"
+ #include "contest_link.h"
+ #include "data.h"
+@@ -1158,10 +1161,19 @@
+     gContestResources->animBgTileBuffer = AllocZeroed(0x2000);
+     gBattleAnimBgTileBuffer = gContestResources->animBgTileBuffer;
+     gBattleAnimBgTilemapBuffer = gContestResources->contestBgTilemaps[1];
++#ifdef PLATFORM_3DS
++    // Some moves' animations (Spite, Odor Sleuth, Snatch) read a battle's sprite
++    // data with no IsContest check. The GBA reads through its NULL pointer; the
++    // 3DS stops there, so the contest has that data too, all zero.
++    AllocateBattleSpritesData();
++#endif
+ }
+ 
+ static void FreeContestResources(void)
+ {
++#ifdef PLATFORM_3DS
++    FreeBattleSpritesData();
++#endif
+     FREE_AND_SET_NULL(gContestResources->contest);
+     FREE_AND_SET_NULL(gContestResources->status);
+     FREE_AND_SET_NULL(gContestResources->appealResults);
+@@ -5401,6 +5413,10 @@
+     return species;
+ }
+ 
++#ifdef PLATFORM_3DS
++static EWRAM_DATA struct DisableStruct sContestDisableStruct = {0};
++#endif
++
+ static void SetMoveSpecificAnimData(u8 contestant)
+ {
+     s32 i;
+@@ -5410,6 +5426,14 @@
+ 
+     memset(&gContestResources->moveAnim->species, 0, 20);
+     ClearBattleAnimationVars();
++#ifdef PLATFORM_3DS
++    // Rollout, Ice Ball and Fury Cutter ask how many times in a row they hit,
++    // which only a battle keeps: here each one is the first.
++    memset(&sContestDisableStruct, 0, sizeof(sContestDisableStruct));
++    sContestDisableStruct.rolloutTimerStartValue = 1;
++    sContestDisableStruct.furyCutterCounter = 1;
++    gAnimDisableStructPtr = &sContestDisableStruct;
++#endif
+     for (i = 0; i < CONTESTANT_COUNT; i++)
+         gBattleMonForms[i] = 0;
+     switch (move)

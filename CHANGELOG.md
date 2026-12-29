@@ -7,6 +7,49 @@
 - Portuguese: the contest results' title is all in Portuguese, the POKéBLOCK
   CASE's title fits its window, and the texts that go on with a name or a
   number (a letter's signature, an enhanced condition) keep their space.
+- Japanese: battle texts put やせいの and あいての in front of the Pokémon's
+  name, and the EXP. Points text shows its number again. Money is written
+  with 円 after the amount, in windows wide enough for six digits, and the
+  Pokédex's heights and weights with a point instead of 。 and labelled
+  たかさ and おもさ instead of HT and WT. With CLASSIC MENUS on, a
+  Pokédex entry's description no longer runs over the top of its box, and
+  its name, category, height and weight stand where the Japanese game has
+  them. A Pokémon only seen shows ???.?m and ???.?kg instead of feet and
+  pounds.
+- Japanese: the battle info box and the bottom screen show Lv, + and % where
+  they showed ゃ, ん and サ, and a point in "IDNo." and the game speed.
+- Contests: the game no longer crashes as the appeals end. The contest's last
+  frame read its resources just after they were freed (issue #362).
+- Contests: Rollout, Ice Ball, Fury Cutter, Spite, Odor Sleuth and Snatch no
+  longer crash the game: their animations read data only a battle had.
+- The foe's info box no longer disappears for a few frames as it slides in.
+- The Pokémon shown when a field move is used, the Poké Balls that roll as a
+  battle starts and the field's other effects no longer take another sprite's
+  colours when the field has run out of palettes.
+- In a double battle, a foe chosen by a tap no longer disappears at times: the
+  blinking of the target ended with a wrong idea of whether it was shown.
+- Teaching a TM or HM from the bottom screen's bag: the question is no longer
+  cut off under the first page of the message (issue 354).
+- The PC's menu is no longer on both screens after the boxes are closed. The
+  same goes for every menu set up on the way back to the field (the PC's item
+  storage, the Hall of Fame's, the shop's) and for the POKéBLOCK CASE's.
+- Battles: a Pokémon moving at the action menu (IDLE TAUNTS) goes back to its
+  place as a target is chosen or a move begins. Cut halfway, it stayed up and
+  to the left of it, floating, for the rest of the battle.
+- The decoration categories on the bottom screen show their names, not only how
+  many are owned; the Easy Chat word list's page buttons have arrows; and an
+  evolution's YES/NO box is only on the bottom screen, after a battle too.
+- The TRAINER CARD and the Frontier Pass opened on the bottom screen take the
+  buttons: A turns the card, B goes back. A used to act on the darkened map,
+  talking to whoever was there. A menu with its own CANCEL has no second one
+  under it, and the Easy Chat groups' names are off their buttons' edge.
+- Battles: a move's background that is one picture no longer repeats its top
+  row in streaks above the battle. Icy Wind, Sheer Cold, Ice Ball, Thunder and
+  Aurora Beam show their art with its top on the screen's top edge, carried
+  on sideways by its own pattern and below by its last row, at the battle's
+  scale. Guillotine, Solar Beam and the impact moves (Focus Punch, Mega
+  Punch, Mega Kick, Hyper Fang), whose art has no pattern to carry on, are
+  magnified to fill the screen as Dark moves already were.
 - Luma3DS's Rosalina menu no longer freezes a New 3DS when it closes: the
   voxel world's builder runs on the console's third core. On an Old 3DS it
   stays on the system core, where it keeps up with the bike, and closing

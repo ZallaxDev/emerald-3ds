@@ -306,8 +306,9 @@ static u8 CurrentMode(void)
     if (gMain.inBattle)
     {
         /* A YES/NO box of the battle's (CtrBattle_YesNoTouch): its buttons,
-         * as a menu of the game's. */
-        if (gMain.callback2 == BattleMainCB2 && !gPaletteFade.active)
+         * as a menu of the game's. The scene of an evolution after the battle
+         * asks with the same box. */
+        if (CtrBattle_YesNoOnBottom() && !gPaletteFade.active)
         {
             static struct CtrFieldMenuView menu;
 

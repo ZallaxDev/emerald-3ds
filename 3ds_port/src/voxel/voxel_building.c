@@ -12,7 +12,9 @@
  *                     the texels, in the same PICA order)
  *   models      x 16: u8 w, h; u16 ground; u32 firstVertex, vertexCount, heights
  *                     (vertexCount's top bit: a static model, drawn from its
- *                     own mesh, never copied into a chunk)
+ *                     own mesh, never copied into a chunk; bit 30: it leans
+ *                     with the relief, each point north by the lean of its
+ *                     height, as a face it rests on does - a cave's ladder)
  *   pageModels  x 8:  u16 model, page; i16 ox, oy (pixels)
  *   placements  x 16: u16 layout, pageModel, x, y, ground, extraCount;
  *                     u32 extraFirst (sorted by layout)
@@ -89,6 +91,7 @@ typedef struct
     uint16_t ground;
     uint32_t firstVertex, vertexCount, heights;
     bool isStatic;
+    bool leans;     /* leant with the relief (VoxelRelief_Lean): a ladder on a face */
     float top;      /* its tallest cell, tiles */
     /* Hung between two cells of its rectangle (a spans record): the lift
      * of (ax, ay) at x = x0 and of (bx, by) at x = x1, tiles. */
@@ -344,8 +347,9 @@ static bool TakeModel(unsigned i, const uint8_t *r)
     m->h = r[1];
     m->ground = (uint16_t)U16(r + 2);
     m->firstVertex = U32(r + 4);
-    m->vertexCount = U32(r + 8) & 0x7FFFFFFFu;
+    m->vertexCount = U32(r + 8) & 0x3FFFFFFFu;
     m->isStatic = (U32(r + 8) & 0x80000000u) != 0;
+    m->leans = (U32(r + 8) & 0x40000000u) != 0;
     m->heights = U32(r + 12);
     m->top = 0.0f;
     m->span = false;
@@ -1784,6 +1788,8 @@ bool VoxelBuildings_EmitSome(VoxelBuilder *builder, const VoxelMapInstance *inst
 {
     unsigned count;
     const BuildingPlacement *p = LayoutPlacements(inst, &count);
+    /* (the caller's, put back: a leaning model sets it for its own points) */
+    const bool slope = builder->slope;
 
     for (; p != NULL && cursor->placement < count; ++cursor->placement, cursor->part = 0,
                                                      cursor->vertex = 0)
@@ -1862,6 +1868,12 @@ bool VoxelBuildings_EmitSome(VoxelBuilder *builder, const VoxelMapInstance *inst
         {
             unsigned r = cursor->part;
 
+            /* A model resting on a face (a cave's ladder) leans with it:
+             * each of its points as far north as the lean of its height
+             * over its ground, as the relief's own points (VoxelBuilder_PlaceZ).
+             * Its ground patches lie flat. */
+            builder->slope = r == 0 && m->leans;
+
             /* The ground patches are ground: a quad a cell, lit like the
              * terrain they lie on, so a shadow falls across them too. The
              * model keeps the shading it was drawn with. */
@@ -1874,6 +1886,7 @@ bool VoxelBuildings_EmitSome(VoxelBuilder *builder, const VoxelMapInstance *inst
 
                 if (triangles < step / 3u)
                 {
+                    builder->slope = slope;
                     builder->lift = 0.0f;
                     builder->shift = 0.0f;
                     return false;
@@ -1911,6 +1924,7 @@ bool VoxelBuildings_EmitSome(VoxelBuilder *builder, const VoxelMapInstance *inst
                     VoxelBuilder_Tri(builder, &t[0], &t[1], &t[2]);
             }
         }
+        builder->slope = slope;
         builder->lift = 0.0f;
         builder->shift = 0.0f;
     }
