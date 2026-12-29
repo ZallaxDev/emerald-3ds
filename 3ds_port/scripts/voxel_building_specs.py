@@ -1540,6 +1540,107 @@ def space_center(art):
     return parts, tex
 
 
+LADDER_WALL = 16.25     # px: where a cave ladder's top rests, a quarter pixel off its face
+
+
+def cave_ladder(layout_id, x, y):
+    """A cave's ladder up a face (art 16x32): the ladder the Cave tileset
+    draws on the upper layer of a face's lowest cell (x, y) and of the floor
+    cell south of it, the warp walked onto to climb. Painted as it is drawn,
+    its upper half lay on the face and its feet flat on the floor, folded
+    at the face's foot; seen from the side, the ladder bent through a right
+    angle.
+
+    Its feet stand on the floor where the drawing ends its rails (the east
+    rail 4 rows lower than the west: the ladder stands turned a little, its
+    east foot further out), and its top rests on the face: one plane
+    (ProjPoly, Fortree's ladders' face) through the two feet and the west
+    rail's top on the face, the drawing projected on it - exact at 45
+    degrees, a ladder leaning on the rock from any other angle. It leans
+    with the face as the world leans (spec "lean").
+
+    Its pixels are the wood (the upper layer's two light colours of the
+    face's cell) and the dark outline round it; the rest of the upper layer
+    is its shadow, on the face (dropped with the ladder: the face's cell is
+    drawn without its upper layer, relief_bare) and on the floor (left on
+    the ground, patch_cells)."""
+    lay = LayoutArt(layout_id)
+    upper = {}
+    for j in range(2):
+        q = lay.subtiles(lay.metatile(x, y + j), 1)
+        for k in range(4):
+            for n, (rgb, idx) in enumerate(q[k]):
+                if idx:
+                    upper[((k & 1) * 8 + n % 8, j * 16 + (k >> 1) * 8 + n // 8)] = rgb
+
+    def lum(c):
+        return 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]
+    head = {c for p, c in upper.items() if p[1] < 16}
+    outline = min(head, key=lum)
+    wood = {p for p, c in upper.items() if c in head and c != outline}
+    ladder = wood | {p for p, c in upper.items() if c == outline and any(
+        (p[0] + dx, p[1] + dy) in wood for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)))}
+    tex = Image.new("RGBA", (16, 32), (0, 0, 0, 0))
+    tpx = tex.load()
+    for p in ladder:
+        tpx[p] = upper[p] + (255,)
+
+    us = [p[0] for p in ladder]
+    u0, u1 = min(us), max(us) + 1
+
+    def rail(cols):
+        rows = [p[1] for p in ladder if p[0] in cols]
+        return min(rows), max(rows) + 1
+    west_top, west_foot = rail(range(u0, u0 + 3))
+    _, east_foot = rail(range(u1 - 3, u1))
+
+    # the feet's line on the floor, moved out until no column's lowest
+    # pixel is under it (the floor would hide it)
+    bottoms = {}
+    for (u, v) in ladder:
+        bottoms[u] = max(bottoms.get(u, 0), v + 1)
+    slope = (east_foot - west_foot) / (u1 - u0)
+    out = max(0.0, max(b - (west_foot + slope * (u + k - u0))
+                       for u, b in bottoms.items() for k in (0, 1)))
+
+    def foot(u):            # z of the feet's line at y = 0
+        return west_foot + out + slope * (u - u0)
+    # the west rail's top on the face: z = LADDER_WALL where z - y = west_top
+    rise = LADDER_WALL - west_top
+    lean = (foot(u0) - LADDER_WALL) / rise
+
+    def at(u, v):           # the plane's point drawn at row v of column u
+        yy = (foot(u) - v) / (1.0 + lean)
+        return (u, yy, foot(u) - lean * yy)
+    # from a pixel under the floor (no slit at its feet) to its top row
+    bottom = [(u, -1.0, foot(u) + lean) for u in (u0, u1)]
+    top = [at(u, west_top) for u in (u1, u0)]
+    return [voxel_fortree.ProjPoly("ladder", bottom + top)], tex
+
+
+def cave_ladder_spec(name, layout_id, x, y, ground):
+    """The spec of a cave's ladder whose drawing is at (x, y) of a layout
+    (cave_ladder): one for each colouring the cave draws it in, each found
+    wherever the same two metatiles (or others drawing the same pixels)
+    stand in the tileset."""
+    return {
+        "name": name,
+        "layout": layout_id,
+        "rect": (x, y, 1, 2),
+        "ground": ground,
+        "parts_art": lambda art: cave_ladder(layout_id, x, y),
+        # the face it rests on stays the relief's, drawn without the ladder;
+        # only where its top is drawn on that face
+        "relief_bare": True,
+        "same_cells": [(0, 0)],
+        # its shadow on the floor, as the map paints it
+        "patch_cells": [(0, 1)],
+        # leant with the face behind it (voxel_relief.h's lean)
+        "lean": True,
+        "exact": [(0, 0, 16, 32)],
+    }
+
+
 HUT_THATCH = {(180, 189, 123), (222, 230, 164), (90, 98, 41), (156, 164, 98), (131, 139, 74)}
 
 
@@ -6874,6 +6975,15 @@ SPECS = [
         "parts": lambda: [ProjLathe("beacon", 8, BEACON_Z, BEACON, squash=0.5, seg=10)],
         "exact": [(0, 0, 16, 32)],
     },
+    # The caves' ladders up a face (cave_ladder): one drawing in three
+    # colourings of the Cave tileset (the Cave of Origin's grey, the brown of
+    # Victory Road, Shoal Cave and Artisan Cave, the Shoal Cave ice room's
+    # blue), and Meteor Falls' and Navel Rock's own copies of it
+    cave_ladder_spec("cave_ladder_grey", "LAYOUT_CAVE_OF_ORIGIN_B1F", 9, 2, [0x31B]),
+    cave_ladder_spec("cave_ladder_brown", "LAYOUT_VICTORY_ROAD_B1F", 8, 2, [0x201]),
+    cave_ladder_spec("cave_ladder_blue", "LAYOUT_SHOAL_CAVE_LOW_TIDE_ICE_ROOM", 17, 9, [0x385]),
+    cave_ladder_spec("cave_ladder_meteor_falls", "LAYOUT_METEOR_FALLS_B1F_1R", 5, 5, [0x201]),
+    cave_ladder_spec("cave_ladder_navel_rock", "LAYOUT_NAVEL_ROCK_FORK", 4, 5, [0x201]),
     {
         # Route 109's beach parasols (red, blue and green: found by their own
         # pixels from this one when the drawing matches)
