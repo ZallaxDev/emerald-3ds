@@ -202,7 +202,7 @@ When an existing save is present, each desktop-builder install creates a new bac
 
 ### Linux and macOS
 
-Run the builder from source with **Python 3.11+ and Pillow**, using the `payload/` folder from the matching release ZIP:
+Run the builder from source with **Python 3.15+ and Pillow**, using the `payload/` folder from the matching release ZIP:
 
 ```sh
 python -m emerald3ds_builder --payload /path/to/payload install --rom /path/to/rom.gba --sd /path/to/card
@@ -227,6 +227,8 @@ in the releases.
 | Data builder | [`builder/`](builder/) | Creates the data pack locally from the player's own supported ROM. |
 
 ## Building from source
+
+Use Python 3.15 or newer for native development. Reproducible release builds use the exact Python and Pillow pins in `upstream.lock`. The browser builder uses its own Pyodide runtime.
 
 ```sh
 python tools/bootstrap.py        # pinned upstream + patches + port -> build/upstream

@@ -117,12 +117,12 @@ It runs in the browser without installing a builder.
    `git clone --branch vX.Y.Z https://github.com/ZallaxDev/emerald-3ds`) and
    extract it. The builder is its `builder/` folder. Use the source of the
    release you install: an older or newer builder does not match the payload.
-3. Install Python 3.11 or newer and Pillow, for example in a virtual
+3. Install Python 3.15 or newer and Pillow, for example in a virtual
    environment inside the source folder:
 
    ```sh
    cd emerald-3ds-X.Y.Z
-   python3 -m venv .venv
+   python3.15 -m venv .venv
    . .venv/bin/activate
    python -m pip install "Pillow>=10"
    ```

@@ -28,15 +28,11 @@ jobs:
   audit-and-python:
     needs: release-versions
     runs-on: ubuntu-24.04
-    strategy:
-      fail-fast: false
-      matrix:
-        python: ["3.11", "${{ needs.release-versions.outputs.python }}"]
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: actions/setup-python@v7.1.0
         with:
-          python-version: ${{ matrix.python }}
+          python-version: ${{ needs.release-versions.outputs.python }}
       - name: Install the release Pillow version
         env:
           PILLOW: ${{ needs.release-versions.outputs.pillow }}
