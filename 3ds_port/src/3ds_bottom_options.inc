@@ -117,6 +117,7 @@ static const OptRowDef sRowsClock[] = {
 };
 static const OptRowDef sRowsRules[] = {
     EXTRA_ROW("move_split"),
+    EXTRA_ROW("status_immunity"),
     EXTRA_ROW("ivs_evs"),
     EXTRA_ROW("infinite_tms"),
 };

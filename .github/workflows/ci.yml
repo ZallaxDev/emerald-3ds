@@ -181,9 +181,10 @@ jobs:
           test "$(stat -c %s build/upstream/3ds_port/romfs/stereo/backs.bin)" -gt 50000
           echo "::endgroup::"
 
-          echo "::group::Production encounter and berry clock tests"
+          echo "::group::Production encounter, berry clock and status immunity tests"
           python3 3ds_port/tests/encounter_tables_test.py --tree build/upstream
           python3 3ds_port/tests/berry_clock_test.py --tree build/upstream
+          python3 3ds_port/tests/status_immunity_test.py --tree build/upstream
           echo "::endgroup::"
 
           echo "::group::Publication audit"

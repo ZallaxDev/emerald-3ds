@@ -324,6 +324,14 @@ static const OptHelp sOptHelp[] = {
         "Cada golpe é físico ou especial por si mesmo, como a partir da quarta geração, e não pelo tipo.",
         "Jede Attacke ist für sich physisch oder speziell, wie ab der vierten Generation, nicht nach ihrem Typ.",
         "わざの ぶつりと とくしゅが タイプでは なく わざごとに きまります. だい4せだいと おなじです.")},
+    {"status_immunity", 0, CTR_TEXT(
+        "Electric types and Lightning Rod prevent paralysis. Original rules in link and Battle Frontier battles and replays.",
+        "El tipo Eléctrico y Pararrayos evitan la parálisis. Reglas originales en combates de enlace, Frente Batalla y repeticiones.",
+        "Le type Électrik et Paratonnerre empêchent la paralysie. Règles d'origine en liaison, Zone de Combat et rediffusions.",
+        "Il tipo Elettro e Parafulmine evitano la paralisi. Regole originali nelle lotte in collegamento, Parco Lotta e replay.",
+        "O tipo Elétrico e Para-Raios evitam a paralisia. Regras originais em batalhas via conexão, Fronteira e replays.",
+        "Elektro-Typen und Blitzfänger verhindern Paralyse. Originalregeln in Link-Kämpfen, Kampfzone und Wiederholungen.",
+        "でんきタイプと ひらいしんは まひしません. つうしん  フロンティア  リプレイは もとの ルールです.")},
     {"ivs_evs", 0, CTR_TEXT(
         "In a Pokémon's summary, tap its stats to see its IVs and EVs.",
         "En el resumen de un Pokémon, toca sus características para ver sus IV y EV.",
