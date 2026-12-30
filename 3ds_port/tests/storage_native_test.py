@@ -625,6 +625,16 @@ def check_game_input(cc):
     # cursorMoveSteps: it must start at 0 on opening and on coming back.
     for opener in (r'^static void EnterPokeStorage\(u8 boxOption\)', r'^static void CB2_ReturnToPokeStorage\(void\)'):
         assert 'sStorage->cursorMoveSteps = 0;' in block(storage, opener), opener + ' leaves cursorMoveSteps unset'
+    # A summary opened from the boxes is the one drawn on the bottom screen
+    # (CtrSummary_InWindow), goes back to them only (no leave from the dock).
+    summary = (REPO / 'src/pokemon_summary_screen.c').read_text(encoding='utf-8')
+    assert 'return callback == CB2_ReturnToPokeStorage;' in block(storage, r'^bool8 CtrStorage_IsSummaryReturn\(MainCallback callback\)\n\{')
+    assert 'CtrStorage_IsSummaryReturn(sMonSummaryScreen->callback)' in block(summary, r'^bool8 CtrSummary_FromBoxes\(void\)\n\{')
+    in_window = block(summary, r'^bool8 CtrSummary_InWindow\(void\)\n\{')
+    assert in_window.index('CtrSummary_FromBoxes()') < in_window.index('isBoxMon'), 'box summaries refused before the boxes are asked'
+    assert '!CtrSummary_FromBoxes()' in block(summary, r'^static void CloseSummaryScreen\(u8 taskId\)\n\{'), 'a summary from the boxes can leave for another screen'
+    snapshot = (PORT / 'src/3ds_bottom_snapshot.inc').read_text(encoding='utf-8')
+    assert re.search(r'dockLocked = [^;]*mode == MODE_SUMMARY && CtrSummary_FromBoxes\(\)', snapshot), 'the dock is not locked for a summary from the boxes'
     parts = {
         'KINDS': block(views, r'^enum\s*\{\s*CTR_STORAGE_TAP_SELECT'),
         'INPUTS': block(storage, r'^enum\s*\{\s*INPUT_NONE,'),

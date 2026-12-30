@@ -123,8 +123,11 @@ struct CtrSummaryView
 };
 
 bool8 CtrSummary_GetView(struct CtrSummaryView *view);
-/* The summary from the field's or a battle's party menu is up (drawn here). */
+/* The summary from the field's or a battle's party menu, or from the boxes,
+ * is up (drawn here). */
 bool8 CtrSummary_InWindow(void);
+/* That summary was opened from the boxes: the dock leaves for no other screen. */
+bool8 CtrSummary_FromBoxes(void);
 void CtrSummary_NativeTap(u8 kind, u8 index);
 
 /* ------------------------------------------------------------ bag */

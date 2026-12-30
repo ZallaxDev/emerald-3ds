@@ -97,7 +97,7 @@ diff --git a/src/pokemon_storage_system.c b/src/pokemon_storage_system.c
      ClearStdWindowAndFrameToTransparent(WIN_MESSAGE, FALSE);
      ScheduleBgCopyTilemapToVram(0);
  }
-@@ -7148,22 +7182,137 @@
+@@ -7148,22 +7182,144 @@
      u32 frame;
  } sCtrTap;
  
@@ -154,6 +154,13 @@ diff --git a/src/pokemon_storage_system.c b/src/pokemon_storage_system.c
  {
 -    return sStorage != NULL && gMain.callback2 == CB2_PokeStorage;
 +    return sStorage != NULL && (gMain.callback2 == CB2_PokeStorage || gMain.callback2 == CB2_CtrSwitchOption);
++}
++
++// A summary that goes back to the boxes as it closes: one opened from them
++// (pokemon_summary_screen.c draws it in the bottom screen's window).
++bool8 CtrStorage_IsSummaryReturn(MainCallback callback)
++{
++    return callback == CB2_ReturnToPokeStorage;
 +}
 +
 +void CtrStorage_NativeTap(u8 kind, s8 a, s8 b)
@@ -238,7 +245,7 @@ diff --git a/src/pokemon_storage_system.c b/src/pokemon_storage_system.c
  }
  
  void CtrStorage_Tap(s16 x, s16 y)
-@@ -7190,7 +7339,11 @@
+@@ -7190,7 +7346,11 @@
  static bool8 CtrStorage_TakeAck(void)
  {
      s16 x, y;
@@ -250,7 +257,7 @@ diff --git a/src/pokemon_storage_system.c b/src/pokemon_storage_system.c
      return CtrStorage_TakeTap(&x, &y);
  }
  
-@@ -7256,15 +7409,143 @@
+@@ -7256,15 +7416,143 @@
      return CTR_TOUCH_NONE;
  }
  
@@ -395,7 +402,7 @@ diff --git a/src/pokemon_storage_system.c b/src/pokemon_storage_system.c
      if (CtrStorage_TakeTap(&x, &y))
      {
          sCtrTarget.active = FALSE;
-@@ -7284,6 +7565,8 @@
+@@ -7284,6 +7572,8 @@
          case CTR_TOUCH_SLOT:
              sCtrTarget.active = TRUE;
              sCtrTarget.leftParty = FALSE;
@@ -404,11 +411,10 @@ diff --git a/src/pokemon_storage_system.c b/src/pokemon_storage_system.c
              sCtrTarget.area = area;
              sCtrTarget.position = position;
              break;
-@@ -7293,6 +7576,23 @@
-     }
+@@ -7294,6 +7584,23 @@
      if (!sCtrTarget.active)
          return INPUT_NONE;
-+
+ 
 +    // Into the party, which is not up: it comes up first, as PARTY POKéMON
 +    // brings it (in MOVE POKéMON and MOVE ITEMS only, once).
 +    if (sCtrTarget.area == CURSOR_AREA_IN_PARTY && sCursorArea != CURSOR_AREA_IN_PARTY)
@@ -425,10 +431,11 @@ diff --git a/src/pokemon_storage_system.c b/src/pokemon_storage_system.c
 +            return INPUT_NONE;
 +        }
 +    }
- 
++
      if (sCtrTarget.area != CURSOR_AREA_IN_PARTY && sCursorArea == CURSOR_AREA_IN_PARTY)
      {
-@@ -7319,7 +7619,10 @@
+         // Out of the party, as right or B takes the cursor to the box; once,
+@@ -7319,7 +7626,10 @@
          return INPUT_MOVE_CURSOR;
      }
      sCtrTarget.active = FALSE;
@@ -439,7 +446,7 @@ diff --git a/src/pokemon_storage_system.c b/src/pokemon_storage_system.c
      return INPUT_NONE;
  }
  
-@@ -7327,8 +7630,22 @@
+@@ -7327,8 +7637,22 @@
  static bool8 CtrStorage_MenuTap(s16 *input)
  {
      s16 x, y;
@@ -463,7 +470,7 @@ diff --git a/src/pokemon_storage_system.c b/src/pokemon_storage_system.c
      if (!CtrStorage_TakeTap(&x, &y))
          return FALSE;
      entry = CtrMenu_EntryAt(x, y);
-@@ -7348,7 +7665,34 @@
+@@ -7348,7 +7672,34 @@
  static u8 CtrStorage_ChooseBoxTap(void)
  {
      s16 x, y;
@@ -498,7 +505,7 @@ diff --git a/src/pokemon_storage_system.c b/src/pokemon_storage_system.c
      if (!CtrStorage_TakeTap(&x, &y))
          return BOXID_NONE_CHOSEN;
      PlaySE(SE_SELECT);
-@@ -7367,8 +7711,23 @@
+@@ -7367,8 +7718,23 @@
  static bool8 CtrStorage_MarkingsTap(bool8 *open)
  {
      s16 x, y, left, top;
@@ -523,7 +530,7 @@ diff --git a/src/pokemon_storage_system.c b/src/pokemon_storage_system.c
      if (!CtrStorage_TakeTap(&x, &y) || !CtrMonMarkings_Menu(&cursor, &left, &top))
          return FALSE;
      // The markings, then OK and CANCEL.
-@@ -7465,8 +7824,21 @@
+@@ -7465,8 +7831,21 @@
  static s8 StorageYesNoInput(void)
  {
      s16 x, y;
@@ -546,7 +553,7 @@ diff --git a/src/pokemon_storage_system.c b/src/pokemon_storage_system.c
      if (CtrStorage_TakeTap(&x, &y) && (entry = CtrMenu_EntryAt(x, y)) >= 0)
      {
          entry = CtrMenu_Choose(entry, TRUE);
-@@ -7475,6 +7847,196 @@
+@@ -7475,6 +7854,196 @@
      }
      return Menu_ProcessInputNoWrapClearOnChoose();
  }
@@ -743,7 +750,7 @@ diff --git a/src/pokemon_storage_system.c b/src/pokemon_storage_system.c
  #endif // PLATFORM_3DS
  
  
-@@ -7579,10 +8141,10 @@
+@@ -7579,10 +8148,10 @@
  
          if ((STORAGE_A_PRESSED()) && SetSelectionMenuTexts())
          {
@@ -756,7 +763,7 @@ diff --git a/src/pokemon_storage_system.c b/src/pokemon_storage_system.c
              {
                  switch (GetMenuItemTextId(0))
                  {
-@@ -7862,7 +8424,7 @@
+@@ -7862,7 +8431,7 @@
              }
              else if (SetSelectionMenuTexts())
              {
@@ -765,3 +772,53 @@ diff --git a/src/pokemon_storage_system.c b/src/pokemon_storage_system.c
                      return INPUT_IN_MENU;
  
                  switch (GetMenuItemTextId(0))
+diff --git a/src/pokemon_summary_screen.c b/src/pokemon_summary_screen.c
+--- a/src/pokemon_summary_screen.c
++++ b/src/pokemon_summary_screen.c
+@@ -1172,7 +1172,9 @@
+ MainCallback CtrBottom_LeaveTo(MainCallback field);
+ bool8 CtrBottom_LeavePending(void);
+ bool8 CtrSummary_InWindow(void);
++bool8 CtrSummary_FromBoxes(void);
+ bool8 CtrParty_InWindow(void);
++bool8 CtrStorage_IsSummaryReturn(MainCallback callback);
+ void CB2_ReturnToFieldWithOpenMenu(void);
+ #endif
+ 
+@@ -1865,7 +1867,7 @@
+         // Its cursor stays on the mon, as on the way back.
+         // A leave the bottom screen has dropped by now (its tap not taken
+         // at once) is not one: back to the party menu, as B.
+-        if (sCtrLeave && CtrBottom_LeavePending() && CtrSummary_InWindow()
++        if (sCtrLeave && CtrBottom_LeavePending() && CtrSummary_InWindow() && !CtrSummary_FromBoxes()
+          && gPartyMenu.exitCallback == CB2_ReturnToFieldWithOpenMenu)
+         {
+             gPartyMenu.slotId = sMonSummaryScreen->curMonIndex;
+@@ -2111,9 +2113,12 @@
+ // is in it (the field's, one a script opened to choose a mon), a
+ // battle's own (its moves locked), and the move to forget for a new one
+ // wherever that is learned (a level up in a battle, an evolution, a TM or a
+-// tutor, the move relearner); from the boxes it has the whole screen.
++// tutor, the move relearner), and the one opened from the boxes, for a mon
++// of the box, of the party or the one in hand.
+ bool8 CtrSummary_InWindow(void)
+ {
++    if (CtrSummary_FromBoxes())
++        return TRUE;
+     if (sMonSummaryScreen == NULL || sMonSummaryScreen->isBoxMon || sMonSummaryScreen->monList.mons != gPlayerParty)
+         return FALSE;
+     if (sMonSummaryScreen->mode == SUMMARY_MODE_SELECT_MOVE)
+@@ -2122,6 +2127,13 @@
+                           : CtrParty_InWindow();
+ }
+ 
++// Opened from the boxes: it goes back to them, and the bottom screen's dock
++// leaves for no other screen meanwhile.
++bool8 CtrSummary_FromBoxes(void)
++{
++    return sMonSummaryScreen != NULL && CtrStorage_IsSummaryReturn(sMonSummaryScreen->callback);
++}
++
+ // Where the summary is, for the bottom screen to draw it (3ds_game_views.h).
+ bool8 CtrSummary_GetView(struct CtrSummaryView *view)
+ {
