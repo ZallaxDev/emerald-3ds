@@ -621,6 +621,10 @@ def check_game_input(cc):
     # INPUT_2 must stay one the main task does nothing with.
     main_task = block(storage, r'^static void Task_PokeStorageMain\(u8 taskId\)')
     assert 'case INPUT_2' not in main_task, 'Task_PokeStorageMain acts on INPUT_2'
+    # Alloc leaves sStorage as the freed memory had it, and the view reads
+    # cursorMoveSteps: it must start at 0 on opening and on coming back.
+    for opener in (r'^static void EnterPokeStorage\(u8 boxOption\)', r'^static void CB2_ReturnToPokeStorage\(void\)'):
+        assert 'sStorage->cursorMoveSteps = 0;' in block(storage, opener), opener + ' leaves cursorMoveSteps unset'
     parts = {
         'KINDS': block(views, r'^enum\s*\{\s*CTR_STORAGE_TAP_SELECT'),
         'INPUTS': block(storage, r'^enum\s*\{\s*INPUT_NONE,'),
