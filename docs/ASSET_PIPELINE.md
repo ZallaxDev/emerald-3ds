@@ -96,6 +96,15 @@ no cartridge data, ships with the generators, and `scripts/voxel_relief_fixes.py
 applies it after `gen_voxel_relief.py` and inside `gen_voxel_buildings.py`, so
 the builder produces the same files the build does.
 
+`voxel/baked.bin` is made last, from the finished voxel data: the console's own
+mesh builder, compiled for the build machine (`3ds_port/src/voxel/bake`,
+`scripts/gen_voxel_baked.py`), builds every chunk of every outdoor map under
+every hour's sun, and the console reads them instead of building them
+(`src/voxel/voxel_baked.c`). It holds positions, light and places in textures,
+no art, and the recipe carries it whole. `make VOXEL_BAKE=0` leaves it out and
+the console builds everything. `tools/dev_assets.py` sends it empty when the
+relief or the models are newer than it.
+
 ## Development loop
 
 | Change | Command | Copy to the console |

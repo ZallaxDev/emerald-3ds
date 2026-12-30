@@ -136,7 +136,7 @@ BACKEND_OBJS := $(patsubst src/%.c,build/bridge/%.o,$(BACKEND_SRCS))
 VOXEL_GAME_SRCS := src/voxel/voxel_world.c src/voxel/voxel_camera.c \
 	src/voxel/voxel_atlas.c src/voxel/voxel_mesh_builder.c src/voxel/voxel_entities.c \
 	src/voxel/voxel_regions.c src/voxel/voxel_tree.c src/voxel/voxel_sign.c \
-	src/voxel/voxel_building.c src/voxel/voxel_relief.c \
+	src/voxel/voxel_building.c src/voxel/voxel_relief.c src/voxel/voxel_baked.c \
 	src/voxel/voxel_arena.c src/voxel/voxel_grade.c src/voxel/voxel_battle.c \
 	src/voxel/voxel_sprite_slots.c src/voxel/voxel_swoop.c src/voxel/voxel_fly.c
 ifeq ($(VOXEL_LIGHTING),1)
@@ -150,6 +150,16 @@ ROMFS_SHADER_OUTS += romfs/voxel/signposts.bin
 ROMFS_SHADER_OUTS += romfs/voxel/buildings.bin
 ROMFS_SHADER_OUTS += romfs/voxel/windowlights.bin
 ROMFS_SHADER_OUTS += romfs/voxel/relief.bin
+# The outdoor maps' chunks built ahead of time (scripts/gen_voxel_baked.py): the
+# console reads them instead of building them. VOXEL_BAKE=0 leaves the file
+# out - half a minute less after a change to the relief or the models - and
+# the console builds every chunk itself.
+VOXEL_BAKE ?= 1
+ifeq ($(VOXEL_LIGHTING)$(VOXEL_BAKE),11)
+ROMFS_SHADER_OUTS += romfs/voxel/baked.bin
+else
+$(shell rm -f romfs/voxel/baked.bin)
+endif
 # Maps modelled by hand in Blender (assets/voxel/meshes/README.md).
 ROMFS_SHADER_OUTS += romfs/voxel/meshes.bin
 # New art around the intro's leaves scene (scripts/gen_intro_margins.py).
@@ -633,6 +643,34 @@ romfs/voxel/relief.bin: build/voxel_relief_base.bin romfs/voxel/buildings.bin \
 	@mkdir -p $(@D)
 	"$(PYTHON)" scripts/gen_voxel_relief.py --base-input $< --output $@.tmp --terrace-jobs "$(VOXEL_TERRACE_JOBS)" && mv -f $@.tmp $@
 
+# The baker is the console's own builder on this machine (src/voxel/bake).
+# Every sun of the day over every outdoor map: about two minutes of
+# processor, shared among all but one of them (VOXEL_BAKE_JOBS=N: among N).
+VOXEL_BAKE_JOBS ?= 0
+VOXEL_BAKE_GAME_SRCS := src/voxel/bake/voxel_bake_game.c src/voxel/bake/voxel_bake_stubs.c \
+	src/voxel/voxel_world.c src/voxel/voxel_mesh_builder.c src/voxel/voxel_lighting.c src/voxel/voxel_tree.c \
+	src/voxel/voxel_sign.c src/voxel/voxel_building.c src/voxel/voxel_relief.c src/voxel/voxel_regions.c \
+	src/voxel/voxel_baked.c src/3ds_daynight.c $(ROOT)/src/fieldmap.c $(ROOT)/src/metatile_behavior.c
+VOXEL_BAKE_HEADERS := $(wildcard src/voxel/*.h src/voxel/bake/*.h src/voxel/bake/*.inc) $(HOST_MAP_HEADERS)
+VOXEL_BAKE_FLAGS := -std=gnu99 -O2 -ffp-contract=off -DPORTABLE -DMODERN=1 -D__INTELLISENSE__ -DPORT_BRIDGE \
+	-DVOXEL_HOST_FILES -DVOXEL_WORLD_BUILDINGS -DCTR_VOXEL_LIGHTING=1 \
+	-DVOXEL_BUILDINGS_PATH=\"romfs/voxel/buildings.bin\" -DVOXEL_RELIEF_PATH=\"romfs/voxel/relief.bin\" \
+	-DVOXEL_REGIONS_PATH=\"romfs/voxel/regions.bin\" -DSIGN_MASK_PATH=\"romfs/voxel/signposts.bin\" \
+	-iquote compat -iquote ../include -Iinclude -Isrc/voxel
+
+build/voxel_bake.exe: src/voxel/bake/voxel_bake.c $(VOXEL_BAKE_GAME_SRCS) $(VOXEL_BAKE_HEADERS)
+	@mkdir -p $(@D)
+	$(HOSTCC) $(VOXEL_BAKE_FLAGS) -DVOXEL_BAKE src/voxel/bake/voxel_bake.c $(VOXEL_BAKE_GAME_SRCS) -lm -o $@
+
+VOXEL_BAKE_INPUTS := scripts/gen_voxel_baked.py scripts/voxel_cells.py $(VOXEL_MAP_INPUTS) \
+	$(ROOT)/data/maps/map_groups.json $(ROOT)/include/constants/map_types.h \
+	$(wildcard $(ROOT)/data/layouts/*/border.bin)
+
+romfs/voxel/baked.bin: build/voxel_bake.exe $(VOXEL_BAKE_INPUTS) romfs/voxel/relief.bin romfs/voxel/buildings.bin \
+		romfs/voxel/regions.bin romfs/voxel/signposts.bin romfs/voxel/meshes.bin
+	@mkdir -p $(@D)
+	"$(PYTHON)" scripts/gen_voxel_baked.py --baker $< --jobs "$(VOXEL_BAKE_JOBS)" --output $@
+
 # Maps modelled by hand (Blender, exported to assets/voxel/meshes/*.obj):
 # cut along their metatiles and checked at the GBA's 45 degrees against
 # their 2D map - any pixel off fails the build (build/meshes/*_gba.png).
@@ -695,6 +733,26 @@ romfs/stage/leaves.bin: scripts/gen_intro_margins.py $(ROOT)/graphics/intro/scen
 	"$(PYTHON)" scripts/gen_intro_margins.py --output $@
 
 HOST_VOXEL_DEFS := -D'PORT_LOG(...)=((void)0)' -DVOXEL_HOST_FILES
+
+# The baked chunks against the console's builder, some maps of each kind, and
+# what must send one back to it (VOXEL_BAKED_STEP=1: every map, minutes).
+ifeq ($(VOXEL_LIGHTING)$(VOXEL_BAKE),11)
+VERIFY_HOST_CHECKS += verify-voxel-baked
+endif
+VOXEL_BAKED_STEP ?= 23
+.PHONY: verify-voxel-baked
+verify-voxel-baked: build/voxel_baked_test.exe build/voxel_bake_maps.bin romfs/voxel/baked.bin
+	./build/voxel_baked_test.exe build/voxel_bake_maps.bin $(VOXEL_BAKED_STEP)
+
+build/voxel_bake_maps.bin: $(VOXEL_BAKE_INPUTS)
+	@mkdir -p $(@D)
+	"$(PYTHON)" scripts/gen_voxel_baked.py --world $@
+
+build/voxel_baked_test.exe: tests/voxel_baked_test.c $(VOXEL_BAKE_GAME_SRCS) $(VOXEL_BAKE_HEADERS) \
+		src/voxel/voxel_atlas.c src/voxel/voxel_grade.c src/3ds_video_decode.c
+	@mkdir -p $(@D)
+	$(HOSTCC) $(VOXEL_BAKE_FLAGS) tests/voxel_baked_test.c $(VOXEL_BAKE_GAME_SRCS) \
+		src/voxel/voxel_atlas.c src/voxel/voxel_grade.c src/3ds_video_decode.c -lm -o $@
 
 .PHONY: verify-voxel-trees
 VERIFY_HOST_CHECKS += verify-voxel-world
@@ -865,6 +923,7 @@ build/flash_write_test$(EXESUFFIX): tests/flash_write_test.c src/3ds_save_io.c i
 VERIFY_HOST_CHECKS += verify-voxel-runtime
 verify-voxel-runtime:
 	"$(PYTHON)" tests/voxel_runtime_test.py --cc "$(HOSTCC)"
+	"$(PYTHON)" tests/frame_pace_test.py --cc "$(HOSTCC)"
 
 .PHONY: verify-wide-windows
 VERIFY_HOST_CHECKS += verify-wide-windows
@@ -880,6 +939,29 @@ verify-slot-pack:
 VERIFY_HOST_CHECKS += verify-voxel-draft
 verify-voxel-draft:
 	"$(PYTHON)" -B tests/voxel_draft_test.py --cc "$(HOSTCC)"
+
+.PHONY: verify-voxel-index
+VERIFY_HOST_CHECKS += verify-voxel-index
+verify-voxel-index: build/voxel_index_test$(EXESUFFIX)
+	./build/voxel_index_test$(EXESUFFIX)
+
+build/voxel_index_test$(EXESUFFIX): tests/voxel_index_test.c src/voxel/voxel_chunk_index.h src/voxel/voxel_vertex_pack.h
+	@mkdir -p $(@D)
+	$(HOSTCC) -std=c99 -O2 -Wall -Wextra -Werror -Isrc/voxel tests/voxel_index_test.c -lm -o $@
+
+.PHONY: verify-draw-indexed
+VERIFY_HOST_CHECKS += verify-draw-indexed
+verify-draw-indexed: build/draw_indexed_test$(EXESUFFIX)
+	./build/draw_indexed_test$(EXESUFFIX)
+
+build/draw_indexed_test$(EXESUFFIX): tests/draw_indexed_test.c src/video/draw_indexed.h
+	@mkdir -p $(@D)
+	$(HOSTCC) -std=c99 -O2 -Wall -Wextra -Werror -Isrc/video tests/draw_indexed_test.c -o $@
+
+.PHONY: verify-voxel-rows
+VERIFY_HOST_CHECKS += verify-voxel-rows
+verify-voxel-rows:
+	$(PYTHON) tests/voxel_rows_test.py --cc $(HOSTCC)
 
 .PHONY: verify-voxel-pages-gap
 VERIFY_HOST_CHECKS += verify-voxel-pages-gap

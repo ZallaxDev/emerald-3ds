@@ -38,5 +38,11 @@ void CtrLog_WriteBinary(const void *data, unsigned size);
  */
 void CtrLog_Beat(void);
 void CtrLog_Mark(const char *where);
+/* Called by the watch's own thread, twice a second from the first second in
+ * which no frame has started, with how long that is: what waits for the GPU
+ * says so and mends it (video/stall.inc). A long load is such a stretch too. */
+void CtrLog_OnStall(void (*hook)(unsigned stalledMs));
+/* What is in the log's ring goes to the card now, not with the next line. */
+void CtrLog_Wake(void);
 
 #endif

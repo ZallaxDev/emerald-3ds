@@ -119,6 +119,63 @@ static void QueueDoneLate(void)
         QueueEnd(sFrameQueue, true);
 }
 
+/*
+ * A picture a refresh, and no refresh thrown away. C3D_FRAME_SYNCDRAW waits
+ * for the next VBlank after it is called: a CPU back 1 ms past one - which it
+ * is as soon as the GPU ends a picture late and the next begins off the
+ * VBlank - waited 15 ms for another with the GPU idle, and pictures of 19 ms
+ * came out at 33 (43 fps per eye on an Old 3DS, 52 by the same times without
+ * it: perf.bin 2026-12-29). Here the wait is only for a VBlank not yet
+ * counted for a picture (PaceTaken): one that went by since the last frame
+ * began serves. Never more than a picture a VBlank, as before.
+ * settings.txt frame_pace=0: SYNCDRAW's.
+ */
+static uint32_t sPaceSeen[2];
+
+static u8 FramePace(void)
+{
+    static uint32_t sRead;
+    static bool sOn = true;
+
+    if (sStats.frames - sRead >= 64u || sRead == 0)
+    {
+        sRead = sStats.frames | 1u;
+        sOn = CtrSettings_GetInt("frame_pace", 1) != 0;
+    }
+    if (!sOn) return C3D_FRAME_SYNCDRAW;
+    while (C3D_FrameCounter(0) == sPaceSeen[0] || C3D_FrameCounter(1) == sPaceSeen[1])
+        gspWaitForAnyEvent();
+    return 0;
+}
+
+static void PaceTaken(void)
+{
+    sPaceSeen[0] = C3D_FrameCounter(0);
+    sPaceSeen[1] = C3D_FrameCounter(1);
+}
+
+/*
+ * Before this frame's transfers to the screens are queued: the last picture's
+ * swap has to have been taken at a VBlank, or they are written over the
+ * buffer still being shown, and its picture never seen. FrameBegin's wait
+ * for a VBlank used to see to it. The world's lists are with the GPU by now,
+ * and the wait - after a late picture, at most the rest of a refresh - is
+ * the CPU's alone.
+ */
+static float sSettleMs;
+
+static void SwapSettle(void)
+{
+    uint64_t start = svcGetSystemTick();
+
+    sSettleMs = 0.0f;
+    if (sSwaps == 0 || C3D_FrameCounter(0) != sSwapVBlank) return;
+    while (C3D_FrameCounter(0) == sSwapVBlank)
+        gspWaitForAnyEvent();
+    sSettleMs = (svcGetSystemTick() - start) * 1000.0f / SYSCLOCK_ARM11;
+    sReport.waitMs += sSettleMs;
+}
+
 static void ChainQueueDone(void)
 {
     if (sFrameQueue != NULL && sFrameQueue->callback != NULL && sFrameQueue->callback != QueueDone)

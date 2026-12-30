@@ -138,11 +138,42 @@ static bool StageTakesWorldVram(void)
     return !sOldModel && sStats.frames - sWorldDrawnFrame >= 2u && CtrVoxel_ReleaseForStage() != 0;
 }
 
+/*
+ * The GPU was reset (video/stall.inc), and what lay in VRAM did not come
+ * through it: meshes read back unlike their build, and the frames after it
+ * took the GPU two seconds each over what was left of them (port.log
+ * 2026-12-30), until the console went dark. So nothing of it is trusted. The
+ * 2D surfaces go and come back on demand, as for a claim; the world draws
+ * nothing meanwhile (CtrVoxel_Update), is parked once no queued frame reads
+ * it, and is claimed again below - in a battle too.
+ */
+static void VramLostManage(void)
+{
+    if (sSurfacesLost)
+    {
+        sSurfacesLost = false;
+        if (sBandsReady) BandsRelease();
+        LayersRelease();
+        SceneRelease();
+        SlotsRelease();
+        SceneBlendRelease();
+        ObjWindowRelease();
+        if (sBottom && !sBottomInUse) BottomRelease();
+    }
+    if (CtrVoxel_VramLost() && sStats.frames - sWorldDrawnFrame >= 2u)
+    {
+        CtrVoxel_ParkVram();
+        CtrLog_Write(CTR_LOG_ERROR, "STALL the world's VRAM lost with the reset: made again from frame %lu",
+                     (unsigned long)sStats.frames);
+    }
+}
+
 static void VoxelVramManage(void)
 {
     static uint32_t sUnwanted, sRetryFrame;
     bool wanted;
 
+    VramLostManage();
     if (!sVoxelReached && (CtrGame_IsOverworld() || sBattleRequested || sTransitionRequested))
     {
         sVoxelReached = true;

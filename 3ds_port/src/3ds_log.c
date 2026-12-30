@@ -235,12 +235,19 @@ static void Writer(void *arg)
 #define WATCH_PERIOD_MS 500
 #define WATCH_STALL_MS 3000
 #define WATCH_AGAIN_MS 15000
+#define WATCH_HOOK_MS 1000 /* the stall hook's first call */
 
 static Thread sWatch;
 static volatile uint32_t sBeat;
 static const char *volatile sMark = "start-up";
 static const char *volatile sMarkBefore = "";
 static s32 sMainPriority = 0x30;
+static void (*volatile sStallHook)(unsigned stalledMs);
+
+void CtrLog_OnStall(void (*hook)(unsigned stalledMs))
+{
+    sStallHook = hook;
+}
 
 void CtrLog_Beat(void)
 {
@@ -251,6 +258,11 @@ void CtrLog_Mark(const char *where)
 {
     sMarkBefore = sMark;
     sMark = where;
+}
+
+void CtrLog_Wake(void)
+{
+    LightEvent_Signal(&sWake);
 }
 
 static void Watch(void *arg)
@@ -276,6 +288,11 @@ static void Watch(void *arg)
             continue;
         }
         stalledMs += WATCH_PERIOD_MS;
+        if (stalledMs >= WATCH_HOOK_MS && sStallHook != NULL)
+        {
+            sStallHook(stalledMs);
+            LightEvent_Signal(&sWake);
+        }
         if (stalledMs < WATCH_STALL_MS || (saidAt != 0 && stalledMs - saidAt < WATCH_AGAIN_MS))
             continue;
         saidAt = stalledMs;
@@ -454,7 +471,7 @@ void CtrLog_Init(void)
         sWriter = threadCreate(Writer, NULL, 8 * 1024,
                                priority + 2 <= 0x3F ? priority + 2 : 0x3F, -2, false);
         sMainPriority = priority;
-        sWatch = threadCreate(Watch, NULL, 8 * 1024, priority - 1 >= 0x18 ? priority - 1 : 0x18, -2, false);
+        sWatch = threadCreate(Watch, NULL, 16 * 1024, priority - 1 >= 0x18 ? priority - 1 : 0x18, -2, false);
     }
     CtrLog_Write(CTR_LOG_BOOT, "--- new session ---");
     CtrLog_Write(CTR_LOG_FS, "SD log %s", sFile == NULL ? "disabled (no debug.txt) or unavailable"

@@ -129,6 +129,8 @@ VIDEO_PIECE bool PresentHeld(const PresentFrame *f)
             sReport.waitMs = (svcGetSystemTick() - heldWait) * 1000.0f / SYSCLOCK_ARM11;
             uint64_t putBackTick = svcGetSystemTick();
 
+            GpuResetMend();
+
             ReportGpu();
             if (putBack) HeldTopPutBack();
             if (!sTopDark)
@@ -146,6 +148,7 @@ VIDEO_PIECE bool PresentHeld(const PresentFrame *f)
             gspWaitForVBlank();
             sReport.waitMs = (svcGetSystemTick() - heldWait) * 1000.0f / SYSCLOCK_ARM11;
         }
+        PaceTaken();
         ++sStats.frames;
         return true;
     }
@@ -278,6 +281,8 @@ VIDEO_PIECE void FramePrepare(void)
 /* FrameBegin past: the time it waited, and what must go before any drawing. */
 VIDEO_PIECE void FrameBegun(PresentFrame *f)
 {
+    PaceTaken();
+    sWorldCleared = false;
     sReport.kind = CTR_PRESENT_DRAWN;
     sReport.boundary = sPerfBoundary;
     sPerfBoundary = false;
@@ -290,7 +295,7 @@ VIDEO_PIECE void FrameBegun(PresentFrame *f)
     }
     /* Before anything samples what the CPU wrote since the last frame. */
     TexCacheClear();
-    sUploadCommands = sAnimCommands = 0;
+    sUploadCommands = sAnimCommands = sEarlyCommands = 0;
     sRenderReserve = sBattle ? RENDER_RESERVE_MOST : RENDER_RESERVE;
     Flat2D();
     f->start = svcGetSystemTick();
@@ -491,7 +496,11 @@ VIDEO_PIECE void FrameVoxel(PresentFrame *f)
     f->voxelStereoWanted = f->overworld && !sTransition && sTopRight && slider > 0.02f && VoxelStereoWanted();
     CtrVoxel_SetStereo(f->voxelStereoWanted ? VoxelStereoSlider(slider) : 0.0f);
     if (f->voxelStereoWanted) sRenderReserve = RENDER_RESERVE_MOST;
+    if (f->overworld && !f->down && !sTransition && sFieldMode == FIELD_MODE_VOXEL
+        && !VoxelSwoop_Active(&sSwoop) && CtrVoxel_GpuBound())
+        WorldClearEarly(f->clear);
     f->voxel = f->overworld && CtrVoxel_Update();
+    if (sWorldCleared) TexelsWritten();
     /* Under a wide camera (the swoop's, the Fly's) the world is cleared to
      * the map's own ground colour, not the backdrop's black: what lies past
      * the squares the frame could build or fill passes for ground. The voxel
@@ -964,6 +973,7 @@ VIDEO_PIECE void FrameOverlays(const PresentFrame *f)
  * Returns when it started, in ms into the frame; negative if it starts now. */
 VIDEO_PIECE float FrameSubmit(uint64_t start)
 {
+    SwapSettle();
     bool early = sGpuEarly, running = GpuFinishEarly();
     float gpuStartMs = early ? (sGpuEarlyStart - start) * 1000.0f / SYSCLOCK_ARM11 : -1.0f;
     /* Where it started, per picture: the frame profiler counts it by
@@ -1005,7 +1015,7 @@ VIDEO_PIECE void FrameFinish(const PresentFrame *f, float gpuStartMs)
     SurfacesLog600();
     ++sStats.frames;
     ++sFpsFrames;
-    sStats.cpuMs = (svcGetSystemTick() - f->start) * 1000.0 / SYSCLOCK_ARM11;
+    sStats.cpuMs = (svcGetSystemTick() - f->start) * 1000.0 / SYSCLOCK_ARM11 - sSettleMs;
     sStats.gpuStartMs = gpuStartMs >= 0.0f ? gpuStartMs : sStats.cpuMs;
     sStats.voxelFrame = f->voxel || f->battleUpdated;
     sReport.image = ReportSubmit(sStats.gpuStartMs, f->start);

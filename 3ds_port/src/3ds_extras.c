@@ -79,8 +79,11 @@ static const char *const sVoxelShadows[] = {CTR_TEXT("LOW", "BAJA", "BASSE", "BA
 
 static void VoxelShadowsStep(int direction)
 {
+    bool high = CtrSettings_VoxelShadowsHigh();
+
     (void)direction; /* two values: either way is the other */
-    CtrSettings_SetInt("voxel_shadows", CtrSettings_VoxelShadowsHigh() ? 1 : 2);
+    CtrSettings_VoxelShadowsHold(false);
+    CtrSettings_SetInt("voxel_shadows", high ? 1 : 2);
 }
 
 static const u8 *VoxelShadowsText(void)

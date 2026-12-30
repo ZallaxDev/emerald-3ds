@@ -16,6 +16,9 @@
 
 #include "voxel_mesh_builder.h"
 #include "voxel_who.h"
+#ifdef VOXEL_BAKE
+#include "bake/voxel_bake_light.h"
+#endif
 #include "voxel_atlas.h"
 #include "voxel_tree.h"
 #include "voxel_lighting.h"
@@ -172,6 +175,9 @@ void VoxelBuilder_Tri(VoxelBuilder *builder, const VoxelVertex *a,
     }
     const VoxelVertex *v[3] = { a, b, c };
 
+#ifdef VOXEL_BAKE
+    gVoxelBakeTag[builder->count / 3u] = VOXEL_BAKE_TRIANGLE;
+#endif
     for (int i = 0; i < 3; ++i)
     {
         VoxelVertex *out = &builder->vertices[builder->count++];
@@ -201,6 +207,9 @@ void VoxelBuilder_Quad(VoxelBuilder *builder, const VoxelVertex *a, const VoxelV
     }
     VoxelBuilder_Tri(builder, a, b, c);
     VoxelBuilder_Tri(builder, a, c, d);
+#ifdef VOXEL_BAKE
+    gVoxelBakeTag[builder->count / 3u - 2u] = VOXEL_BAKE_FIXED;
+#endif
 }
 
 /* ── Window bookkeeping ─────────────────────────────────────────────────── */
@@ -613,7 +622,11 @@ static float ReliefFace(const int16_t *const cells[3][3], int a, int c)
     /* The face as the sun finds it: upright, not leant as it is drawn
      * (VoxelBuilder_SunZ). A south face is a wall to the sun, in its own
      * shade, and casts a wall's shadow. */
+#ifdef VOXEL_BAKE
+    return VoxelBake_Normal(-hu, 1.0f + hv, -hv);
+#else
     return VoxelLighting_Face(-hu, 1.0f + hv, -hv);
+#endif
 }
 #endif
 
@@ -763,7 +776,11 @@ static void EmitCutTri(VoxelBuilder *b, const VoxelVertex *v0, const VoxelVertex
                 poly[nxt][m] = (VoxelVertex){ p->x + (q->x - p->x) * t, p->y + (q->y - p->y) * t,
                                               p->z + (q->z - p->z) * t, p->u + (q->u - p->u) * t,
                                               p->v + (q->v - p->v) * t,
+#ifdef VOXEL_BAKE
+                                              VoxelBake_MixShade(p->shade, q->shade, t) };
+#else
                                               p->shade + (q->shade - p->shade) * t };
+#endif
                 pp[nxt][m][0] = pp[cur][i][0] + (pp[cur][j][0] - pp[cur][i][0]) * t;
                 pp[nxt][m][1] = pp[cur][i][1] + (pp[cur][j][1] - pp[cur][i][1]) * t;
                 ++m;
@@ -1164,7 +1181,11 @@ static void EmitReliefUV(VoxelBuilder *b, int x, int y, const int16_t *g, const 
                         if (!shaded)
                             VoxelLighting_LatticeShades(b, lattice, shade);
                         shaded = true;
+#ifdef VOXEL_BAKE
+                        merge = VoxelBake_SpanLinear(shade, i0, j0, wa, wc);
+#else
                         merge = SpanLinear(shade, i0, j0, wa, wc);
+#endif
                     }
 #endif
                 }

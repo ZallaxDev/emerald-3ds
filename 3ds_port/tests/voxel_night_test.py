@@ -379,9 +379,10 @@ int main(void)
 def renderer_tests(cc):
     text = (ROOT / "src/voxel/ctr_voxel.c").read_text(encoding="utf-8")
     functions = []
-    for name in ("MoonlightColour", "TerrainTexEnv", "ReleaseGlowUnit", "HazeTexEnv", "FadeColour",
+    for name in ("MoonlightColour", "TerrainTexEnv", "TexFree", "TexBindWarm", "ReleaseGlowUnit", "HazeTexEnv", "FadeColour",
                  "FadeTexEnv", "BuildingGlowShadowEnv", "BuildingGlowEnv", "LampTexEnv"):
-        result_type = "uint32_t" if name in ("MoonlightColour", "FadeColour") else "void"
+        result_type = ("uint32_t" if name in ("MoonlightColour", "FadeColour")
+                       else "bool" if name == "TexFree" else "void")
         start = text.index("static " + result_type + " " + name + "(")
         position = text.index("{", start) + 1
         depth = 1
@@ -439,6 +440,9 @@ static uint8_t __C3D_Context[512] __attribute__((aligned(16)));
 #define C3DI_CONTEXT_FLAGS 0x20u
 #define C3DI_CONTEXT_TEX 0x118u
 #define C3DI_FLAG_TEX(unit) (1u << (23 + (unit)))
+#define C3DI_CONTEXT_UNITS 0x110u
+#define C3DI_FLAG_UNITS 0x4000u
+#define C3DI_UNITS_KNOWN 0x1000u
 static C3D_Tex sTreeAtlas, *sGlowBound;
 static int sBinds;
 static int sAlphaScale;
@@ -449,6 +453,8 @@ static void C3D_TexBind(int unit, C3D_Tex *texture)
     ((C3D_Tex **)(void *)(__C3D_Context + C3DI_CONTEXT_TEX))[unit] = texture;
     ++sBinds;
 }
+/* (the context here is not Citro3D's: TexBindWarm binds as ever) */
+static void C3Di_SetTex(int unit, C3D_Tex *texture) { (void)unit; (void)texture; assert(false); }
 static void C3D_TexEnvSrc(C3D_TexEnv *env, int mode, int first, int second, int third)
 {
     int *values = mode == C3D_RGB ? env->rgb : env->alpha;
@@ -506,7 +512,7 @@ int main(void)
     assert(sEnvs[0].rgbFunc == GPU_MULTIPLY_ADD && sEnvs[0].colour == sMoonlightColour);
     assert(sEnvs[3].colour == 0 && sEnvs[4].colour == 0);
     ReleaseGlowUnit();
-    assert(bound[2] == NULL && sGlowBound == NULL && *flags == C3DI_FLAG_TEX(2));
+    assert(bound[2] == NULL && sGlowBound == NULL && *flags == C3DI_FLAG_UNITS);
     BuildingGlowEnv(&mask, 1.0f, NULL);
     bound[2] = &other;
     ReleaseGlowUnit();

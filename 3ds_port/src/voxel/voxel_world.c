@@ -35,10 +35,10 @@
 #include "voxel_atlas.h"
 #include "voxel_relief.h"
 #include "voxel_mesh_builder.h"
+#include "voxel_building.h"
 #ifdef PLATFORM_3DS
 #include "3ds_map_events.h"
 #include "3ds_video.h"
-#include "voxel_building.h"
 #include "field_weather.h"
 #include "palette.h"
 #include "constants/field_weather.h"
@@ -504,7 +504,14 @@ static void AddConnections(const VoxelMapInstance *from, bool near, bool keep)
     }
 }
 
-#ifdef PLATFORM_3DS
+/* (the hosts that only want its hashes link no buildings) */
+#if defined(PLATFORM_3DS) || defined(VOXEL_WORLD_BUILDINGS)
+#define WORLD_HAS_BUILDINGS 1
+#else
+#define WORLD_HAS_BUILDINGS 0
+#endif
+
+#if WORLD_HAS_BUILDINGS
 /* Ground variant (layout, metatile) is drawn from `inst`'s own tileset of
  * that metatile, the one the atlas composes it from (voxel_atlas.c
  * AtlasSourceOf). */
@@ -645,7 +652,7 @@ void VoxelWorld_BuildInstances(void)
     unsigned near;
     int lift = CurrentLift(gSaveBlock1Ptr->location.mapGroup, gSaveBlock1Ptr->location.mapNum);
 
-#ifdef PLATFORM_3DS
+#if WORLD_HAS_BUILDINGS
     VoxelBuildings_SetVariantFits(VariantFits);
     VoxelBuildings_SetDrawings(VoxelWorld_LayoutDrawing);
 #endif
@@ -719,7 +726,7 @@ bool VoxelWorld_InstancesAreCurrent(void)
 
 bool VoxelWorld_UpdateInstances(void)
 {
-#ifdef PLATFORM_3DS
+#if WORLD_HAS_BUILDINGS
     /* as every build sets them, every frame as before */
     VoxelBuildings_SetVariantFits(VariantFits);
     VoxelBuildings_SetDrawings(VoxelWorld_LayoutDrawing);

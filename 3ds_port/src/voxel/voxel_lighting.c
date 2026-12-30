@@ -1391,8 +1391,16 @@ unsigned VoxelLighting_SurfaceTests(void)
     return sSurfaceTests;
 }
 
+#ifdef VOXEL_BAKE
+#include "bake/voxel_bake_light.inc"
+#endif
+
 float VoxelLighting_Sample(float x, float y, float z)
 {
+#ifdef VOXEL_BAKE
+    /* (over any shade: an object lit as a whole, LightFace) */
+    return BakeLight(1.0f, 0.0f, 1.0f, 0.0f, true, x, y, z);
+#endif
     const LightSample *sample = CachedSample(x, y, z);
 
     return (sample->lit ? 1.0f : sAmbient) * sample->contact;
@@ -1482,6 +1490,20 @@ static void RawQuad(VoxelBuilder *builder, const VoxelVertex *a,
      * parallelogram, its texture one too, where either cut is the same
      * surface and the same picture: on a relief's bent quad the diagonal is
      * part of the shape (a ledge's berm). */
+#ifdef VOXEL_BAKE
+    {
+        bool flat = fabsf(a->x + c->x - b->x - d->x) < 0.001f
+                 && fabsf(a->y + c->y - b->y - d->y) < 0.001f
+                 && fabsf(a->z + c->z - b->z - d->z) < 0.001f
+                 && fabsf(a->u + c->u - b->u - d->u) < 0.0001f
+                 && fabsf(a->v + c->v - b->v - d->v) < 0.0001f;
+
+        VoxelBuilder_Tri(builder, a, b, c);
+        VoxelBuilder_Tri(builder, a, c, d);
+        gVoxelBakeTag[builder->count / 3u - 2u] = flat ? VOXEL_BAKE_FREE : VOXEL_BAKE_FIXED;
+        return;
+    }
+#endif
     if (fabsf(a->shade - c->shade) > fabsf(b->shade - d->shade)
      && fabsf(a->x + c->x - b->x - d->x) < 0.001f
      && fabsf(a->y + c->y - b->y - d->y) < 0.001f
@@ -1558,6 +1580,10 @@ static void LightPolygon(VoxelBuilder *builder, const VoxelVertex *const *v, uns
         const LightSample *sample;
 
         WorldPoint(builder, v[i], &px, &py, &pz);
+#ifdef VOXEL_BAKE
+        out[i].shade = BakeLight(v[i]->shade, nx, ny, nz, true, px, py, pz);
+        continue;
+#endif
         if (!sunward)
         {
             out[i].shade *= sAmbient * CachedContact(px, py, pz);
@@ -1583,6 +1609,14 @@ static void LightVertexFaces(VoxelBuilder *builder, const VoxelVertex *const *v,
 
         out[i] = *v[i];
         WorldPoint(builder, v[i], &px, &py, &pz);
+#ifdef VOXEL_BAKE
+        {
+            const float *n = BakeNormalOf(face);
+
+            out[i].shade = BakeLight(1.0f, n[0], n[1], n[2], true, px, py, pz);
+            continue;
+        }
+#endif
         if (face <= sAmbient + 0.001f)
         {
             out[i].shade = sAmbient * CachedContact(px, py, pz);
@@ -1654,6 +1688,9 @@ void VoxelLighting_Lattice(VoxelBuilder *builder, const VoxelVertex *lattice)
     float wx[SIDE * SIDE], wy[SIDE * SIDE], wz[SIDE * SIDE];
     int8_t lit[SIDE * SIDE]; /* -1: unknown, or turned from the sun (no ray) */
 
+#ifdef VOXEL_BAKE
+    return; /* every point casts its own rays: there is time */
+#endif
     if (gVoxelSun.strength == 0.0f)
         return;
     for (int k = 0; k < SIDE * SIDE; ++k)
@@ -1696,6 +1733,14 @@ void VoxelLighting_LatticeShades(VoxelBuilder *builder, const VoxelVertex *latti
         float face = lattice[k].shade, px, py, pz;
 
         WorldPoint(builder, &lattice[k], &px, &py, &pz);
+#ifdef VOXEL_BAKE
+        {
+            const float *n = BakeNormalOf(face);
+
+            shade[k] = BakeLight(1.0f, n[0], n[1], n[2], true, px, py, pz);
+            continue;
+        }
+#endif
         if (face <= sAmbient + 0.001f)
             shade[k] = sAmbient * CachedContact(px, py, pz);
         else
@@ -1753,6 +1798,17 @@ static void LightFace(VoxelBuilder *builder, const VoxelVertex *a,
      * there is no sun left to face. */
     if (builder->lightingConstant >= 0.0f)
     {
+#ifdef VOXEL_BAKE
+        const VoxelBakeLight *at = builder->lightingConstant >= 2.0f
+                                 ? &gVoxelBakeLights[(unsigned)builder->lightingConstant] : NULL;
+
+        for (unsigned i = 0; i < 4; ++i)
+            corners[i].shade = at != NULL
+                ? BakeLight(corners[i].shade, nx, ny, nz, true, at->x, at->y, at->z)
+                : BakeLight(corners[i].shade, nx, ny, nz, false, 0.0f, 0.0f, 0.0f);
+        EmitPolygon(builder, corners, count);
+        return;
+#endif
         float light = builder->lightingConstant > sAmbient + 0.01f
                     ? builder->lightingConstant * face : builder->lightingConstant;
 
@@ -1771,6 +1827,10 @@ static void LightFace(VoxelBuilder *builder, const VoxelVertex *a,
             const LightSample *sample;
 
             WorldPoint(builder, points[i], &px, &py, &pz);
+#ifdef VOXEL_BAKE
+            corners[i].shade = BakeLight(corners[i].shade, nx, ny, nz, true, px, py, pz);
+            continue;
+#endif
             sample = CachedSample(px, py, pz);
             corners[i].shade *= (sample->lit ? face : sAmbient) * sample->contact;
         }
@@ -1796,12 +1856,21 @@ static void LightFace(VoxelBuilder *builder, const VoxelVertex *a,
                 float px, py, pz, light;
 
                 WorldPoint(builder, &v, &px, &py, &pz);
+#ifdef VOXEL_BAKE
+                v.shade = BakeLight(v.shade, 0.0f, 1.0f, 0.0f, true, px, py, pz);
+                grid[row * 3 + col] = v;
+                continue;
+#endif
                 light = VoxelLighting_Sample(px, py, pz);
                 if (light < lo) lo = light;
                 if (light > hi) hi = light;
                 v.shade *= light;
                 grid[row * 3 + col] = v;
             }
+#ifdef VOXEL_BAKE
+        lo = 0.0f;
+        hi = BakeCutEver(grid) ? 1.0f : 0.0f;
+#endif
         if (hi - lo > 0.02f && builder->count + 24 <= builder->capacity)
         {
             for (int row = 0; row < 2; ++row)
@@ -1810,6 +1879,9 @@ static void LightFace(VoxelBuilder *builder, const VoxelVertex *a,
                     int i = row * 3 + col;
                     RawQuad(builder, &grid[i], &grid[i + 1], &grid[i + 4], &grid[i + 3]);
                 }
+#ifdef VOXEL_BAKE
+            gVoxelBakeTag[builder->count / 3u - 8u] = VOXEL_BAKE_NINE;
+#endif
         }
         else
             RawQuad(builder, &grid[0], &grid[2], &grid[8], &grid[6]);
@@ -1848,7 +1920,16 @@ void VoxelLighting_ModelTri(VoxelBuilder *builder, const VoxelVertex *a,
                             const VoxelVertex *b, const VoxelVertex *c, float drawnShade)
 {
     VoxelVertex plain[3] = {*a, *b, *c};
+#ifdef VOXEL_BAKE
+    float n[3] = {0.0f, 1.0f, 0.0f}, face;
+
+    sBakeNormalOut = n;
+    VoxelLighting_ModelShade(a, b, c, drawnShade);
+    sBakeNormalOut = NULL;
+    face = BakeLight(1.0f, n[0], n[1], n[2], false, 0.0f, 0.0f, 0.0f);
+#else
     float face = VoxelLighting_ModelShade(a, b, c, drawnShade);
+#endif
 
     for (unsigned i = 0; i < 3; ++i)
         plain[i].shade = face;
@@ -1886,6 +1967,14 @@ float VoxelLighting_ModelShade(const VoxelVertex *a, const VoxelVertex *b,
      * 40-80 ms on an Old 3DS. It depends on the triangle alone, so a
      * static model's is worked out once (ctr_voxel.c StaticMesh).
      */
+#ifdef VOXEL_BAKE
+    if (sBakeNormalOut != NULL)
+    {
+        sBakeNormalOut[0] = nx;
+        sBakeNormalOut[1] = ny;
+        sBakeNormalOut[2] = nz;
+    }
+#endif
     return VoxelLighting_Face(nx, ny, nz);
 }
 #endif

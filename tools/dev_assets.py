@@ -19,7 +19,9 @@ import ftplib
 import hashlib
 import io
 import json
+import struct
 import sys
+import zlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -28,6 +30,20 @@ import staging  # noqa: E402
 
 REMOTE = "3ds/emerald3ds/devdata"
 MARKER = ".emerald3ds-dev"
+BAKED = "voxel/baked.bin"
+
+
+def baked_is_stale(romfs: Path) -> bool:
+    """Whether the baked chunks were made from another relief, models or
+    regions than those beside them (the CRCs of voxel_baked_format.h's
+    VoxelBakedFile): a relief edited since the last `make`, which the console
+    would not show."""
+    data = (romfs / BAKED).read_bytes()
+    if len(data) < 64:
+        return True
+    names = ("relief.bin", "buildings.bin", "regions.bin", "signposts.bin", "meshes.bin")
+    made = struct.unpack_from("<5I", data, 32)
+    return any(zlib.crc32((romfs / "voxel" / name).read_bytes()) != crc for name, crc in zip(names, made))
 
 
 class LocalTarget:
@@ -98,6 +114,10 @@ def main() -> None:
     count = size = 0
     for rel, path in staging.data_files(args.romfs):
         data = path.read_bytes()
+        if rel == BAKED and baked_is_stale(args.romfs):
+            data = b""
+            print("dev_assets: the relief or the models changed since %s was made: sent empty, the console "
+                  "builds its chunks itself (`make` bakes them again)" % rel)
         digest = hashlib.sha1(data).hexdigest()
         if sent.get(rel) == digest:
             continue

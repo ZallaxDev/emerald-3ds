@@ -19,6 +19,8 @@ LDFLAGS += -Wl,--wrap=GX_BindQueue
 LDFLAGS += -Wl,--wrap=GX_ProcessCommandList -Wl,--wrap=GX_TextureCopy -Wl,--wrap=GX_DisplayTransfer -Wl,--wrap=GX_RequestDma
 # Cache flushes made by the kernel call itself, not through the GSP service (3ds_video.c).
 LDFLAGS += -Wl,--wrap=GSPGPU_FlushDataCache
+# Citro3D's answer to the HOME menu, asked for after a GPU reset too (video/stall.inc).
+LDFLAGS += -Wl,--wrap=aptHook
 # Draw calls and render target switches counted for the frame profiler (3ds_video.c).
 LDFLAGS += -Wl,--wrap=C3D_DrawArrays -Wl,--wrap=C3D_DrawElements -Wl,--wrap=C3D_FrameDrawOn
 # Every GPU memory allocation, charged to the code that made it (3ds_gpumem.c).

@@ -55,6 +55,10 @@ BUNDLES = {
     "sound/songs.bin": "sound/songs.rel",
     "gamedata/gamedata.bin": "gamedata/gamedata.rel",
 }
+# Files made whole by the port, with nothing of the game's in them (the baked
+# chunks: positions, light and places in textures, scripts/gen_voxel_baked.py):
+# carried as they are, neither searched in the ROM nor counted as unexplained.
+OWN = {"voxel/baked.bin"}
 MIN_FIND = 8
 FILL_MIN = 16
 SEARCH_STRIDE = 4
@@ -843,6 +847,12 @@ def main() -> None:
         crc = zlib.crc32(data) & 0xFFFFFFFF
         if rel in GENERATED:
             out.generated.append({"path": rel, "size": len(data), "crc": crc, "generator": GENERATED[rel]})
+            continue
+        if rel in OWN:
+            out.entries.append({"path": rel, "size": len(data), "crc": crc,
+                                "ops": [["L", len(cover.literals), len(data)]]})
+            cover.literals += data
+            print("gen_recipe: %s carried whole, %d bytes of the port's own" % (rel, len(data)))
             continue
         mask = pointer_mask(args.romfs, rel, len(data)) if rel in BUNDLES else None
         is_gd = rel == "gamedata/gamedata.bin"

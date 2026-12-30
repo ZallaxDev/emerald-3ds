@@ -52,6 +52,7 @@ float CtrVoxel_SwoopNeutral(void);
  * CtrVoxel_FusedBlurOn: the settings switch voxel_fused_blur (default 0). */
 bool CtrVoxel_DioramaFused(C3D_Tex *surface, float strength, int topRows, int bottomRows);
 bool CtrVoxel_FusedBlurOn(void);
+bool CtrVoxel_OpaqueCopyOn(void);
 /* settings.txt voxel_cut=N, a measure for the console: the parts of the
  * picture left out of this frame, to tell what each costs the GPU. Zero
  * unless the setting is there. */
@@ -131,6 +132,18 @@ bool CtrVoxel_CaveVeil(CtrVoxelCaveVeil *veil);
  * CtrVoxel_PlayerLightSpot, CtrVoxel_Gloom) is placed as the last Draw's
  * eye saw it.
  */
+/* The world per eye, or with SHADOW QUALITY on HIGH: the pictures the GPU is
+ * the last to finish, on an Old 3DS. After CtrVoxel_SetStereo. */
+bool CtrVoxel_GpuBound(void);
+/* The GPU was reset under the voxel world (video/stall.inc). */
+void CtrVoxel_GpuWasReset(void);
+/* What the world keeps in VRAM went with it: nothing of it is drawn until it
+ * is parked and claimed again (VoxelVramManage). */
+bool CtrVoxel_VramLost(void);
+/* SHADOW QUALITY HIGH's map as it lies in VRAM, NULL without one. */
+const void *CtrVoxel_ShadowMemory(unsigned *bytes);
+/* How the picture is drawn, for gpu_ops: 1, two eyes; 2, SHADOW QUALITY on HIGH. */
+unsigned CtrVoxel_GpuKind(void);
 void CtrVoxel_SetStereo(float slider); /* 0..2: above 1 is deeper than the slider's full travel */
 /* The horizontal shift, in whole pixels of the logical surface, that puts
  * the game's text windows and prompts over the world in front of the nearest

@@ -38,11 +38,15 @@
  * read: always compiled into each caller, whatever the inliner's limits. */
 #define VIDEO_PIECE static inline __attribute__((always_inline))
 
+#include "voxel/ctr_voxel.h"
+#include "video/draw_indexed.h"
 #include "video/gpu.inc"
+/* (video/stall.inc) */
+static void GpuStalled(unsigned stalledMs);
+static void GpuResetMend(void);
 
 /* The voxel overworld replaces this compositor's output while the player is
  * walking around; every other game state keeps the 2D path below. */
-#include "voxel/ctr_voxel.h"
 #include "voxel/voxel_battle.h"
 #include "voxel/voxel_swoop.h"
 #include "voxel/voxel_fly.h"
@@ -128,12 +132,16 @@ bool CtrVideo_Init(void)
      * stats line's cmdbuf=, Azahar: the field, the voxel battle with the
      * slider up), so the half given back to the linear heap - full in a
      * battle on hardware - still leaves twelve times the headroom. */
+    sC3dHooking = true; /* (video/stall.inc) */
     sC3d = C3D_Init(0x80000);
+    sC3dHooking = false;
     if (!sC3d) goto fail;
     ChainQueueDone();
+    CtrLog_OnStall(GpuStalled);
     step = "C2D_Init geometry buffers";
     sC2d = C2D_Init(MAX_DRAWS);
     if (!sC2d) goto fail;
+    PlainIndicesInit();
     step = "tile atlas in linear memory";
     if (!C3D_TexInit(&sAtlas, ATLAS_SIZE, ATLAS_SIZE, GPU_RGBA5551)) goto fail;
     /* Citro3D rejects render-to-texture targets outside VRAM. The atlas is
@@ -256,6 +264,8 @@ void CtrVideo_Bind(CtrVideoMemory memory)
 
 #include "video/report.inc"
 
+#include "video/stall.inc"
+
 #include "video/voxvram.inc"
 
 #include "video/framelog.inc"
@@ -281,12 +291,13 @@ void CtrVideo_Present(void)
     f.waitStart = svcGetSystemTick();
     CtrVoxel_NoteFrameWait(f.waitStart);
     CtrLog_Mark("present: FrameBegin, waiting for the GPU to finish the last frame");
-    if (!C3D_FrameBegin(C3D_FRAME_SYNCDRAW))
+    if (!C3D_FrameBegin(FramePace()))
     {
         sReport.waitMs = (svcGetSystemTick() - f.waitStart) * 1000.0f / SYSCLOCK_ARM11;
         CtrLog_Mark("game");
         return;
     }
+    GpuResetMend();
     CtrLog_Mark("present: frame begun, palette");
     FrameBegun(&f);
     FrameDump();

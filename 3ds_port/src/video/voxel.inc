@@ -377,6 +377,28 @@ static void ComposeVoxelOverlay(void)
 }
 
 /*
+ * The world's surface cleared and the GPU started on that alone, before the
+ * voxel update: a frame the GPU is the last to finish (per eye, or with the
+ * shadow map) had it idle for 4-7 ms at its start, until the first terrain was
+ * recorded (perf.bin 2026-12-29). What the update writes meanwhile is read by
+ * nothing in the queue yet: its copies' sources are flushed before each is
+ * queued, and its texels are marked new (TexelsWritten) for the first draw.
+ * RenderVoxelTo leaves its own clear out if the colour came out the same.
+ */
+static bool sWorldCleared;
+static uint32_t sWorldClear;
+
+static void WorldClearEarly(uint32_t clear)
+{
+    if (!QueueLong()) return;
+    C2D_TargetClear(sLogical, clear);
+    GpuStartEarly(CTR_EARLY_VOXEL);
+    sEarlyCommands = sFrameQueue->numEntries;
+    sWorldCleared = true;
+    sWorldClear = clear;
+}
+
+/*
  * The world to one screen target: the logical surface cleared and the world
  * drawn into it from `eye` (-1: the middle camera; 0, 1: one eye of the
  * pair), then the picture to the target with its tilt-shift, glow and the
@@ -397,7 +419,9 @@ static void RenderVoxelTo(C3D_RenderTarget *target, int eye, uint32_t clear, boo
     unsigned cut = CtrVoxel_MeasureCut();
 
     /* C2D_TargetClear clears colour and depth, which the 3D pass needs. */
-    C2D_TargetClear(sLogical, clear);
+    if (!(first && sWorldCleared && sWorldClear == clear))
+        C2D_TargetClear(sLogical, clear);
+    sWorldCleared = false;
     CtrLog_Mark("present: draw, voxel world");
     CtrVoxel_Draw(sLogical, eye);
     CtrLog_Mark("present: draw, voxel post (blur, glow, veils, overlay)");
@@ -427,10 +451,6 @@ static void RenderVoxelTo(C3D_RenderTarget *target, int eye, uint32_t clear, boo
     bloom = sBloom != NULL && !(cut & CTR_VOXEL_CUT_BLOOM) ? CtrVoxel_Bloom() : 0.0f;
     if (bloom > 0.005f)
         VoxelBloomPrepare();
-    C2D_TargetClear(target, C2D_Color32(0, 0, 0, 255));
-    SceneOn(target);
-    C2D_ViewReset();
-    Blend(5, false, false);
     /* With the blur on, the bands are drawn once by CtrVoxel_DioramaFused
      * (the picture and its taps together); here only what they do not cover:
      * the rows between them and the two columns at the picture's sides, which
@@ -440,8 +460,31 @@ static void RenderVoxelTo(C3D_RenderTarget *target, int eye, uint32_t clear, boo
     bool blur = CtrSettings_VoxelBlur() && !(cut & CTR_VOXEL_CUT_DIORAMA);
     float diorama = blur ? DioramaAmount() : 0.0f;
     bool fused = diorama > 0.005f && CtrVoxel_FusedBlurOn() && target->frameBuf.height == CTR_GAME_WIDTH;
+    /* The picture covers all 400x240 of the screen's target, so it needs no
+     * clear before it (384,000 bytes an eye) if it replaces what is there.
+     * The bloom's list is still split off: it is sampled further down. */
+    bool opaque = !fused && CtrVoxel_OpaqueCopyOn() && target->frameBuf.height == CTR_GAME_WIDTH;
 
-    if (fused)
+    if (!opaque)
+        C2D_TargetClear(target, C2D_Color32(0, 0, 0, 255));
+    else if (bloom > 0.005f)
+    {
+        C2D_Flush();
+        GpuSplit();
+    }
+    SceneOn(target);
+    C2D_ViewReset();
+    Blend(5, false, false);
+    if (opaque)
+    {
+        C3D_AlphaTest(false, GPU_ALWAYS, 0);
+        C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_ONE, GPU_ZERO, GPU_ONE, GPU_ZERO);
+        C2D_DrawImageAt((C2D_Image){&sSurface, &logical}, 0, 0, 0, NULL, 1, 1);
+        C2D_Flush();
+        BlendForget();
+        Blend(5, false, false);
+    }
+    else if (fused)
     {
         PictureRegion(0, 0, 1, CTR_GAME_HEIGHT);
         PictureRegion(CTR_GAME_WIDTH - 1, 0, 1, CTR_GAME_HEIGHT);

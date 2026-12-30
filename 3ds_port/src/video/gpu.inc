@@ -29,6 +29,11 @@ static unsigned sUploadCommands, sRenderReserve;
 #define GX_QUEUE_SHARED 32u
 #define GX_QUEUE_ENTRIES 128u
 static unsigned sAnimCommands;
+/* What the frame's early start queued ahead of the update (WorldClearEarly):
+ * the drawing's own, out of the room it is kept, not the uploads'. */
+static unsigned sEarlyCommands;
+/* Entries the parts the terrain is handed over in may add to a frame. */
+#define KICK_COMMANDS 16u
 void __real_GX_BindQueue(gxCmdQueue_s *queue);
 void __wrap_GX_BindQueue(gxCmdQueue_s *queue)
 {
@@ -54,9 +59,35 @@ static unsigned SharedCapacity(void)
 
 static unsigned SharedUsed(void)
 {
-    unsigned used = sFrameQueue->numEntries;
+    unsigned used = sFrameQueue->numEntries, apart = sAnimCommands + sEarlyCommands;
 
-    return used > sAnimCommands ? used - sAnimCommands : 0;
+    return used > apart ? used - apart : 0;
+}
+
+/* The queue was lengthened: room for a frame's drawing in more parts. */
+static bool QueueLong(void)
+{
+    return sFrameQueue != NULL && sFrameQueue->maxEntries >= GX_QUEUE_ENTRIES;
+}
+
+/* Citro3D's own answer to the HOME menu, taken as C3D_Init hooks it. */
+static aptHookFn sC3dAptHook;
+static void *sC3dAptParam;
+static bool sC3dHooking;
+void __real_aptHook(aptHookCookie *cookie, aptHookFn callback, void *param);
+void __wrap_aptHook(aptHookCookie *cookie, aptHookFn callback, void *param)
+{
+    if (sC3dHooking)
+    {
+        sC3dAptHook = callback;
+        sC3dAptParam = param;
+    }
+    __real_aptHook(cookie, callback, param);
+}
+
+void CtrVideo_GpuStateUnknown(void)
+{
+    if (sC3dAptHook != NULL) sC3dAptHook(APTHOOK_ONRESTORE, sC3dAptParam);
 }
 
 /*
@@ -263,10 +294,12 @@ static bool ClearsRun(void)
     return late;
 }
 
+static void OpsGiven(void); /* (gpu_ops, below) */
 Result __real_GX_ProcessCommandList(u32 *buf0a, u32 buf0s, u8 flags);
 Result __wrap_GX_ProcessCommandList(u32 *buf0a, u32 buf0s, u8 flags)
 {
     if (sGpuEarly) FlushLinear();
+    OpsGiven();
     return __real_GX_ProcessCommandList(buf0a, buf0s, flags);
 }
 
@@ -335,16 +368,45 @@ static void TexelsLateDrop(void)
     ++sTexelsLateDrops;
 }
 
-void __real_C3D_DrawArrays(GPU_Primitive_t primitive, int first, int size);
-void __wrap_C3D_DrawArrays(GPU_Primitive_t primitive, int first, int size)
+/* The indices plain draws are told by (draw_indexed.h, which says why). */
+static uint16_t *sPlainIndices;
+static uint32_t sPlainDraws; /* the ones it had none for: 0, or the GPU may stop */
+
+static void PlainIndicesInit(void)
 {
-    ++sGpuCounts.draws;
-    sGpuCounts.vertices += (uint32_t)size;
-    TexelsLateDrop();
-    __real_C3D_DrawArrays(primitive, first, size);
+    sPlainIndices = linearAlloc(DRAW_INDEXED_COUNT * sizeof(uint16_t));
+    if (sPlainIndices == NULL)
+    {
+        CtrLog_Write(CTR_LOG_ERROR, "GPU: no room for the plain draws' indices (linear free=%lu)",
+                     (unsigned long)linearSpaceFree());
+        return;
+    }
+    DrawIndexed_Fill(sPlainIndices);
+    GSPGPU_FlushDataCache(sPlainIndices, DRAW_INDEXED_COUNT * sizeof(uint16_t));
 }
 
 void __real_C3D_DrawElements(GPU_Primitive_t primitive, int count, int type, const void *indices);
+void __real_C3D_DrawArrays(GPU_Primitive_t primitive, int first, int size);
+void __wrap_C3D_DrawArrays(GPU_Primitive_t primitive, int first, int size)
+{
+    uint32_t at;
+    int count;
+
+    ++sGpuCounts.draws;
+    sGpuCounts.vertices += (uint32_t)size;
+    TexelsLateDrop();
+    if (sPlainIndices != NULL
+     && DrawIndexed_Find(primitive == GPU_TRIANGLES, primitive == GPU_TRIANGLE_STRIP, first, size, &at, &count))
+    {
+        __real_C3D_DrawElements(GPU_TRIANGLES, count, C3D_UNSIGNED_SHORT, sPlainIndices + at);
+        return;
+    }
+    if (sPlainDraws++ == 0)
+        CtrLog_Write(CTR_LOG_ERROR, "CONTRACT a plain draw without indices: primitive %x, %d from %d",
+                     (unsigned)primitive, size, first);
+    __real_C3D_DrawArrays(primitive, first, size);
+}
+
 void __wrap_C3D_DrawElements(GPU_Primitive_t primitive, int count, int type, const void *indices)
 {
     ++sGpuCounts.draws;
@@ -365,6 +427,7 @@ Result __wrap_GX_TextureCopy(u32 *inadr, u32 indim, u32 *outadr, u32 outdim, u32
 {
     ++sGpuCounts.copies;
     if (sGpuEarly && !sCopyBatch) FlushLinear();
+    OpsGiven();
     return __real_GX_TextureCopy(inadr, indim, outadr, outdim, size, flags);
 }
 
@@ -384,6 +447,7 @@ Result __wrap_GX_DisplayTransfer(u32 *inadr, u32 indim, u32 *outadr, u32 outdim,
 {
     /* Screens and render targets: VRAM the GPU wrote, nothing to flush. */
     ++sGpuCounts.copies;
+    OpsGiven();
     return __real_GX_DisplayTransfer(inadr, indim, outadr, outdim, flags);
 }
 
@@ -448,20 +512,22 @@ static void SurfaceDenied(unsigned bits)
 static volatile uint8_t sGpuStage;
 
 /*
- * settings.txt gpu_ops=N (measure only): what the GPU's time in a frame goes
+ * settings.txt gpu_ops=N (measure only; 600, 0 for none): what the GPU's time in a frame goes
  * on, by the kind of work. The queue runs its commands one at a time and each
  * ends in an interrupt - a memory fill (a clear), a transfer (a picture to
  * the screen, a copy) or a list of drawing commands (one per split of the
  * frame) - so with the queue never empty, which is the Old 3DS in the voxel
  * field, the time between two interrupts is the command that ended at the
- * second. Summed from the frame's early start (GpuStartEarly) and logged as
- * means every N frames of them, or when the voxel module asks
- * (CtrVideo_GpuOpsFlush: at each change of an A/B round). The lists are told
+ * second; a command given to a queue that had run dry starts from there, and
+ * the wait is counted apart (OpsGiven). Summed from the frame's early start
+ * (GpuStartEarly) and logged as means every N frames of them, or when the
+ * voxel module asks (CtrVideo_GpuOpsFlush: at each change of an A/B round), or
+ * when the picture changes kind (one eye or two, shadow map or none). The lists are told
  * apart by their order in the frame: in the voxel field the world, then its
  * picture to the screen with what is laid over it, for each eye, then the
  * rest.
  */
-enum { OPS_FILL, OPS_COPY, OPS_LIST, OPS_KINDS, OPS_LISTS = 8 };
+enum { OPS_FILL, OPS_COPY, OPS_LIST, OPS_KINDS, OPS_LISTS = 12 };
 
 static struct
 {
@@ -472,6 +538,8 @@ static struct
     uint64_t ticks[OPS_KINDS];
     uint32_t count[OPS_KINDS];
     uint64_t lists[OPS_LISTS];
+    uint64_t idle;
+    unsigned kind; /* 1: two eyes, 2: SHADOW QUALITY on HIGH */
 } sOps;
 static int sOpsEvery = -1;
 
@@ -492,6 +560,27 @@ static void OpsEvent(void *arg)
     }
 }
 
+static void OpsForget(void)
+{
+    sOps.live = false;
+    sOps.frames = 0;
+    sOps.idle = 0;
+    memset(sOps.ticks, 0, sizeof(sOps.ticks));
+    memset(sOps.count, 0, sizeof(sOps.count));
+    memset(sOps.lists, 0, sizeof(sOps.lists));
+}
+
+/* A command about to go into the queue: the GPU, if idle, starts on it. */
+static void OpsGiven(void)
+{
+    uint32_t now;
+
+    if (!sOps.live || sFrameQueue == NULL || sFrameQueue->lastEntry != sFrameQueue->numEntries) return;
+    now = (uint32_t)svcGetSystemTick();
+    sOps.idle += now - sOps.last;
+    sOps.last = now;
+}
+
 void CtrVideo_GpuOpsFlush(void)
 {
     char lists[OPS_LISTS * 8 + 1];
@@ -505,23 +594,23 @@ void CtrVideo_GpuOpsFlush(void)
     for (unsigned i = 0; i < OPS_LISTS; ++i)
         at += (unsigned)snprintf(lists + at, sizeof(lists) - at, " %.2f", (double)sOps.lists[i] * ms);
     CtrLog_Write(CTR_LOG_VIDEO, "GPU OPS %lu frames to game frame %lu, ms a frame (commands): fills %.2f (%.1f) "
-                 "transfers %.2f (%.1f) lists %.2f (%.1f), by list:%s",
+                 "transfers %.2f (%.1f) lists %.2f (%.1f), idle %.2f, %s eye%s, by list:%s",
                  (unsigned long)sOps.frames, (unsigned long)CtrPlatform_FrameCount(),
                  (double)sOps.ticks[OPS_FILL] * ms, (double)sOps.count[OPS_FILL] / sOps.frames,
                  (double)sOps.ticks[OPS_COPY] * ms, (double)sOps.count[OPS_COPY] / sOps.frames,
-                 (double)sOps.ticks[OPS_LIST] * ms, (double)sOps.count[OPS_LIST] / sOps.frames, lists);
-    sOps.frames = 0;
-    memset(sOps.ticks, 0, sizeof(sOps.ticks));
-    memset(sOps.count, 0, sizeof(sOps.count));
-    memset(sOps.lists, 0, sizeof(sOps.lists));
+                 (double)sOps.ticks[OPS_LIST] * ms, (double)sOps.count[OPS_LIST] / sOps.frames,
+                 (double)sOps.idle * ms, (sOps.kind & 1u) ? "two" : "one", (sOps.kind & 2u) ? ", shadow map" : "", lists);
+    OpsForget();
 }
 
 /* The frame's queue is about to run. */
 static void OpsFrameStart(void)
 {
+    unsigned kind;
+
     if (sOpsEvery < 0)
     {
-        sOpsEvery = CtrSettings_GetInt("gpu_ops", 0);
+        sOpsEvery = CtrSettings_GetInt("gpu_ops", 600);
         if (sOpsEvery > 0)
         {
             gspSetEventCallback(GSPGPU_EVENT_PSC0, OpsEvent, (void *)(uintptr_t)OPS_FILL, false);
@@ -531,8 +620,16 @@ static void OpsFrameStart(void)
         }
     }
     if (sOpsEvery <= 0) return;
+    kind = CtrVoxel_GpuKind();
     if (sOps.frames >= (uint32_t)sOpsEvery) CtrVideo_GpuOpsFlush();
+    else if (sOps.kind != kind)
+    {
+        if (sOps.frames < 60u) sOps.frames = 0; /* (too few to say) */
+        else CtrVideo_GpuOpsFlush();
+        OpsForget();
+    }
     sOps.live = false;
+    sOps.kind = kind;
     sOps.list = 0;
     sOps.frames++;
     sOps.last = (uint32_t)svcGetSystemTick();
@@ -552,24 +649,32 @@ static void GpuStartEarly(unsigned at)
     gxCmdQueueRun(sFrameQueue);
 }
 
+/* The terrain, or a part of it, recorded: the queue started on it, or, running
+ * already, given it as a list of its own (the split's flush is the GX
+ * wrappers'). */
 void CtrVideo_VoxelTerrainRecorded(void)
 {
     sGpuStage = CTR_STAGE_WORLD;
-    GpuStartEarly(CTR_EARLY_VOXEL);
-}
-
-/* A part of the terrain recorded: the queue started on it, or, running
- * already, given it as a list of its own (the split's flush is the GX
- * wrappers'). */
-void CtrVideo_VoxelTerrainPart(void)
-{
     if (!sGpuEarly)
     {
-        CtrVideo_VoxelTerrainRecorded();
+        GpuStartEarly(CTR_EARLY_VOXEL);
         return;
     }
+    if (!QueueLong()) return;
     C2D_Flush();
     C3D_FrameSplit(0);
+}
+
+bool CtrVideo_QueueLast(uint32_t **list, uint32_t *size, unsigned *length)
+{
+    const gxCmdEntry_s *entry;
+
+    if (!sGpuEarly || !QueueLong() || sC3dAptHook == NULL || sFrameQueue->numEntries == 0) return false;
+    entry = &sFrameQueue->entries[sFrameQueue->numEntries - 1u];
+    if (length != NULL) *length = sFrameQueue->numEntries;
+    if (list != NULL) *list = (entry->data[0] & 0xFFu) == 1u ? (uint32_t *)(uintptr_t)entry->data[1] : NULL;
+    if (size != NULL) *size = entry->data[2];
+    return true;
 }
 
 void CtrVideo_TexelsWritten(void)
@@ -621,7 +726,7 @@ bool CtrVideo_TryVoxelAnimUpload(void)
     if (capacity <= GX_QUEUE_SHARED)
         return CtrVideo_TryVoxelUpload(); /* not lengthened: the shared room */
     if (sAnimCommands + 2u > capacity - GX_QUEUE_SHARED
-     || sFrameQueue->numEntries + 2u + sRenderReserve > capacity)
+     || sFrameQueue->numEntries + 2u + sRenderReserve + KICK_COMMANDS > capacity)
         return false;
     sAnimCommands += 2u;
     return true;

@@ -133,6 +133,12 @@ void CtrVideo_GpuOpsFlush(void);
  * at all and has not yet (GpuStartEarly). */
 void CtrVideo_VoxelTerrainPart(void);
 void CtrVideo_VoxelTerrainRecorded(void);
+/* Nothing the GPU was told is counted on: Citro3D sends its whole state again
+ * with its next draw (3ds_video.c). */
+void CtrVideo_GpuStateUnknown(void);
+/* How many commands this frame's queue has been given, and the last of them if
+ * it is a list; false with no queue running, or a short one. */
+bool CtrVideo_QueueLast(uint32_t **list, uint32_t *size, unsigned *length);
 /* Texels were written by the CPU after that: the GPU's texture cache is
  * dropped before the next draw (TexelsWritten). */
 void CtrVideo_TexelsWritten(void);
@@ -186,6 +192,9 @@ void CtrSettings_StepVoxelBlur(int direction);
 void CtrSettings_SetVoxelBlur(bool on);
 /* SHADOW QUALITY: HIGH as chosen, or the console's default (New 3DS). */
 bool CtrSettings_VoxelShadowsHigh(void);
+/* HIGH taken as LOW until the option is touched or the game starts again
+ * (the GPU hung with it, video/stall.inc); what is saved stays. */
+void CtrSettings_VoxelShadowsHold(bool hold);
 /* Battles in front of the voxel world (3ds_video.c), off by default. */
 bool CtrSettings_VoxelBattle(void);
 void CtrSettings_SetVoxelBattle(bool on);

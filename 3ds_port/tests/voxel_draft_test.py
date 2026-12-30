@@ -87,7 +87,7 @@ typedef struct { ChunkSite site; unsigned key, need, waitIndex; } BuildRequest;
 #define VOXEL_PARTS 4u
 enum { VOXEL_KIND_GROUND, VOXEL_KIND_TREES, VOXEL_KIND_BUILDINGS, VOXEL_KINDS };
 #define VOXEL_RANGES (VOXEL_ATLAS_PAGES + 3u)
-typedef struct { bool on; uint16_t end[VOXEL_RANGES][VOXEL_PARTS - 1u]; float box[VOXEL_KINDS][VOXEL_PARTS][6]; } VoxelChunkParts;
+typedef struct { bool on, rows; uint16_t end[VOXEL_RANGES][VOXEL_PARTS - 1u]; float box[VOXEL_KINDS][VOXEL_PARTS][6]; } VoxelChunkParts;
 typedef struct {
     bool used, border;
     int mapGroup, mapNum, cx, cy;
@@ -98,6 +98,7 @@ typedef struct {
     VoxelAtlasSlot *atlas; uint32_t atlasGeneration;
     VoxelGpuVertex *vram;
     unsigned bytes, count, terrainCount, terrainFirst[VOXEL_ATLAS_PAGES + 1u], buildingFirst;
+    unsigned unique;
     VoxelChunkParts parts;
     unsigned treeShadow, treeCrowns;
     int buildingPage;
@@ -388,10 +389,10 @@ static void TestDraft(void)
     /* The same square reuses its slot and block but clears the previous
      * build's static models, tree ranges and terrain partition flag. */
     uploadAllowed = 8; chunk->staticCount = 2; sAheadNoRoomBytes = 4096;
-    chunk->treeShadow = 12; chunk->treeCrowns = 6; chunk->parts.on = true;
+    chunk->treeShadow = 12; chunk->treeCrowns = 6; chunk->parts.on = chunk->parts.rows = true;
     again = DraftChunk(&site, &atlas, chunk);
     assert(again == chunk && FindChunk(false, 1, 2, 1, 2) == chunk && again->staticCount == 0);
-    assert(again->treeShadow == 0 && again->treeCrowns == 0 && !again->parts.on);
+    assert(again->treeShadow == 0 && again->treeCrowns == 0 && !again->parts.on && !again->parts.rows);
     assert(sAheadNoRoomBytes == 4096); /* (no block given back) */
     /* a block too small for the draft: a new one, the old given back, and
      * with it the room a build ahead of time found none of is asked again */

@@ -81,13 +81,13 @@ static BuildRequest sRequests[VOXEL_REQUESTS_MAX];
 static uint8_t sWaitHead[128], sWaitNext[VOXEL_REQUESTS_MAX];
 #define VOXEL_DRAFT_STARVE_FRAMES 90u
 static unsigned sRequestCount, sFrame, starts;
-enum { JOB_GROUND, JOB_TREES, JOB_MODELS, JOB_BORDER, JOB_BORDER_TREES, JOB_SORT, JOB_PACK, JOB_STATICS, JOB_DONE };
+enum { JOB_GROUND, JOB_TREES, JOB_MODELS, JOB_BORDER, JOB_BORDER_TREES, JOB_BAKED, JOB_SORT, JOB_PACK, JOB_STATICS, JOB_DONE };
 #define VOXEL_GROUND_SLICE_CELLS 1
 #define VOXEL_MODEL_SLICE_TRIANGLES 64
 #define VOXEL_STATIC_SLICE_TRIANGLES 64
 #define VOXEL_SLICE_CAP_MS 5.0f
 static bool sHolesOnly = true, validJob = true;
-static struct { bool active, forView, hole, overdue; unsigned waitIndex; ChunkSite site;
+static struct { bool active, rowing, forView, hole, overdue; unsigned waitIndex; ChunkSite site;
     int phase, row, col, models; unsigned buildingFirst;
     unsigned sortScan, sortWrite, sortStep, sortNext[16], sortEnd[16], terrainCount, terrainFirst[5], staticIndex;
     bool sortOpen, boxOpen; struct { bool on; uint16_t end[7][3]; } parts; uint64_t ticks; } sJob;
@@ -123,6 +123,13 @@ static float DrawnBase(float base) { return base; }
 static bool JobValid(void) { return validJob; }
 static void JobCancel(void) { sJob.active = false; }
 static bool ColdTake(const ChunkSite *s, uint32_t h, VoxelAtlasSlot *a) { (void)s; (void)h; (void)a; return false; }
+/* The baked chunks (voxel_baked_test.c has them): a map's block on its way
+ * holds its squares back, one there is the job's. */
+static bool bakedComing, bakedThere;
+static unsigned bakedReads;
+static bool BakedComing(const BuildRequest *r) { (void)r; return bakedComing; }
+static bool BakedTake(const ChunkSite *s) { (void)s; if (bakedThere) sJob.phase = JOB_BAKED; return bakedThere; }
+static void JobBaked(void) { ++bakedReads; sJob.phase = JOB_DONE; }
 static bool SameSite(const ChunkSite *a, const ChunkSite *b) { return a->cx == b->cx && a->cy == b->cy && a->inst == b->inst; }
 static uint32_t SiteHash(const ChunkSite *site) { (void)site; return 10; }
 static void JobStart(const ChunkSite *s, VoxelAtlasSlot *a, uint32_t h, void *c, bool view, bool hole) {
@@ -185,6 +192,7 @@ static void EmitCells(bool trees, int x0, int y0, int x1, int y1) {
 #define VoxelTree_EmitBorder(b, x0, y0, x1, y1) ((void)(b), EmitCells(true, x0, y0, x1, y1))
 #define VoxelBuildings_EmitSome(...) true
 static bool JobPack(void) { return true; }
+static bool JobRows(void) { return true; } /* (voxel_rows_test.py) */
 '''
     source += r'''
 /* Drive the real post-submit entry point, not just cost admission in isolation. */
@@ -249,7 +257,7 @@ static void WorkerFeed(void) {}
     source += function(voxel, 'static void AfterOwedStatics(')
     source += function(voxel, 'void CtrVoxel_AfterSubmit(')
     source += function(voxel, 'static void JobStep(')
-    source += '#define GX_QUEUE_SHARED 32u\nstatic unsigned sAnimCommands;\n'
+    source += '#define GX_QUEUE_SHARED 32u\n#define KICK_COMMANDS 16u\nstatic unsigned sAnimCommands, sEarlyCommands;\n'
     source += function(video, 'static unsigned SharedCapacity(')
     source += function(video, 'static unsigned SharedUsed(')
     source += function(video, 'bool CtrVideo_TryVoxelUpload(')
@@ -305,9 +313,17 @@ int main(void) {
      * (`forced`) starts whatever it costs. */
     NoteStartCost(false, 3.0f); assert(StartCost(false) == VOXEL_START_COST_MAX_MS);
     assert(!StartNextJob(1.0f, 2, 0, false) && starts == 0 && !sRequests[0].done);
+    bakedComing = true;
+    assert(!StartNextJob(0, 2, 0, false) && starts == 0 && !sRequests[0].done);
+    bakedComing = false;
     assert(StartNextJob(0, 2, 0, false) && starts == 1 && sJob.overdue && !sJob.hole);
     sRequests[0].done = false;
     assert(StartNextJob(1.0f, 2, 0, true) && starts == 2 && sJob.overdue && sRequests[0].done);
+    /* One the file of baked chunks has: read in a slice, never built. */
+    bakedThere = true; sRequests[0].done = false;
+    assert(StartNextJob(0, 2, 0, true) && starts == 3 && sJob.phase == JOB_BAKED);
+    JobStep(); assert(bakedReads == 1 && sJob.phase == JOB_DONE);
+    bakedThere = false; --starts; sJob.phase = JOB_GROUND;
     memset(sStartMs, 0, sizeof(sStartMs)); memset(sStartFrame, 0, sizeof(sStartFrame));
     /* A square back in view after a gap waits from then, not from its old
      * record: it was overdue at once and forced a slice into the frame. */
@@ -483,10 +499,14 @@ int main(void) {
     /* A chunk with no static models is done once packed; one with models is
      * done once each is converted (or found cached), a slice a step. */
     memset(&sJob, 0, sizeof(sJob)); sBuilder.staticCount = 0;
-    sJob.phase = JOB_PACK; JobStep(); assert(sJob.phase == JOB_DONE);
+    sJob.phase = JOB_PACK; sJob.rowing = false;
+    JobStep(); assert(sJob.phase == JOB_PACK && sJob.rowing); /* packed; its rows next */
+    JobStep(); assert(sJob.phase == JOB_DONE);
     for (unsigned i = 0; i < 3; ++i) sJobStatics[i].pageModel = i;
     meshes[1].slicesLeft = 2; meshes[2].slicesLeft = 1; sBuilder.staticCount = 3;
-    sJob.phase = JOB_PACK; JobStep(); assert(sJob.phase == JOB_STATICS);
+    sJob.phase = JOB_PACK; sJob.rowing = false;
+    JobStep(); assert(sJob.phase == JOB_PACK && sJob.rowing); /* packed; its rows next */
+    JobStep(); assert(sJob.phase == JOB_STATICS);
     unsigned staticSteps = 0;
     while (sJob.phase == JOB_STATICS) { JobStep(); assert(++staticSteps <= 8); }
     assert(staticSteps == 4 && prepares == 4 && sJob.staticIndex == 3);
@@ -591,7 +611,7 @@ static uint64_t svcGetSystemTick(void) { return clockTicks; }
 '''
     jobs += function(voxel, 'static float MsSince(') + function(voxel, 'static float TicksMs(')
     jobs += r'''
-enum { JOB_GROUND, JOB_TREES, JOB_MODELS, JOB_BORDER, JOB_BORDER_TREES, JOB_SORT, JOB_PACK, JOB_STATICS, JOB_DONE };
+enum { JOB_GROUND, JOB_TREES, JOB_MODELS, JOB_BORDER, JOB_BORDER_TREES, JOB_BAKED, JOB_SORT, JOB_PACK, JOB_STATICS, JOB_DONE };
 typedef enum { BUILD_OK, BUILD_NO_STAGING, BUILD_NO_VRAM } BuildResult;
 #define VOXEL_STARVE_FRAMES 4u
 #define VOXEL_STARVE_MS 0.75f
@@ -610,7 +630,7 @@ typedef struct { unsigned unused; } VoxelChunk;
 static VoxelMapInstance inst;
 static VoxelChunk theChunk;
 static struct { bool active, forView, hole, overdue; ChunkSite site; VoxelChunk *chunk;
-    int phase, row, col; unsigned waitIndex, packed, rays, steps, surfaces;
+    int phase, row, col; unsigned waitIndex, packed, unique, rays, steps, surfaces;
     uint64_t ticks, phaseTicks[JOB_DONE + 1]; uint32_t firstFrame; bool cold; } sJob;
 static struct { uint32_t progress; } sRequestWait[1];
 static struct { unsigned count, staticCount; } sBuilder;
@@ -628,7 +648,9 @@ static void JobStep(void) { ++slicesRun; clockTicks += sliceTicks; if (nextPhase
 /* A static model converted with nowhere to go yet (StaticBuildFinish). */
 static bool held;
 static bool StaticBuildHeld(void) { return held; }
-static bool JobAway(void) { return false; }
+static bool lent;
+static bool StaticBuildLent(void) { return lent; }
+static bool JobAway(void) { return lent; }
 /* The next job, if one is queued, as StartNextJob would take it. */
 static unsigned queued;
 static int queuedPhase;
@@ -663,6 +685,8 @@ static unsigned viewNoRoom;
 static void NoRoomForView(void) { ++viewNoRoom; }
 /* What AheadNoRoom reads of the arena, for its log line only. */
 typedef struct { float u, v; int16_t x, y, z, shade; } VoxelGpuVertex;
+#define VOXEL_VERTEX_PACK_H /* only the vertex above, none of the builder's types */
+#include "voxel_chunk_index.h"
 static struct { unsigned long used; } sChunkArena;
 static unsigned long VoxelArena_LargestGap(const void *arena) { (void)arena; return 0; }
 static unsigned sAheadNoRoomBytes, sAheadLost, sAheadSkipped;
@@ -744,6 +768,18 @@ int main(void) {
     Job(JOB_STATICS, true); held = true; Run(8.0f, false);
     assert(slicesRun == 1 && sJob.active);
     held = false; Run(8.0f, false); assert(slicesRun > 1);
+    /* Ground missing from the picture is not held back for the models on it:
+     * uploaded in the same update, no time at all to spare. Not behind the
+     * warm-up's fade, nor a square that only replaces what is drawn, nor
+     * while the worker has the model. */
+    Job(JOB_STATICS, true); sJob.hole = true;
+    assert(Run(0.0f, true) == 1 && uploads == 1 && slicesRun == 0 && !sJob.active);
+    Job(JOB_STATICS, true); assert(Run(0.0f, true) == 0 && sJob.active && sJob.phase == JOB_STATICS);
+    sWarmupUntil = sFrame + 2;
+    Job(JOB_STATICS, true); sJob.hole = true; assert(Run(0.0f, true) == 0 && sJob.phase == JOB_STATICS);
+    sWarmupUntil = 0; lent = true;
+    Job(JOB_STATICS, true); sJob.hole = true; assert(Run(0.0f, true) == 0 && sJob.phase == JOB_STATICS);
+    lent = false;
     /* An upload ahead of time with no room (BUILD_NO_VRAM) is thrown away,
      * the ring backed off and the smallest such mesh kept (AheadNoRoom); one
      * for the view waits its own way and leaves the size be; an upload ahead
@@ -772,7 +808,7 @@ int main(void) {
     Job(JOB_DONE, true); queued = 1; queuedPhase = JOB_GROUND; queuedView = true; sliceTicks = 500;
     Run(2.5f, true); assert(uploads == 0 && holds == 3 && queued == 0 && sJob.active && slicesRun >= 1);
     holdForAtlas = false;
-    puts("PASS runtime jobs: view floor only after other work of the call and bounded, first slice of every call on the estimate, ahead and warm-up on the estimate, in-frame upload counted for a finishing slice, held static conversion ends the call, ahead upload with no room kept as the smallest size and forgotten on an ahead upload, a rebuild held for its atlas never uploaded");
+    puts("PASS runtime jobs: view floor only after other work of the call and bounded, first slice of every call on the estimate, ahead and warm-up on the estimate, in-frame upload counted for a finishing slice, held static conversion ends the call, ahead upload with no room kept as the smallest size and forgotten on an ahead upload, a rebuild held for its atlas never uploaded, missing ground not held back for its models");
     return 0;
 }
 '''
@@ -839,7 +875,17 @@ static void VoxelBuildings_Vertex(uint32_t index, VoxelVertex *out) {
     *out = modelVertices[index];
 }
 '''
+    statics += r'''
+/* The worker's side of a conversion: lent, sStaticBuild is not this thread's. */
+static bool lent;
+static bool StaticBuildLent(void) { return lent; }
+enum { JOB_STATICS, JOB_DONE };
+static VoxelStaticDraw sJobStatics[4];
+static struct { unsigned staticCount; } sBuilder;
+static struct { unsigned staticIndex; int phase; } sJob;
+'''
     statics += voxel[voxel.index('#define VOXEL_STATIC_MESHES 64u'):voxel.index('static void SetModelViewAt(')]
+    statics += function(voxel, 'static bool JobStaticsLend(')
     statics += r'''
 #define SLICE VOXEL_STATIC_SLICE_TRIANGLES
 int main(void) {
@@ -916,8 +962,26 @@ int main(void) {
     assert(!StaticBad(3) && !StaticMeshPrepare(3, true, SLICE) && StaticMeshPrepare(3, true, SLICE));
     assert(StaticMeshCurrent(3, true) == mesh && mesh->sunDx == -0.5f && mesh->bytes > (QUADS * 4u) * sizeof(VoxelGpuVertex) + QUADS * 6u * 2u);
     assert(linearLive == 1 && linearFrees == frees + 1 && linearLastFreed == stale);
+    /* A job's models converted by the worker: the first without a mesh set
+     * down for it, this thread hands off till it is back, then the mesh made
+     * and the job done, no slice run here. */
+    gVoxelSun.dx = 0.9f; sFrame += 3;
+    sJobStatics[0] = (VoxelStaticDraw){.pageModel = 3, .lit = false}; sJobStatics[1] = (VoxelStaticDraw){.pageModel = 3, .lit = true};
+    sBuilder.staticCount = 2; sJob.staticIndex = 0; sJob.phase = JOB_STATICS;
+    for (unsigned model = 0; model < 2; ++model) {
+        assert(JobStaticsLend() && sJob.phase == JOB_STATICS && sJob.staticIndex == model);
+        assert(StaticBuildUnfinished() && sStaticBuild.done == 0 && sStaticBuild.lit == (model == 1));
+        lent = true;
+        StaticWant(3, true, true); assert(!StaticWantsRun(clockTicks, 10.0f, true));
+        assert(!StaticMeshPrepare(3, true, SLICE) && sStaticBuild.done == 0);
+        while (StaticBuildUnfinished()) StaticBuildSlice(SLICE); /* (BuildWorker) */
+        StaticBuildPlaceHeld(); assert(!StaticBuildHeld() && sStaticBuild.active);
+        lent = false; assert(StaticBuildHeld());
+    }
+    assert(!JobStaticsLend() && sJob.phase == JOB_DONE && !sStaticBuild.active);
+    assert(StaticMeshCurrent(3, false) != NULL && StaticMeshCurrent(3, true) != NULL);
     StaticMeshesFree(); assert(linearLive == 0);
-    puts("PASS runtime statics: missing model owed a slice a frame, stale lit mesh drawn until its replacement takes its slot, late free after the GPU wait, current again under its own sun, held conversion placed at the next update, too-small predecessor kept and retried");
+    puts("PASS runtime statics: missing model owed a slice a frame, stale lit mesh drawn until its replacement takes its slot, late free after the GPU wait, current again under its own sun, held conversion placed at the next update, too-small predecessor kept and retried, a job's models converted by the worker with this thread's hands off");
     return 0;
 }
 '''
