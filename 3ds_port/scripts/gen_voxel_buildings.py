@@ -28,7 +28,7 @@ import os
 import struct
 import sys
 import types
-from functools import cache
+from functools import cache, lru_cache
 from itertools import compress
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -692,7 +692,7 @@ def _inside(shape, x, y):
     return False
 
 
-def fill_hidden(pc, k, owner, fpx, walls):
+def fill_hidden(pc, k, owner, fpx, walls, *, inside=None):
     """What the pieces listed before piece k (`fill` given) hide of it, as
     {(x, y): colour}: `owner` the room's pixels' pieces, `walls` the pieces
     with a `fill`. A period (a wall's panels): the pixel that many columns
@@ -704,25 +704,26 @@ def fill_hidden(pc, k, owner, fpx, walls):
     period = pc["fill"]
     H, W = len(owner), len(owner[0])
     fill = {}
-    for y in range(H):
-        for x in range(W):
-            o = owner[y][x]
-            if o is None or o >= k or not _inside(pc["shape"], x, y):
-                continue
-            if period == "column":
-                src = next(((x, yy) for d in range(1, H) for yy in (y - d, y + d)
-                            if 0 <= yy < H and owner[yy][x] == k), None)
-                if src:
-                    fill[(x, y)] = fpx[src]
-                continue
-            for d in range(period, W, period):
-                # from any wall's own pixel, this piece's or the other
-                # half's: a row's every panel may be hidden
-                src = next(((xx, y) for xx in (x - d, x + d)
-                            if 0 <= xx < W and owner[y][xx] in walls), None)
-                if src:
-                    fill[(x, y)] = fpx[src]
-                    break
+    if inside is None:
+        inside = _inside_grid(pc["shape"], W, H)
+    for x, y in _grid_points(inside):
+        o = owner[y][x]
+        if o is None or o >= k:
+            continue
+        if period == "column":
+            src = next(((x, yy) for d in range(1, H) for yy in (y - d, y + d)
+                        if 0 <= yy < H and owner[yy][x] == k), None)
+            if src:
+                fill[(x, y)] = fpx[src]
+            continue
+        for d in range(period, W, period):
+            # from any wall's own pixel, this piece's or the other
+            # half's: a row's every panel may be hidden
+            src = next(((xx, y) for xx in (x - d, x + d)
+                        if 0 <= xx < W and owner[y][xx] in walls), None)
+            if src:
+                fill[(x, y)] = fpx[src]
+                break
     return fill
 
 
@@ -806,7 +807,7 @@ def same_room(a, b):
         (p & 0x3FF) == (q & 0x3FF) for p, q in zip(a.blocks, b.blocks))
 
 
-def reuse_pieces(layout):
+def reuse_pieces(layout, *, keys=None):
     """[(piece, x, y, pixels, exact)]: the furniture already modelled that
     `layout` repeats, at the cell its rectangle starts, and the room's pixels
     it draws. A piece repeats where every cell of its rectangle is the same
@@ -814,7 +815,8 @@ def reuse_pieces(layout):
     own pixels are drawn again, pixel for pixel, whatever floor is round them:
     the gyms' statue stands in every gym. A pixel is drawn once: of two
     pieces drawn alike (two stools), the first placed takes it."""
-    keys = cell_keys(layout)
+    if keys is None:
+        keys = cell_keys(layout)
     positions = collections.defaultdict(list)
     for y, row in enumerate(keys):
         for x, key in enumerate(row):
@@ -832,12 +834,17 @@ def reuse_pieces(layout):
             candidates.append(p)
     # the same tiles first: two pieces drawn alike may stand at different
     # depths, and where the tiles are the same, so is the piece
+    # Index each queried pixel offset once per destination room. Most
+    # loose furniture cannot match even a single anchor RGB sample;
+    # avoid rescanning every distinct metatile for every known piece.
+    anchor_index = {}
     for exact in (True, False):
         for p in candidates:
             if not exact and not p["loose"]:
                 continue
             w, h = p["size"]
-            starts = positions.get(p["keys"][0][0], ()) if exact else _loose_starts(p, positions)
+            starts = (_exact_starts(p, positions) if exact
+                      else _loose_starts(p, positions, anchor_index))
             for x, y in starts:
                 if not (0 <= x <= layout.w - w and 0 <= y <= layout.h - h):
                     continue
@@ -863,12 +870,31 @@ def _cell_drawn(key, want):
     return all(key[o:o + 3] == c for (o, c) in want)
 
 
-def _loose_starts(p, positions):
+def _exact_starts(p, positions):
+    """Choose the rarer of two exact tiles; preserve row-major origins."""
+    ai, aj = p["anchor"]
+    first = positions.get(p["keys"][0][0], ())
+    anchor = positions.get(p["keys"][aj][ai], ())
+    return (((x - ai, y - aj) for x, y in anchor)
+            if len(anchor) < len(first) else first)
+
+
+def _loose_starts(p, positions, anchor_index=None):
     """The cells where the piece's anchor matches, in room scan order."""
     ai, aj = p["anchor"]
     want = p["cells"][(ai, aj)]
-    starts = [(x - ai, y - aj) for key, cells in positions.items() if _cell_drawn(key, want)
-              for x, y in cells]
+    keys = positions
+    if anchor_index is not None and want:
+        # RGB alone is only a prefilter: still verify every sampled pixel.
+        offset, colour = want[0]
+        if offset not in anchor_index:
+            by_colour = collections.defaultdict(list)
+            for key in positions:
+                by_colour[key[offset:offset + 3]].append(key)
+            anchor_index[offset] = by_colour
+        keys = anchor_index[offset].get(colour, ())
+    starts = [(x - ai, y - aj) for key in keys if _cell_drawn(key, want)
+              for x, y in positions[key]]
     # Tiles are grouped by their drawing. Restore row order so overlapping
     # placements still give the first position the same claim on pixels.
     return sorted(starts, key=lambda cell: (cell[1], cell[0]))
@@ -878,7 +904,7 @@ def _drawn_at(p, keys, x, y):
     return all(_cell_drawn(keys[y + j][x + i], want) for (i, j), want in p["cells"].items())
 
 
-def register_piece(piece_spec, layout, art, hidden=(), loose=False, own=None):
+def register_piece(piece_spec, layout, art, hidden=(), loose=False, own=None, *, keys=None):
     """Remember a room's piece for the rooms that repeat it. Walls and
     corners too: their rectangle runs as far as they do, so only a room with
     the same wall, cell for cell, repeats them. A piece drawn nowhere (a
@@ -889,7 +915,8 @@ def register_piece(piece_spec, layout, art, hidden=(), loose=False, own=None):
     marks round it - the room's, not the thing's, and another room's floor
     has its own."""
     x0, y0, w, h = piece_spec["rect"]
-    keys = cell_keys(layout)
+    if keys is None:
+        keys = cell_keys(layout)
     apx = art.load()
     pixels = {(u, v) for v in range(h * 16) for u in range(w * 16)
               if apx[u, v][3] >= 128 and (u, v) not in hidden
@@ -908,7 +935,7 @@ def register_piece(piece_spec, layout, art, hidden=(), loose=False, own=None):
                     "loose": loose and (len(pixels) >= LOOSE_PIXELS or piece_spec.get("found"))})
 
 
-def place_reused(layout, ground, pit=(), modelled=()):
+def place_reused(layout, ground, pit=(), modelled=(), *, keys=None):
     """Stand the known furniture in `layout`; returns the pixels it draws and
     the cells it covers. `ground` None: a room nobody modelled, whose every
     other pixel the placements lay flat as ground patches. `pit`: the room's
@@ -919,7 +946,7 @@ def place_reused(layout, ground, pit=(), modelled=()):
     that room has would bring its own floor with it."""
     pixels, cells = set(), set()
     painted = {cell & 0x3FF for cell in layout.blocks}
-    for p, x, y, pts, exact in reuse_pieces(layout):
+    for p, x, y, pts, exact in reuse_pieces(layout, keys=keys):
         if any(x0 <= u < x1 and y0 <= v < y1 for (u, v) in pts for (x0, y0, x1, y1) in pit):
             print("  reuse: %s not stood in %s at %d,%d: in its pit, the floor below"
                   % (p["spec"]["name"], layout.id, x, y))
@@ -995,6 +1022,7 @@ DIAGNOSTICS = None
 SHELL_PIECES = ("wall", "side", "stairwell", "corner", "edge", "block", "partition", "divider")
 
 
+@lru_cache(maxsize=4096)
 def _hex_lum(c):
     return 0.299 * int(c[0:2], 16) + 0.587 * int(c[2:4], 16) + 0.114 * int(c[4:6], 16)
 
@@ -1012,11 +1040,13 @@ def _flood(seeds, allowed):
     return out
 
 
-def room_facts(spec, layout, pieces, drawn, owner, shade, fpx, legs_of=()):
+def room_facts(spec, layout, pieces, drawn, owner, shade, fpx, legs_of=(), *, colour_rows=None):
     """Per piece of a room, what it shares with the others: the kind of
     piece, what it stands on, what it takes of it, what of the room's floor
     and walls it carries."""
-    hexes = lambda x, y: "%02x%02x%02x" % fpx[x, y][:3]  # noqa: E731
+    def hexes(x, y):
+        return (colour_rows[y][x] if colour_rows is not None
+                else "%02x%02x%02x" % fpx[x, y][:3])
     floorish = set(shade)
     for m in spec["interior"]["ground"]:
         floorish.update("%02x%02x%02x" % c[:3] for c in image_pixels(layout.cell_image(m)))
@@ -1076,8 +1106,9 @@ def room_facts(spec, layout, pieces, drawn, owner, shade, fpx, legs_of=()):
             # machine with a few red pixels round it keeps its red)
             theirs = collections.Counter(hexes(x, y) for (x, y) in drawn[s][0])
             ours = collections.Counter(hexes(x, y) for (x, y) in mine)
+            support_colours = commonest(theirs)
             palette = {c for c, n in theirs.items()
-                       if c in commonest(theirs) and n > ours[c] and _hex_lum(c) >= 90}
+                       if c in support_colours and n > ours[c] and _hex_lum(c) >= 90}
             # but not its own outline's colours, dark beside the stuff it is
             # made of: a computer's grey line that its desk's edge shares
             stuff = max(sum(_hex_lum(hexes(x, y)) for (x, y) in mine) / len(mine),
@@ -1294,9 +1325,14 @@ def support_left(k, s, grids, hexes, W, H, sibs=()):
     edge = {(x, y) for (x, y) in inside
             if any(n not in inside for n in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)))}
     ours = collections.Counter(hexes[y][x] for (x, y) in inside)
-    top = [[grids[s][y][x] and not grids[k][y][x] and not any(grids[j][y][x] for j in sibs)
-            for x in range(W)] for y in range(H)]
-    theirs = collections.Counter(hexes[y][x] for y in range(H) for x in range(W) if top[y][x])
+    # Count only the support's existing pixels, in the original row
+    # order (Counter tie ordering is significant to commonest).
+    top = [bytearray(W) for _ in range(H)]
+    theirs = collections.Counter()
+    for x, y in _grid_points(grids[s]):
+        if not grids[k][y][x] and not any(grids[j][y][x] for j in sibs):
+            top[y][x] = 1
+            theirs[hexes[y][x]] += 1
     main = commonest(theirs)
     alike = {(x, y) for (x, y) in inside if hexes[y][x] in main
              and theirs[hexes[y][x]] > ours[hexes[y][x]] and _hex_lum(hexes[y][x]) >= 90}
@@ -2193,6 +2229,24 @@ def prepare_interiors(indices, pool, jobs):
         yield pending.popleft().result()
 
 
+def _leave_connected(inside, hexes, colours, W, H):
+    """Matching pixels inside a shape whose colour run reaches outside.
+
+    A room-wide connected component intersects the exterior iff each of
+    its interior subcomponents can reach a matching exterior neighbour.
+    Seed those boundary pixels and flood only inside the piece. This
+    avoids scanning unrelated areas of the room for every leave palette.
+    """
+    if not colours:
+        return set()
+    allowed = {(x, y) for x, y in _grid_points(inside) if hexes[y][x] in colours}
+    edge = {(x, y) for x, y in allowed
+            if any(0 <= nx < W and 0 <= ny < H and not inside[ny][nx]
+                   and hexes[ny][nx] in colours
+                   for nx, ny in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)))}
+    return _flood(edge, allowed)
+
+
 def interior_specs(spec, prepared=None):
     """Expand an `interior` spec: a room cut into pieces, one model each.
 
@@ -2280,34 +2334,13 @@ def interior_specs(spec, prepared=None):
         return vart
     # the furniture an earlier room has modelled, standing here as it is:
     # its pixels are no piece's of this room's
+    # The room's drawing does not change during piece expansion. Build the
+    # tile-key matrix once, not once for each registered piece.
+    keys = cell_keys(layout)
     reused, reused_cells = place_reused(layout, room["ground"][0], room.get("pit", ()),
-                                        room.get("modelled", ()))
+                                        room.get("modelled", ()), keys=keys)
     for (x, y) in reused:
         owner[y][x] = -1
-    parts_of = {}
-
-    def leave_parts(colours):
-        """The room's runs of pixels in these colours (4-connected): the
-        same for every piece that leaves the same colours."""
-        if colours not in parts_of:
-            seen, parts = set(), []
-            for y in range(H):
-                for x in range(W):
-                    if (x, y) in seen or hexes[y][x] not in colours:
-                        continue
-                    seen.add((x, y))
-                    part, todo = [], [(x, y)]
-                    while todo:
-                        px, py = todo.pop()
-                        part.append((px, py))
-                        for nx, ny in ((px + 1, py), (px - 1, py), (px, py + 1), (px, py - 1)):
-                            if (0 <= nx < W and 0 <= ny < H and (nx, ny) not in seen
-                                    and hexes[ny][nx] in colours):
-                                seen.add((nx, ny))
-                                todo.append((nx, ny))
-                    parts.append(part)
-            parts_of[colours] = parts
-        return parts_of[colours]
     for k, pc in enumerate(pieces):
         # The prepared shape is already exact, including the tile filter
         # where present. Do not calculate the same polygon/ellipse twice.
@@ -2341,9 +2374,7 @@ def interior_specs(spec, prepared=None):
                      if hexes[y][x] in pc.get("leave", ())}
         if leave:
             # each run of those colours that reaches out of the shape
-            for part in leave_parts(frozenset(leave)):
-                if any(not inside[y][x] for (x, y) in part):
-                    left.update((x, y) for (x, y) in part if inside[y][x])
+            left.update(_leave_connected(inside, hexes, leave, W, H))
         cand = set()
         for x, y in _grid_points(inside):
             # a wall (a filled piece, a corner) is solid in its whole shape: its
@@ -2464,7 +2495,8 @@ def interior_specs(spec, prepared=None):
                 if src:
                     fill[(x, y)] = fpx[src]
         if period:
-            fill.update(fill_hidden(pc, k, owner, fpx, walls))
+            fill.update(fill_hidden(pc, k, owner, fpx, walls,
+                                    inside=None if pc.get("tiles") else grids[k]))
         if not mine and not pc.get("walls"):
             # all of it drawn by a piece another room modelled, standing here
             # as it is (reuse_pieces): May's book is Brendan's, once both
@@ -2534,7 +2566,8 @@ def interior_specs(spec, prepared=None):
             if ((x, y) not in decal_of and (x, y) not in reused_cells
                     and (layout.blocks[y * layout.w + x] >> 10) & 3):
                 print("  %s: blocked cell %d,%d is in no piece" % (spec["name"], x, y))
-    facts = room_facts(spec, layout, pieces, drawn, owner, shade, fpx, legs_of)
+    facts = room_facts(spec, layout, pieces, drawn, owner, shade, fpx, legs_of,
+                      colour_rows=hexes)
     out = []
     for k, pc in enumerate(pieces):
         if k in skipped:
@@ -2931,7 +2964,8 @@ def interior_specs(spec, prepared=None):
             register_piece(out[-1], layout, drawing,
                            {(x - x0 * 16, y - y0 * 16) for (x, y) in fill},
                            loose=not (pc.get("fill") or pc.get("facet") or pc.get("walls")),
-                           own={(x - x0 * 16, y - y0 * 16) for (x, y) in mine})
+                           own={(x - x0 * 16, y - y0 * 16) for (x, y) in mine},
+                           keys=keys)
     return out
 
 
