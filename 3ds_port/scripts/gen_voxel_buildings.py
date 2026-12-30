@@ -40,7 +40,7 @@ import voxel_fence  # noqa: E402
 import gen_voxel_sign_masks  # noqa: E402
 import voxel_fortree  # noqa: E402
 from voxel_image import image_pixels, opaque_bottom, unowned_mask, clear_masked_pixels  # noqa: E402
-from voxel_profile import profile  # noqa: E402
+from voxel_profile import profile, configuration  # noqa: E402
 import voxel_props  # noqa: E402
 import voxel_cable  # noqa: E402
 import voxel_relief_fixes  # noqa: E402
@@ -3117,146 +3117,258 @@ def expand_model_specs(layouts, prepared_rooms=None):
     return expanded
 
 
-def build_models(only=None, *, jobs=1):
+def _build_model_spec(spec, layouts):
+    """Construct one model (and its optional bare twin) using the serial rules."""
     models = []
-    layouts = {}
-    if jobs == 1:
-        expanded = expand_model_specs(layouts)
+    lid = spec["layout"]
+    if lid not in layouts:
+        layouts[lid] = vb.LayoutArt(lid)
+    # a room piece of a puzzle's other state is read off that drawing
+    layout = spec.get("layout_art") or layouts[lid]
+    x, y, w, h = spec["rect"]
+    owned = spec.get("owned")
+    live = None
+    if "art" in spec:
+        art = spec["art"]  # composed by its expander (a room's piece)
     else:
-        # The browser builder uses the serial path without multiprocessing.
-        from concurrent.futures import ProcessPoolExecutor
-        from multiprocessing import get_context
-
-        indices = [i for i, spec in enumerate(specs.SPECS) if "interior" in spec]
-        with ProcessPoolExecutor(max_workers=jobs, mp_context=get_context("spawn")) as pool:
-            expanded = expand_model_specs(layouts, prepare_interiors(indices, pool, jobs))
-    reuse_everywhere()
-    for spec in expanded:
-        if only and not spec["name"].startswith(only):
-            continue
-        lid = spec["layout"]
-        if lid not in layouts:
-            layouts[lid] = vb.LayoutArt(lid)
-        # a room piece of a puzzle's other state is read off that drawing
-        layout = spec.get("layout_art") or layouts[lid]
-        x, y, w, h = spec["rect"]
-        owned = spec.get("owned")
-        live = None
-        if "art" in spec:
-            art = spec["art"]  # composed by its expander (a room's piece)
-        else:
-            art = layout.building_art(x, y, w, h, layout.ground_tiles(spec["ground"]), cells=owned,
-                                      ground_px=layout.ground_pixels(spec["ground"])
-                                      if owned or spec.get("ground_px") else None,
-                                      upper=spec.get("relief", {}).get("upper", False),
-                                      swap=spec.get("relief", {}).get("clean"))
-            relief = spec.get("relief", {})
-            if relief.get("close") or relief.get("under"):
-                drawn = layout.building_art(x, y, w, h, layout.ground_tiles(spec["ground"]),
-                                            cells=owned, swap=relief.get("clean"))
-                if relief.get("under"):
-                    fill_behind(layout, spec, art, drawn)
-                if relief.get("joins"):
-                    join_corners(layout, spec, art)
-                if relief.get("close"):
-                    close_gaps(art, drawn, relief["close"])
-            if relief.get("outline"):
-                trim_outline(art, relief["outline"])
+        art = layout.building_art(x, y, w, h, layout.ground_tiles(spec["ground"]), cells=owned,
+                                  ground_px=layout.ground_pixels(spec["ground"])
+                                  if owned or spec.get("ground_px") else None,
+                                  upper=spec.get("relief", {}).get("upper", False),
+                                  swap=spec.get("relief", {}).get("clean"))
+        relief = spec.get("relief", {})
+        if relief.get("close") or relief.get("under"):
+            drawn = layout.building_art(x, y, w, h, layout.ground_tiles(spec["ground"]),
+                                        cells=owned, swap=relief.get("clean"))
+            if relief.get("under"):
+                fill_behind(layout, spec, art, drawn)
+            if relief.get("joins"):
+                join_corners(layout, spec, art)
+            if relief.get("close"):
+                close_gaps(art, drawn, relief["close"])
+        if relief.get("outline"):
+            trim_outline(art, relief["outline"])
+    if "ground_rgb" in spec:
+        # colours the object never has: the ground painted in its own
+        # cells wherever it is (a curb's paving and lawn beside it, which
+        # the ground metatiles do not draw at the same place)
+        clear_rgb(art, spec["ground_rgb"])
+    if "keep" in spec:
+        # only these rectangles of the drawing are the model's: what
+        # stands under a stall is not
+        apx = art.load()
+        for v in range(h * 16):
+            for u in range(w * 16):
+                if not any(a <= u < c and b <= v < d for (a, b, c, d) in spec["keep"]):
+                    apx[u, v] = (0, 0, 0, 0)
+    if "relief" in spec and spec["relief"].get("posts"):
+        # a fence of posts or logs: each one stands where its top is
+        # drawn (voxel_fence.py), judged against the block's own drawing
+        art, parts, spec["drawing"] = voxel_fence.build(layout, spec, spec["relief"]["posts"],
+                                                        kept_by_others(lid))
+        spec["exact"] = [(0, 0, w * 16, h * 16)]
+    elif "relief" in spec:
+        height = spec["relief"]["height"]
+        relief = spec["relief"]
+        side = pick_side(art, height, longest=relief.get("side_longest", False))
+        art, open_s, open_n = seam_art(layout, spec, art, height,
+                                       layout.ground_tiles(spec["ground"]),
+                                       layout.ground_pixels(spec["ground"]))
         if "ground_rgb" in spec:
-            # colours the object never has: the ground painted in its own
-            # cells wherever it is (a curb's paving and lawn beside it, which
-            # the ground metatiles do not draw at the same place)
-            clear_rgb(art, spec["ground_rgb"])
-        if "keep" in spec:
-            # only these rectangles of the drawing are the model's: what
-            # stands under a stall is not
-            apx = art.load()
-            for v in range(h * 16):
-                for u in range(w * 16):
-                    if not any(a <= u < c and b <= v < d for (a, b, c, d) in spec["keep"]):
-                        apx[u, v] = (0, 0, 0, 0)
-        if "relief" in spec and spec["relief"].get("posts"):
-            # a fence of posts or logs: each one stands where its top is
-            # drawn (voxel_fence.py), judged against the block's own drawing
-            art, parts, spec["drawing"] = voxel_fence.build(layout, spec, spec["relief"]["posts"],
-                                                            kept_by_others(lid))
-            spec["exact"] = [(0, 0, w * 16, h * 16)]
-        elif "relief" in spec:
-            height = spec["relief"]["height"]
-            relief = spec["relief"]
-            side = pick_side(art, height, longest=relief.get("side_longest", False))
-            art, open_s, open_n = seam_art(layout, spec, art, height,
-                                           layout.ground_tiles(spec["ground"]),
-                                           layout.ground_pixels(spec["ground"]))
-            if "ground_rgb" in spec:
-                clear_rgb(art, spec["ground_rgb"])     # and the run's next rows
-            art, flank = flank_band(layout, art, relief, height)
-            parts = [vb.Relief("relief", art, height, side,
-                               hull=relief.get("hull", 0), bridge=relief.get("bridge", 0),
-                               seam=(h * 16, open_s, open_n), flank_tile=flank,
-                               seam_x=(spec.get("west", ()), spec.get("east", ())))]
-            spec["exact"] = [(0, 0, w * 16, h * 16)]
-        elif "parts_art" in spec:
-            # parts read off the drawing itself (a battle tent's dome), at
-            # the spec's level of detail ("lod": HeightSolid step, cell, tol)
-            vb.HEIGHTSOLID_LOD = spec.get("lod")
-            try:
-                parts = spec["parts_art"](art)
-            finally:
-                vb.HEIGHTSOLID_LOD = None
-            if isinstance(parts, tuple):
-                # with a texture of its own, and maybe texels that follow
-                # the game's tile animation
-                parts, art, *live = parts
-                live = live[0] if live else None
-        else:
-            parts = spec["parts"]()
-        model = vb.Model(spec["name"], art, parts, (w, h), spec["ground"][0])
-        if spec.get("clip_art"):
-            model.spec = spec
-            clip_to_art(model)
-        if spec.get("live_map"):
-            live = spec["live_map"]
-        model.live = live_texels(spec, layout, art, live) if live else []
-        model.owned = owned if owned is not None else {(i, j) for i in range(w) for j in range(h)}
+            clear_rgb(art, spec["ground_rgb"])     # and the run's next rows
+        art, flank = flank_band(layout, art, relief, height)
+        parts = [vb.Relief("relief", art, height, side,
+                           hull=relief.get("hull", 0), bridge=relief.get("bridge", 0),
+                           seam=(h * 16, open_s, open_n), flank_tile=flank,
+                           seam_x=(spec.get("west", ()), spec.get("east", ())))]
+        spec["exact"] = [(0, 0, w * 16, h * 16)]
+    elif "parts_art" in spec:
+        # parts read off the drawing itself (a battle tent's dome), at
+        # the spec's level of detail ("lod": HeightSolid step, cell, tol)
+        vb.HEIGHTSOLID_LOD = spec.get("lod")
+        try:
+            parts = spec["parts_art"](art)
+        finally:
+            vb.HEIGHTSOLID_LOD = None
+        if isinstance(parts, tuple):
+            # with a texture of its own, and maybe texels that follow
+            # the game's tile animation
+            parts, art, *live = parts
+            live = live[0] if live else None
+    else:
+        parts = spec["parts"]()
+    model = vb.Model(spec["name"], art, parts, (w, h), spec["ground"][0])
+    if spec.get("clip_art"):
         model.spec = spec
-        model.layout = layout
-        if spec.get("relief_bare"):
-            # the cells of its rectangle it stands over nothing of - a house
-            # drawn against the terrace behind it, its roof's rows over the
-            # face - are not its own: the relief goes on there (claimed, the
-            # face was laid flat at the cell's middle, a notch in the cliff
-            # either side of the house)
-            tops = cell_heights(model)
-            model.bare = {(i, j) for (i, j) in model.owned if tops[j * w + i] <= 0}
-            if spec["relief_bare"] is not True:
-                # only these cells of its rectangle (the sea behind the Space
-                # Center's towers, levels under the plateau it stands on): the
-                # rest it stands over nothing of is its own ground all the same
-                model.bare &= set(spec["relief_bare"])
-            # still its own, so that the console draws the relief there
-            # without the house: the cell's drawing less the quarters of its
-            # upper layer the house is drawn on (bare_quarters), the rock
-            # face of its lower layer going on behind it
-            spec["quads"] = {**spec.get("quads", {}), **bare_quarters(model)}
-        models.append(model)
-        if spec.get("bare_at"):
-            # the piece as it stands on another room's floor: without its
-            # own room's floor marks (reuse_pieces)
-            bare = dict(spec, name=spec["name"] + "_bare", bare=True,
-                        reused_at=[(l, bx, by, None) for (l, bx, by) in spec["bare_at"]])
-            # and with nothing of its own room in its art: what is not its
-            # own (a statue's pedestal corners, the floor at its foot) is
-            # clear, so the room's paint laid under it shows (ground_patch)
-            own = set(spec["own"])
-            bare_art = clear_masked_pixels(art, unowned_mask(w * 16, h * 16, own))
-            twin = vb.Model(bare["name"], bare_art, [pt for pt in parts if not (
-                isinstance(pt, vb.Decal) and pt.name.endswith("_floor"))],
-                (w, h), spec["ground"][0])
-            twin.owned, twin.spec, twin.layout = model.owned, bare, layout
-            twin.own = set(spec["own"])
-            models.append(twin)
+        clip_to_art(model)
+    if spec.get("live_map"):
+        live = spec["live_map"]
+    model.live = live_texels(spec, layout, art, live) if live else []
+    model.owned = owned if owned is not None else {(i, j) for i in range(w) for j in range(h)}
+    model.spec = spec
+    model.layout = layout
+    if spec.get("relief_bare"):
+        # the cells of its rectangle it stands over nothing of - a house
+        # drawn against the terrace behind it, its roof's rows over the
+        # face - are not its own: the relief goes on there (claimed, the
+        # face was laid flat at the cell's middle, a notch in the cliff
+        # either side of the house)
+        tops = cell_heights(model)
+        model.bare = {(i, j) for (i, j) in model.owned if tops[j * w + i] <= 0}
+        if spec["relief_bare"] is not True:
+            # only these cells of its rectangle (the sea behind the Space
+            # Center's towers, levels under the plateau it stands on): the
+            # rest it stands over nothing of is its own ground all the same
+            model.bare &= set(spec["relief_bare"])
+        # still its own, so that the console draws the relief there
+        # without the house: the cell's drawing less the quarters of its
+        # upper layer the house is drawn on (bare_quarters), the rock
+        # face of its lower layer going on behind it
+        spec["quads"] = {**spec.get("quads", {}), **bare_quarters(model)}
+    models.append(model)
+    if spec.get("bare_at"):
+        # the piece as it stands on another room's floor: without its
+        # own room's floor marks (reuse_pieces)
+        bare = dict(spec, name=spec["name"] + "_bare", bare=True,
+                    reused_at=[(l, bx, by, None) for (l, bx, by) in spec["bare_at"]])
+        # and with nothing of its own room in its art: what is not its
+        # own (a statue's pedestal corners, the floor at its foot) is
+        # clear, so the room's paint laid under it shows (ground_patch)
+        own = set(spec["own"])
+        bare_art = clear_masked_pixels(art, unowned_mask(w * 16, h * 16, own))
+        twin = vb.Model(bare["name"], bare_art, [pt for pt in parts if not (
+            isinstance(pt, vb.Decal) and pt.name.endswith("_floor"))],
+            (w, h), spec["ground"][0])
+        twin.owned, twin.spec, twin.layout = model.owned, bare, layout
+        twin.own = set(spec["own"])
+        models.append(twin)
     return models
+
+
+def _parallel_model_spec(spec):
+    """Only independent, already-prepared room pieces with no spec mutation."""
+    return ("interior" in spec and "art" in spec and "parts" in spec
+            and not any(k in spec for k in ("relief", "relief_bare", "parts_art",
+                                             "clip_art", "live_map", "ground_rgb", "keep")))
+
+
+def _independent_model_indices(expanded, selected):
+    # Some variant specs reuse the same concrete parts. Their emits may
+    # have per-part state, so any shared object stays on the serial path.
+    counts = collections.Counter()
+    parts = {}
+    for i, spec in enumerate(expanded):
+        if "interior" in spec and "parts" in spec:
+            items = spec["parts"]()
+            parts[i] = items
+            counts.update(map(id, items))
+    return [i for i in selected if _parallel_model_spec(expanded[i])
+            and all(counts[id(part)] == 1 for part in parts[i])]
+
+
+_MODEL_BUILD_STATE = None
+
+
+def _build_model_in_worker(index):
+    """Fork-local prepared geometry; never pickle spec closures or layouts."""
+    import pickle
+    expanded, layouts = _MODEL_BUILD_STATE
+    models = _build_model_spec(expanded[index], layouts)
+    states = [{key: val for key, val in vars(model).items()
+               if key not in ("spec", "layout")} for model in models]
+    try:
+        # The complete model state includes prisms (not just the triangles).
+        # Parts containing non-picklable closures use the original serial path.
+        return pickle.dumps(states, protocol=pickle.HIGHEST_PROTOCOL)
+    except (pickle.PicklingError, AttributeError, TypeError):
+        return None
+
+
+def _restore_worker_models(payload, spec, layouts):
+    import pickle
+    lid = spec["layout"]
+    if lid not in layouts:
+        layouts[lid] = vb.LayoutArt(lid)
+    layout = spec.get("layout_art") or layouts[lid]
+    models = []
+    for ordinal, state in enumerate(pickle.loads(payload)):
+        model = vb.Model.__new__(vb.Model)
+        vars(model).update(state)
+        model.layout = layout
+        model.spec = spec if ordinal == 0 else dict(
+            spec, name=spec["name"] + "_bare", bare=True,
+            reused_at=[(l, bx, by, None) for (l, bx, by) in spec["bare_at"]])
+        models.append(model)
+    return models
+
+
+def _build_models_parallel(expanded, selected, layouts, jobs):
+    """Bounded fork workers; assemble models in the original spec order."""
+    from concurrent.futures import ProcessPoolExecutor
+    from multiprocessing import get_context
+    eligible = _independent_model_indices(expanded, selected)
+    if not eligible:
+        return [m for i in selected for m in _build_model_spec(expanded[i], layouts)]
+    chosen = set(eligible)
+    todo = iter(eligible)
+    pending = collections.deque()
+    models = []
+    fallback = 0
+    global _MODEL_BUILD_STATE
+    _MODEL_BUILD_STATE = (expanded, layouts)
+    try:
+        with ProcessPoolExecutor(max_workers=jobs, mp_context=get_context("fork")) as pool:
+            def submit_next():
+                index = next(todo, None)
+                if index is not None:
+                    pending.append((index, pool.submit(_build_model_in_worker, index)))
+
+            for _ in range(jobs * 2):
+                submit_next()
+            for i in selected:
+                spec = expanded[i]
+                if i not in chosen:
+                    models.extend(_build_model_spec(spec, layouts))
+                    continue
+                index, future = pending.popleft()
+                if index != i:
+                    raise RuntimeError("out-of-order model task")
+                submit_next()
+                payload = future.result()
+                if payload is None:
+                    fallback += 1
+                    models.extend(_build_model_spec(spec, layouts))
+                else:
+                    models.extend(_restore_worker_models(payload, spec, layouts))
+        summary = ("models parallel=%d serial_fallback=%d ordinary_serial=%d"
+                   % (len(eligible) - fallback, fallback, len(selected) - len(eligible)))
+        configuration(summary)
+        print("voxel model workers: " + summary)
+        return models
+    finally:
+        _MODEL_BUILD_STATE = None
+
+
+def build_models(only=None, *, jobs=1, model_jobs=1):
+    layouts = {}
+    with profile("buildings spec expansion"):
+        if jobs == 1:
+            expanded = expand_model_specs(layouts)
+        else:
+            # The browser builder uses the serial path without multiprocessing.
+            from concurrent.futures import ProcessPoolExecutor
+            from multiprocessing import get_context
+
+            indices = [i for i, spec in enumerate(specs.SPECS) if "interior" in spec]
+            with ProcessPoolExecutor(max_workers=jobs, mp_context=get_context("spawn")) as pool:
+                expanded = expand_model_specs(layouts, prepare_interiors(indices, pool, jobs))
+    with profile("buildings furniture reuse"):
+        reuse_everywhere()
+    selected = [i for i, spec in enumerate(expanded) if not only or spec["name"].startswith(only)]
+    with profile("buildings mesh construction"):
+        if model_jobs > 1 and sys.platform.startswith("linux"):
+            return _build_models_parallel(expanded, selected, layouts, model_jobs)
+        return [m for i in selected for m in _build_model_spec(expanded[i], layouts)]
 
 
 CAMERAS = [
@@ -5330,9 +5442,12 @@ def main():
                     help="save all verification images or just failures")
     ap.add_argument("--town", default=None, help="render a whole layout, e.g. LAYOUT_OLDALE_TOWN")
     ap.add_argument("--jobs", type=int, default=1, help="number of rooms to prepare concurrently")
+    ap.add_argument("--model-jobs", type=int, default=1, help="Linux workers for independent prepared room models")
     args = ap.parse_args()
     if args.jobs < 1:
         ap.error("--jobs must be positive")
+    if args.model_jobs < 1:
+        ap.error("--model-jobs must be positive")
     out = args.preview or os.path.join(PORT, "build", "buildings")
     checks = args.verify or not (args.output or args.town)
     if checks or args.preview or args.town:
@@ -5340,7 +5455,7 @@ def main():
         global DIAGNOSTICS
         DIAGNOSTICS = out
     with profile("buildings model preparation"):
-        models = build_models(args.only, jobs=args.jobs)
+        models = build_models(args.only, jobs=args.jobs, model_jobs=args.model_jobs)
     if args.preview:
         for model in models:
             preview(model, out, args.cams.split(",") if args.cams else None)

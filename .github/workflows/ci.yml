@@ -153,6 +153,8 @@ jobs:
         run: python 3ds_port/tests/bottom_map_test.py
       - name: Voxel Pillow bulk pixel and alpha equivalence
         run: python 3ds_port/tests/voxel_pillow_hotspots_test.py
+      - name: Deterministic parallel model and terrain assembly
+        run: python 3ds_port/tests/voxel_parallel_geometry_test.py
       - name: Voxel image composition, raster and comparison equivalence
         run: python 3ds_port/tests/voxel_image_semantics_test.py
       - name: Live Bag snapshot bounds and selection
@@ -238,8 +240,12 @@ jobs:
           : > "$CI_COMPILER_PROFILE_PATH"
           resources=$(python3 tools/ci_engine.py build-resources --geometry-workers "$GEOMETRY_WORKERS")
           read -r make_jobs voxel_jobs <<< "$resources"
-          echo "Runner budget: make=$make_jobs, geometry=$voxel_jobs"
-          printf 'configuration: make=%s geometry=%s\t0\t0\n' "$make_jobs" "$voxel_jobs" >> "$CI_PROFILE_PATH"
+          # The base layout and model mesh pools can overlap. Reserve
+          # half the geometry worker budget for each; the world solve and
+          # furniture reuse still run in deterministic order.
+          independent_jobs=$(( voxel_jobs > 1 ? voxel_jobs / 2 : 1 ))
+          echo "Runner budget: make=$make_jobs, geometry=$voxel_jobs, independent=$independent_jobs"
+          printf 'configuration: make=%s geometry=%s independent=%s\t0\t0\n' "$make_jobs" "$voxel_jobs" "$independent_jobs" >> "$CI_PROFILE_PATH"
           phase_start() {
             phase="$1"
             phase_time=$(date +%s%N)
@@ -266,6 +272,7 @@ jobs:
 
           phase_start "3DS build, verification and engine-only release"
           VOXEL_TERRACE_JOBS="$voxel_jobs" VOXEL_BUILDING_JOBS="$voxel_jobs" VOXEL_SCENE_JOBS="$voxel_jobs" \
+          VOXEL_BASE_JOBS="$independent_jobs" VOXEL_MODEL_JOBS="$independent_jobs" \
             make -C build/upstream/3ds_port -j"$make_jobs" --output-sync=target verify release \
               PYTHON=/tmp/emerald-profile-python PORT_LANG=en STEREO_BATTLE="$STEREO_BATTLE"
           port=build/upstream/3ds_port

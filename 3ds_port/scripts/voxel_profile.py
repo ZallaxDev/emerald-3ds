@@ -30,3 +30,14 @@ def profile(label):
                 output.write(f"subphase: {label}\t{(time.perf_counter_ns() - start) // 1_000_000}\t{status}\n")
         except OSError:
             pass
+
+
+def configuration(label):
+    """Record counts/worker configuration without changing generator behavior."""
+    path = os.environ.get("CI_PROFILE_PATH")
+    if path:
+        try:
+            with open(path, "a", encoding="utf-8") as output:
+                output.write(f"configuration: {label}\t0\t0\n")
+        except OSError:
+            pass
