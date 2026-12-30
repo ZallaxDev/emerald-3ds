@@ -1,4 +1,9 @@
-"""Optional CI wall-clock profiling for voxel generator subphases."""
+"""Optional CI wall-clock profiling for voxel generator subphases.
+
+Timings are wall-clock durations, not exclusive CPU time. Nested subphases
+are included in their parents; independent generators can overlap under make.
+Do not add their durations to estimate total CI runtime.
+"""
 from contextlib import contextmanager
 import os
 import time
