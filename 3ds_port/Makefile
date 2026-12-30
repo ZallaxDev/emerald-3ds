@@ -8,7 +8,9 @@ SHELL := bash
 DEVKITPRO ?= /opt/devkitpro
 DEVKITARM ?= $(DEVKITPRO)/devkitARM
 CTRULIB := $(DEVKITPRO)/libctru
-CC := $(DEVKITARM)/bin/arm-none-eabi-gcc
+# Optional transparent compiler wrapper for CI; do not override host tool
+# compilers through recursive make command-line CC assignments.
+CC := $(or $(EMERALD3DS_CC),$(DEVKITARM)/bin/arm-none-eabi-gcc)
 ARCH := -march=armv6k -mtune=mpcore -mfloat-abi=hard -mtp=soft
 CPPFLAGS := -DPORTABLE -DPLATFORM_3DS -D__3DS__ -Iinclude -I$(CTRULIB)/include
 CFLAGS := $(ARCH) -O2 -g -std=gnu99 -Wall -Wextra -Werror -ffunction-sections -fdata-sections

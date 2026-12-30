@@ -1,0 +1,78 @@
+"""Small, testable helpers for the CI decision and shared asset fingerprints."""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import os
+from pathlib import Path
+import subprocess
+
+# Conservative allowlist: Markdown under docs/ or the ordinary top-level
+# documentation. Workflow, license, build and source changes always build.
+ROOT_DOCS = {"README.md", "CHANGELOG.md", "CONTRIBUTING.md"}
+SPATIAL_FILES = (
+    "romfs/voxel/regions.bin",
+    "romfs/voxel/signposts.bin",
+    "romfs/voxel/buildings.bin",
+    "romfs/voxel/windowlights.bin",
+    "romfs/voxel/relief.bin",
+    "romfs/voxel/trees.rgba5551",
+    "romfs/voxel/meshes.bin",
+    "romfs/stage/leaves.bin",
+)
+
+
+def documentation_only(paths: list[str]) -> bool:
+    return bool(paths) and all(
+        p in ROOT_DOCS or (p.startswith("docs/") and p.endswith(".md"))
+        for p in paths
+    )
+
+
+def needs_engine_build(event: str, base: str, head: str, *, cwd: Path | None = None) -> bool:
+    if event != "pull_request" or not base or not head:
+        return True
+    # The checkout is the PR merge commit. Compare against its base; do not
+    # trust an incomplete file list or mistake a rename for docs-only.
+    result = subprocess.run(
+        ["git", "diff", "--name-only", "--no-renames", "-z", base, head, "--"],
+        cwd=cwd, capture_output=True,
+    )
+    if result.returncode:
+        return True
+    paths = [os.fsdecode(p) for p in result.stdout.split(b"\0") if p]
+    return not documentation_only(paths)
+
+
+def spatial_manifest(port: Path) -> str:
+    # Do not upload ROMFS bytes, only hashes. Exclude the ABI and link ID
+    # (deliberately different between stereo modes / random per link).
+    records = []
+    for name in SPATIAL_FILES:
+        path = port / name
+        if not path.is_file() or path.stat().st_size == 0:
+            raise ValueError(f"Missing or empty spatial output: {name}")
+        with path.open("rb") as stream:
+            digest = hashlib.file_digest(stream, "sha256").hexdigest()
+        records.append(f"{digest}  {name}")
+    return "\n".join(records) + "\n"
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    changed = commands.add_parser("needs-build")
+    changed.add_argument("--event", required=True)
+    changed.add_argument("--base", default="")
+    changed.add_argument("--head", default="HEAD")
+    manifest = commands.add_parser("spatial-manifest")
+    manifest.add_argument("port", type=Path)
+    args = parser.parse_args()
+    if args.command == "needs-build":
+        print(str(needs_engine_build(args.event, args.base, args.head)).lower())
+    else:
+        print(spatial_manifest(args.port), end="")
+
+
+if __name__ == "__main__":
+    main()

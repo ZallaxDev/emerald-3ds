@@ -5,6 +5,7 @@ on:
     paths:
       - ".github/workflows/macos-builder.yml"
       - "builder/**"
+      - "3ds_port/scripts/**"
       - "tools/build_release.py"
       - "tools/build_web_payload.py"
       - "tools/release_audit*.py"
@@ -12,12 +13,17 @@ on:
       - "tools/test_macos_builder.py"
       - "upstream.lock"
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
 jobs:
   package:
     runs-on: macos-15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: actions/setup-python@v7.1.0

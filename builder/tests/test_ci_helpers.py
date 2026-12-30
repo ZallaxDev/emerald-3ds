@@ -1,0 +1,123 @@
+"""CI policy, immutable image inputs and shared-spatial checksum regressions."""
+from pathlib import Path
+import copy
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import tomllib
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools"))
+from ci_engine import documentation_only, needs_engine_build, spatial_manifest, SPATIAL_FILES
+from docker_release import image_spec
+
+
+class ChangesTests(unittest.TestCase):
+    def test_documentation_allowlist(self):
+        self.assertTrue(documentation_only(["README.md", "docs/nested/details.md"]))
+        for paths in ([], ["3ds_port/README.md"], ["docs/benchmark.json"],
+                      ["README.md", "tools/ci_engine.py"], [".github/workflows/ci.yml"],
+                      ["LICENSE-PORT.md"], ["upstream.lock"]):
+            with self.subTest(paths=paths):
+                self.assertFalse(documentation_only(paths))
+
+    def test_real_git_diff_and_fail_closed(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+
+            def git(*args):
+                return subprocess.check_output(["git", *args], cwd=root, text=True).strip()
+
+            git("init", "-q")
+            git("config", "user.name", "CI fixture")
+            git("config", "user.email", "fixture@example.test")
+            (root / "code.c").write_text("int x;\n", encoding="utf-8")
+            (root / "README.md").write_text("Before\n", encoding="utf-8")
+            git("add", ".")
+            git("commit", "-qm", "base")
+            base = git("rev-parse", "HEAD")
+            (root / "README.md").write_text("After\n", encoding="utf-8")
+            git("add", ".")
+            git("commit", "-qm", "docs")
+            self.assertFalse(needs_engine_build("pull_request", base, "HEAD", cwd=root))
+            self.assertTrue(needs_engine_build("push", base, "HEAD", cwd=root))
+            self.assertTrue(needs_engine_build("pull_request", "missing", "HEAD", cwd=root))
+            (root / "docs").mkdir()
+            git("mv", "code.c", "docs/example.md")
+            git("commit", "-qm", "rename source")
+            self.assertTrue(needs_engine_build("pull_request", base, "HEAD", cwd=root))
+
+
+class ImageTests(unittest.TestCase):
+    def test_both_patch_pins_are_immutable_and_distinct(self):
+        lock = tomllib.loads((ROOT / "upstream.lock").read_text(encoding="utf-8"))
+        tags = []
+        for version in ("3.15.2", "3.15.3"):
+            pin = copy.deepcopy(lock)
+            pin["python"]["image"] = f"python:{version}-slim-bookworm"
+            tag, args = image_spec(pin)
+            tags.append(tag)
+            self.assertRegex(args["PYTHON_IMAGE"], rf"python:{version}-slim-bookworm@sha256:[0-9a-f]{{64}}$")
+            self.assertRegex(args["DEVKITARM_IMAGE"], r"@sha256:[0-9a-f]{64}$")
+        self.assertNotEqual(*tags)
+
+    def test_unknown_digest_fails_closed(self):
+        lock = tomllib.loads((ROOT / "upstream.lock").read_text(encoding="utf-8"))
+        lock["python"]["image"] = "python:unreviewed"
+        with self.assertRaisesRegex(ValueError, "Python image digest"):
+            image_spec(lock)
+
+
+@unittest.skipUnless(os.name == "posix" and shutil.which("bash"), "requires Bash")
+class CompilerCacheTests(unittest.TestCase):
+    def test_only_direct_port_source_compiles_are_cached(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            bin_dir = root / "devkitARM" / "bin"
+            bin_dir.mkdir(parents=True)
+            port = root / "3ds_port"
+            port.mkdir()
+            compiler = bin_dir / "arm-none-eabi-gcc"
+            cache = bin_dir / "ccache"
+            compiler.write_text("#!/bin/sh\necho compiler\n", encoding="utf-8")
+            cache.write_text("#!/bin/sh\necho cache\n", encoding="utf-8")
+            compiler.chmod(0o755)
+            cache.chmod(0o755)
+            env = dict(os.environ, DEVKITARM=str(bin_dir.parent),
+                       PATH=str(bin_dir) + os.pathsep + os.environ["PATH"])
+
+            def run(args, cwd=port):
+                return subprocess.check_output(
+                    ["bash", str(ROOT / "tools" / "ci_ccache_gcc.sh"), *args],
+                    cwd=cwd, env=env, text=True,
+                ).strip()
+
+            self.assertEqual(run(["-c", "src/3ds_data.c", "-o", "build/data.o"]), "cache")
+            self.assertEqual(run(["-c", "build/generated.c", "-o", "build/gen.o"]), "compiler")
+            self.assertEqual(run(["-x", "c", "-c", "-", "-o", "build/upstream.o"]), "compiler")
+            self.assertEqual(run(["-E", "src/3ds_data.c"]), "compiler")
+            self.assertEqual(run(["-c", "src/upstream.c"], cwd=root), "compiler")
+
+
+class SpatialManifestTests(unittest.TestCase):
+    def test_manifest_detects_drift_and_missing_output(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            for name in SPATIAL_FILES:
+                target = root / name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(b"synthetic " + name.encode())
+            baseline = spatial_manifest(root)
+            self.assertEqual(len(baseline.splitlines()), len(SPATIAL_FILES))
+            (root / SPATIAL_FILES[0]).write_bytes(b"changed")
+            self.assertNotEqual(baseline, spatial_manifest(root))
+            (root / SPATIAL_FILES[0]).unlink()
+            with self.assertRaisesRegex(ValueError, "Missing or empty"):
+                spatial_manifest(root)
+
+
+if __name__ == "__main__":
+    unittest.main()
