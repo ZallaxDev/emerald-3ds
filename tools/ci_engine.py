@@ -6,6 +6,9 @@ import hashlib
 import os
 from pathlib import Path
 import subprocess
+import tomllib
+
+from docker_release import image_spec
 
 # Conservative allowlist: Markdown under docs/ or the ordinary top-level
 # documentation. Workflow, license, build and source changes always build.
@@ -44,6 +47,22 @@ def needs_engine_build(event: str, base: str, head: str, *, cwd: Path | None = N
     return not documentation_only(paths)
 
 
+def release_versions() -> str:
+    """GitHub output records for the exact pinned release environment."""
+    root = Path(__file__).resolve().parents[1]
+    lock = tomllib.loads((root / "upstream.lock").read_text(encoding="utf-8"))
+    python = lock["python"]
+    tag, args = image_spec(lock)
+    version = python["image"].removeprefix("python:").split("-", 1)[0]
+    return "\n".join((
+        f"python={version}",
+        f"pillow={python['pillow']}",
+        f"python_image={args['PYTHON_IMAGE']}",
+        f"devkit_image={args['DEVKITARM_IMAGE']}",
+        f"image_key={tag.split(':', 1)[1]}",
+    )) + "\n"
+
+
 def spatial_manifest(port: Path) -> str:
     # Do not upload ROMFS bytes, only hashes. Exclude the ABI and link ID
     # (deliberately different between stereo modes / random per link).
@@ -65,11 +84,14 @@ def main() -> None:
     changed.add_argument("--event", required=True)
     changed.add_argument("--base", default="")
     changed.add_argument("--head", default="HEAD")
+    commands.add_parser("release-versions")
     manifest = commands.add_parser("spatial-manifest")
     manifest.add_argument("port", type=Path)
     args = parser.parse_args()
     if args.command == "needs-build":
         print(str(needs_engine_build(args.event, args.base, args.head)).lower())
+    elif args.command == "release-versions":
+        print(release_versions(), end="")
     else:
         print(spatial_manifest(args.port), end="")
 

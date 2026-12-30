@@ -64,6 +64,27 @@ class ImageTests(unittest.TestCase):
             self.assertRegex(args["DEVKITARM_IMAGE"], r"@sha256:[0-9a-f]{64}$")
         self.assertNotEqual(*tags)
 
+    def test_release_versions_cli_without_checkout_on_pythonpath(self):
+        # Match the hosted CI entry point without relying on the test process's
+        # imports or inherited PYTHONPATH (or even the repository working dir).
+        env = dict(os.environ)
+        env.pop("PYTHONPATH", None)
+        with tempfile.TemporaryDirectory() as temp:
+            output = subprocess.check_output(
+                [sys.executable, str(ROOT / "tools" / "ci_engine.py"), "release-versions"],
+                cwd=temp, env=env, text=True,
+            )
+        fields = dict(line.split("=", 1) for line in output.splitlines())
+        lock = tomllib.loads((ROOT / "upstream.lock").read_text(encoding="utf-8"))
+        tag, args = image_spec(lock)
+        self.assertEqual(fields, {
+            "python": lock["python"]["image"].removeprefix("python:").split("-", 1)[0],
+            "pillow": lock["python"]["pillow"],
+            "python_image": args["PYTHON_IMAGE"],
+            "devkit_image": args["DEVKITARM_IMAGE"],
+            "image_key": tag.split(":", 1)[1],
+        })
+
     def test_unknown_digest_fails_closed(self):
         lock = tomllib.loads((ROOT / "upstream.lock").read_text(encoding="utf-8"))
         lock["python"]["image"] = "python:unreviewed"

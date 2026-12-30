@@ -36,23 +36,7 @@ jobs:
           echo "engine=$engine" >> "$GITHUB_OUTPUT"
       - id: versions
         name: Read the Python and Pillow release pins
-        shell: python
-        run: |
-          import os
-          import tomllib
-          from pathlib import Path
-
-          from tools.docker_release import image_spec
-
-          lock = tomllib.loads(Path("upstream.lock").read_text(encoding="utf-8"))
-          python = lock["python"]
-          tag, args = image_spec(lock)
-          version = python["image"].removeprefix("python:").split("-", 1)[0]
-          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-              print(f"python={version}", f"pillow={python['pillow']}",
-                    f"python_image={args['PYTHON_IMAGE']}",
-                    f"devkit_image={args['DEVKITARM_IMAGE']}",
-                    f"image_key={tag.split(':', 1)[1]}", sep="\n", file=output)
+        run: python3 tools/ci_engine.py release-versions >> "$GITHUB_OUTPUT"
 
   audit-and-python:
     needs: release-versions
