@@ -4,6 +4,19 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+    inputs:
+      geometry_workers:
+        description: Geometry worker limit (for controlled performance comparisons)
+        type: choice
+        default: auto
+        options:
+          - auto
+          - '1'
+          - '2'
+          - '3'
+          - '4'
+          - '6'
+          - '8'
 
 permissions:
   contents: read
@@ -205,10 +218,12 @@ jobs:
         env:
           CACHE_DIR: ${{ runner.temp }}/emerald3ds-ccache
           HOST_TOOLS_CACHE: ${{ runner.temp }}/emerald3ds-host-tools
+          GEOMETRY_WORKERS: ${{ inputs.geometry_workers || 'auto' }}
         run: |
           mkdir -p "$CACHE_DIR" "$HOST_TOOLS_CACHE"
           docker run --rm -i --user "$(id -u):$(id -g)" -e HOME=/tmp \
             -e STEREO_BATTLE -e PYTHONHASHSEED=0 -e CI_PROFILE_PATH=/work/ci-profile.tsv \
+            -e CI_COMPILER_PROFILE_PATH=/work/ci-compiler-profile.tsv -e GEOMETRY_WORKERS \
             -e CCACHE_DIR=/ccache -e CCACHE_MAXSIZE=256M \
             -e CCACHE_COMPILERCHECK=content -e CCACHE_NODIRECT=1 \
             -e CCACHE_CONFIGPATH=/tmp/emerald-ccache.conf \
@@ -220,8 +235,11 @@ jobs:
           export EMERALD3DS_CC=/tmp/emerald-ccache-gcc
           install -m 755 tools/ci_profile_python.sh /tmp/emerald-profile-python
           : > "$CI_PROFILE_PATH"
-          read -r make_jobs voxel_jobs < <(python3 tools/ci_engine.py build-resources)
+          : > "$CI_COMPILER_PROFILE_PATH"
+          resources=$(python3 tools/ci_engine.py build-resources --geometry-workers "$GEOMETRY_WORKERS")
+          read -r make_jobs voxel_jobs <<< "$resources"
           echo "Runner budget: make=$make_jobs, geometry=$voxel_jobs"
+          printf 'configuration: make=%s geometry=%s\t0\t0\n' "$make_jobs" "$voxel_jobs" >> "$CI_PROFILE_PATH"
           phase_start() {
             phase="$1"
             phase_time=$(date +%s%N)
@@ -294,7 +312,7 @@ jobs:
             test ! -f "$port/romfs/stereo/backs.bin"
             phase_end
           fi
-          ccache --show-stats
+          ccache --show-stats | tee ci-ccache-stats.txt
           BUILD
       - name: Summarize engine phase and generator timings
         if: always()
@@ -322,7 +340,12 @@ jobs:
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: spatial-checksums-${{ matrix.stereo }}
-          path: spatial-sha256.txt
+          # Only SHA-256 hashes and timing/cache statistics; no game data.
+          path: |
+            spatial-sha256.txt
+            ci-profile.tsv
+            ci-compiler-profile.tsv
+            ci-ccache-stats.txt
           if-no-files-found: error
 
   # Keep the original check name stable for branch protection. On a docs-only
@@ -360,6 +383,35 @@ jobs:
             spatial-checksums/spatial-checksums-0/spatial-sha256.txt
           echo 'Stereo ON and OFF produced identical shared spatial assets.' >> "$GITHUB_STEP_SUMMARY"
           cat spatial-checksums/spatial-checksums-1/spatial-sha256.txt >> "$GITHUB_STEP_SUMMARY"
+      - name: Report generator and compiler performance from both engines
+        if: needs.release-versions.outputs.engine == 'true'
+        run: |
+          {
+            for mode in 1 0; do
+              case "$mode" in 1) label=On ;; 0) label=Off ;; esac
+              dir="spatial-checksums/spatial-checksums-$mode"
+              echo "### Engine (3D $label) timings"
+              if [ -s "$dir/ci-profile.tsv" ]; then
+                grep '^configuration:' "$dir/ci-profile.tsv" || true
+                echo '| Phase / generator | Wall time (ms) | Exit status |'
+                echo '|---|---:|---:|'
+                sort -t $'\t' -k2,2nr "$dir/ci-profile.tsv" | awk -F '\t' 'NR <= 30 {printf "| %s | %s | %s |\n", $1, $2, $3}'
+              else
+                echo 'Warning: no phase timings available.'
+              fi
+              if [ -s "$dir/ci-compiler-profile.tsv" ]; then
+                echo '| Compiler category | Invocations | Aggregate time (ms; overlaps under parallel make) |'
+                echo '|---|---:|---:|'
+                awk -F '\t' '{n[$1]++; ms[$1]+=$2} END {for (k in n) printf "| %s | %d | %d |\n", k, n[k], ms[k]}' "$dir/ci-compiler-profile.tsv" | sort
+              fi
+              if [ -s "$dir/ci-ccache-stats.txt" ]; then
+                echo 'Compiler cache statistics:'
+                echo '```'
+                cat "$dir/ci-ccache-stats.txt"
+                echo '```'
+              fi
+            done
+          } | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/download-artifact@v8.0.2
         if: needs.release-versions.outputs.engine == 'true'
         with:

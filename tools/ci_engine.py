@@ -71,6 +71,18 @@ def parallelism(cpus: int, memory_bytes: int) -> tuple[int, int]:
             max(1, min(8, cpus, memory_bytes // (3 * gib))))
 
 
+def select_geometry_workers(budget: tuple[int, int], requested: str) -> tuple[int, int]:
+    """Allow a manual lower worker count without exceeding the safe budget."""
+    if requested == "auto":
+        return budget
+    if requested not in {"1", "2", "3", "4", "6", "8"}:
+        raise ValueError("Invalid geometry worker limit")
+    workers = int(requested)
+    if workers > budget[1]:
+        raise ValueError(f"Geometry worker limit {workers} exceeds runner budget {budget[1]}")
+    return budget[0], workers
+
+
 def runner_resources() -> tuple[int, int]:
     cpus = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else (os.cpu_count() or 1)
     memory = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
@@ -112,7 +124,8 @@ def main() -> None:
     changed.add_argument("--base", default="")
     changed.add_argument("--head", default="HEAD")
     commands.add_parser("release-versions")
-    commands.add_parser("build-resources")
+    resources = commands.add_parser("build-resources")
+    resources.add_argument("--geometry-workers", default="auto")
     manifest = commands.add_parser("spatial-manifest")
     manifest.add_argument("port", type=Path)
     args = parser.parse_args()
@@ -121,7 +134,7 @@ def main() -> None:
     elif args.command == "release-versions":
         print(release_versions(), end="")
     elif args.command == "build-resources":
-        print(*runner_resources())
+        print(*select_geometry_workers(runner_resources(), args.geometry_workers))
     else:
         print(spatial_manifest(args.port), end="")
 

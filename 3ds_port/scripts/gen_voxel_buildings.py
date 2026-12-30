@@ -38,7 +38,8 @@ import voxel_bridge  # noqa: E402
 import voxel_fence  # noqa: E402
 import gen_voxel_sign_masks  # noqa: E402
 import voxel_fortree  # noqa: E402
-from voxel_image import image_pixels, opaque_bottom  # noqa: E402
+from voxel_image import image_pixels, opaque_bottom, unowned_mask, clear_masked_pixels  # noqa: E402
+from voxel_profile import profile  # noqa: E402
 import voxel_props  # noqa: E402
 import voxel_cable  # noqa: E402
 import voxel_relief_fixes  # noqa: E402
@@ -5064,22 +5065,18 @@ def verify(models, out, complete=True, *, all_diagnostics=True, placement_cache=
     failed = False
     for model in models:
         judged = model
+        mask = None
         if getattr(model, "own", None) is not None:
-            # a bare piece: its own pixels, without its room's floor marks
-            art = model.art.copy()
-            apx = art.load()
-            for v in range(model.cells[1] * 16):
-                for u in range(model.cells[0] * 16):
-                    if (u, v) not in model.own:
-                        apx[u, v] = (0, 0, 0, 0)
+            # a bare piece: its own pixels, without its room's floor marks.
+            # Build the same ownership mask once for both proof images.
+            mask = unowned_mask(model.cells[0] * 16, model.cells[1] * 16, model.own)
+            art = clear_masked_pixels(model.art, mask)
             judged = types.SimpleNamespace(art=art, mesh=model.mesh, name=model.name)
         reference = model.spec.get("drawing")
         if callable(reference):
             reference = reference(model)
-        if reference is not None and getattr(model, "own", None) is not None:
-            reference = _without(reference, {(u, v) for v in range(model.cells[1] * 16)
-                                             for u in range(model.cells[0] * 16)
-                                             if (u, v) not in model.own})
+        if reference is not None and mask is not None:
+            reference = clear_masked_pixels(reference, mask)
         bad = vb.density_check(model)
         tolerance = model.spec.get("tolerance", 0)
         wrong, missing, extra = vb.ortho_check(
@@ -5316,18 +5313,22 @@ def main():
         os.makedirs(out, exist_ok=True)
         global DIAGNOSTICS
         DIAGNOSTICS = out
-    models = build_models(args.only, jobs=args.jobs)
+    with profile("buildings model preparation"):
+        models = build_models(args.only, jobs=args.jobs)
     if args.preview:
         for model in models:
             preview(model, out, args.cams.split(",") if args.cams else None)
     placement_cache = {} if checks and args.output else None
-    if checks and not verify(models, out, complete=not args.only,
-                             all_diagnostics=args.diagnostics == "all",
-                             placement_cache=placement_cache):
-        raise SystemExit("a model does not reproduce its drawing, or a room fails its "
-                         "interior lint (see above, and %s)" % os.path.join(out, "interior_lint.txt"))
+    if checks:
+        with profile("buildings pixel and room proofs"):
+            if not verify(models, out, complete=not args.only,
+                          all_diagnostics=args.diagnostics == "all",
+                          placement_cache=placement_cache):
+                raise SystemExit("a model does not reproduce its drawing, or a room fails its "
+                                 "interior lint (see above, and %s)" % os.path.join(out, "interior_lint.txt"))
     if args.output:
-        export(models, args.output, placement_cache=placement_cache)
+        with profile("buildings export"):
+            export(models, args.output, placement_cache=placement_cache)
     if args.town:
         for path in town_preview(models, args.town, out):
             print("town preview:", path)

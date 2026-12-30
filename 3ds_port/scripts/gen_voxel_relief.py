@@ -172,6 +172,7 @@ import voxel_building as vb  # noqa: E402
 import voxel_cache
 import voxel_cells as vc  # noqa: E402
 from voxel_image import image_pixels, rgb_palette  # noqa: E402
+from voxel_profile import profile  # noqa: E402
 import voxel_props  # noqa: E402
 import voxel_cable  # noqa: E402
 import voxel_relief_fixes  # noqa: E402
@@ -5137,12 +5138,14 @@ def main():
         for name in DRAWN:
             print("proof:", proof(name, os.path.join(args.proof, "terraces_%s.png" % name)))
     if args.base_output:
-        export(lids, args.base_output)
+        with profile("relief base solve"):
+            export(lids, args.base_output)
     if args.output:
         if args.base_input:
             shutil.copyfile(args.base_input, args.output)
         else:
-            export(lids, args.output)
+            with profile("relief base solve"):
+                export(lids, args.output)
         # the export as the terraces read it (their reference: the world
         # placement they keep), for the voxel editor to solve its groups
         # against the same relief the build does
@@ -5151,19 +5154,24 @@ def main():
         # the mountains of the maps chosen so far, counted tile by tile
         # (voxel_terraces.py) over the solve, in the world it placed
         import voxel_terraces
-        voxel_terraces.apply_file(args.output, jobs=args.terrace_jobs)
+        with profile("relief terraces"):
+            voxel_terraces.apply_file(args.output, jobs=args.terrace_jobs)
         # the level a step seam gives up, as a slope across the open sea
-        apply_sea_ramps(args.output)
+        with profile("relief sea ramps"):
+            apply_sea_ramps(args.output)
         # no cut tile's ground in a pit under the ground beside it
-        apply_cut_feet(args.output)
+        with profile("relief cut feet"):
+            apply_cut_feet(args.output)
         # the hand corrections (assets/voxel/relief_fixes.json) over the drawing's
         if not os.environ.get("VOXEL_RELIEF_NO_FIXES"):
-            voxel_relief_fixes.apply_file(args.output)
+            with profile("relief hand fixes"):
+                voxel_relief_fixes.apply_file(args.output)
         # last, from the final lattices: the doors and cave mouths that stand
         # upright in the leant world ("UPRT") and the stairs drawn as treads
         # and risers ("STEP"); nothing above rewrites the file after this, or
         # it would drop the tables
-        apply_tail_tables(args.output)
+        with profile("relief tail tables"):
+            apply_tail_tables(args.output)
 
 
 if __name__ == "__main__":

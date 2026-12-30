@@ -11,7 +11,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
-from ci_engine import documentation_only, needs_engine_build, spatial_manifest, SPATIAL_FILES, parallelism
+from ci_engine import documentation_only, needs_engine_build, spatial_manifest, SPATIAL_FILES, parallelism, select_geometry_workers
 from ci_host_tools import TOOLS, restore, save
 from docker_release import image_spec
 
@@ -122,6 +122,28 @@ class CompilerCacheTests(unittest.TestCase):
             self.assertEqual(run(["-x", "c", "-c", "-", "-o", "build/upstream.o"]), "compiler")
             self.assertEqual(run(["-E", "src/3ds_data.c"]), "compiler")
             self.assertEqual(run(["-c", "src/upstream.c"], cwd=root), "compiler")
+            profile = root / "compiler.tsv"
+            env["CI_COMPILER_PROFILE_PATH"] = str(profile)
+            self.assertEqual(run(["-c", "src/3ds_data.c", "-o", "build/data.o"]), "cache")
+            self.assertEqual(run(["-E", "src/upstream.c"], cwd=root), "compiler")
+            self.assertEqual(run(["-x", "c", "-c", "-", "-o", "build/upstream.o"], cwd=root), "compiler")
+            self.assertEqual(run(["-c", "build/generated.c", "-o", "build/gen.o"]), "compiler")
+            self.assertEqual(run(["build/data.o", "-o", "out.elf"]), "compiler")
+            rows = [line.split("\t") for line in profile.read_text().splitlines()]
+            self.assertEqual([row[0] for row in rows], [
+                "port cacheable compile", "upstream preprocessing", "upstream stdin compile",
+                "other compile", "other compiler/link",
+            ])
+            self.assertTrue(all(int(row[1]) >= 0 and row[2] == "0" for row in rows))
+            compiler.write_text("#!/bin/sh\necho failure >&2\nexit 9\n", encoding="utf-8")
+            result = subprocess.run(
+                ["bash", str(ROOT / "tools" / "ci_ccache_gcc.sh"), "-c", "build/generated.c"],
+                cwd=port, env=env, text=True, capture_output=True,
+            )
+            self.assertEqual(result.returncode, 9)
+            self.assertEqual(result.stderr.strip(), "failure")
+            self.assertTrue(profile.read_text().splitlines()[-1].endswith("\t9"))
+
 
 
 class HostToolsCacheTests(unittest.TestCase):
@@ -156,6 +178,13 @@ class ResourceTests(unittest.TestCase):
         self.assertEqual(parallelism(8, 6 * gib), (3, 2))
         self.assertEqual(parallelism(32, 128 * gib), (8, 8))
         self.assertEqual(parallelism(1, gib), (1, 1))
+        self.assertEqual(select_geometry_workers((4, 4), "auto"), (4, 4))
+        self.assertEqual(select_geometry_workers((4, 4), "2"), (4, 2))
+        with self.assertRaisesRegex(ValueError, "exceeds runner budget"):
+            select_geometry_workers((4, 3), "4")
+        with self.assertRaisesRegex(ValueError, "Invalid"):
+            select_geometry_workers((4, 4), "0")
+
 
     @unittest.skipUnless(os.name == "posix" and shutil.which("bash"), "requires Bash")
     def test_profile_preserves_exit_status_and_stdio(self):
