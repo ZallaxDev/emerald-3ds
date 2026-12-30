@@ -153,7 +153,7 @@ jobs:
           ./settings_shutdown_test
 
   engine:
-    name: engine (stereo=${{ matrix.stereo }})
+    name: engine (3D ${{ matrix.stereo == '1' && 'On' || 'Off' }})
     needs: release-versions
     if: needs.release-versions.outputs.engine == 'true'
     runs-on: ubuntu-26.04
