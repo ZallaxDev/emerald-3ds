@@ -259,7 +259,8 @@ static struct
 {
     u8 from;
     s16 x, y;
-} sStoDrag = {HIT_NONE, 0, 0};
+    bool8 refused;  /* this touch's slot was not draggable at some frame of it */
+} sStoDrag = {HIT_NONE, 0, 0, FALSE};
 static struct
 {
     u8 from, to;
@@ -1032,9 +1033,20 @@ static bool8 StorageDraggable(const ViewState *s, u8 id)
 
 /* The touch as it goes (3ds_bottom_actions.inc): a drag from a slot shows
  * its Pokémon under the finger. */
-static void StorageTouchMoved(const ViewState *s, u8 pressed, bool8 dragged, int x, int y)
+static void StorageTouchMoved(const ViewState *s, u8 pressed, bool8 active, bool8 dragged, int x, int y)
 {
-    if (dragged && StorageDraggable(s, pressed))
+    if (!active)
+    {
+        sStoDrag.from = HIT_NONE;
+        sStoDrag.refused = FALSE;
+        return;
+    }
+    /* Once refused, never for this touch: a box that was scrolling under the
+     * finger shows another box by the time the game is ready, and the drag
+     * would take what was not there when the finger came down. */
+    if (!StorageDraggable(s, pressed))
+        sStoDrag.refused = TRUE;
+    if (dragged && !sStoDrag.refused)
     {
         sStoDrag.from = pressed;
         sStoDrag.x = x;
@@ -1112,9 +1124,10 @@ static void StorageDrop(const ViewState *s, u8 from, int x, int y)
 static void StorageReleased(const ViewState *s, u8 pressed, bool8 dragged, int x, int y)
 {
     /* The drag was carrying it until now (StorageTouchMoved). */
-    bool8 carried = sStoDrag.from == pressed;
+    bool8 carried = sStoDrag.from == pressed && !sStoDrag.refused;
 
     sStoDrag.from = HIT_NONE;
+    sStoDrag.refused = FALSE;
     if (dragged)
     {
         if (carried && StorageDraggable(s, pressed))

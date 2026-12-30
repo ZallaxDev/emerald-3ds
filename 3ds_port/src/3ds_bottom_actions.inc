@@ -880,7 +880,7 @@ static u8 ProcessTouch(u8 mode)
     }
     /* A drag on the boxes shows what it carries under the finger. */
     if (mode == MODE_STORAGE && sShown.native == NATIVE_STORAGE)
-        StorageTouchMoved(&sShown, sTouch.pressed, sTouch.active && sTouch.dragged, sTouch.lastX, sTouch.lastY);
+        StorageTouchMoved(&sShown, sTouch.pressed, sTouch.active, sTouch.dragged, sTouch.lastX, sTouch.lastY);
     if (!sTouch.active || sTouch.dragged)
         return HIT_NONE;
     return sTouch.pressed;

@@ -449,6 +449,7 @@ static void CtrStorage_NativeTap(u8 kind, s8 a, s8 b)
 @DRAGGABLE@
 @DROP@
 @RELEASED@
+@MOVED@
 
 /* The game's MOVE POKéMON in the party, as the button path does it: the
  * quick action picks up (the party then closes its gap,
@@ -560,6 +561,24 @@ int main(void)
     StorageReleased(&s, HIT_ST_PARTY + 1, TRUE, ST_PARTY_X + 10, ST_GRID_Y + 3 * ST_SLOT_PITCH + 4);
     assert(sTapCount == 2 && sStoDrag.from == HIT_NONE);
     sTapCount = 0;
+    /* A touch that came down while the box was scrolling, on a slot whose
+     * box was then replaced by one with a Pokemon there: no drag, even once
+     * the game is idle again, and nothing let go. */
+    s.sto.v.state = CTR_STORAGE_VIEW_BUSY;
+    StorageTouchMoved(&s, HIT_ST_PARTY + 1, TRUE, FALSE, ST_PARTY_X + 10, ST_GRID_Y + 4);
+    s.sto.v.state = CTR_STORAGE_VIEW_IDLE;
+    StorageTouchMoved(&s, HIT_ST_PARTY + 1, TRUE, TRUE, ST_PARTY_X + 10, ST_GRID_Y + 40);
+    assert(sStoDrag.from == HIT_NONE);
+    StorageReleased(&s, HIT_ST_PARTY + 1, TRUE, ST_PARTY_X + 10, ST_GRID_Y + 3 * ST_SLOT_PITCH + 4);
+    assert(sTapCount == 0);
+    StorageTouchMoved(&s, HIT_NONE, FALSE, FALSE, 0, 0);
+    /* The next touch, idle from the start: it drags and drops. */
+    StorageTouchMoved(&s, HIT_ST_PARTY + 1, TRUE, FALSE, ST_PARTY_X + 10, ST_GRID_Y + 4);
+    StorageTouchMoved(&s, HIT_ST_PARTY + 1, TRUE, TRUE, ST_PARTY_X + 10, ST_GRID_Y + 40);
+    assert(sStoDrag.from == HIT_ST_PARTY + 1);
+    StorageReleased(&s, HIT_ST_PARTY + 1, TRUE, ST_PARTY_X + 10, ST_GRID_Y + 3 * ST_SLOT_PITCH + 4);
+    assert(sTapCount == 2 && sStoDrag.from == HIT_NONE && !sStoDrag.refused);
+    sTapCount = 0;
 
     /* A tap away from a question: nothing. YES and NO as ever. */
     s.sto.v.state = CTR_STORAGE_VIEW_YESNO;
@@ -652,6 +671,7 @@ def check_drags(cc):
         'DRAGGABLE': block(text, r'^static bool8 StorageDraggable\('),
         'DROP': block(text, r'^static void StorageDrop\('),
         'RELEASED': block(text, r'^static void StorageReleased\('),
+        'MOVED': block(text, r'^static void StorageTouchMoved\('),
     }
     compile_run(cc, fill(LAYOUT_HARNESS, parts), 'storage_native_drags')
 
