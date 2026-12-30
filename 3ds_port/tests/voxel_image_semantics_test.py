@@ -6,7 +6,9 @@ does not need a bootstrapped pokeemerald ROM, graphics, or devkitARM.
 """
 import ast
 import math
+from itertools import compress
 import random
+import re
 import sys
 from pathlib import Path
 
@@ -189,8 +191,222 @@ def old_under(owners, ground, opened, art, y, x):
     return found[0] if found[0] == found[1] else None
 
 
+def old_rim_gaps(kind, W, H, reach=4):
+    out = set()
+    for y in range(H):
+        row = kind[y]
+        for x in range(W):
+            if row[x] not in (1, 0):
+                continue
+            for dx, dy in ((1, 0), (0, 1), (1, 1), (1, -1)):
+                if (any(0 <= x - k * dx < W and 0 <= y - k * dy < H
+                        and kind[y - k * dy][x - k * dx] == 4
+                        for k in range(1, reach + 1))
+                        and any(0 <= x + k * dx < W and 0 <= y + k * dy < H
+                                and kind[y + k * dy][x + k * dx] == 4
+                                for k in range(1, reach + 1))):
+                    out.add((x, y))
+                    break
+    return out
+
+
+def oldwrapped(region, kind, side, south, W, H):
+    """{region: [(high end, low end)]} of faces with the same region at both
+    ends: down a column (a south face: its top and its foot), along a row (a
+    band turned west or east: its high edge and its low one), and of rims
+    with the same top both sides."""
+    out = {}
+    for x in range(W):
+        y = 0
+        while y < H:
+            if kind[y][x] != FACE:
+                y += 1
+                continue
+            y0 = y
+            while y < H and kind[y][x] == FACE:
+                y += 1
+            if (y0 and y < H and y - y0 >= WRAP_DROP and region[y][x] >= 0
+                    and region[y0 - 1][x] == region[y][x]
+                    and sum((x // 16, j // 16) in south for j in range(y0, y)) * 2 > y - y0):
+                # (a south face drawn as one: down a band a column crosses
+                # its diagonal, and a band's tip is drawn in a tile of its own)
+                out.setdefault(region[y][x], []).append(((x, y0 - 1), (x, y)))
+    # a rim with top on both sides of it, down a column: the edge of the
+    # terrace in front drawn over the one behind, which it stands above
+    for x in range(W):
+        y = 0
+        while y < H:
+            if kind[y][x] != RIM:
+                y += 1
+                continue
+            y0 = y
+            while y < H and kind[y][x] == RIM:
+                y += 1
+            # (top a few pixels deep each side: not the pocket inside a scallop)
+            r = region[y][x] if y < H else -1
+            if (r >= 0 and y0 >= WRAP_DEEP and y + WRAP_DEEP <= H
+                    and all(kind[y0 - k][x] == TOP and region[y0 - k][x] == r for k in range(1, WRAP_DEEP + 1))
+                    and all(kind[y + k][x] == TOP and region[y + k][x] == r for k in range(WRAP_DEEP))):
+                out.setdefault(r, []).append(((x, y), (x, y0 - 1)))
+    for y in range(H):
+        row = kind[y]
+        x = 0
+        while x < W:
+            if row[x] != FACE:
+                x += 1
+                continue
+            x0 = x
+            while x < W and row[x] == FACE:
+                x += 1
+            if (x0 and x < W and x - x0 >= WRAP_DROP and region[y][x] >= 0
+                    and region[y][x0 - 1] == region[y][x]
+                    and side[y // 16][x0 // 16] and side[y // 16][(x - 1) // 16]):
+                # the high edge first: a band turned west (+1) rises to the east
+                hi, lo = ((x, y), (x0 - 1, y)) if side[y // 16][x0 // 16] > 0 else ((x0 - 1, y), (x, y))
+                out.setdefault(region[y][x], []).append((hi, lo))
+    return out
+
+
+def oldraise_pits(h):
+    """A boulder standing in open ground, as a mound and not a pit.
+
+    Every rock cell of a drawn solve hangs a level under the ground it hangs
+    from. A boulder with ground on every side (Route 120's, among its ponds)
+    has nothing to hang over, so its lattice dipped a level into the ground:
+    the rock sat sunk in a hole, and past the hole's back rim the camera saw
+    the clear colour. A dip closed all round by ground at one level, two cells
+    across at most and exactly a level deep, is mirrored up - the shape a
+    rock at sea is given. Larger dips are something else (Mt Chimney's ash
+    pile raised is a spike) and stay. Returns how many were raised.
+    """
+    LH, LW = len(h), len(h[0])
+    span = 2 * PER_CELL
+    raised = 0
+    done = [[False] * LW for _ in range(LH)]
+    for j0 in range(1, LH - 1):
+        for i0 in range(1, LW - 1):
+            if done[j0][i0]:
+                continue
+            # the rim's level: the highest of the points round this one
+            rim = max(h[j0 + b][i0 + a] for a in (-1, 0, 1) for b in (-1, 0, 1))
+            if h[j0][i0] >= rim - 0.5:
+                continue
+            body, stack, ok = [(i0, j0)], [(i0, j0)], True
+            seen = {(i0, j0)}
+            lo_i = hi_i = i0
+            lo_j = hi_j = j0
+            while stack and ok:
+                i, j = stack.pop()
+                for a in (-1, 0, 1):
+                    for b in (-1, 0, 1):
+                        q = (i + a, j + b)
+                        if q in seen:
+                            continue
+                        if not (0 <= q[0] < LW and 0 <= q[1] < LH):
+                            ok = False
+                            break
+                        v = h[q[1]][q[0]]
+                        if v < rim - 0.5:
+                            seen.add(q)
+                            body.append(q)
+                            stack.append(q)
+                            lo_i, hi_i = min(lo_i, q[0]), max(hi_i, q[0])
+                            lo_j, hi_j = min(lo_j, q[1]), max(hi_j, q[1])
+                            if hi_i - lo_i >= span or hi_j - lo_j >= span:
+                                ok = False
+                                break
+                        elif abs(v - rim) > 0.5:
+                            ok = False      # the rim is not one level: a terrace's edge
+                            break
+                    if not ok:
+                        break
+            if not ok:
+                continue
+            for (i, j) in body:
+                done[j][i] = True
+            if abs(min(h[j][i] for (i, j) in body) - (rim - LEVEL)) > 0.5:
+                continue
+            for (i, j) in body:
+                h[j][i] = 2 * rim - h[j][i]
+            raised += 1
+    return raised
+
+
+def check_geometry_hotspots(rng):
+    inside = function("gen_voxel_buildings.py", "_inside", {})
+    shape_grid = function("gen_voxel_buildings.py", "_inside_grid", {"math": math, "_inside": inside})
+    for W, H in ((1, 1), (16, 17), (63, 41)):
+        shapes = [[], [(0, 0, W, H)], [("ellipse", W / 2, H / 2, 3, 4)],
+                  [[(0, 0), (7, 2), (3, 9)], (10, 5, 14, 12)],
+                  [(math.nextafter(.5, 1), -.5, math.nextafter(3.5, 4), H - .5)]]
+        for _ in range(30):
+            shapes.append([tuple(rng.randrange(-8, 2 * max(W, H)) / 4 for _ in range(4))
+                           for _ in range(rng.randrange(1, 5))])
+        for shape in shapes:
+            expected = [[inside(shape, x, y) for x in range(W)] for y in range(H)]
+            assert shape_grid(shape, W, H) == expected, (W, H, shape)
+    points = function("gen_voxel_buildings.py", "_grid_points", {"compress": compress})
+    for w, h in ((1, 1), (16, 17), (129, 37), (256, 128)):
+        for density in (0, .01, .10, .25, .5, 1):
+            rows = [bytes(int(rng.random() < density) for x in range(w)) for y in range(h)]
+            expected = [(x, y) for y in range(h) for x in range(w) if rows[y][x]]
+            assert list(points(rows)) == expected
+            assert list(points([list(row) for row in rows])) == expected
+    assert list(points([b"\x00\x00\x00\x02", b"", [False, True]])) == [(3, 0), (1, 2)]
+
+    gaps = function("gen_voxel_relief.py", "_rim_gaps", {"TOP": 1, "GROUND": 0, "RIM": 4})
+    for w, h in ((1, 1), (1, 13), (17, 1), (13, 17), (40, 35), (127, 77)):
+        for reach in (0, 1, 2, 4, 8):
+            for _ in range(5):
+                kind = [[rng.randrange(7) for x in range(w)] for y in range(h)]
+                expected = old_rim_gaps(kind, w, h, reach)
+                got = gaps(kind, w, h, reach)
+                assert got == expected, (w, h, reach)
+                assert list(got) == list(expected), "changed deterministic set traversal"
+
+    constants = {"FACE": 2, "RIM": 4, "TOP": 1, "WRAP_DROP": 3, "WRAP_DEEP": 2,
+                 "_ROW_FACES": re.compile(b"\x02+"), "_ROW_RIMS": re.compile(b"\x04+")}
+    globals().update({k: v for k, v in constants.items() if not k.startswith("_")})
+    wrapped = function("gen_voxel_relief.py", "_wrapped", constants)
+    for W, H in ((16, 16), (32, 48), (64, 32)):
+        for _ in range(10):
+            kind = [[rng.choices(range(7), weights=(20, 30, 30, 2, 12, 2, 4))[0]
+                     for x in range(W)] for y in range(H)]
+            regions = [[rng.randrange(-1, 3) for x in range(W)] for y in range(H)]
+            side = [[rng.choice((-1, 0, 1)) for _ in range(W // 16)] for _ in range(H // 16)]
+            south = {(x, y) for y in range(H // 16) for x in range(W // 16) if rng.random() < .5}
+            expected = oldwrapped(regions, kind, side, south, W, H)
+            actual = wrapped(regions, kind, side, south, W, H)
+            assert list(actual.items()) == list(expected.items())
+
+    globals().update({"PER_CELL": 4, "LEVEL": 16})
+    pits = function("gen_voxel_relief.py", "raise_pits", {"PER_CELL": 4, "LEVEL": 16})
+    for _ in range(30):
+        original = [[rng.choice((0.0, 0.0, 0.0, -16.0, 16.0)) for _ in range(22)] for _ in range(16)]
+        a, b = [row[:] for row in original], [row[:] for row in original]
+        assert oldraise_pits(a) == pits(b)
+        assert a == b
+
+    # A closed, level-deep dip should actually be raised, not just skipped.
+    a = [[0.0] * 20 for _ in range(20)]
+    for j in range(6, 10):
+        a[j][6:10] = [-16.0] * 4
+    b = [row[:] for row in a]
+    assert oldraise_pits(a) == pits(b) == 1
+    assert a == b and all(b[j][i] == 16.0 for j in range(6, 10) for i in range(6, 10))
+
+    cell = function("gen_voxel_relief.py", "cell_grid", {"PER_CELL": 4})
+    for kind in (list, tuple):
+        h = [kind(rng.randrange(-256, 256) / 2 for _ in range(33)) for _ in range(21)]
+        for y in range(5):
+            for x in range(8):
+                expected = [[h[y * 4 + j][x * 4 + i] for i in range(5)] for j in range(5)]
+                assert cell(h, x, y) == expected
+
+
 def main():
     rng = random.Random(3032026)
+    check_geometry_hotspots(random.Random(71492))
     namespace = {"Image": Image, "math": math}
     art_fn, cell_fn = class_methods(
         "voxel_building.py", "LayoutArt",

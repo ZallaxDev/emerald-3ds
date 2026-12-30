@@ -1563,12 +1563,14 @@ def world_levels():
     candidates = [g for g in DRAWN if g not in DRAWN_EXCLUDED]
     # the groups placed by voxel_terraces.py's count of their levels
     import voxel_terraces
+    chosen = set(voxel_terraces.chosen_layouts())
     terraced = {g for g in candidates if g in COUNTED_GROUPS
-                and set(DRAWN[g]) & set(voxel_terraces.chosen_layouts())}
+                and set(DRAWN[g]) & chosen}
     local = {}
-    for g in candidates:
-        prep = drawn_prepare(g)
-        local[g] = _blocks(prep, voxel_terraces.region_ties(g, prep) if g in terraced else None)
+    with profile("relief world group preparation"):
+        for g in candidates:
+            prep = drawn_prepare(g)
+            local[g] = _blocks(prep, voxel_terraces.region_ties(g, prep) if g in terraced else None)
 
     def solve(groups):
         owner = {}
@@ -1662,14 +1664,15 @@ def world_levels():
         return sum(v for k, v in got.items() if abs(k - mode) > MASSIF) / float(sum(got.values()))
 
     groups = list(candidates)
-    while True:
-        regions, base, broken = solve(groups)
-        for g in groups:
-            _QUALITY[g] = spread(g, regions)
-        bad = [g for g in groups if _QUALITY[g] > GROUND_SPREAD]
-        if not bad:
-            break
-        groups = [g for g in groups if g not in bad]
+    with profile("relief world seam solve"):
+        while True:
+            regions, base, broken = solve(groups)
+            for g in groups:
+                _QUALITY[g] = spread(g, regions)
+            bad = [g for g in groups if _QUALITY[g] > GROUND_SPREAD]
+            if not bad:
+                break
+            groups = [g for g in groups if g not in bad]
     for g in candidates:
         if g not in groups:
             print("level  %-28s ground spread %.1f%%: laid level" % (g, 100 * _QUALITY[g]))
@@ -2073,15 +2076,12 @@ def _wrapped(region, kind, side, south, W, H):
     band turned west or east: its high edge and its low one), and of rims
     with the same top both sides."""
     out = {}
-    for x in range(W):
-        y = 0
-        while y < H:
-            if kind[y][x] != FACE:
-                y += 1
-                continue
-            y0 = y
-            while y < H and kind[y][x] == FACE:
-                y += 1
+    # Native byte-pattern walks yield precisely the old contiguous spans.
+    # Keep the original order: vertical faces, vertical rims, horizontal faces.
+    columns = [bytes(col) for col in zip(*kind)]
+    for x, column in enumerate(columns):
+        for match in _ROW_FACES.finditer(column):
+            y0, y = match.span()
             if (y0 and y < H and y - y0 >= WRAP_DROP and region[y][x] >= 0
                     and region[y0 - 1][x] == region[y][x]
                     and sum((x // 16, j // 16) in south for j in range(y0, y)) * 2 > y - y0):
@@ -2090,15 +2090,9 @@ def _wrapped(region, kind, side, south, W, H):
                 out.setdefault(region[y][x], []).append(((x, y0 - 1), (x, y)))
     # a rim with top on both sides of it, down a column: the edge of the
     # terrace in front drawn over the one behind, which it stands above
-    for x in range(W):
-        y = 0
-        while y < H:
-            if kind[y][x] != RIM:
-                y += 1
-                continue
-            y0 = y
-            while y < H and kind[y][x] == RIM:
-                y += 1
+    for x, column in enumerate(columns):
+        for match in _ROW_RIMS.finditer(column):
+            y0, y = match.span()
             # (top a few pixels deep each side: not the pocket inside a scallop)
             r = region[y][x] if y < H else -1
             if (r >= 0 and y0 >= WRAP_DEEP and y + WRAP_DEEP <= H
@@ -2106,15 +2100,8 @@ def _wrapped(region, kind, side, south, W, H):
                     and all(kind[y + k][x] == TOP and region[y + k][x] == r for k in range(WRAP_DEEP))):
                 out.setdefault(r, []).append(((x, y), (x, y0 - 1)))
     for y in range(H):
-        row = kind[y]
-        x = 0
-        while x < W:
-            if row[x] != FACE:
-                x += 1
-                continue
-            x0 = x
-            while x < W and row[x] == FACE:
-                x += 1
+        for match in _ROW_FACES.finditer(bytes(kind[y])):
+            x0, x = match.span()
             if (x0 and x < W and x - x0 >= WRAP_DROP and region[y][x] >= 0
                     and region[y][x0 - 1] == region[y][x]
                     and side[y // 16][x0 // 16] and side[y // 16][(x - 1) // 16]):
@@ -2140,22 +2127,43 @@ def _clusters(pairs, near=2):
 
 
 def _rim_gaps(kind, W, H, reach=4):
-    """Pixels of top or ground between two pixels of rim close by in their
-    row or column: the gaps of a scalloped rim, the edge of the terrace in
-    front drawn over the one behind. A cut between two terraces runs along it."""
+    """Eligible top/ground pixels between rim pixels along four directions.
+
+    Pack each row as a little-endian integer with one byte per pixel.
+    Shifts perform the bounded horizontal/diagonal searches across a whole
+    row in compiled integer operations. Intersect the two directional
+    searches and the eligible-pixel mask; zero padding outside the canvas
+    preserves the original boundary rule.
+    """
+    if W <= 0 or H <= 0 or reach <= 0:
+        return set()
+    rim = [int.from_bytes(bytes(v == RIM for v in row[:W]), "little") for row in kind[:H]]
     out = set()
     for y in range(H):
-        row = kind[y]
-        for x in range(W):
-            if row[x] not in (TOP, GROUND):
-                continue
-            for (dx, dy) in ((1, 0), (0, 1), (1, 1), (1, -1)):
-                if (any(0 <= x - k * dx < W and 0 <= y - k * dy < H and kind[y - k * dy][x - k * dx] == RIM
-                        for k in range(1, reach + 1))
-                        and any(0 <= x + k * dx < W and 0 <= y + k * dy < H
-                                and kind[y + k * dy][x + k * dx] == RIM for k in range(1, reach + 1))):
-                    out.add((x, y))
-                    break
+        eligible = int.from_bytes(bytes(v in (TOP, GROUND) for v in kind[y][:W]), "little")
+        if not eligible:
+            continue
+        left = right = above = below = up_left = down_right = down_left = up_right = 0
+        row = rim[y]
+        for k in range(1, reach + 1):
+            shift = 8 * k
+            left |= row << shift
+            right |= row >> shift
+            if y >= k:
+                upper = rim[y - k]
+                above |= upper
+                up_left |= upper << shift
+                up_right |= upper >> shift
+            if y + k < H:
+                lower = rim[y + k]
+                below |= lower
+                down_left |= lower << shift
+                down_right |= lower >> shift
+        found = eligible & ((left & right) | (above & below)
+                            | (up_left & down_right) | (down_left & up_right))
+        if found:
+            # Same row-major insertion order as the original pixel scan.
+            out.update((x, y) for x, value in enumerate(found.to_bytes(W, "little")) if value)
     return out
 
 
@@ -2358,6 +2366,7 @@ def drawn_region_widths(region, count):
 
 _FACE_RUN = re.escape(bytes([FACE])) + b"+"
 _ROW_FACES = re.compile(_FACE_RUN)
+_ROW_RIMS = re.compile(re.escape(bytes([RIM])) + b"+")
 _COLUMN_DROPS = re.compile(_FACE_RUN + b"|" + re.escape(bytes([RIM])) + b"+")
 
 
@@ -3354,11 +3363,15 @@ def raise_pits(h):
     raised = 0
     done = [[False] * LW for _ in range(LH)]
     for j0 in range(1, LH - 1):
+        above, middle, below = h[j0 - 1], h[j0], h[j0 + 1]
         for i0 in range(1, LW - 1):
             if done[j0][i0]:
                 continue
-            # the rim's level: the highest of the points round this one
-            rim = max(h[j0 + b][i0 + a] for a in (-1, 0, 1) for b in (-1, 0, 1))
+            # Same nine samples in the same column-major order. Avoid
+            # constructing a generator and recalculating each row index.
+            rim = max(above[i0 - 1], middle[i0 - 1], below[i0 - 1],
+                      above[i0], middle[i0], below[i0],
+                      above[i0 + 1], middle[i0 + 1], below[i0 + 1])
             if h[j0][i0] >= rim - 0.5:
                 continue
             body, stack, ok = [(i0, j0)], [(i0, j0)], True
@@ -3460,8 +3473,22 @@ def awash(layout, mass, kind):
 
 
 def cell_grid(h, x, y):
-    return [[h[y * PER_CELL + j][x * PER_CELL + i] for i in range(PER_CELL + 1)]
-            for j in range(PER_CELL + 1)]
+    side = PER_CELL + 1
+    x0, y0 = x * PER_CELL, y * PER_CELL
+    if x0 < 0 or y0 < 0:
+        # Preserve the previous indexing semantics for negative coordinates.
+        return [[h[y0 + j][x0 + i] for i in range(side)] for j in range(side)]
+    # Native row slices avoid calculating each of the 25 indexes in Python.
+    rows = h[y0:y0 + side]
+    if len(rows) != side:
+        raise IndexError("cell grid outside lattice")
+    result = []
+    for row in rows:
+        values = row[x0:x0 + side]
+        if len(values) != side:
+            raise IndexError("cell grid outside lattice")
+        result.append(values if isinstance(values, list) else list(values))
+    return result
 
 
 def relief_cells(layout, h):

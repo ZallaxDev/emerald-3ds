@@ -29,6 +29,7 @@ import struct
 import sys
 import types
 from functools import cache
+from itertools import compress
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import voxel_building as vb  # noqa: E402
@@ -734,6 +735,21 @@ def _inside_grid(shape, W, H):
     """[[_inside(shape, x, y) for x in range(W)] for y in range(H)], asked only
     within the shape's bounds (a pixel beyond them by more than one is out)."""
     out = [[False] * W for _ in range(H)]
+    # Rectangular furniture is common. The previous point test accepts a
+    # pixel iff its centre is in the half-open rectangle. Fill the same
+    # integer interval with one native list slice per row; keep the exact
+    # polygon/ellipse path for all other shapes.
+    if isinstance(shape, (tuple, list)) and all(
+            len(part) == 4 and not isinstance(part[0], (tuple, list)) for part in shape):
+        for ax, ay, bx, by in shape:
+            x0, x1 = max(0, math.ceil(ax - .5)), min(W, math.ceil(bx - .5))
+            y0, y1 = max(0, math.ceil(ay - .5)), min(H, math.ceil(by - .5))
+            if x0 >= x1 or y0 >= y1:
+                continue
+            span = [True] * (x1 - x0)
+            for y in range(y0, y1):
+                out[y][x0:x1] = span
+        return out
     xs, ys = [], []
     for part in shape:
         if part[0] == "ellipse":
@@ -1199,6 +1215,27 @@ def _combine_shapes(masks, W, H, combine=ImageChops.lighter):
     return [pixels[offset:offset + W] for offset in range(0, len(pixels), W)]
 
 
+def _grid_points(grid):
+    """Truthy pixels in row-major order, skipping clear packed-mask spans.
+
+    Room masks become binary byte rows after tile filtering. For sparse
+    shapes, use bytes.find's C loop rather than scanning each clear pixel.
+    Keep a general sequence path for the synthetic/standalone callers.
+    """
+    for y, row in enumerate(grid):
+        zeroes = row.count(0) if isinstance(row, bytes) else -1
+        if zeroes == len(row):
+            continue
+        if zeroes * 8 >= len(row) * 7 and zeroes + row.count(1) == len(row):
+            x = row.find(b"\x01")
+            while x >= 0:
+                yield x, y
+                x = row.find(b"\x01", x + 1)
+        else:
+            for x in compress(range(len(row)), row):
+                yield x, y
+
+
 def auto_leave(pieces, grids, ground, hexes, supports, W, H, *, masks=None):
     """The colours each piece leaves where they run on into its shape from
     round it, beyond its own `leave`: the room round it - the colours that
@@ -1222,7 +1259,7 @@ def auto_leave(pieces, grids, ground, hexes, supports, W, H, *, masks=None):
         if k in shell or pc.get("fill") or pc.get("facet"):
             out.append(set())
             continue
-        inside = {(x, y) for y in range(H) for x in range(W) if grids[k][y][x]}
+        inside = {(x, y) for x, y in _grid_points(grids[k])}
         ours = collections.Counter(hexes[y][x] for (x, y) in inside)
         # the room but what is drawn in this piece's own shape (a plant
         # drawn over the wall it stands against)
@@ -1253,7 +1290,7 @@ def support_left(k, s, grids, hexes, W, H, sibs=()):
     outside the piece. Never half the piece. The support's top is what of
     its shape the things standing on it (`sibs`, besides this one) do not
     hold: pots in a row on a stand are not the stand's colours."""
-    inside = {(x, y) for y in range(H) for x in range(W) if grids[k][y][x]}
+    inside = {(x, y) for x, y in _grid_points(grids[k])}
     edge = {(x, y) for (x, y) in inside
             if any(n not in inside for n in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)))}
     ours = collections.Counter(hexes[y][x] for (x, y) in inside)
@@ -2060,7 +2097,6 @@ def prepare_interior(layout, room, pieces):
     for y in range(layout.h):
         for x in range(layout.w):
             full.paste(layout.cell_image(layout.metatile(x, y)), (x * 16, y * 16))
-    fpx = full.load()
     floors = [layout.cell_image(m) for m in room["ground"]]
     # Floor is a pixel the floor metatile has there too - and, inside a
     # piece's shape, one that the open floor reaches through such pixels: a
@@ -2074,11 +2110,10 @@ def prepare_interior(layout, room, pieces):
         if pc.get("tiles"):
             lo, hi = pc["tiles"]
             g = grids[k]
-            for y in range(H):
-                for x in range(W):
-                    if g[y][x]:
-                        tile, pixel, _ = layout.upper_source(x, y)
-                        g[y][x] = lo <= tile <= hi and layout.tile_pixel(tile, pixel) != 0
+            for x, y in _grid_points(g):
+                tile, pixel, _ = layout.upper_source(x, y)
+                g[y][x] = lo <= tile <= hi and layout.tile_pixel(tile, pixel) != 0
+    grids = [[bytes(row) for row in grid] for grid in grids]
     masks = [_pack_shape(grid, W, H) for grid in grids]
     shaped = _combine_shapes(masks, W, H)
     ground = [[match[y][x] and not shaped[y][x] for x in range(W)] for y in range(H)]
@@ -2117,7 +2152,9 @@ def prepare_interior(layout, room, pieces):
     def pixel_hex(rgb):
         return "%02x%02x%02x" % rgb
 
-    hexes = [[pixel_hex(fpx[x, y][:3]) for x in range(W)] for y in range(H)]
+    pixel_hexes = [pixel_hex(rgb) for rgb in image_pixels(full.convert("RGB"))]
+    hexes = [pixel_hexes[y * W:(y + 1) * W] for y in range(H)]
+    del pixel_hexes
     supports = find_supports(pieces, grids, W, H)
     # how many things' shapes hold each pixel (a room's walls hold them all)
     things = [k for k, pc in enumerate(pieces)
@@ -2128,7 +2165,6 @@ def prepare_interior(layout, room, pieces):
         # Pillow's 8-bit addition saturates at 255.
         shapes_at = [[sum(grids[k][y][x] for k in things) for x in range(W)] for y in range(H)]
     leaves = auto_leave(pieces, grids, ground, hexes, supports, W, H, masks=masks)
-    grids = [[bytes(row) for row in grid] for grid in grids]
     return (full, grids, list(map(bytes, ground)), list(map(bytes, opened)), shade, walls_at, floor_hexes,
             hexes, supports, shapes_at, leaves)
 
@@ -2273,8 +2309,9 @@ def interior_specs(spec, prepared=None):
             parts_of[colours] = parts
         return parts_of[colours]
     for k, pc in enumerate(pieces):
-        # (a piece of some tiles alone: its shape cut to them, as above)
-        inside = grids[k] if pc.get("tiles") else _inside_grid(pc["shape"], W, H)
+        # The prepared shape is already exact, including the tile filter
+        # where present. Do not calculate the same polygon/ellipse twice.
+        inside = grids[k]
         # what the piece leaves: its `leave` colours where they run on out of
         # its shape - the wall round a machine's corners, not the machine's
         # own orange lamps inside its outline - and, but for a wall, the
@@ -2291,8 +2328,8 @@ def interior_specs(spec, prepared=None):
             # the room round it, from its own edge in: a plant's card
             # between a bookcase and a desk has the wall's band in it, which
             # meets no band outside
-            room_px = {(x, y) for y in range(H) for x in range(W)
-                       if inside[y][x] and hexes[y][x] in leaves[k]}
+            room_px = {(x, y) for x, y in _grid_points(inside)
+                       if hexes[y][x] in leaves[k]}
             edge = {(x, y) for (x, y) in room_px
                     if any(not (0 <= nx < W and 0 <= ny < H and inside[ny][nx])
                            for nx, ny in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)))}
@@ -2300,30 +2337,24 @@ def interior_specs(spec, prepared=None):
         if pc.get("through"):
             # the room seen through it, wherever its colours are: the
             # baseboard between a tap's spokes, the floor in a bed's frame
-            left |= {(x, y) for y in range(H) for x in range(W)
-                     if inside[y][x] and hexes[y][x] in pc.get("leave", ())}
+            left |= {(x, y) for x, y in _grid_points(inside)
+                     if hexes[y][x] in pc.get("leave", ())}
         if leave:
             # each run of those colours that reaches out of the shape
             for part in leave_parts(frozenset(leave)):
                 if any(not inside[y][x] for (x, y) in part):
                     left.update((x, y) for (x, y) in part if inside[y][x])
         cand = set()
-        for y in range(H):
-            if not any(inside[y]):
-                continue    # (a pixel outside the shape is never the piece's)
-            for x in range(W):
-                if not inside[y][x]:
-                    continue
-                # a wall (a filled piece, a corner) is solid in its whole shape: its
-                # baseboard may be drawn in the floor's own colours
-                # `claim`: where an outline happens to be drawn in the floor's
-                # own colour at the floor's own place - a bed's corner on a
-                # nail head - and so was taken for floor
-                if (owner[y][x] is None and (not ground[y][x] or pc.get("fill") or pc.get("facet")
-                                             or _inside(pc.get("claim", ()), x, y))
-                        and inside[y][x]
-                        and (x, y) not in left):
-                    cand.add((x, y))
+        for x, y in _grid_points(inside):
+            # a wall (a filled piece, a corner) is solid in its whole shape: its
+            # baseboard may be drawn in the floor's own colours
+            # `claim`: where an outline happens to be drawn in the floor's
+            # own colour at the floor's own place - a bed's corner on a
+            # nail head - and so was taken for floor
+            if (owner[y][x] is None and (not ground[y][x] or pc.get("fill") or pc.get("facet")
+                                         or _inside(pc.get("claim", ()), x, y))
+                    and (x, y) not in left):
+                cand.add((x, y))
         if not (pc.get("fill") or pc.get("facet") or pc.get("walls") or pc.get("card")
                 or pc["name"].split("_")[0] in SHELL_PIECES):
             # furniture is what its outline closes: what of its support is
@@ -2333,8 +2364,8 @@ def interior_specs(spec, prepared=None):
                 # its support's own pixels in its support's colours (those
                 # where nothing else stands on it)
                 s_ = supports[k]
-                stuff_of = {hexes[y][x] for y in range(H) for x in range(W)
-                            if grids[s_][y][x] and shapes_at[y][x] == 1}
+                stuff_of = {hexes[y][x] for x, y in _grid_points(grids[s_])
+                            if shapes_at[y][x] == 1}
                 under = {(x, y) for (x, y) in cand
                          if grids[s_][y][x] and hexes[y][x] in stuff_of}
             cand = outline_trim(cand, hexes, under, taken)
@@ -2438,7 +2469,7 @@ def interior_specs(spec, prepared=None):
             # all of it drawn by a piece another room modelled, standing here
             # as it is (reuse_pieces): May's book is Brendan's, once both
             # leave their desks' colours
-            if any(owner[y][x] == -1 for y in range(H) for x in range(W) if grids[k][y][x]):
+            if any(owner[y][x] == -1 for x, y in _grid_points(grids[k])):
                 print("  %s: piece %s stands here as another room's" % (spec["name"], pc["name"]))
                 skipped.add(k)
             else:
@@ -3218,12 +3249,7 @@ def build_models(only=None, *, jobs=1):
             # own (a statue's pedestal corners, the floor at its foot) is
             # clear, so the room's paint laid under it shows (ground_patch)
             own = set(spec["own"])
-            bare_art = art.copy()
-            bpx = bare_art.load()
-            for v in range(h * 16):
-                for u in range(w * 16):
-                    if (u, v) not in own:
-                        bpx[u, v] = (0, 0, 0, 0)
+            bare_art = clear_masked_pixels(art, unowned_mask(w * 16, h * 16, own))
             twin = vb.Model(bare["name"], bare_art, [pt for pt in parts if not (
                 isinstance(pt, vb.Decal) and pt.name.endswith("_floor"))],
                 (w, h), spec["ground"][0])
