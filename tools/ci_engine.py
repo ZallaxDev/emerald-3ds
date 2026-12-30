@@ -63,6 +63,33 @@ def release_versions() -> str:
     )) + "\n"
 
 
+def parallelism(cpus: int, memory_bytes: int) -> tuple[int, int]:
+    """Bound make and nested geometry workers by CPU and memory budgets."""
+    # Conservatively budget 2 GiB per make slot and 3 GiB per geometry worker.
+    gib = 1024 ** 3
+    return (max(1, min(8, cpus, memory_bytes // (2 * gib))),
+            max(1, min(8, cpus, memory_bytes // (3 * gib))))
+
+
+def runner_resources() -> tuple[int, int]:
+    cpus = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else (os.cpu_count() or 1)
+    memory = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
+    # Linux containers can see host resources beyond their cgroup allowance.
+    try:
+        quota, period = Path("/sys/fs/cgroup/cpu.max").read_text().split()
+        if quota != "max":
+            cpus = min(cpus, max(1, int(quota) // int(period)))
+    except (OSError, ValueError):
+        pass
+    try:
+        limit = Path("/sys/fs/cgroup/memory.max").read_text().strip()
+        if limit != "max":
+            memory = min(memory, int(limit))
+    except (OSError, ValueError):
+        pass
+    return parallelism(cpus, memory)
+
+
 def spatial_manifest(port: Path) -> str:
     # Do not upload ROMFS bytes, only hashes. Exclude the ABI and link ID
     # (deliberately different between stereo modes / random per link).
@@ -85,6 +112,7 @@ def main() -> None:
     changed.add_argument("--base", default="")
     changed.add_argument("--head", default="HEAD")
     commands.add_parser("release-versions")
+    commands.add_parser("build-resources")
     manifest = commands.add_parser("spatial-manifest")
     manifest.add_argument("port", type=Path)
     args = parser.parse_args()
@@ -92,6 +120,8 @@ def main() -> None:
         print(str(needs_engine_build(args.event, args.base, args.head)).lower())
     elif args.command == "release-versions":
         print(release_versions(), end="")
+    elif args.command == "build-resources":
+        print(*runner_resources())
     else:
         print(spatial_manifest(args.port), end="")
 

@@ -1,0 +1,10 @@
+# Native builder packaging versions verified in PR #372 on macOS and Windows.
+# Pillow is separately pinned by upstream.lock.
+PyInstaller==6.22.3
+altgraph==0.17.5
+packaging==26.4
+pyinstaller-hooks-contrib==2026.11
+setuptools==84.2.1
+macholib==1.16.4; sys_platform == "darwin"
+pefile==2024.8.26; sys_platform == "win32"
+pywin32-ctypes==0.2.3; sys_platform == "win32"

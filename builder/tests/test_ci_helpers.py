@@ -11,7 +11,8 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
-from ci_engine import documentation_only, needs_engine_build, spatial_manifest, SPATIAL_FILES
+from ci_engine import documentation_only, needs_engine_build, spatial_manifest, SPATIAL_FILES, parallelism
+from ci_host_tools import TOOLS, restore, save
 from docker_release import image_spec
 
 
@@ -121,6 +122,58 @@ class CompilerCacheTests(unittest.TestCase):
             self.assertEqual(run(["-x", "c", "-c", "-", "-o", "build/upstream.o"]), "compiler")
             self.assertEqual(run(["-E", "src/3ds_data.c"]), "compiler")
             self.assertEqual(run(["-c", "src/upstream.c"], cwd=root), "compiler")
+
+
+class HostToolsCacheTests(unittest.TestCase):
+    def test_exact_host_tool_set_restore_and_reject_corruption(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            tree = root / "upstream"
+            cache = root / "cache"
+            for name in TOOLS:
+                dest = tree / "tools" / name / name
+                dest.parent.mkdir(parents=True)
+                dest.write_bytes(name.encode())
+            self.assertFalse(restore(cache, tree))
+            save(cache, tree)
+            self.assertEqual({p.name for p in cache.iterdir()}, set(TOOLS) | {"SHA256SUMS"})
+            for name in TOOLS:
+                (tree / "tools" / name / name).unlink()
+            self.assertTrue(restore(cache, tree))
+            for name in TOOLS:
+                dest = tree / "tools" / name / name
+                self.assertEqual(dest.read_bytes(), name.encode())
+                dest.unlink()
+            (cache / TOOLS[-1]).write_bytes(b"corrupt")
+            self.assertFalse(restore(cache, tree))
+            self.assertFalse(any((tree / "tools" / n / n).exists() for n in TOOLS))
+
+
+class ResourceTests(unittest.TestCase):
+    def test_parallelism_respects_cpu_memory_and_caps(self):
+        gib = 1024 ** 3
+        self.assertEqual(parallelism(4, 16 * gib), (4, 4))
+        self.assertEqual(parallelism(8, 6 * gib), (3, 2))
+        self.assertEqual(parallelism(32, 128 * gib), (8, 8))
+        self.assertEqual(parallelism(1, gib), (1, 1))
+
+    @unittest.skipUnless(os.name == "posix" and shutil.which("bash"), "requires Bash")
+    def test_profile_preserves_exit_status_and_stdio(self):
+        with tempfile.TemporaryDirectory() as temp:
+            profile = Path(temp) / "profile.tsv"
+            env = dict(os.environ, CI_PROFILE_PATH=str(profile))
+            result = subprocess.run(
+                ["bash", str(ROOT / "tools" / "ci_profile_python.sh"),
+                 "-c", "import sys; print('out'); print('err', file=sys.stderr); sys.exit(7)"],
+                capture_output=True, text=True, env=env,
+            )
+            self.assertEqual(result.returncode, 7)
+            self.assertEqual(result.stdout.strip(), "out")
+            self.assertEqual(result.stderr.strip(), "err")
+            name, milliseconds, status = profile.read_text().strip().split("\t")
+            self.assertEqual(name, "-c")
+            self.assertGreaterEqual(int(milliseconds), 0)
+            self.assertEqual(status, "7")
 
 
 class SpatialManifestTests(unittest.TestCase):
