@@ -3,6 +3,9 @@
 Timings are wall-clock durations, not exclusive CPU time. Nested subphases
 are included in their parents; independent generators can overlap under make.
 Do not add their durations to estimate total CI runtime.
+Compare like-for-like profiles from multiple runs; a shared runner's speed
+can vary even when the generator and its inputs are unchanged. The TSV
+records durations in milliseconds and a zero/nonzero completion status.
 """
 from contextlib import contextmanager
 import os
