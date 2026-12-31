@@ -10,6 +10,7 @@ from pathlib import Path
 import re
 import subprocess
 import tempfile
+import tomllib
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -30,13 +31,52 @@ def definition(source, signature):
     return source[start:end]
 
 
+def prepare_pinned_sources(tree):
+    """Fetch just the two source files and apply their patches in order.
+
+    This exercises production code without a ROM, a full upstream checkout,
+    or the devkitARM build. The lock file is the same one bootstrap uses.
+    """
+    pin = tomllib.loads((ROOT / "upstream.lock").read_text())["pokeemerald"]
+    repo = re.fullmatch(r"https://github\.com/([\w.-]+/[\w.-]+)\.git", pin["repository"])
+    commit = pin["commit"]
+    if not repo or not re.fullmatch(r"[0-9a-f]{40}", commit):
+        raise ValueError("Expected a pinned GitHub upstream commit")
+    sources = ("src/battle_transition.c", "src/overworld.c")
+    (tree / "src").mkdir(parents=True)
+    for name in sources:
+        url = f"https://raw.githubusercontent.com/{repo[1]}/{commit}/{name}"
+        subprocess.run(["curl", "--fail", "--silent", "--show-error", "--location",
+                        "--retry", "3", "--max-time", "30", "--output", str(tree / name), url],
+                       check=True)
+    for patch in sorted((ROOT / "patches/pokeemerald").glob("*.patch")):
+        contents = patch.read_bytes()
+        if not any(f"diff --git a/{name} ".encode() in contents for name in sources):
+            continue
+        subprocess.run(["git", "apply", *(f"--include={name}" for name in sources),
+                        str(patch)], cwd=tree, check=True)
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--tree", type=Path, default=ROOT / "build/upstream")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--tree", type=Path, default=ROOT / "build/upstream")
+    mode.add_argument("--fetch-upstream", action="store_true",
+                      help="test the pinned, patched production sources without an engine build")
     parser.add_argument("--cc", default="gcc")
     args = parser.parse_args()
-    transition = (args.tree / "src/battle_transition.c").read_text()
-    overworld = (args.tree / "src/overworld.c").read_text()
+    if args.fetch_upstream:
+        with tempfile.TemporaryDirectory() as tmp:
+            tree = Path(tmp)
+            prepare_pinned_sources(tree)
+            run(tree, args.cc)
+    else:
+        run(args.tree, args.cc)
+
+
+def run(tree, cc):
+    transition = (tree / "src/battle_transition.c").read_text()
+    overworld = (tree / "src/overworld.c").read_text()
     tilemap_size = re.search(r"^#define RAYQUAZA_TILEMAP_SIZE\s+(0x[0-9a-fA-F]+)", transition, re.M).group(1)
     source = r"""
 #include <stdint.h>
@@ -147,7 +187,7 @@ int main(void) {
         exe = Path(tmp) / "rayquaza"
         cfile.write_text(source)
         for flags in (["-DPORT_BRIDGE"], []):
-            subprocess.run([args.cc, "-std=c11", "-Wall", "-Wextra", "-Werror",
+            subprocess.run([cc, "-std=c11", "-Wall", "-Wextra", "-Werror",
                             *flags, str(cfile), "-o", str(exe)], check=True)
             subprocess.run([str(exe)], check=True)
 
