@@ -425,6 +425,40 @@ def _archs(exe: Path, system: str) -> set[str]:
     return set()
 
 
+def _rosetta_translated() -> bool:
+    """Ask macOS about this process, not the architecture it reports."""
+    if sys.platform != "darwin":
+        return False
+    import ctypes
+    try:
+        # Apple's documented sysctl.proc_translated check. Query in-process:
+        # launching a separate sysctl binary could report its own translation.
+        sysctl = ctypes.CDLL(None, use_errno=True).sysctlbyname
+        sysctl.argtypes = (ctypes.c_char_p, ctypes.c_void_p,
+                           ctypes.POINTER(ctypes.c_size_t), ctypes.c_void_p,
+                           ctypes.c_size_t)
+        sysctl.restype = ctypes.c_int
+        translated = ctypes.c_int()
+        size = ctypes.c_size_t(ctypes.sizeof(translated))
+        return (sysctl(b"sysctl.proc_translated", ctypes.byref(translated),
+                       ctypes.byref(size), None, 0) == 0
+                and size.value == ctypes.sizeof(translated)
+                and translated.value == 1)
+    except (OSError, AttributeError):
+        return False
+
+
+def _supported_archs(system: str) -> set[str]:
+    machine = platform.machine().lower()
+    machine = {"amd64": "x86_64", "aarch64": "arm64", "i386": "x86", "i686": "x86"}.get(machine, machine)
+    supported = {machine}
+    if system == "macOS" and machine == "x86_64" and _rosetta_translated():
+        # An Intel builder under Rosetta can launch an arm64 successor as a
+        # separate native process. The actual CLI/GUI probe remains mandatory.
+        supported.add("arm64")
+    return supported
+
+
 def executables(root: Path, asset: Asset) -> tuple[Path, Path]:
     suffix = ".exe" if asset.system == "Windows" else ""
     gui = root / ("Emerald3DS-Builder" + suffix)
@@ -433,9 +467,8 @@ def executables(root: Path, asset: Asset) -> tuple[Path, Path]:
                  root / "payload" / "Emerald3DS.3dsx", root / "payload" / "Emerald3DS.smdh"):
         if not path.is_file() or path.is_symlink():
             raise UpdateError("Incomplete builder package: " + path.name)
-    machine = platform.machine().lower()
-    machine = {"amd64": "x86_64", "aarch64": "arm64", "i386": "x86", "i686": "x86"}.get(machine, machine)
-    if any(machine not in _archs(path, asset.system) for path in (gui, cli)):
+    supported = _supported_archs(asset.system)
+    if any(not supported.intersection(_archs(path, asset.system)) for path in (gui, cli)):
         raise UpdateError("This builder package is not compatible with this computer")
     return gui, cli
 

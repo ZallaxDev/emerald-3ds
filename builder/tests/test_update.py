@@ -241,6 +241,53 @@ class UpdateTests(unittest.TestCase):
                         struct.pack(">IIIII", 0x0100000c, 0, 0, 0, 0))
         self.assertEqual(u._archs(exe, "macOS"), {"x86_64", "arm64"})
 
+    def test_rosetta_can_probe_arm64_builder_but_intel_mac_cannot(self):
+        data = zip_bytes("macOS")
+        asset = description(data, system="macOS")
+        archive = self.cache / "native.zip"
+        archive.write_bytes(data)
+        stage = self.cache / "stage"
+        stage.mkdir()
+        root = u.extract_archive(archive, stage, asset)
+        for name in ("Emerald3DS-Builder", "emerald3ds-builder-cli"):
+            (root / name).write_bytes(struct.pack("<II", 0xfeedfacf, 0x0100000c))
+        with patch.object(u.platform, "machine", return_value="x86_64"):
+            with patch.object(u, "_rosetta_translated", return_value=False):
+                with self.assertRaises(u.UpdateError):
+                    u.executables(root, asset)
+            with patch.object(u, "_rosetta_translated", return_value=True):
+                with patch.object(u.subprocess, "run", return_value=u.subprocess.CompletedProcess(
+                        [], 0, stdout="0.9.0", stderr="")) as probe:
+                    self.assertEqual(u._probe(root, asset), root / "Emerald3DS-Builder")
+                    probe.assert_called_once()
+                with patch.object(u.subprocess, "run", return_value=u.subprocess.CompletedProcess(
+                        [], 1, stdout="", stderr="cannot execute")):
+                    with self.assertRaises(u.UpdateError):
+                        u._probe(root, asset)
+                self.assertEqual(u._supported_archs("Windows"), {"x86_64"})
+        with patch.object(u.platform, "machine", return_value="arm64"):
+            self.assertEqual(u.executables(root, asset)[0], root / "Emerald3DS-Builder")
+
+    def test_rosetta_sysctl_checks_current_process_and_handles_missing_flag(self):
+        import ctypes
+        from unittest.mock import Mock
+        library = Mock()
+
+        def result(name, output, size, new, length):
+            self.assertEqual(name, b"sysctl.proc_translated")
+            ctypes.cast(output, ctypes.POINTER(ctypes.c_int)).contents.value = 1
+            return 0
+
+        with patch.object(u.sys, "platform", "darwin"), patch.object(ctypes, "CDLL", return_value=library):
+            library.sysctlbyname.side_effect = result
+            self.assertTrue(u._rosetta_translated())
+            library.sysctlbyname.side_effect = None
+            library.sysctlbyname.return_value = -1
+            self.assertFalse(u._rosetta_translated())
+        with patch.object(u.sys, "platform", "win32"), patch.object(ctypes, "CDLL") as load:
+            self.assertFalse(u._rosetta_translated())
+            load.assert_not_called()
+
     def test_offline_first_launch_falls_back_and_cached_update_works(self):
         def offline(*_):
             raise OSError("offline")
