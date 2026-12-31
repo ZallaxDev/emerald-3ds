@@ -97,6 +97,8 @@ jobs:
       - uses: actions/setup-python@v7.1.0
         with:
           python-version: ${{ needs.release-versions.outputs.python }}
+      - name: Battle transition VRAM overlap regression (2D and GBA layouts)
+        run: python 3ds_port/tests/rayquaza_transition_test.py --fetch-upstream
       - name: Data pack parser against the builder's writer
         run: |
           gcc -std=c99 -O2 -Wall -Wextra -Werror -I3ds_port/include \
