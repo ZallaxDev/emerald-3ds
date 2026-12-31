@@ -46,36 +46,36 @@ interface on the bottom screen replaces the START menu. Enable the optional
 
 <table>
   <tr>
-    <td><img src="https://i.postimg.cc/h42VQzvT/10-10-26-18-38-57-898.png" alt="Screenshot 1" width="400"></td>
-    <td><img src="https://i.postimg.cc/d1BrBDBc/10-10-26-18-39-27-88.png" alt="Screenshot 2" width="400"></td>
+    <td><img src="https://i.postimg.cc/h42VQzvT/10-10-26-18-38-57-898.png" alt="Littleroot Town in the 3D voxel overworld, with the Hoenn map on the touch screen" width="400"></td>
+    <td><img src="https://i.postimg.cc/d1BrBDBc/10-10-26-18-39-27-88.png" alt="Professor Birch asking about the Pokédex in his voxel laboratory, with the Hoenn map below" width="400"></td>
   </tr>
   <tr>
-    <td><img src="https://i.postimg.cc/bwtn5mTG/10-10-26-18-29-16-693.png" alt="Screenshot 3" width="400"></td>
-    <td><img src="https://i.postimg.cc/vmwnw5qC/10-10-26-18-28-18-321.png" alt="Screenshot 4" width="400"></td>
+    <td><img src="https://i.postimg.cc/bwtn5mTG/10-10-26-18-29-16-693.png" alt="Fallarbor Town in the classic 2D view, with the Bag's TMs and HMs on the touch screen" width="400"></td>
+    <td><img src="https://i.postimg.cc/vmwnw5qC/10-10-26-18-28-18-321.png" alt="Pikachu battling a wild Zigzagoon over the voxel Route 101, with the touch battle menu below" width="400"></td>
   </tr>
 </table>
 
 <details>
-<summary><strong>View more screenshots · 9 more images</strong></summary>
+<summary><strong>View more screenshots · 8 more images</strong></summary>
 
 <br>
 
 <table>
   <tr>
-    <td><img src="https://i.postimg.cc/gj7wSh6W/10-10-26-18-27-40-122.png" alt="Screenshot 5" width="400"></td>
-    <td><img src="https://i.postimg.cc/ZYsyKGsg/10-10-26-18-27-45-633.png" alt="Screenshot 6" width="400"></td>
+    <td><img src="https://i.postimg.cc/gj7wSh6W/10-10-26-18-27-40-122.png" alt="Littleroot Town in voxel 3D, with the 3D camera settings on the touch screen" width="400"></td>
+    <td><img src="https://i.postimg.cc/ZYsyKGsg/10-10-26-18-27-45-633.png" alt="Littleroot Town in voxel 3D, with the world options on the touch screen" width="400"></td>
   </tr>
   <tr>
-    <td><img src="https://i.postimg.cc/9FvRyGh4/10-10-26-18-37-47-426.png" alt="Screenshot 7" width="400"></td>
-    <td><img src="https://i.postimg.cc/pLbrmRfF/10-10-26-18-45-48-07.png" alt="Screenshot 8" width="400"></td>
+    <td><img src="https://i.postimg.cc/9FvRyGh4/10-10-26-18-37-47-426.png" alt="Pikachu battling a wild Whismur in the classic 2D battle view, with the touch battle menu below" width="400"></td>
+    <td><img src="https://i.postimg.cc/pLbrmRfF/10-10-26-18-45-48-07.png" alt="Rustboro Gym in voxel 3D, with the PokéNav menu on the touch screen" width="400"></td>
   </tr>
   <tr>
-    <td><img src="https://i.postimg.cc/s2fh23yr/10-10-26-18-47-44-358.png" alt="Screenshot 9" width="400"></td>
-    <td><img src="https://i.postimg.cc/dtm3Zg5t/10-10-26-18-49-30-756.png" alt="Screenshot 10" width="400"></td>
+    <td><img src="https://i.postimg.cc/s2fh23yr/10-10-26-18-47-44-358.png" alt="Surfing on Route 105 in voxel 3D, with the party on the touch screen" width="400"></td>
+    <td><img src="https://i.postimg.cc/dtm3Zg5t/10-10-26-18-49-30-756.png" alt="Sandslash in the Pokédex, drawn large on the top screen with its entry on the touch screen" width="400"></td>
   </tr>
   <tr>
-    <td><img src="https://i.postimg.cc/J4q7zZzd/10-10-26-18-51-13-56.png" alt="Screenshot 11" width="400"></td>
-    <td><img src="https://i.postimg.cc/659wgqfj/10-10-26-18-52-28-651.png" alt="Screenshot 12" width="400"></td>
+    <td><img src="https://i.postimg.cc/J4q7zZzd/10-10-26-18-51-13-56.png" alt="Sootopolis City in the classic 2D view, with the zoomed Hoenn map on the touch screen" width="400"></td>
+    <td><img src="https://i.postimg.cc/659wgqfj/10-10-26-18-52-28-651.png" alt="Outside the Battle Tower in the classic 2D view, with the optional cheats on the touch screen" width="400"></td>
   </tr>
  
 </table>

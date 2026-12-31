@@ -19,6 +19,10 @@ What make_japanese_manifest.py does not map:
   write BPEJ's records. Each is found through BPEJ's symbol or the literal
   pools of the functions that use it, and taken only when its records have
   the table's shape (readelf, beside --nm, gives each object's statics).
+- summary: the summary screen's texts the matcher misses or takes for their
+  neighbours, and its moves page's windows (too small a table for "tables").
+- rom texts: texts the matcher gives a neighbour's Japanese, or none beside
+  one of those; and those BPEJ has no text for at all.
 - braille: braille texts with nothing to match (the Sealed Chamber's
   letters), between two the matcher mapped: BPEJ's strings between those
   two, in order, when the count and each brailleformat agree.
@@ -503,6 +507,180 @@ def braille(tree, ja, manifest):
     return out
 
 
+# The summary screen (src/pokemon_summary_screen.c). BPEJ's PrintPageNamesAndStats
+# prints texts the English game writes otherwise, so the matcher leaves four of
+# them English and gives the EXP. rows the moves page's labels. All of them lie
+# in BPEJ in one run, in the order that function's literal pool names them:
+# offset and length, terminator included.
+SUMMARY_TEXTS = {
+    "gText_OTSlash": (0x5CA38E, 4),
+    "gText_TypeSlash": (0x5CA39B, 5),
+    "gText_Status": (0x5CA3B5, 6),
+    "gText_ExpPoints": (0x5CA3BB, 11),
+    "gText_NextLv": (0x5CA3C6, 9),
+    "gText_Info": (0x5CA407, 5),
+}
+SUMMARY_MOVES_WINDOWS = ("sPageMovesTemplate", 0x5ED15C, 24, "structBBBBBBH")
+
+
+def summary(tree, ja, manifest):
+    """The summary screen's edits above, in place of what the manifest has there."""
+    import hashlib
+    out = {"src/strings.c": [], "src/pokemon_summary_screen.c": []}
+    texts = {relative: (tree / relative).read_text(encoding="utf-8") for relative in out}
+    for relative, text in texts.items():
+        if hashlib.sha256(text.encode()).hexdigest() != manifest["files"][relative]["sha256"]:
+            raise SystemExit("japanese_extras: the manifest pins another " + relative)
+    for name, (at, size) in SUMMARY_TEXTS.items():
+        if ja[at - 1] != 0xFF or ja.find(b"\xff", at) != at + size - 1:
+            raise SystemExit("japanese_extras: no text of BPEJ at " + name)
+        m = re.search(r"const u8 %s\[\] = (_\(\"[^\"]*\"\));" % name, texts["src/strings.c"])
+        out["src/strings.c"].append([m.start(1), m.end(1), at, size, "c"])
+    name, at, size, kind = SUMMARY_MOVES_WINDOWS
+    text = texts["src/pokemon_summary_screen.c"]
+    start = text.index("{", text.index(name + "[] ="))
+    out["src/pokemon_summary_screen.c"].append([start + 1, closing_brace(text, start), at, size, kind])
+    for relative, edits in out.items():
+        kept = [e for e in manifest["files"][relative]["edits"]
+                if not any(a < e[1] and e[0] < b for a, b, *_ in edits)]
+        manifest["files"][relative]["edits"] = sorted(kept + edits)
+
+
+# Texts the matcher takes for another one: where the English game says a thing
+# more than BPEJ does, or the other way round, a run of short texts comes out
+# shifted, and several share a Japanese text that is not theirs. Each is read
+# here from the place BPEJ's own code gives it, as offset and length,
+# terminator included:
+# - the multiple choices from sMultichoiceLists (0x564218 in BPEJ, the English
+#   game's 114 lists but the last, with the same items);
+# - the BATTLE DOME calls from sMatchCallBattleDomeTexts (0x5D734C);
+# - the chat's page names from sKeyboardPageTitleTexts (0x2C5858);
+# - the others from the literal pools of the functions that print them.
+# The Japanese game has one more chat page (kana, kana, letters, symbols), so
+# the English game's third, the symbols', is its fourth. It writes the diploma
+# in pieces: gText_PokedexDiploma is the one with the text itself.
+ROM_TEXTS = {
+    "src/strings.c": {
+        "gText_SingleBattle": (0x5CAAE4, 8),
+        "gText_DoubleBattle": (0x5CAAEC, 7),
+        "gText_MultiBattle": (0x5CAAF3, 7),
+        "gText_Challenge": (0x5CAAFD, 8),
+        "gText_Info3": (0x5CAB05, 8),
+        "gText_Dissatisfied": (0x5CAB65, 4),
+        "gText_DeepSeaTooth": (0x5CAB69, 8),
+        "gText_DeepSeaScale": (0x5CAB71, 9),
+        "gText_BlueFlute2": (0x5CAB7A, 8),
+        "gText_YellowFlute2": (0x5CAB82, 8),
+        "gText_RedFlute2": (0x5CAB8A, 8),
+        "gText_WhiteFlute2": (0x5CAB92, 8),
+        "gText_BlackFlute2": (0x5CAB9A, 8),
+        "gText_GlassChair": (0x5CABA2, 7),
+        "gText_GlassDesk": (0x5CABA9, 8),
+        "gText_ClawFossil": (0x5CAE11, 7),
+        "gText_RootFossil": (0x5CAE18, 8),
+        "gText_No4": (0x5CAE20, 5),
+        "gText_IllBattleNow": (0x5CAE25, 11),
+        "gText_IWon": (0x5CAE30, 10),
+        "gText_ILost": (0x5CAE3A, 10),
+        "gText_IWontTell": (0x5CAE44, 6),
+        "gText_BerryCrush3": (0x5CAE62, 9),
+        "gText_TwoStyles": (0x5CAE9D, 7),
+        "gText_Lv50_3": (0x5CAEA4, 6),
+        "gText_OpenLevel2": (0x5CAEAA, 8),
+        "gText_MonTypeAndNo": (0x5CAEB2, 13),
+        "gText_HoldItems": (0x5CAEBF, 8),
+        "gText_Symbols": (0x5CC61E, 4),
+        "gText_Register2": (0x5CC622, 5),
+        "gText_Exit2": (0x5CC627, 4),
+        "gText_OpenLv": (0x5DD415, 8),
+        "gText_BronzeCard": (0x52B244, 5),
+        "gText_BattlePyramidFloor": (0x4E8B9C, 12),
+        "gText_DexHoenn": (0x5C8BB1, 5),
+        "gText_PokedexDiploma": (0x5C8BBB, 55),
+        "gText_TimeBoard": (0x5FB8E3, 7),
+        "gText_TimeCleared": (0x5FB8EA, 7),
+        "gText_XMinYDotZSec": (0x5FB8F1, 14),
+    },
+    "src/battle_message.c": {
+        "gText_SpaceAndSpace": (0x5ABC6C, 2),
+    },
+    "data/text/trick_house_mechadolls.inc": {
+        "gTrickHouse_Mechadoll_Oddish": (0x24C395, 6),
+        "gTrickHouse_Mechadoll_Poochyena": (0x24C39B, 5),
+        "gTrickHouse_Mechadoll_Taillow": (0x24C3A0, 4),
+        "gTrickHouse_Mechadoll_Azurill": (0x24C3A4, 4),
+        "gTrickHouse_Mechadoll_Lotad": (0x24C3A8, 5),
+        "gTrickHouse_Mechadoll_Wingull": (0x24C3AD, 5),
+        "gTrickHouse_Mechadoll_Dustox": (0x24C3B2, 6),
+        "gTrickHouse_Mechadoll_Zubat": (0x24C3B8, 5),
+        "gTrickHouse_Mechadoll_Nincada": (0x24C3BD, 5),
+        "gTrickHouse_Mechadoll_Ralts": (0x24C3C2, 5),
+        "gTrickHouse_Mechadoll_Zigzagoon": (0x24C3C7, 6),
+        "gTrickHouse_Mechadoll_Slakoth": (0x24C3CD, 5),
+        "gTrickHouse_Mechadoll_Poochyena2": (0x24C3D2, 5),
+        "gTrickHouse_Mechadoll_Shroomish": (0x24C3D7, 5),
+        "gTrickHouse_Mechadoll_Zigzagoon2": (0x24C3DC, 6),
+        "gTrickHouse_Mechadoll_Poochyena3": (0x24C3E2, 5),
+        "gTrickHouse_Mechadoll_Zubat2": (0x24C3E7, 5),
+        "gTrickHouse_Mechadoll_Carvanha": (0x24C3EC, 5),
+    },
+    "data/text/match_call.inc": {
+        "MatchCall_BattleDomeText9": (0x26942B, 66),
+        "MatchCall_BattleDomeText10": (0x26946D, 60),
+        "MatchCall_BattleDomeText11": (0x2694A9, 89),
+        "MatchCall_BattleDomeText12": (0x269502, 71),
+        "MatchCall_BattleDomeText13": (0x269549, 64),
+        "MatchCall_BattleDomeText14": (0x269589, 79),
+    },
+}
+# The TRAINER HILL's kinds of tag match, which came after BPEJ: its list of
+# multiple choices ends before theirs.
+NOT_IN_BPEJ = {
+    "src/strings.c": ("gText_NormalTagMatch", "gText_VarietyTagMatch", "gText_UniqueTagMatch",
+                      "gText_ExpertTagMatch"),
+}
+
+
+def text_span(text, relative, name):
+    """Where the manifest replaces a text: a C text's _("..."), or an
+    assembly one's .string lines without the first tab and the last newline."""
+    if relative.endswith(".c"):
+        m = re.search(r"const u8 %s\[\] = (_\(\"(?:[^\"\\]|\\.)*\"\));" % name, text)
+    else:
+        m = re.search(r"^%s::?[^\n]*\n\t(\.string .*(?:\n\t\.string .*)*)" % name, text, re.M)
+    if not m:
+        raise SystemExit("japanese_extras: no text %s in %s" % (name, relative))
+    return m.start(1), m.end(1)
+
+
+def rom_texts(tree, ja, manifest):
+    """The two tables above, in place of what the manifest has there."""
+    import hashlib
+    for relative in sorted(set(ROM_TEXTS) | set(NOT_IN_BPEJ)):
+        text = (tree / relative).read_text(encoding="utf-8")
+        entry = manifest["files"][relative]
+        if hashlib.sha256(text.encode()).hexdigest() != entry["sha256"]:
+            raise SystemExit("japanese_extras: the manifest pins another " + relative)
+        edits, spans = [], []
+        for name, (at, size) in ROM_TEXTS.get(relative, {}).items():
+            if ja.find(b"\xff", at) != at + size - 1:
+                raise SystemExit("japanese_extras: no text of BPEJ at " + name)
+            edits.append([*text_span(text, relative, name), at, size, "c" if relative.endswith(".c") else "asm"])
+        for name in NOT_IN_BPEJ.get(relative, ()):
+            spans.append([*text_span(text, relative, name)])
+
+        def kept(old):
+            return [e for e in old if not any(new[0] < e[1] and e[0] < new[1] for new in edits + spans)]
+
+        entry["edits"] = sorted(kept(entry["edits"]) + edits)
+        left = manifest["untranslated"].get(relative)
+        if left or spans:
+            left = manifest["untranslated"].setdefault(relative, {"sha256": entry["sha256"], "spans": []})
+            if left["sha256"] != entry["sha256"]:
+                raise SystemExit("japanese_extras: untranslated texts of another " + relative)
+            left["spans"] = sorted(kept(left["spans"]) + spans)
+
+
 def extras(nm, elf, english_rom, japanese_rom, tree, manifest, symbols=SYMBOLS):
     en = Path(english_rom).read_bytes()
     ja = Path(japanese_rom).read_bytes()
@@ -517,6 +695,8 @@ def extras(nm, elf, english_rom, japanese_rom, tree, manifest, symbols=SYMBOLS):
         pinned = manifest["files"].setdefault(relative, {"sha256": entry["sha256"], "edits": []})
         pinned["edits"] = sorted(pinned["edits"] + entry["edits"])
         print("  tables", relative, [e[2:] for e in entry["edits"]])
+    summary(Path(tree), ja, manifest)
+    rom_texts(Path(tree), ja, manifest)
     for relative, edits in braille(Path(tree), ja, manifest).items():
         manifest["files"][relative]["edits"] = sorted(manifest["files"][relative]["edits"] + edits)
         print("  braille", relative, [e[2:] for e in edits])
@@ -526,12 +706,26 @@ def extras(nm, elf, english_rom, japanese_rom, tree, manifest, symbols=SYMBOLS):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--nm", default=os.environ.get("NM", "arm-none-eabi-nm"))
-    ap.add_argument("--nm-elf", required=True)
-    ap.add_argument("--english-rom", required=True)
+    ap.add_argument("--summary-only", action="store_true",
+                    help="only the summary screen's edits (needs neither the ELF nor the English ROM)")
+    ap.add_argument("--texts-only", action="store_true",
+                    help="only the texts of ROM_TEXTS and NOT_IN_BPEJ (needs no more than --summary-only)")
+    ap.add_argument("--nm-elf")
+    ap.add_argument("--english-rom")
     ap.add_argument("--japanese-rom", required=True)
     ap.add_argument("--tree", default=str(REPO))
     args = ap.parse_args()
     manifest = json.loads(gzip.decompress(MANIFEST.read_bytes()))
+    if args.summary_only or args.texts_only:
+        for wanted, step in ((args.summary_only, summary), (args.texts_only, rom_texts)):
+            if wanted:
+                step(Path(args.tree), Path(args.japanese_rom).read_bytes(), manifest)
+        # as tools/private/rebase_locale_manifest.py writes it
+        MANIFEST.write_bytes(gzip.compress(
+            json.dumps(manifest, ensure_ascii=False, separators=(",", ":")).encode(), 9, mtime=0))
+        return
+    if not args.nm_elf or not args.english_rom:
+        ap.error("--nm-elf and --english-rom are required")
     added = extras(args.nm, args.nm_elf, args.english_rom, args.japanese_rom, args.tree, manifest)
     MANIFEST.write_bytes(gzip.compress(json.dumps(manifest, separators=(",", ":")).encode(), 9, mtime=0))
     print("japanese_extras: %d graphics, %d songs" % (len(added), len(manifest["songs"])))

@@ -13,6 +13,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 import gen_recipe  # noqa: E402
+import localize_japanese  # noqa: E402
+import localize_portuguese  # noqa: E402
 
 LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 CHARMAP = "\n".join(["' ' = 00"] + ["'%s' = %02X" % (c, 0xBB + i) for i, c in enumerate(LETTERS)]
@@ -22,6 +24,28 @@ FONTS = "const u8 gFontNormalLatinGlyphWidths[] = {%s};\n" % ", ".join(["6"] * 2
 
 def encode(text: str) -> bytes:
     return bytes(0x00 if c == " " else 0xBB + LETTERS.index(c) for c in text)
+
+
+class ForeignBranchTests(unittest.TestCase):
+    def test_another_languages_text_is_not_the_english_one(self):
+        """A text of the port written for another language must not change
+        the English text that the Portuguese catalog names by its hash."""
+        for language in ("SPANISH", "FRENCH", "ITALIAN", "GERMAN", "JAPANESE"):
+            source = ("#if defined(PORT_BRIDGE) && GAME_LANGUAGE == LANGUAGE_%s\nother\n"
+                      "#else\nenglish\n#endif\n" % language)
+            spans = localize_portuguese.foreign_spans(source)
+            self.assertEqual([source[a:b] for a, b in spans], ["other\n"], language)
+
+    def test_the_ports_japanese_text_stays(self):
+        """Only the texts with no Japanese are marked untranslated."""
+        source = ('#if GAME_LANGUAGE == LANGUAGE_GERMAN\nA:\n\t.string "Zeile\\n"\n\t.string "zwei$"\n'
+                  '#elif GAME_LANGUAGE == LANGUAGE_JAPANESE\nA:\n\t.string "あ\\n"\n\t.string "い$"\n'
+                  '#else\nA:\n\t.string "English$"\n#endif\nB:\n\t.string "More$"\n')
+        mark = '\t.string "%s$"\n' % localize_japanese.UNTRANSLATED
+        self.assertEqual(localize_japanese.untranslated_texts(source), (
+            '#if GAME_LANGUAGE == LANGUAGE_GERMAN\nA:\n' + mark
+            + '#elif GAME_LANGUAGE == LANGUAGE_JAPANESE\nA:\n\t.string "あ\\n"\n\t.string "い$"\n'
+            + '#else\nA:\n' + mark + '#endif\nB:\n' + mark, 3))
 
 
 class TranslationTextsTests(unittest.TestCase):

@@ -180,7 +180,7 @@ diff --git a/src/field_effect_helpers.c b/src/field_effect_helpers.c
 diff --git a/src/follower_mon.c b/src/follower_mon.c
 --- a/src/follower_mon.c
 +++ b/src/follower_mon.c
-@@ -950,7 +950,14 @@ static u8 WalkAction(u8 speed, u8 dir)
+@@ -951,7 +951,14 @@ static u8 WalkAction(u8 speed, u8 dir)
  
  static void Teleport(struct ObjectEvent *follower, s16 x, s16 y)
  {

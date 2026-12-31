@@ -272,13 +272,13 @@ def c_label(source: str, start: int) -> str | None:
     return None
 
 
-FOREIGN = re.compile(r"GAME_LANGUAGE\s*==\s*LANGUAGE_(SPANISH|FRENCH|ITALIAN|GERMAN)")
+FOREIGN = re.compile(r"GAME_LANGUAGE\s*==\s*LANGUAGE_(SPANISH|FRENCH|ITALIAN|GERMAN|JAPANESE)")
 
 
 def foreign_spans(source: str) -> list[tuple[int, int]]:
     """The parts of a C source that only another language's build compiles:
-    the branch of an #if on GAME_LANGUAGE == LANGUAGE_SPANISH, _FRENCH, _ITALIAN
-    or _GERMAN (unless it names CTR_LANG_PT_BR too or negates the test), up to
+    the branch of an #if on GAME_LANGUAGE == LANGUAGE_SPANISH, _FRENCH, _ITALIAN,
+    _GERMAN or _JAPANESE (unless it names CTR_LANG_PT_BR too or negates the test), up to
     its #else, #elif or #endif.
     The English text is the one in the other branch."""
     spans, stack, pos = [], [], 0

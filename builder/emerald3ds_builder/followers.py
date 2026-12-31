@@ -17,7 +17,12 @@ Pack files:
     followers/mon/KEY.bin   one per sprite, KEY = national dex number "025",
                             "025_f" (female), "201_03" (Unown's letter 3)
     followers/text/LL.bin   the follower messages in one language (en, es,
-                            fr, it, de): HGSS's message bank 265
+                            fr, it, de, ja): HGSS's message bank 265 (258 in
+                            the Japanese game, the same messages in the same
+                            order). A game in another language has no file
+                            here, and never gets another language's: the
+                            Brazilian Portuguese one carries its own texts
+                            (3ds_port/src/3ds_follower_ptbr.inc)
     followers/sources.txt   the pinned commits
 
 A .bin (little endian):
@@ -33,7 +38,7 @@ A .bin (little endian):
                 tiles row by row, as an OBJ in the GBA's one-dimensional
                 mapping
 
-A text .bin (little endian), the 759 messages of HGSS's bank 265 in its order:
+A text .bin (little endian), the 759 messages of HGSS's bank in its order:
 
     0   magic   b"FMT1"
     4   count   u16
@@ -43,7 +48,9 @@ A text .bin (little endian), the 759 messages of HGSS's bank 265 in its order:
         Pokemon's name is STR_VAR_1, the player's PLAYER, an item's
         STR_VAR_2; HGSS's line breaks are spaces (the game wraps the text to
         its own box, names expanded) and its page breaks the game's
-        paragraph code. HGSS's yes/no marker is dropped.
+        paragraph code. The Japanese ones keep their line breaks (0xFE):
+        the lines fit the box, and are cut where the sentence allows it.
+        HGSS's yes/no marker is dropped.
 
 Run as a script (no package imports) by the port's build for a development
 RomFS: python followers.py --sources DIR --out ROMFS_DIR
@@ -65,9 +72,10 @@ MAGIC = b"FMN1"
 TEXT_MAGIC = b"FMT1"
 TEXT_BANK = 265
 TEXT_COUNT = 759
-LANGUAGES = ("en", "es", "fr", "it", "de")
-# The fourth letter of the game code: the ROM's language.
-ROM_LANGUAGES = {"E": "en", "S": "es", "F": "fr", "I": "it", "D": "de"}
+LANGUAGES = ("en", "es", "fr", "it", "de", "ja")
+# The fourth letter of the game code: the ROM's language. One that is not here
+# gets no text (the follower only cries), not the English one.
+ROM_LANGUAGES = {"E": "en", "S": "es", "F": "fr", "I": "it", "D": "de", "J": "ja"}
 FRAMES = 8
 HOSTS = ("https://raw.githubusercontent.com/{repo}/{commit}/{path}",
          "https://cdn.jsdelivr.net/gh/{repo}@{commit}/{path}")
@@ -189,7 +197,12 @@ def param_flags(csv_text: str) -> list[int]:
 
 # --- fetching ---------------------------------------------------------------
 
-# The game's character set (charmap.txt) for what the five languages' bank 265
+# The kana from code 0x01 on, as the Japanese game has them (charmap.txt).
+_KANA = ("あいうえおかきくけこさしすせそたちつてとなにぬねのはひふへほまみむめもやゆよらりるれろわをん"
+         "ぁぃぅぇぉゃゅょがぎぐげござじずぜぞだぢづでどばびぶべぼぱぴぷぺぽっ"
+         "アイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモヤユヨラリルレロワヲン"
+         "ァィゥェォャュョガギグゲゴザジズゼゾダヂヅデドバビブベボパピプペポッ")
+# The game's character set (charmap.txt) for what the six languages' bank
 # holds. Letters and digits are computed; anything else unknown becomes "?".
 _CHARS = {
     " ": 0x00, "Ç": 0x04, "È": 0x05, "à": 0x16, "á": 0x17, "ç": 0x19, "è": 0x1A, "é": 0x1B,
@@ -197,14 +210,17 @@ _CHARS = {
     "û": 0x28, "ñ": 0x29, "¿": 0x51, "¡": 0x52, "â": 0x68, "í": 0x6F, "!": 0xAB, "?": 0xAC,
     ".": 0xAD, "-": 0xAE, "'": 0xB4, "’": 0xB4, ",": 0xB8, ":": 0xF0, "ü": 0xF6,
     "ß": 0x15, "Ä": 0xF1, "Ö": 0xF2, "Ü": 0xF3, "ä": 0xF4, "ö": 0xF5,
+    "\u3000": 0x00, "！": 0xAB, "？": 0xAC, "ー": 0xAE, "…": 0xB0,
+    **{kana: code for code, kana in enumerate(_KANA, 1)},
 }
 _VARS = {"0101": b"\xFD\x02", "0103": b"\xFD\x01", "0108": b"\xFD\x03", "0200": b""}
 _TOKEN = re.compile(r"\[VAR ([0-9A-F]{4})\([^\]]*\)\]|\\(.)|(.)", re.S)
 
 
-def encode_message(text: str) -> bytes:
+def encode_message(text: str, language: str = "en") -> bytes:
     """One corpus line in the game's character set (see the module's text
     format)."""
+    line_break = 0xFE if language == "ja" else 0x00
     out = bytearray()
     for var, esc, ch in _TOKEN.findall(text):
         if var:
@@ -212,7 +228,7 @@ def encode_message(text: str) -> bytes:
                 raise FollowersError("unknown text variable %s" % var)
             out += _VARS[var]
         elif esc:
-            out.append(0xFB if esc == "c" else 0x00)
+            out.append(0xFB if esc == "c" else line_break)
         elif "0" <= ch <= "9":
             out.append(0xA1 + ord(ch) - ord("0"))
         elif "A" <= ch <= "Z":
@@ -221,8 +237,8 @@ def encode_message(text: str) -> bytes:
             out.append(0xD5 + ord(ch) - ord("a"))
         else:
             out.append(_CHARS.get(ch, 0xAC))
-    # No space next to a page break, nor two in a row.
-    data = re.sub(rb"\x00*\xFB\x00*", b"\xFB", bytes(out))
+    # No space next to a break, nor two in a row.
+    data = re.sub(rb"\x00*([\xFB\xFE])\x00*", rb"\1", bytes(out))
     data = re.sub(rb"\x00{2,}", b"\x00", data).strip(b"\x00")
     return data + b"\xFF"
 
@@ -240,12 +256,12 @@ def bank_messages(corpus: str, bank: int = TEXT_BANK) -> list[str]:
     return lines[start:end]
 
 
-def convert_texts(corpus: str) -> bytes:
-    """A corpus file's bank 265 as a text .bin."""
-    messages = bank_messages(corpus)
+def convert_texts(corpus: str, language: str = "en", bank: int = TEXT_BANK) -> bytes:
+    """A corpus file's follower bank as a text .bin."""
+    messages = bank_messages(corpus, bank)
     if len(messages) != TEXT_COUNT:
-        raise FollowersError("bank %d has %d messages, not %d" % (TEXT_BANK, len(messages), TEXT_COUNT))
-    blobs = [encode_message(m) for m in messages]
+        raise FollowersError("bank %d has %d messages, not %d" % (bank, len(messages), TEXT_COUNT))
+    blobs = [encode_message(m, language) for m in messages]
     offsets, at = [], 8 + 4 * len(blobs)
     for b in blobs:
         offsets.append(at)
@@ -336,7 +352,7 @@ def default_fetcher() -> Fetcher:
 def build_section(fetcher: Fetcher, progress=None, languages=LANGUAGES) -> tuple[dict[str, bytes], dict]:
     """The pack's followers/ files, and a summary {sprites, texts, missing,
     downloaded}. `languages`: the texts to fetch (the ROM's own for a
-    player's pack, all four for a development build).
+    player's pack, all of them for a development build).
 
     A file that cannot be had is left out (a species without its sprite has
     no follower, a language without its text a follower that does not speak);
@@ -374,7 +390,8 @@ def build_section(fetcher: Fetcher, progress=None, languages=LANGUAGES) -> tuple
         try:
             if data is None:
                 raise FollowersError("not fetched")
-            files["%stext/%s.bin" % (PREFIX, entry["language"])] = convert_texts(data.decode("utf-8"))
+            files["%stext/%s.bin" % (PREFIX, entry["language"])] = convert_texts(
+                data.decode("utf-8"), entry["language"], entry.get("bank", TEXT_BANK))
             texts += 1
         except (FollowersError, UnicodeDecodeError):
             missing.append("text_" + entry["language"])

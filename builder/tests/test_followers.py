@@ -3,6 +3,7 @@ no HGSS data and no network."""
 
 import hashlib
 import importlib.util
+import re
 import struct
 import sys
 import tempfile
@@ -121,6 +122,22 @@ class TextTests(unittest.TestCase):
                          bytes((0xBB, 0xD5 + 25, 0x00, 0xA1, 0xA1 + 9, 0xAB, 0xFF)))
         self.assertEqual(followers.encode_message("¿Qué?"), bytes((0x51, 0xBB + 16, 0xD5 + 20, 0x1B, 0xAC, 0xFF)))
 
+    def test_kana_have_the_engine_s_codes(self):
+        """The engine's own table (3ds_locale_text.h), in code order."""
+        header = (ROOT / "3ds_port/include/3ds_locale_text.h").read_text(encoding="utf-8")
+        table = re.search(r"sCtrLocaleKana\[0xA0\] = \{([^}]*)\}", header).group(1)
+        kana = "".join(chr(int(c, 16)) for c in re.findall(r"0x[0-9A-F]+", table))
+        self.assertEqual(len(kana), 0xA0)
+        self.assertEqual(followers.encode_message(kana, "ja"), bytes(range(1, 0xA1)) + b"\xFF")
+        self.assertEqual(followers.encode_message("アー！？…", "ja"), bytes((0x51, 0xAE, 0xAB, 0xAC, 0xB0, 0xFF)))
+
+    def test_japanese_keeps_its_line_breaks(self):
+        text = "おや？\\n[VAR 0101(0000)]が　\\nもつ\\r　もつ\\c　もつ？[VAR 0200(0000)]"
+        out = followers.encode_message(text, "ja")
+        self.assertEqual(out, bytes((0x05, 0x24, 0xAC, 0xFE, 0xFD, 0x02, 0x37, 0xFE, 0x23, 0x12, 0xFE, 0x23, 0x12,
+                                     0xFB, 0x23, 0x12, 0xAC, 0xFF)))
+        self.assertNotIn(0xFE, followers.encode_message(text))
+
     def test_variables_and_breaks(self):
         text = "Huh?\\n[VAR 0101(0000,0000)] has\\r[VAR 0108(0001,0000)]!\\c Take it?[VAR 0200(0000)]"
         out = followers.encode_message(text)
@@ -143,6 +160,7 @@ class TextTests(unittest.TestCase):
             followers.convert_texts(corpus(messages[:-1]))
         with self.assertRaises(followers.FollowersError):
             followers.convert_texts(corpus(messages, bank=1))
+        self.assertEqual(followers.convert_texts(corpus(messages, bank=258), "ja", 258), out)
 
 
 class FetchTests(unittest.TestCase):
@@ -223,6 +241,17 @@ class FetchTests(unittest.TestCase):
         out, info = followers.build_section(fetcher, languages=["en", "fr"])
         self.assertIn("followers/text/en.bin", out)
         self.assertEqual(info["missing"], ["text_fr"])
+        # No text for the ROM's language: none at all, not another language's.
+        out, info = followers.build_section(fetcher, languages=[])
+        self.assertFalse([p for p in out if p.startswith("followers/text/")])
+        self.assertEqual((info["sprites"], info["texts"], info["missing"]), (2, 0, []))
+        # The Japanese game's bank has another number.
+        japanese = corpus(["は"] * followers.TEXT_COUNT, bank=258).encode("utf-8")
+        entry = next(e for e in sources["files"] if e.get("language") == "es")
+        entry.update(language="ja", bank=258, size=len(japanese), sha256=hashlib.sha256(japanese).hexdigest())
+        fetcher = followers.Fetcher(sources, fetch=lambda url: japanese, workers=1)
+        out, info = followers.build_section(fetcher, languages=["ja"])
+        self.assertEqual(out["followers/text/ja.bin"][-2:], b"\x1A\xFF")
 
 
 class PinnedListTests(unittest.TestCase):
@@ -235,7 +264,9 @@ class PinnedListTests(unittest.TestCase):
         self.assertTrue({"%03d" % d for d in range(1, 387)} <= keys)
         self.assertEqual(len([k for k in keys if k.endswith("_f")]), 6)
         self.assertEqual(len([k for k in keys if k.startswith("201_")]), 27)
-        self.assertEqual(sorted(e["language"] for e in followers.text_files(sources)), ["de", "en", "es", "fr", "it"])
+        self.assertEqual(sorted(e["language"] for e in followers.text_files(sources)), ["de", "en", "es", "fr", "it", "ja"])
+        self.assertEqual({e["language"]: e["bank"] for e in followers.text_files(sources) if "bank" in e}, {"ja": 258})
+        self.assertEqual(sorted(followers.ROM_LANGUAGES.values()), sorted(followers.LANGUAGES))
         for e in sources["files"]:
             self.assertEqual(len(e["sha256"]), 64)
             self.assertIn(e["source"], sources["sources"])

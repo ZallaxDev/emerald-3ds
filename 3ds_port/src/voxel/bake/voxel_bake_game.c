@@ -37,6 +37,9 @@ static struct MapHeader *sHeaders;
 static u16 *sMapIds; /* group << 8 | num */
 static unsigned sLayoutCount, sMapCount;
 
+static struct { u16 map, layoutId; } *sSwaps;
+static unsigned sSwapCount;
+
 static void Need(void *dst, size_t size, size_t count, FILE *file)
 {
     if (fread(dst, size, count, file) != count)
@@ -126,6 +129,14 @@ void VoxelBakeGame_Load(const char *path)
         sHeaders[i] = (struct MapHeader){.mapLayoutId = head[1], .mapType = (u8)head[2],
             .mapLayout = Port_GetMapLayoutById(head[1]), .connections = head[3] != 0 ? connections : NULL};
     }
+    /* the layouts a script puts in a map's place */
+    Need(counts, 2, 1, file);
+    sSwapCount = counts[0];
+    sSwaps = calloc(sSwapCount + 1u, sizeof(*sSwaps));
+    Need(sSwaps, sizeof(*sSwaps), sSwapCount, file);
+    for (unsigned i = 0; i < sSwapCount; ++i)
+        if (sSwaps[i].map >= sMapCount)
+            exit(2);
     fclose(file);
 }
 
@@ -169,16 +180,23 @@ void VoxelBakeGame_SetBlock(int x, int y, unsigned block)
     gBackupMapLayout.map[(y + MAP_OFFSET) * gBackupMapLayout.width + x + MAP_OFFSET] = (u16)block;
 }
 
+unsigned VoxelBakeGame_Block(int x, int y)
+{
+    return gBackupMapLayout.map[(y + MAP_OFFSET) * gBackupMapLayout.width + x + MAP_OFFSET];
+}
+
 unsigned VoxelBakeGame_Maps(void)
 {
-    return sMapCount;
+    return sMapCount + sSwapCount;
 }
 
 void VoxelBakeGame_Map(unsigned i, int *group, int *num, int *layoutId)
 {
-    *group = sMapIds[i] >> 8;
-    *num = sMapIds[i] & 0xFF;
-    *layoutId = sHeaders[i].mapLayoutId;
+    const unsigned map = i < sMapCount ? i : sSwaps[i - sMapCount].map;
+
+    *group = sMapIds[map] >> 8;
+    *num = sMapIds[map] & 0xFF;
+    *layoutId = i < sMapCount ? sHeaders[map].mapLayoutId : sSwaps[i - sMapCount].layoutId;
 }
 
 const void *Port_ResolveAssetPointer(const void *p) { return p; }

@@ -44,7 +44,7 @@ Applies after 0087-fly-on-the-pokemon.patch; apply with tools/bootstrap.py.
  void FollowerMon_FlyFree(struct Sprite *sprite);
 --- a/src/follower_mon.c
 +++ b/src/follower_mon.c
-@@ -564,7 +564,7 @@
+@@ -565,7 +565,7 @@
          }
  }
  
@@ -53,7 +53,7 @@ Applies after 0087-fly-on-the-pokemon.patch; apply with tools/bootstrap.py.
                           s8 *riderX, s8 *riderY)
  {
      char key[8];
-@@ -621,11 +621,12 @@
+@@ -622,11 +622,12 @@
          return MAX_SPRITES;
      }
      SetSpriteExtPalette(&gSprites[spriteId], pal);

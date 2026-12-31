@@ -141,9 +141,13 @@ static float BakeFacing(const VoxelBakeLight *light, unsigned key)
     return f <= 0.0f ? 0.0f : f >= 1.0f ? 1.0f : f;
 }
 
+/* past any VoxelLighting_SetSun reaches here */
+#define BAKE_SUN_GENERATION 0x8000u
+
 void VoxelBake_Visible(VoxelBakeLight *light)
 {
     VoxelSun keep = gVoxelSun;
+    const unsigned generation = sSunGeneration;
 
     if (light->known)
         return;
@@ -156,6 +160,9 @@ void VoxelBake_Visible(VoxelBakeLight *light)
         if (light->ray && BakeFacing(light, k) > 0.0f)
         {
             gVoxelSun = *sun;
+            /* (what is kept of a sun's rays - RayBounds: the maps on their
+             * way - is that sun's alone) */
+            sSunGeneration = BAKE_SUN_GENERATION + k;
             sStepInverseX = fabsf(sun->dx) > 0.0001f ? 4.0f / sun->dx : 0.0f;
             sStepInverseZ = fabsf(sun->dz) > 0.0001f ? 4.0f / sun->dz : 0.0f;
             lit = Lit(light->x, light->y, light->z);
@@ -165,6 +172,7 @@ void VoxelBake_Visible(VoxelBakeLight *light)
     }
     light->known = true;
     gVoxelSun = keep;
+    sSunGeneration = generation;
     sStepInverseX = fabsf(keep.dx) > 0.0001f ? 4.0f / keep.dx : 0.0f;
     sStepInverseZ = fabsf(keep.dz) > 0.0001f ? 4.0f / keep.dz : 0.0f;
 }

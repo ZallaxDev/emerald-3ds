@@ -70,6 +70,15 @@ builds); the previous session is kept as `port-prev.log`. Emulator runs (Azahar)
 diagnosis; acceptance is on hardware — the SD card's latency, the linear heap
 and VRAM behave differently there.
 
+In Azahar, turn *Async Shader Compilation* off (`async_shader_compilation` in
+`qt-config.ini`; it is off by default). With it on, the Vulkan renderer drops
+every draw of more than 6 vertices whose pipeline is still compiling. The port
+fills a background's texture once and then redraws only what changes, so a
+dropped fill stays missing: the PokéNav, for one, opened with only its sprites
+over black. It shows with an empty shader cache and is gone on the next run,
+which makes it look like a random fault of the game. A console has nothing
+like it.
+
 ## Host tests
 
 The SDK-free day/night clock and lighting tests can also run separately:

@@ -298,6 +298,17 @@ typedef struct
 static PlacementBands sBandsOf[VOXEL_THREADS][BAND_SLOTS];
 static unsigned sBandClockOf[VOXEL_THREADS];
 #define sBands (sBandsOf[VOXEL_WHO])
+
+/* VoxelBuildings_Reaches: worked out once a layout, for the maps in view. */
+#define REACH_LAYOUTS 8u
+typedef struct
+{
+    int layout;         /* layout id + 1; 0: empty */
+    unsigned count;
+    VoxelBuildingReach reach[VOXEL_BUILDING_REACHES];
+} LayoutReaches;
+static LayoutReaches sReaches[REACH_LAYOUTS];
+static unsigned sReachNext;
 #define sBandClock (sBandClockOf[VOXEL_WHO])
 
 static unsigned U16(const uint8_t *p) { return (unsigned)p[0] | ((unsigned)p[1] << 8); }
@@ -844,6 +855,7 @@ void VoxelBuildings_Shutdown(void)
     sPageCount = sModelCount = sPageModelCount = sPlacementCount = sVertexCount = 0;
     memset(sLastOf, 0, sizeof(sLastOf));
     memset(sBandsOf, 0, sizeof(sBandsOf));
+    memset(sReaches, 0, sizeof(sReaches));
     FreeCellGrids();
     memset(sFrontCellsOf, 0, sizeof(sFrontCellsOf));
     sMaxTop = 0.0f;
@@ -1128,6 +1140,106 @@ static bool PlacementLive(const VoxelMapInstance *inst, const BuildingPlacement 
     return p->when == NO_CONDITION
         || VoxelWorld_GetMetatileId(inst->originX + p->x + p->whenX,
                                     inst->originY + p->y + p->whenY) == (int)p->when;
+}
+
+/* `box` grown to hold `count` of the models' vertices. */
+static void BoundsOf(uint32_t first, uint32_t count, VoxelBuildingReach *box)
+{
+    for (uint32_t k = 0; k < count; ++k)
+    {
+        VoxelVertex v;
+
+        VertexAt(first + k, &v);
+        if (v.x < box->x0) box->x0 = v.x;
+        if (v.x > box->x1) box->x1 = v.x;
+        if (v.y < box->y0) box->y0 = v.y;
+        if (v.y > box->y1) box->y1 = v.y;
+        if (v.z < box->z0) box->z0 = v.z;
+        if (v.z > box->z1) box->z1 = v.z;
+    }
+}
+
+const VoxelBuildingReach *VoxelBuildings_Reaches(const VoxelMapInstance *inst, int chunk, unsigned *count)
+{
+    const float slack = 0.5f;
+    const float low = 2.5f; /* ctr_voxel.c VOXEL_UNBUILT_HIGH */
+    LayoutReaches *to;
+    const BuildingPlacement *p;
+    unsigned placements;
+    int layout;
+
+    *count = 0;
+    if (inst == NULL || sModels == NULL)
+        return NULL;
+    layout = BuildingLayout(inst);
+    for (unsigned i = 0; i < REACH_LAYOUTS; ++i)
+        if (sReaches[i].layout == layout + 1)
+        {
+            *count = sReaches[i].count;
+            return *count != 0 ? sReaches[i].reach : NULL;
+        }
+    to = &sReaches[sReachNext];
+    sReachNext = (sReachNext + 1) % REACH_LAYOUTS;
+    to->layout = layout + 1;
+    to->count = 0;
+    p = PlacementsOf(layout, &placements);
+    for (unsigned i = 0; i < placements; ++i)
+    {
+        const BuildingModel *m = &sModels[sPageModels[p[i].pageModel].model];
+        int foot = inst->originY + p[i].y + m->h - 1;
+        VoxelBuildingReach *r = NULL;
+        VoxelBuildingReach box, own;
+
+        box.cx = (int16_t)(p[i].x / chunk);
+        box.cy = (int16_t)(p[i].y / chunk);
+        /* (a cable stands on the ground of its two ends, EmitSome) */
+        own = (VoxelBuildingReach){box.cx, box.cy, 1e6f, 1e6f, 1e6f, -1e6f, -1e6f, -1e6f};
+        BoundsOf(m->firstVertex, m->vertexCount, &own);
+        BoundsOf(p[i].extraFirst, p[i].extraCount, &own);
+        box.x0 = (float)p[i].x + own.x0;
+        box.x1 = (float)p[i].x + own.x1;
+        for (unsigned end = 0; end < (m->span ? 2u : 1u); ++end)
+        {
+            int x = inst->originX + p[i].x + (!m->span ? 0 : end != 0 ? m->bx : m->ax);
+            int y = !m->span ? foot : inst->originY + p[i].y + (end != 0 ? m->by : m->ay);
+            float lift = VoxelRelief_CellLift(inst, x, y), lean = VoxelRelief_Lean();
+            float south = VoxelRelief_CellShift(inst, x, y) - lean * lift + (float)p[i].y;
+            /* (a ladder leans by its height too) */
+            float north = m->leans && own.y1 > 0.0f ? lean * own.y1 : 0.0f;
+
+            if (end == 0 || lift + own.y0 < box.y0)
+                box.y0 = lift + own.y0;
+            if (end == 0 || lift + own.y1 > box.y1)
+                box.y1 = lift + own.y1;
+            if (end == 0 || south + own.z0 - north < box.z0)
+                box.z0 = south + own.z0 - north;
+            if (end == 0 || south + own.z1 > box.z1)
+                box.z1 = south + own.z1;
+        }
+        /* within its square, or over it by less than an eave: seen with it */
+        if (box.x0 >= (float)(box.cx * chunk) - slack && box.x1 <= (float)((box.cx + 1) * chunk) + slack
+         && box.z0 >= (float)(box.cy * chunk) - slack && box.z1 <= (float)((box.cy + 1) * chunk) + slack
+         && box.y1 <= low)
+            continue;
+        for (unsigned k = 0; k < to->count && r == NULL; ++k)
+            if (to->reach[k].cx == box.cx && to->reach[k].cy == box.cy)
+                r = &to->reach[k];
+        if (r == NULL)
+        {
+            if (to->count == VOXEL_BUILDING_REACHES)
+                continue; /* (tests/voxel_building_reach_test.c: no map has so many) */
+            to->reach[to->count++] = box;
+            continue;
+        }
+        if (box.x0 < r->x0) r->x0 = box.x0;
+        if (box.y0 < r->y0) r->y0 = box.y0;
+        if (box.z0 < r->z0) r->z0 = box.z0;
+        if (box.x1 > r->x1) r->x1 = box.x1;
+        if (box.y1 > r->y1) r->y1 = box.y1;
+        if (box.z1 > r->z1) r->z1 = box.z1;
+    }
+    *count = to->count;
+    return *count != 0 ? to->reach : NULL;
 }
 
 /* A few layouts' answers kept: the lighting asks once per map on screen at

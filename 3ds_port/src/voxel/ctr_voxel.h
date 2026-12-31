@@ -236,6 +236,11 @@ const CtrVoxelStats *CtrVoxel_GetStats(void);
 /* For the frame profiler, counts in all: model draws left out because the
  * model was not ready, and sprites in sight left out for want of a slot. */
 void CtrVoxel_FrameCounts(unsigned *modelsSkipped, unsigned *spritesLeftOut);
+#ifdef CTR_FRAME_DUMP
+/* What the picture still lacks of the world, as text for a test's log:
+ * squares not built, drafts, models with no mesh or no page. */
+void CtrVoxel_ViewFaults(char *text, unsigned size);
+#endif
 
 /*
  * Gives back the VRAM of atlases the overworld is not using right now - every

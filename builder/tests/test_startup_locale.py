@@ -39,63 +39,62 @@ ENTRY = struct.Struct("<QIIQIIII")
 CONSTANTS = ("#define LANGUAGE_JAPANESE 1\n#define LANGUAGE_ENGLISH 2\n#define LANGUAGE_FRENCH 3\n"
              "#define LANGUAGE_ITALIAN 4\n#define LANGUAGE_GERMAN 5\n#define LANGUAGE_SPANISH 7\n")
 
-# Pin the non-French, non-Italian output byte for byte: English, Spanish,
-# Portuguese, German and Japanese must not move because of this change.
-# Spanish deliberately keeps the English startup errors, Japanese has no
-# port text of its own, and German keeps the texts it already had.
+# Pin the output byte for byte; French and Italian are checked apart, below.
+# Japanese keeps the English startup errors: the console font is ASCII and
+# has no kana to write them with.
 GOLDEN = {
     "missing": {
         "en": ('The game data pack was not found.', 'Run the builder that came with this\nrelease with your own Pokemon Emerald\nROM and install the data pack to:\n\n  /3ds/emerald3ds/emerald3ds.pak'),
-        "es": ('The game data pack was not found.', 'Run the builder that came with this\nrelease with your own Pokemon Emerald\nROM and install the data pack to:\n\n  /3ds/emerald3ds/emerald3ds.pak'),
+        "es": ('No se encuentra el paquete de datos.', 'Ejecuta el builder de esta version\ncon tu ROM de Pokemon Esmeralda e\ninstala el paquete de datos en:\n\n  /3ds/emerald3ds/emerald3ds.pak'),
         "pt": ('O pacote de dados nao foi encontrado.', 'Rode o builder que veio com esta\nversao com a sua ROM de Pokemon\nEmerald e instale o pacote em:\n\n  /3ds/emerald3ds/emerald3ds.pak'),
         "de": ('Das Datenpaket wurde nicht gefunden.', 'Starte den Builder dieser Version\nmit deinem eigenen Smaragd-ROM und\ninstalliere das Datenpaket nach:\n\n  /3ds/emerald3ds/emerald3ds.pak'),
         "ja": ('The game data pack was not found.', 'Run the builder that came with this\nrelease with your own Pokemon Emerald\nROM and install the data pack to:\n\n  /3ds/emerald3ds/emerald3ds.pak'),
     },
     "magic": {
         "en": ('This is not a game data pack.', '/3ds/emerald3ds/emerald3ds.pak is not a\ndata pack. Run the builder again.'),
-        "es": ('This is not a game data pack.', '/3ds/emerald3ds/emerald3ds.pak is not a\ndata pack. Run the builder again.'),
+        "es": ('Esto no es un paquete de datos.', '/3ds/emerald3ds/emerald3ds.pak no es un\npaquete de datos. Ejecuta otra vez el\nbuilder.'),
         "pt": ('Isto nao e um pacote de dados.', '/3ds/emerald3ds/emerald3ds.pak nao e um\npacote de dados. Rode o builder de novo.'),
         "de": ('Das ist kein Datenpaket des Spiels.', '/3ds/emerald3ds/emerald3ds.pak ist kein\nDatenpaket. Starte den Builder erneut.'),
         "ja": ('This is not a game data pack.', '/3ds/emerald3ds/emerald3ds.pak is not a\ndata pack. Run the builder again.'),
     },
     "mismatch": {
         "en": ('The data pack does not match this release.', 'It was generated for a different\nrelease. Run the builder that came\nwith this release again.\n\nEngine ABI: %08lX (schema %u)\nPack ABI:   %08lX (schema %lu)'),
-        "es": ('The data pack does not match this release.', 'It was generated for a different\nrelease. Run the builder that came\nwith this release again.\n\nEngine ABI: %08lX (schema %u)\nPack ABI:   %08lX (schema %lu)'),
+        "es": ('El paquete no es de esta version.', 'Se creo para otra version. Ejecuta\notra vez el builder de esta version.\n\nABI del motor:   %08lX (schema %u)\nABI del paquete: %08lX (schema %lu)'),
         "pt": ('O pacote de dados nao e desta versao.', 'Ele foi gerado para outra versao.\nRode de novo o builder que veio\ncom esta versao.\n\nABI do motor:  %08lX (schema %u)\nABI do pacote: %08lX (schema %lu)'),
         "de": ('Datenpaket passt nicht zu dieser Version.', 'Es wurde fuer eine andere Version\nerstellt. Starte den Builder dieser\nVersion erneut.\n\nEngine-ABI: %08lX (Schema %u)\nPaket-ABI:  %08lX (Schema %lu)'),
         "ja": ('The data pack does not match this release.', 'It was generated for a different\nrelease. Run the builder that came\nwith this release again.\n\nEngine ABI: %08lX (schema %u)\nPack ABI:   %08lX (schema %lu)'),
     },
     "rom": {
         "en": ('The data pack comes from another ROM.', 'Only Pokemon Emerald (USA, Europe) is\nsupported. Run the builder with that ROM.'),
-        "es": ('The data pack comes from another ROM.', 'Usa la ROM de Pokemon Esmeralda\n(Espana, BPES) con este cliente.'),
+        "es": ('El paquete viene de otra ROM.', 'Usa la ROM de Pokemon Esmeralda\n(Espana, BPES) con este cliente.'),
         "pt": ('O pacote de dados veio de outra ROM.', 'So a ROM de Pokemon Emerald (USA,\nEurope) e aceita. Rode o builder com ela.'),
         "de": ('Datenpaket stammt von einem anderen ROM.', 'Nutze das ROM von Pokemon Smaragd\n(Deutschland, BPED) mit diesem Client.'),
         "ja": ('The data pack comes from another ROM.', 'Use the Pocket Monsters Emerald\n(Japan, BPEJ) ROM with this client.'),
     },
     "damaged": {
         "en": ('The data pack is damaged.', 'It does not pass the integrity check.\nRun the builder again.'),
-        "es": ('The data pack is damaged.', 'It does not pass the integrity check.\nRun the builder again.'),
+        "es": ('El paquete de datos esta corrupto.', 'No pasa la prueba de integridad.\nEjecuta otra vez el builder.'),
         "pt": ('O pacote de dados esta corrompido.', 'Ele nao passa na verificacao de\nintegridade. Rode o builder de novo.'),
         "de": ('Das Datenpaket ist beschaedigt.', 'Die Integritaetspruefung schlug fehl.\nStarte den Builder erneut.'),
         "ja": ('The data pack is damaged.', 'It does not pass the integrity check.\nRun the builder again.'),
     },
     "index": {
         "en": ('The data pack is damaged.', 'Its index does not pass the integrity\ncheck. Run the builder again.'),
-        "es": ('The data pack is damaged.', 'Its index does not pass the integrity\ncheck. Run the builder again.'),
+        "es": ('El paquete de datos esta corrupto.', 'Su indice no pasa la prueba de\nintegridad. Ejecuta otra vez el builder.'),
         "pt": ('O pacote de dados esta corrompido.', 'O indice nao passa na verificacao de\nintegridade. Rode o builder de novo.'),
         "de": ('Das Datenpaket ist beschaedigt.', 'Die Integritaetspruefung des Index\nschlug fehl. Starte den Builder erneut.'),
         "ja": ('The data pack is damaged.', 'Its index does not pass the integrity\ncheck. Run the builder again.'),
     },
     "truncated_index": {
         "en": ('The data pack could not be read.', 'The SD card could not deliver its index.'),
-        "es": ('The data pack could not be read.', 'The SD card could not deliver its index.'),
+        "es": ('No se pudo leer el paquete de datos.', 'La tarjeta SD no entrego su indice.'),
         "pt": ('Nao foi possivel ler o pacote de dados.', 'O cartao SD nao entregou o seu indice.'),
         "de": ('Das Datenpaket konnte nicht gelesen werden.', 'Die SD-Karte lieferte kein Verzeichnis.'),
         "ja": ('The data pack could not be read.', 'The SD card could not deliver its index.'),
     },
     "embedded": {
         "en": ('This build has no embedded game data.', 'Install a data pack or loose data files.'),
-        "es": ('This build has no embedded game data.', 'Install a data pack or loose data files.'),
+        "es": ('Esta version no lleva datos del juego.', 'Instala un paquete de datos o los\narchivos sueltos.'),
         "pt": ('Esta versao nao traz dados embutidos.', 'Instale um pacote ou os dados soltos.'),
         "de": ('Diese Version enthaelt keine Spieldaten.', 'Datenpaket oder lose Dateien installieren.'),
         "ja": ('This build has no embedded game data.', 'Install a data pack or loose data files.'),
@@ -427,6 +426,10 @@ class StartupLocaleTests(unittest.TestCase):
                     self.assertRegex(text, r"Premi.*START.*uscire")
                 elif language == "pt":
                     self.assertEqual(text, "\n\n Aperte START para sair.")
+                elif language == "es":
+                    self.assertEqual(text, "\n\n Pulsa START para salir.")
+                elif language == "de":
+                    self.assertEqual(text, "\n\n Zum Beenden START druecken.")
                 else:
                     self.assertEqual(text, "\n\n Press START to exit.")
                 for line in text.splitlines():

@@ -98,6 +98,14 @@ def world(maps, layouts):
         out += struct.pack("<4H", g << 8 | n, index[m["layout"]], types[m["map_type"]], len(connections))
         for c in connections:
             out += struct.pack("<4i", DIRECTIONS[c["direction"]], int(c["offset"]), *where[c["map"]])
+    # the layouts a script puts in a map's place
+    first = {}
+    for i, (_, _, m) in enumerate(maps):
+        first.setdefault(m["layout"], i)
+    swaps = sorted((first[base], index[alt]) for alt, base in vc.alternate_layouts(set(first)).items())
+    out += struct.pack("<H", len(swaps))
+    for swap in swaps:
+        out += struct.pack("<2H", *swap)
     return bytes(out), index
 
 

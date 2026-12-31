@@ -146,6 +146,12 @@ class RomIndex:
         # program may hold (the builder's C runtime does), not game content.
         if all((b - a) & 0xFF == 1 for a, b in zip(window, window[1:])):
             return False
+        # The same table in 16-bit numbers, little endian, from either byte
+        # (voxel/baked.bin's lists of consecutive indices).
+        for start in (0, 1):
+            words = [window[i] | window[i + 1] << 8 for i in range(start, len(window) - 1, 2)]
+            if all((b - a) & 0xFFFF == 1 for a, b in zip(words, words[1:])):
+                return False
         return len(set(window)) >= 10
 
     def copied_bytes(self, data: bytes) -> int:

@@ -83,7 +83,7 @@ diff --git a/src/field_effect.c b/src/field_effect.c
 diff --git a/src/follower_mon.c b/src/follower_mon.c
 --- a/src/follower_mon.c
 +++ b/src/follower_mon.c
-@@ -886,7 +886,8 @@ static bool8 MustHide(struct ObjectEvent *player)
+@@ -887,7 +887,8 @@ static bool8 MustHide(struct ObjectEvent *player)
          return TRUE;
      /* Fly: the player goes off on a Pokemon (perhaps this one), and lands
       * alone; it waits in its ball till the player steps off. */

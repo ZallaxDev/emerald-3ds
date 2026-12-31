@@ -1,0 +1,86 @@
+Emerald 3DS changes to pret/pokeemerald 76463dac15cad36aca5e2b3f6366abf9e53f814f: the port's own texts that the Spanish and the Japanese games still showed in English
+Applies after 0129-evolution-yes-no.patch; apply with tools/bootstrap.py.
+
+diff --git a/data/scripts/cable_club.inc b/data/scripts/cable_club.inc
+--- a/data/scripts/cable_club.inc
++++ b/data/scripts/cable_club.inc
+@@ -1035,6 +1035,19 @@ CableClub_Text_LocalOtherBuild:
+ CableClub_Text_LocalFailed:
+ 	.string "Die Drahtlosverbindung konnte\n"
+ 	.string "nicht starten. Ist sie aktiv?$"
++#elif GAME_LANGUAGE == LANGUAGE_JAPANESE
++CableClub_Text_LocalLooking:
++	.string "ちかくの　プレイヤーを　さがしています……$"
++
++CableClub_Text_LocalOtherBuild:
++	.string "ちかくの　プレイヤーは　ちがう\n"
++	.string "バージョンの　ゲームを　つかっています\p"
++	.string "いっしょに　あそぶには　ふたつの　ほんたいに\n"
++	.string "おなじ　バージョンを　いれてください$"
++
++CableClub_Text_LocalFailed:
++	.string "ワイヤレスつうしんを　はじめられません\n"
++	.string "つうしんは　オンに　なっていますか？$"
+ #else
+ CableClub_Text_LocalLooking:
+ 	.string "Looking for other players nearby…$"
+diff --git a/src/battle_message.c b/src/battle_message.c
+--- a/src/battle_message.c
++++ b/src/battle_message.c
+@@ -67,6 +67,12 @@ static const u8 sText_PkmnTeamGainedEXP[] = _("Il resto della squadra\nriceve pu
+ #elif defined(PORT_BRIDGE) && GAME_LANGUAGE == LANGUAGE_GERMAN
+ // German wording of the port's own message (the retail ROM has none).
+ static const u8 sText_PkmnTeamGainedEXP[] = _("Der Rest deines Teams erhält\nE.-Punkte!\p");
++#elif defined(PORT_BRIDGE) && GAME_LANGUAGE == LANGUAGE_SPANISH
++// Spanish and Japanese wordings of the port's own message, after the ROMs' own
++// line for one POKéMON.
++static const u8 sText_PkmnTeamGainedEXP[] = _("¡El resto de tu equipo ganó\npuntos de EXP.!\p");
++#elif defined(PORT_BRIDGE) && GAME_LANGUAGE == LANGUAGE_JAPANESE
++static const u8 sText_PkmnTeamGainedEXP[] = _("ほかの　てもちの　ポケモンも\nけいけんちを　もらった！\p");
+ #else
+ static const u8 sText_PkmnTeamGainedEXP[] = _("The rest of your team gained\nEXP. Points!\p");
+ #endif
+diff --git a/src/item_use.c b/src/item_use.c
+--- a/src/item_use.c
++++ b/src/item_use.c
+@@ -849,6 +849,8 @@ static const u8 sText_UseFieldHmNow[] = _("Utiliser {STR_VAR_1} maintenant?");
+ static const u8 sText_UseFieldHmNow[] = _("Usare {STR_VAR_1} ora?");
+ #elif GAME_LANGUAGE == LANGUAGE_GERMAN
+ static const u8 sText_UseFieldHmNow[] = _("{STR_VAR_1} jetzt einsetzen?");
++#elif GAME_LANGUAGE == LANGUAGE_JAPANESE
++static const u8 sText_UseFieldHmNow[] = _("いま　{STR_VAR_1}を　つかいますか？");
+ #else
+ static const u8 sText_UseFieldHmNow[] = _("Use {STR_VAR_1} now?");
+ #endif
+@@ -978,6 +980,8 @@ const u8 gText_UseAnotherRepel[] = _("Utiliser un autre {STR_VAR_1}?");
+ const u8 gText_UseAnotherRepel[] = _("Usare un altro {STR_VAR_1}?");
+ #elif defined(PORT_BRIDGE) && GAME_LANGUAGE == LANGUAGE_GERMAN
+ const u8 gText_UseAnotherRepel[] = _("Noch einen {STR_VAR_1} benutzen?");
++#elif defined(PORT_BRIDGE) && GAME_LANGUAGE == LANGUAGE_JAPANESE
++const u8 gText_UseAnotherRepel[] = _("あたらしい　{STR_VAR_1}を　つかいますか？");
+ #else
+ const u8 gText_UseAnotherRepel[] = _("Use another {STR_VAR_1}?");
+ #endif
+diff --git a/src/pokemon_summary_screen.c b/src/pokemon_summary_screen.c
+--- a/src/pokemon_summary_screen.c
++++ b/src/pokemon_summary_screen.c
+@@ -807,6 +807,10 @@ static const u8 sText_SkillsEVs[] = _("EV  (0-255)");
+ #elif GAME_LANGUAGE == LANGUAGE_GERMAN
+ static const u8 sText_SkillsIVs[] = _("IS  (0-31)");
+ static const u8 sText_SkillsEVs[] = _("FP  (0-255)");
++#elif GAME_LANGUAGE == LANGUAGE_JAPANESE
++// the title window holds nine letters: no room for the ranges
++static const u8 sText_SkillsIVs[] = _("こたいち");
++static const u8 sText_SkillsEVs[] = _("どりょくち");
+ #else
+ static const u8 sText_SkillsIVs[] = _("IVs  (0-31)");
+ static const u8 sText_SkillsEVs[] = _("EVs  (0-255)");
+@@ -1258,6 +1262,8 @@ static const u8 sText_Category[] = _("CATEG.");
+ #elif defined(PORT_BRIDGE) && GAME_LANGUAGE == LANGUAGE_GERMAN
+ // Shortened the same way: KATEGORIE is wider than the label column.
+ static const u8 sText_Category[] = _("KATEG.");
++#elif defined(PORT_BRIDGE) && GAME_LANGUAGE == LANGUAGE_JAPANESE
++static const u8 sText_Category[] = _("ぶんるい");
+ #else
+ static const u8 sText_Category[] = _("CATEGORY");
+ #endif

@@ -216,3 +216,11 @@ void VoxelSwoop_Step(VoxelSwoop *s)
         break;
     }
 }
+
+void VoxelSwoop_Advance(VoxelSwoop *s, unsigned steps)
+{
+    VoxelSwoopPhase phase = s->phase;
+
+    while (steps-- != 0 && s->phase == phase && s->phase != VOXEL_SWOOP_IDLE)
+        VoxelSwoop_Step(s);
+}

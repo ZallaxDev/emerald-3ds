@@ -1,0 +1,204 @@
+Emerald 3DS changes to pret/pokeemerald 76463dac15cad36aca5e2b3f6366abf9e53f814f: the summary's battle Effect window under the contest page, with the physical/special split on
+Applies after 0134-japanese-summary-screen.patch; apply with tools/bootstrap.py.
+
+diff --git a/src/pokemon_summary_screen.c b/src/pokemon_summary_screen.c
+--- a/src/pokemon_summary_screen.c
++++ b/src/pokemon_summary_screen.c
+@@ -464,9 +464,9 @@ static const struct TilemapCtrl sBattleMoveCategoryTilemapCtrl =
+ };
+ #endif
+ static bool8 sShowCategory;
+-// The Effect window of this summary, everywhere below (a macro does not
+-// expand inside itself).
+-#define sBattleMoveTilemapCtrl (*(sShowCategory ? &sBattleMoveCategoryTilemapCtrl : &sBattleMoveTilemapCtrl))
++static bool8 sTallEffectShown; // see DrawBattleMoveEffectWindow
++static u8 sBattleMoveEffectSlide;
++static void ChangeTilemap(const struct TilemapCtrl *, u16 *, u8, bool8);
+ #endif
+ static const struct TilemapCtrl sContestMoveTilemapCtrl =
+ {
+@@ -477,11 +477,6 @@ static const struct TilemapCtrl sContestMoveTilemapCtrl =
+ #endif
+ };
+ static const s8 sMultiBattleOrder[] = {0, 2, 3, 1, 4, 5};
+-#ifdef PLATFORM_3DS
+-static bool8 sNicknameHidden; // under the Effect window
+-static u16 sEffectTopRows[2][10]; // see UpdateEffectTopRowsOnContestPage
+-static bool8 sEffectTopRowsStashed;
+-#endif
+ static const struct WindowTemplate sSummaryTemplate[] =
+ {
+     [PSS_LABEL_WINDOW_POKEMON_INFO_TITLE] = {
+@@ -1279,8 +1274,8 @@ void ShowPokemonSummaryScreen(u8 mode, void *mons, u8 monIndex, u8 maxMonIndex,
+ #ifdef PLATFORM_3DS
+     // Off, the summary is the game's own.
+     sShowCategory = MoveSplitEnabled();
+-    sNicknameHidden = FALSE;
+-    sEffectTopRowsStashed = FALSE;
++    sTallEffectShown = FALSE;
++    sBattleMoveEffectSlide = 0;
+ #endif
+ 
+     if (gMonSpritesGfxPtr == NULL)
+@@ -1425,75 +1420,75 @@ static const struct SpriteTemplate sSpriteTemplate_CategoryIcon = {
+ static u8 sCategoryIconSpriteId = MAX_SPRITES;
+ static u16 sCategoryIconMove; // the move whose details are shown
+ 
+-// The taller Effect window covers the nickname, which is on BG0 above it:
+-// hidden while any of the window is out on the battle moves page.
++// The battle moves page's Effect window, `slide` columns off to the right. The
++// contest page is transparent above its own window and in that window's top
++// row, so while it is the page on show the battle page under it has the
++// game's own window, which the contest one hides, not the taller one.
++static void DrawBattleMoveEffectWindow(u8 slide)
++{
++    u16 *tilemap = sMonSummaryScreen->bgTilemapBuffers[PSS_PAGE_BATTLE_MOVES][0];
++
++    if (sShowCategory)
++    {
++        const struct TilemapCtrl *tall = &sBattleMoveCategoryTilemapCtrl;
++
++        sBattleMoveEffectSlide = slide;
++        sTallEffectShown = sMonSummaryScreen->currPageIndex != PSS_PAGE_CONTEST_MOVES;
++        if (sTallEffectShown)
++        {
++            ChangeTilemap(tall, tilemap, slide, TRUE);
++            return;
++        }
++        ChangeTilemap(tall, tilemap, tall->field_6, TRUE); // its extra rows
++    }
++    ChangeTilemap(&sBattleMoveTilemapCtrl, tilemap, slide, TRUE);
++}
++
++// Turning to the contest page or from it with the window out, as when
++// choosing a move to forget.
++static void UpdateBattleMoveEffectWindow(void)
++{
++    if (sTallEffectShown != (sMonSummaryScreen->currPageIndex != PSS_PAGE_CONTEST_MOVES))
++    {
++        DrawBattleMoveEffectWindow(sBattleMoveEffectSlide);
++        ScheduleBgCopyTilemapToVram(1);
++        ScheduleBgCopyTilemapToVram(2);
++    }
++}
++
++// The nickname is on BG0, above the Effect window: it is hidden while any of
++// the taller one is out, and whole otherwise. The Category/Power/Accuracy
++// window shares the nickname's second row, so clearing that window, as every
++// page does when the details close, takes the row away.
+ static void UpdateNicknameUnderEffectWindow(void)
+ {
+-    const u16 *pageTilemap = sMonSummaryScreen->bgTilemapBuffers[PSS_PAGE_BATTLE_MOVES][0];
+     const struct WindowTemplate *win = &sSummaryTemplate[PSS_LABEL_WINDOW_PORTRAIT_NICKNAME];
++    const struct WindowTemplate *effect = &sCategoryPowerAccWindowTemplate;
+     const u16 *tilemap = GetBgTilemapBuffer(win->bg);
+-    // The window slides in from the right, its header row first.
+-    bool32 covered = sMonSummaryScreen->currPageIndex == PSS_PAGE_BATTLE_MOVES
+-                  && pageTilemap[(sBattleMoveTilemapCtrl.field_9 + 1) * 32 + sBattleMoveTilemapCtrl.field_8
+-                                 + sBattleMoveTilemapCtrl.field_6 - 1] != 0;
++    const u16 *nickname, *category;
++    bool32 covered = sTallEffectShown && sBattleMoveEffectSlide < sBattleMoveCategoryTilemapCtrl.field_6;
+ 
+     if (tilemap == NULL)
+         return;
+-    if (covered && (tilemap[win->tilemapTop * 32 + win->tilemapLeft] & 0x3FF) == win->baseBlock)
++    nickname = &tilemap[win->tilemapTop * 32 + win->tilemapLeft];
++    category = &tilemap[effect->tilemapTop * 32 + effect->tilemapLeft];
++    if (covered && (nickname[0] & 0x3FF) == win->baseBlock)
+     {
+-        // The nickname's second row is the Category/Power/Accuracy text
+-        // window's first: put that back if it's showing (as it is from the
+-        // start when choosing a move to forget).
+-        const struct WindowTemplate *effect = &sCategoryPowerAccWindowTemplate;
+-        bool32 effectShown = (tilemap[(effect->tilemapTop + 1) * 32 + effect->tilemapLeft] & 0x3FF)
+-                          == effect->baseBlock + effect->width;
++        // Its second row (the text's first) may be the nickname's by now:
++        // put the text back if the rest of it is showing, as it is from the
++        // start when choosing a move to forget.
++        bool32 effectShown = (category[32] & 0x3FF) == effect->baseBlock + effect->width;
+ 
+         ClearWindowTilemap(PSS_LABEL_WINDOW_PORTRAIT_NICKNAME);
+         if (effectShown)
+             PutWindowTilemap(PSS_LABEL_WINDOW_MOVES_POWER_ACC);
+         ScheduleBgCopyTilemapToVram(0);
+-        sNicknameHidden = TRUE;
+     }
+-    else if (!covered && sNicknameHidden)
++    else if (!covered && ((nickname[0] & 0x3FF) != win->baseBlock
++                       || (nickname[32 + win->width - 1] & 0x3FF) != win->baseBlock + win->width * 2 - 1))
+     {
+         PutWindowTilemap(PSS_LABEL_WINDOW_PORTRAIT_NICKNAME);
+         ScheduleBgCopyTilemapToVram(0);
+-        sNicknameHidden = FALSE;
+-    }
+-}
+-
+-// Choosing a move to forget keeps the Effect windows out on both moves
+-// pages. The contest page lets the battle page show through above its
+-// (shorter) window, where the taller battle one's top two rows are: those
+-// are put aside while the contest page is shown, once it has slid in.
+-static void UpdateEffectTopRowsOnContestPage(void)
+-{
+-    u16 *battle = sMonSummaryScreen->bgTilemapBuffers[PSS_PAGE_BATTLE_MOVES][0];
+-    u16 *rows = &battle[sBattleMoveTilemapCtrl.field_9 * 32 + sBattleMoveTilemapCtrl.field_8];
+-    u32 size = sBattleMoveTilemapCtrl.field_6 * sizeof(u16);
+-    int i;
+-
+-    if (sMonSummaryScreen->mode != SUMMARY_MODE_SELECT_MOVE)
+-        return;
+-    if (sMonSummaryScreen->currPageIndex == PSS_PAGE_CONTEST_MOVES && !sEffectTopRowsStashed
+-     && FindTaskIdByFunc(PssScrollRight) == TASK_NONE)
+-    {
+-        for (i = 0; i < 2; i++)
+-        {
+-            memcpy(sEffectTopRows[i], &rows[i * 32], size);
+-            memset(&rows[i * 32], 0, size);
+-        }
+-        sEffectTopRowsStashed = TRUE;
+-        ScheduleBgCopyTilemapToVram(1);
+-        ScheduleBgCopyTilemapToVram(2);
+-    }
+-    else if (sMonSummaryScreen->currPageIndex == PSS_PAGE_BATTLE_MOVES && sEffectTopRowsStashed)
+-    {
+-        for (i = 0; i < 2; i++)
+-            memcpy(&rows[i * 32], sEffectTopRows[i], size);
+-        sEffectTopRowsStashed = FALSE;
+-        ScheduleBgCopyTilemapToVram(1);
+-        ScheduleBgCopyTilemapToVram(2);
+     }
+ }
+ 
+@@ -1544,8 +1539,8 @@ static void MainCB2(void)
+     // The tasks just run may have closed the summary (FreeSummaryScreen).
+     if (sShowCategory && sMonSummaryScreen != NULL)
+     {
++        UpdateBattleMoveEffectWindow();
+         UpdateNicknameUnderEffectWindow();
+-        UpdateEffectTopRowsOnContestPage();
+         UpdateCategoryIcon();
+     }
+ #endif
+@@ -3435,7 +3430,11 @@ static void HandlePowerAccTilemap(u16 a, s16 b)
+         b = sBattleMoveTilemapCtrl.field_6;
+     if (b == 0 || b == sBattleMoveTilemapCtrl.field_6)
+     {
++#ifdef PLATFORM_3DS
++        DrawBattleMoveEffectWindow(b);
++#else
+         ChangeTilemap(&sBattleMoveTilemapCtrl, sMonSummaryScreen->bgTilemapBuffers[PSS_PAGE_BATTLE_MOVES][0], b, TRUE);
++#endif
+     }
+     else
+     {
+@@ -3459,7 +3458,11 @@ static void Task_ShowPowerAccWindow(u8 taskId)
+     {
+         data[1] = sBattleMoveTilemapCtrl.field_6;
+     }
++#ifdef PLATFORM_3DS
++    DrawBattleMoveEffectWindow(data[1]);
++#else
+     ChangeTilemap(&sBattleMoveTilemapCtrl, sMonSummaryScreen->bgTilemapBuffers[PSS_PAGE_BATTLE_MOVES][0], data[1], TRUE);
++#endif
+     if (data[1] <= 0 || data[1] >= sBattleMoveTilemapCtrl.field_6)
+     {
+         if (data[0] < 0)

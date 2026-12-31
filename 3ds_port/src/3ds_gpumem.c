@@ -15,6 +15,7 @@
 #include <string.h>
 
 #include "3ds_gpumem.h"
+#include "3ds_largest_fit.h"
 #include "3ds_log.h"
 
 void *__real_vramAlloc(size_t size);
@@ -325,20 +326,30 @@ C3D_RenderTarget *__wrap_C3D_RenderTargetCreate(int width, int height, GPU_COLOR
     return target;
 }
 
-/* VRAM is only allocated by the game thread, which is the one asking. */
+#define VRAM_UNIT 0x80u /* the allocator's own */
+
+static bool VramFits(uint32_t units)
+{
+    void *probe = __real_vramMemAlign(units * VRAM_UNIT, VRAM_UNIT);
+
+    if (probe == NULL)
+        return false;
+    __real_vramFree(probe);
+    return true;
+}
+
+/*
+ * Exact to the allocator's unit: callers compare it with the size they are
+ * about to ask for, and an atlas freed between two others leaves a gap of just
+ * that size. Searched to the nearest 4 KiB, 256 KiB free read as less: an
+ * atlas page lent by the building pages' arena never went back, and the
+ * buildings whose page it kept out were not drawn (Battle Frontier, coming out
+ * of the Battle Tower). VRAM is only allocated by the game thread, which is
+ * the one asking.
+ */
 uint32_t CtrGpuMem_LargestVram(void)
 {
-    uint32_t low = 0, high = vramSpaceFree() & ~0x7fu;
-
-    while (high - low > 0x1000)
-    {
-        uint32_t mid = (low + (high - low) / 2) & ~0x7fu;
-        void *probe = __real_vramMemAlign(mid, 0x80);
-
-        if (probe) { __real_vramFree(probe); low = mid; }
-        else high = mid;
-    }
-    return low;
+    return CtrLargestFit(vramSpaceFree() / VRAM_UNIT, VramFits) * VRAM_UNIT;
 }
 
 /*

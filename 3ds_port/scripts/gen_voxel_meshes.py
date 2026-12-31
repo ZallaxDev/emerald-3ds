@@ -417,6 +417,10 @@ def main():
         print("mesh %s: %d faces -> %d triangles (%d skipped, %d T-junctions closed)"
               % (lid, built[5]["faces"], built[5]["tris"], built[5]["skipped"], built[5]["welded"]))
         found.append(built)
+    if not found:
+        # a tree exported without assets/voxel/meshes built a release whose
+        # Meteor Falls was drawn from its old relief, and nothing said so
+        raise SystemExit("no mesh %s in %s" % (args.only or "LAYOUT_*.obj", MESH_DIR))
     found.sort(key=lambda b: b[0])
     failed = []
     for built in found if args.check else ():

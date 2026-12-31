@@ -177,6 +177,23 @@ void VoxelBuildings_EmitInstance(VoxelBuilder *builder, const VoxelMapInstance *
                                  int x0, int y0, int x1, int y1);
 
 /*
+ * The models that stand past the square of their top-left cell, which emits
+ * them: for each such square (cx, cy) of `chunk` cells of `inst`'s map, the
+ * box of all it emits, in tiles from the map's corner and over its base. A
+ * building fifteen cells wide is on screen with that square far off it, and
+ * is missing until the square is built. NULL and none when nothing does.
+ * One thread's: the renderer's.
+ */
+typedef struct
+{
+    int16_t cx, cy;
+    float x0, y0, z0, x1, y1, z1;
+} VoxelBuildingReach;
+
+#define VOXEL_BUILDING_REACHES 64u
+const VoxelBuildingReach *VoxelBuildings_Reaches(const VoxelMapInstance *inst, int chunk, unsigned *count);
+
+/*
  * The same, at most `triangles` triangles at a time: a city's large models
  * are thousands of lit triangles, too many for one slice of a frame. Start
  * from a zeroed cursor and call again until it returns true; the triangles

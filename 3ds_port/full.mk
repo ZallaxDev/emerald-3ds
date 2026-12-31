@@ -78,6 +78,8 @@ BACKEND_SRCS += src/3ds_dex_top_game.c
 # The battle's info boxes at the screen's resolution (3ds_battle_hud.h).
 BACKEND_SRCS += src/3ds_battle_hud.c
 build/bridge/3ds_bottom_ui.o: FULLCFLAGS += -DCTR_APP_VERSION='"$(APP_VERSION)"'
+# The follower's messages in the Portuguese build (include/3ds_follower_text.h).
+BACKEND_SRCS += src/3ds_follower_ptbr.c
 # The ENHANCEMENTS and CHEATS pages of OPTIONS (include/3ds_extras.h).
 BACKEND_SRCS += src/3ds_extras.c
 # Original author's #68 battler identification, compile-only during
@@ -742,15 +744,25 @@ romfs/stage/leaves.bin: scripts/gen_intro_margins.py $(ROOT)/graphics/intro/scen
 
 HOST_VOXEL_DEFS := -D'PORT_LOG(...)=((void)0)' -DVOXEL_HOST_FILES
 
-# The baked chunks against the console's builder, some maps of each kind, and
-# what must send one back to it (VOXEL_BAKED_STEP=1: every map, minutes).
+# The baked chunks against the console's builder, every map in three parts
+# (VOXEL_BAKED_STEP=23: some maps of each kind), what must send one back to it,
+# and a file that is missing, cut short or damaged.
 ifeq ($(VOXEL_LIGHTING)$(VOXEL_BAKE),11)
-VERIFY_HOST_CHECKS += verify-voxel-baked
+VERIFY_HOST_CHECKS += verify-voxel-baked verify-voxel-baked-file
 endif
-VOXEL_BAKED_STEP ?= 23
-.PHONY: verify-voxel-baked
+VOXEL_BAKED_STEP ?= 1
+.PHONY: verify-voxel-baked verify-voxel-baked-file
 verify-voxel-baked: build/voxel_baked_test.exe build/voxel_bake_maps.bin romfs/voxel/baked.bin
-	./build/voxel_baked_test.exe build/voxel_bake_maps.bin $(VOXEL_BAKED_STEP)
+	@for part in 0 1 2; do \
+		./build/voxel_baked_test.exe build/voxel_bake_maps.bin $(VOXEL_BAKED_STEP) $$part 3 || exit 1; done
+
+verify-voxel-baked-file: build/voxel_baked_file_test.exe romfs/voxel/baked.bin
+	./build/voxel_baked_file_test.exe
+
+build/voxel_baked_file_test.exe: tests/voxel_baked_file_test.c src/voxel/voxel_baked.c $(VOXEL_BAKE_HEADERS)
+	@mkdir -p $(@D)
+	$(HOSTCC) $(VOXEL_BAKE_FLAGS) -O1 -g -fsanitize=address,undefined \
+		-DVOXEL_BAKED_PATH=\"build/voxel_baked_hurt.bin\" tests/voxel_baked_file_test.c src/voxel/voxel_baked.c -lm -o $@
 
 build/voxel_bake_maps.bin: $(VOXEL_BAKE_INPUTS)
 	@mkdir -p $(@D)
@@ -760,6 +772,18 @@ build/voxel_baked_test.exe: tests/voxel_baked_test.c $(VOXEL_BAKE_GAME_SRCS) $(V
 		src/voxel/voxel_atlas.c src/voxel/voxel_grade.c src/3ds_video_decode.c
 	@mkdir -p $(@D)
 	$(HOSTCC) $(VOXEL_BAKE_FLAGS) tests/voxel_baked_test.c $(VOXEL_BAKE_GAME_SRCS) \
+		src/voxel/voxel_atlas.c src/voxel/voxel_grade.c src/3ds_video_decode.c -lm -o $@
+
+VERIFY_HOST_CHECKS += verify-voxel-building-reach
+.PHONY: verify-voxel-building-reach
+verify-voxel-building-reach: build/voxel_building_reach_test.exe build/voxel_bake_maps.bin romfs/voxel/buildings.bin \
+		romfs/voxel/relief.bin romfs/voxel/regions.bin
+	./build/voxel_building_reach_test.exe build/voxel_bake_maps.bin
+
+build/voxel_building_reach_test.exe: tests/voxel_building_reach_test.c $(VOXEL_BAKE_GAME_SRCS) $(VOXEL_BAKE_HEADERS) \
+		src/voxel/voxel_atlas.c src/voxel/voxel_grade.c src/3ds_video_decode.c
+	@mkdir -p $(@D)
+	$(HOSTCC) $(VOXEL_BAKE_FLAGS) tests/voxel_building_reach_test.c $(VOXEL_BAKE_GAME_SRCS) \
 		src/voxel/voxel_atlas.c src/voxel/voxel_grade.c src/3ds_video_decode.c -lm -o $@
 
 .PHONY: verify-voxel-trees
@@ -1074,6 +1098,24 @@ all: build/voxel_check.report
 build/voxel_check.report: romfs/voxel/buildings.bin romfs/voxel/relief.bin romfs/voxel/regions.bin 		romfs/voxel/signposts.bin scripts/voxel_engine_view.py tests/voxel_scene_dump.c 		$(wildcard src/voxel/voxel_*.c) $(wildcard src/voxel/voxel_*.h)
 	@mkdir -p $(@D)
 	@"$(PYTHON)" scripts/voxel_engine_view.py check --jobs "$(VOXEL_SCENE_JOBS)" > $@ 2>&1 		&& echo "voxel check: ok" 		|| { echo "voxel check: WARNING, see $@"; grep -E "DROPS|OVER|failed" $@ || true; }
+
+VERIFY_HOST_CHECKS += verify-largest-fit
+.PHONY: verify-largest-fit
+verify-largest-fit: build/largest_fit_test.exe
+	./build/largest_fit_test.exe
+
+build/largest_fit_test.exe: tests/largest_fit_test.c include/3ds_largest_fit.h
+	@mkdir -p $(@D)
+	$(HOSTCC) -std=c99 -O2 -Wall -Wextra -Werror -Iinclude tests/largest_fit_test.c -o $@
+
+VERIFY_HOST_CHECKS += verify-voxel-swoop
+.PHONY: verify-voxel-swoop
+verify-voxel-swoop: build/voxel_swoop_test.exe
+	./build/voxel_swoop_test.exe
+
+build/voxel_swoop_test.exe: tests/voxel_swoop_test.c src/voxel/voxel_swoop.c src/voxel/voxel_swoop.h
+	@mkdir -p $(@D)
+	$(HOSTCC) -std=c99 -O2 -Wall -Wextra -Werror -Isrc/voxel tests/voxel_swoop_test.c src/voxel/voxel_swoop.c -o $@
 
 .PHONY: verify-voxel-sprite-slots
 VERIFY_HOST_CHECKS += verify-voxel-sprite-slots

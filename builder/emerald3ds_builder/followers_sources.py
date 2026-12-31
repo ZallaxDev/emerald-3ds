@@ -1,4 +1,4 @@
-"""Files the builder fetches for followers, pinned by commit, size and SHA-256. Sprites have a key (national dex, _f female, _NN Unown letter) and HGSS's follower index.
+"""Files the builder fetches for followers, pinned by commit, size and SHA-256. Sprites have a key (national dex, _f female, _NN Unown letter) and HGSS's follower index. A text's bank is 265 unless it says another: the Japanese game numbers its banks otherwise.
 
 Generated from the files downloaded into the private workspace's
 private_assets/hgss_followers; plain data, edited only to re-pin."""
@@ -49,6 +49,14 @@ SOURCES = {
    "size": 2730080,
    "sha256": "fa739ae4712f2795895c9e540cc9f94081f0bf3b75ac04135389c3d307ce1fe8",
    "language": "de"
+  },
+  {
+   "source": "poke-corpus",
+   "path": "corpus/HeartGoldSoulSilver/ja-Hrkt_msg.txt",
+   "size": 3540762,
+   "sha256": "c97720ce20beb5d09ef7d11ddc8cfae942a4b0205e2beca1789f97402341b92f",
+   "language": "ja",
+   "bank": 258
   },
   {
    "source": "poke-corpus",

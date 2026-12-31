@@ -271,7 +271,7 @@ diff --git a/src/follower_mon.c b/src/follower_mon.c
 new file mode 100644
 --- /dev/null
 +++ b/src/follower_mon.c
-@@ -0,0 +1,1816 @@
+@@ -0,0 +1,1851 @@
 +#include <stdio.h>
 +#include <stdlib.h>
 +#include <string.h>
@@ -281,6 +281,7 @@ new file mode 100644
 +#include "3ds_data.h"
 +#include "3ds_daynight.h"
 +#include "3ds_extras.h" // optional settings (OPTIONS pages)
++#include "3ds_follower_text.h"
 +#include "3ds_log.h"
 +#include "3ds_platform.h"
 +#include "event_data.h"
@@ -1489,7 +1490,8 @@ new file mode 100644
 +
 +/*
 + * Talking to it. HGSS's own messages (bank 265, followers/text/LL.bin in the
-+ * game's language), chosen by conditions of our own: HGSS picks them in code
++ * game's language; the Portuguese build's own, 3ds_follower_ptbr.inc), chosen
++ * by conditions of our own: HGSS picks them in code
 + * that is not decompiled, and many are about Johto's places. Its state
 + * first (a status, low HP), then, more often than not, something about where
 + * it is (weather, the ground, the sea, a cave, a forest, a mountain, a
@@ -1578,6 +1580,9 @@ new file mode 100644
 +static u8 sScript[96];
 +static u8 sHop[2];
 +
++/* The game's language as the messages' file is called. A language without one
++ * is NULL: the follower only cries, it never speaks another language. */
++#if !CTR_LANG_PT_BR
 +static const char *LanguageCode(void)
 +{
 +#if GAME_LANGUAGE == LANGUAGE_SPANISH
@@ -1586,19 +1591,29 @@ new file mode 100644
 +    return "fr";
 +#elif GAME_LANGUAGE == LANGUAGE_ITALIAN
 +    return "it";
-+#else
++#elif GAME_LANGUAGE == LANGUAGE_JAPANESE
++    return "ja";
++#elif GAME_LANGUAGE == LANGUAGE_ENGLISH
 +    return "en";
++#else
++    return NULL;
 +#endif
 +}
++#endif
 +
 +static bool8 LoadTexts(void)
 +{
++#if CTR_LANG_PT_BR
++    return TRUE;    /* in the executable */
++#else
 +    char path[40];
 +    u32 size;
 +
 +    if (sTexts != NULL || sTextsTried)
 +        return sTexts != NULL;
 +    sTextsTried = TRUE;
++    if (LanguageCode() == NULL)
++        return FALSE;
 +    snprintf(path, sizeof(path), "followers/text/%s.bin", LanguageCode());
 +    sTexts = CtrData_Load(path, &size);
 +    /* the last string ends the file: any offset inside it reads to an EOS */
@@ -1610,10 +1625,16 @@ new file mode 100644
 +    }
 +    sTextsSize = sTexts != NULL ? size : 0;
 +    return sTexts != NULL;
++#endif
 +}
 +
 +static const u8 *RawMessage(u16 id)
 +{
++#if CTR_LANG_PT_BR
++    static u8 text[TEXT_MAX];
++
++    return CtrFollowerPtBr_Message(id, text, sizeof(text)) ? text : NULL;
++#else
 +    u32 offset;
 +
 +    if (sTexts == NULL || id >= TEXT_COUNT)
@@ -1622,6 +1643,7 @@ new file mode 100644
 +    if (offset < 8 + 4 * TEXT_COUNT || offset >= sTextsSize)
 +        return NULL;    /* a damaged file: no message rather than a read past it */
 +    return sTexts + offset;
++#endif
 +}
 +
 +/* A soft reset puts this file's variables back as they were at boot, these
@@ -1655,7 +1677,8 @@ new file mode 100644
 + * The message with its names put in, wrapped to the box: HGSS's lines are as
 + * wide as its own box and its names as long as they come, so the breaks are
 + * made here. Two lines a box, then the text scrolls; a page break of HGSS's
-+ * starts a new box.
++ * starts a new box. The Japanese messages keep their line breaks: they fit,
++ * and a line cut at any space reads badly.
 + */
 +static void BuildMessage(u8 *dest, u16 id)
 +{
@@ -1690,12 +1713,24 @@ new file mode 100644
 +            src++;
 +            continue;
 +        }
++        if (*src == CHAR_NEWLINE)
++        {
++            if (lineWidth > 0)
++            {
++                *out++ = (lines % 2 == 0) ? CHAR_NEWLINE : CHAR_PROMPT_SCROLL;
++                lines++;
++                lineWidth = 0;
++            }
++            src++;
++            continue;
++        }
 +        if (*src == CHAR_SPACE)
 +        {
 +            src++;
 +            continue;
 +        }
-+        while (src[n] != EOS && src[n] != CHAR_SPACE && src[n] != CHAR_PROMPT_CLEAR && n < sizeof(word) - 1)
++        while (src[n] != EOS && src[n] != CHAR_SPACE && src[n] != CHAR_NEWLINE && src[n] != CHAR_PROMPT_CLEAR
++               && n < sizeof(word) - 1)
 +        {
 +            word[n] = src[n];
 +            n++;

@@ -573,7 +573,7 @@ Applies after 0089-fly-sky-supply.patch; apply with tools/bootstrap.py.
  }
 --- a/src/follower_mon.c
 +++ b/src/follower_mon.c
-@@ -532,6 +532,7 @@
+@@ -533,6 +533,7 @@
      char key[8];
      struct SpriteFrameImage frames[FMN_FRAMES];
      struct SpriteTemplate template;
@@ -581,7 +581,7 @@ Applies after 0089-fly-sky-supply.patch; apply with tools/bootstrap.py.
  } sFly;
  
  void FollowerMon_FlyPrefetch(u16 species, u32 personality)
-@@ -622,19 +623,26 @@
+@@ -623,19 +624,26 @@
      }
      SetSpriteExtPalette(&gSprites[spriteId], pal);
      StartSpriteAnim(&gSprites[spriteId], east ? ANIM_STD_GO_EAST : ANIM_STD_GO_WEST);

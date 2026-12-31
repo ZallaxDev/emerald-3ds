@@ -187,16 +187,29 @@ def stage_song(text: str, song: str, tracks: list) -> str:
 # The game's texts the manifest has no Japanese for keep their English in
 # the tree: each is written as this text of the port's own instead ("not yet
 # translated"), so no English text of the game reaches the Japanese build.
-UNTRANSLATED = "(みほんやく)"
+# In quotes, not brackets: the Japanese font draws ( and ) as シ and ス, and
+# the charmap's ‘ and ’ as 「 and 」.
+UNTRANSLATED = "‘みほんやく’"
+JAPANESE_BRANCH = re.compile(r"\s*#(if|elif)\s+GAME_LANGUAGE\s*==\s*LANGUAGE_JAPANESE\s*$")
 STRING_LINE = re.compile(r'^(\s*)\.string "(.*)"\s*$')
 
 
 def untranslated_texts(text: str) -> tuple[str, int]:
     """Every text still written as .string lines (one ending in $) becomes
-    UNTRANSLATED; Japanese texts are .byte lines after the edits."""
+    UNTRANSLATED; Japanese texts are .byte lines after the edits. The port's
+    own texts for the Japanese game (its branch of an #if on GAME_LANGUAGE)
+    are .string lines too, and stay."""
     lines, out, count, i = text.split("\n"), [], 0, 0
+    branches = []                       # of each #if around: the Japanese branch?
     while i < len(lines):
-        m = STRING_LINE.match(lines[i])
+        word = re.match(r"\s*#(if|elif|else|endif)", lines[i])
+        if word and word.group(1) == "if":
+            branches.append(False)
+        if word and branches:
+            branches[-1] = JAPANESE_BRANCH.match(lines[i]) is not None
+            if word.group(1) == "endif":
+                branches.pop()
+        m = None if any(branches) else STRING_LINE.match(lines[i])
         if not m:
             out.append(lines[i])
             i += 1

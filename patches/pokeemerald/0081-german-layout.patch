@@ -1006,15 +1006,15 @@ messages get German wording, as the French and Italian ones do.
      {
 --- a/src/follower_mon.c
 +++ b/src/follower_mon.c
-@@ -1137,6 +1137,8 @@ static const char *LanguageCode(void)
+@@ -1138,6 +1138,8 @@ static const char *LanguageCode(void)
      return "fr";
  #elif GAME_LANGUAGE == LANGUAGE_ITALIAN
      return "it";
 +#elif GAME_LANGUAGE == LANGUAGE_GERMAN
 +    return "de";
- #else
-     return "en";
- #endif
+ #elif GAME_LANGUAGE == LANGUAGE_JAPANESE
+     return "ja";
+ #elif GAME_LANGUAGE == LANGUAGE_ENGLISH
 --- a/src/frontier_util.c
 +++ b/src/frontier_util.c
 @@ -1060,10 +1060,17 @@ static void ShowTowerResultsWindow(u8 battleMode)

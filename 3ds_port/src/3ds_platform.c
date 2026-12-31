@@ -644,11 +644,11 @@ void CtrPlatform_ShowDataError(const char *title, const char *detail)
         line = end ? end + 1 : NULL;
     }
     printf("\n\n %s", CTR_TEXT("Press START to exit.",
-                                "Press START to exit.",
+                                "Pulsa START para salir.",
                                 "Appuie sur START pour quitter.",
                                 "Premi START per uscire.",
                                 "Aperte START para sair.",
-                                "Press START to exit.",
+                                "Zum Beenden START druecken.",
                                 "Press START to exit."));
     while (aptMainLoop())
     {

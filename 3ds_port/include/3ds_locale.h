@@ -34,8 +34,9 @@
 /* The same with a German text. */
 #define CTR_TEXT_PT_DE(english, portuguese, german) CTR_TEXT(english, english, english, english, portuguese, german, english)
 
-/* The same with French, Italian and German texts. */
-#define CTR_TEXT_FR_IT_PT_DE(english, french, italian, portuguese, german) \
-    CTR_TEXT(english, english, french, italian, portuguese, german, english)
+/* A text of the error console, whose font is ASCII: accents are left out, and
+ * the Japanese game's, which has no kana to write with, is in English. */
+#define CTR_TEXT_CONSOLE(english, spanish, french, italian, portuguese, german) \
+    CTR_TEXT(english, spanish, french, italian, portuguese, german, english)
 
 #endif

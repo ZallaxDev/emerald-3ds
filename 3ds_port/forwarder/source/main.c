@@ -72,6 +72,28 @@ static Result HbldrSetArgv(Handle h, const char *argv0, u64 restoreTid)
     return R_FAILED(res) ? res : (Result)cmd[1];
 }
 
+// What stands at the game's path, read before Luma is asked to load it: Luma
+// stops the whole console (its loader's own crash screen) when the path is a
+// folder, 0xC92044FA, or when the file is not a 3DSX.
+typedef enum { GAME_OK, GAME_MISSING, GAME_IS_FOLDER, GAME_DAMAGED } GameFile;
+
+static GameFile CheckGame(void)
+{
+    struct stat st;
+    char magic[4];
+
+    if (stat(TARGET_ARGV0, &st) != 0)
+        return GAME_MISSING;
+    if (S_ISDIR(st.st_mode))
+        return GAME_IS_FOLDER;
+    FILE *file = fopen(TARGET_ARGV0, "rb");
+    if (file == NULL)
+        return GAME_DAMAGED;
+    bool ok = fread(magic, 1, sizeof(magic), file) == sizeof(magic) && memcmp(magic, "3DSX", sizeof(magic)) == 0;
+    fclose(file);
+    return ok ? GAME_OK : GAME_DAMAGED;
+}
+
 static bool IsLuma(void)
 {
     s64 version;
@@ -82,14 +104,27 @@ static bool IsLuma(void)
 // libctru's chainloader restarts this title, which Luma loads as the game.
 static Result Forward(const char **why, u64 *chainTid)
 {
-    struct stat st;
-    if (stat(TARGET_ARGV0, &st) != 0)
+    switch (CheckGame())
     {
+    case GAME_MISSING:
         *why = "The game is not on the SD card.\n\n"
                "Copy the 3ds folder of your installation ZIP\n"
                "to the root of the SD card, so that this file\n"
                "exists:\n\n  " TARGET_ARGV0;
         return -1;
+    case GAME_IS_FOLDER:
+        *why = "This is a folder on the SD card, but it must\n"
+               "be the game's file:\n\n  " TARGET_ARGV0 "\n\n"
+               "Delete that folder and copy the file\n"
+               "Emerald3DS.3dsx itself in its place.";
+        return -1;
+    case GAME_DAMAGED:
+        *why = "The game's file on the SD card is damaged or\n"
+               "incomplete:\n\n  " TARGET_ARGV0 "\n\n"
+               "Copy it again from your installation ZIP.";
+        return -1;
+    case GAME_OK:
+        break;
     }
     if (!IsLuma() || !LUMA_SHARED_CONFIG->useHbldr)
     {

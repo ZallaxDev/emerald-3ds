@@ -1,14 +1,20 @@
 """The patches that put the Japanese game's text back where the pinned
 English source writes it another way. The code under test is taken from the
 patches; no game text or graphics is in here."""
+import gzip
+import json
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools"))
+import localize_japanese  # noqa: E402
+
 CC = shutil.which("cc") or shutil.which("gcc")
 LANGUAGES = {"JAPANESE": 1, "ENGLISH": 2, "FRENCH": 3, "ITALIAN": 4, "GERMAN": 5, "SPANISH": 7}
 PRELUDE = """
@@ -198,6 +204,48 @@ class MoneyWindowTests(unittest.TestCase):
         money = patched("0114", "src/money.c")
         self.assertIn("PrintMoneyAmount(windowId, MONEY_AMOUNT_X,", money)
         self.assertIn("MONEY_WINDOW_WIDTH, 2, 15, 8)", money)
+
+
+class SummaryScreenTests(unittest.TestCase):
+    # The ROM's texts, in one run: OT/, TYPE/, STATUS, EXP. POINTS, NEXT LV., INFO.
+    LABELS = (0x5CA38E, 0x5CA39B, 0x5CA3B5, 0x5CA3BB, 0x5CA3C6, 0x5CA407)
+
+    def test_each_label_has_its_own_text(self):
+        """The EXP. rows once took the moves page's texts, and others none."""
+        manifest = json.loads(gzip.decompress((ROOT / "tools/locales/japanese.json.gz").read_bytes()))
+        offsets = [edit[2] for edit in manifest["files"]["src/strings.c"]["edits"]]
+        for label in self.LABELS:
+            with self.subTest(label=hex(label)):
+                self.assertEqual(offsets.count(label), 1)
+
+    @unittest.skipUnless(CC, "requires a host C compiler")
+    def test_only_the_japanese_game_has_its_layout(self):
+        guard = re.search(r"^#if .*\n#define JAPANESE_LAYOUT.*?^#endif\n",
+                          patched("0134", "src/pokemon_summary_screen.c"), re.M | re.S).group(0)
+        code = guard + 'int main(void) { printf("%d", JAPANESE_LAYOUT); return 0; }\n'
+        for language in LANGUAGES:
+            with self.subTest(language=language):
+                self.assertEqual(output(code, language), "1" if language == "JAPANESE" else "0")
+
+    def test_the_untranslated_mark_has_no_latin_brackets(self):
+        """Their codes are katakana in the Japanese font."""
+        self.assertNotRegex(localize_japanese.UNTRANSLATED, "[()]")
+
+
+class SharedTextTests(unittest.TestCase):
+    # The ROM texts several texts of a file are right to share, and by how many:
+    # the menus' one word to leave them (EXIT and CANCEL), and the space the
+    # Japanese game puts for ", ", " and " and " ".
+    SHARED = {"src/strings.c": {0x5C93C8: 2}, "src/battle_message.c": {0x5ABC6C: 3},
+              "data/text/trick_house_mechadolls.inc": {}, "data/text/match_call.inc": {}}
+
+    def test_no_text_takes_its_neighbours(self):
+        """Menu items, the TRICK HOUSE's answers and the BATTLE DOME calls had others' texts."""
+        manifest = json.loads(gzip.decompress((ROOT / "tools/locales/japanese.json.gz").read_bytes()))
+        for source, shared in self.SHARED.items():
+            offsets = [edit[2] for edit in manifest["files"][source]["edits"] if edit[4] in ("c", "asm", "cfixed")]
+            with self.subTest(source=source):
+                self.assertEqual({at: offsets.count(at) for at in offsets if offsets.count(at) > 1}, shared)
 
 
 if __name__ == "__main__":

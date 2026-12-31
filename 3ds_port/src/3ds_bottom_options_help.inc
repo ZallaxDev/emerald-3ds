@@ -1,8 +1,9 @@
 /*
  * OPTIONS' help (included by 3ds_bottom_options.inc): what each of the port's
  * options does, shown in a window by the ? before its row. The game's own
- * options (text speed, frame, button mode, sound, battle scene and style)
- * have none, as on the cartridge. An extra is named by its settings key, a
+ * options (text speed, button mode, sound, battle scene and style) have
+ * none, as on the cartridge; only FRAME does, whose windows are few on the
+ * 3DS (most menus are this screen's). An extra is named by its settings key, a
  * port option of the game's list by its OPT_* row.
  *
  * The game's font: no ( ) ; " + =, no line breaks (the window wraps at
@@ -92,6 +93,14 @@ static const OptHelp sOptHelp[] = {
         "Inicia os números aleatórios com o temporizador do console ao ligar e ao reiniciar. Desligada, usa a semente fixa do Esmeralda, como o cartucho, útil para manipular o RNG.",
         "Startet die Zufallszahlen beim Einschalten und Neustart mit dem Timer der Konsole. Aus: der feste Startwert von Smaragd wie auf dem Modul, nützlich für RNG-Manipulation.",
         "きどうと リセットの ときに ランダムの たねを ほんたいの タイマーで きめます. オフなら カートリッジと おなじ こていの たねです.")},
+    {NULL, OPT_FRAME, CTR_TEXT(
+        "The border of the game's own windows, such as the ones shown when setting the wall clock. Message boxes keep theirs, as in the original game, and this screen's menus have their own look.",
+        "El borde de las ventanas propias del juego, como las que salen al poner en hora el reloj de pared. Los cuadros de mensajes conservan el suyo, como en el juego original, y los menús de esta pantalla tienen su propio diseño.",
+        "Le bord des fenêtres du jeu, comme celles affichées au réglage de l'horloge murale. Les messages gardent le leur, comme dans le jeu original, et les menus de cet écran ont leur propre style.",
+        "Il bordo delle finestre del gioco, come quelle mostrate quando si regola l'orologio a muro. I messaggi mantengono il loro, come nel gioco originale, e i menu di questo schermo hanno uno stile proprio.",
+        "A borda das janelas do próprio jogo, como as que aparecem ao acertar o relógio de parede. As caixas de mensagem mantêm a sua, como no jogo original, e os menus desta tela têm visual próprio.",
+        "Der Rand der eigenen Fenster des Spiels, zum Beispiel beim Stellen der Wanduhr. Nachrichten behalten ihren, wie im Original, und die Menüs dieses Bildschirms haben ihr eigenes Aussehen.",
+        "ゲームの ウインドウの わくです. かべの とけいを あわせる ときなどに でます. メッセージの わくと この がめんの メニューは かわりません.")},
     {NULL, OPT_FPS, CTR_TEXT(
         "Shows the frames per second in a corner of the screen, to see how smoothly the game runs.",
         "Muestra los fotogramas por segundo en una esquina de la pantalla, para ver lo fluido que va el juego.",

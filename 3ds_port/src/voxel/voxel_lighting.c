@@ -185,20 +185,41 @@ static LightBlock sBlocksOf[VOXEL_THREADS][BLOCK_CACHE_SIZE];
  * whose entries it would otherwise evict.
  */
 #define REACH_BLOCKS 2
-/* How far a block's ceiling looks north and south for what is drawn into it
- * from another cell (ObjectAt): a tree four levels up a drawn mountain. */
+/* Rows a drawn map's relief is taken to sink under its base at most. */
 #define SHIFT_ROWS 4
 /* How far north of a row past every map's cells Cell looks for the map whose
  * drawing reaches it: a map stands as far south as it is high in the world. */
 #define DRAWN_PAST_ROWS 16
 
-/* How far a map's drawing reaches past its cells, north or south, rows: its
- * base and, on a drawn map, SHIFT_ROWS of relief over it. */
-static int DrawnReach(const VoxelMapInstance *inst)
+/* fminf and fmaxf, NaN handling included (the number, not the NaN), inline:
+ * on the console's VFPv2 both are library calls, and Lit took two per cell a
+ * ray crosses. They only differ from them on which zero they give for -0 and
+ * +0, which is used here only where the sign of a zero changes nothing. */
+static inline float MinF(float a, float b)
 {
-    float reach = fabsf(VoxelRelief_Base(inst));
+    return a < b || b != b ? a : b;
+}
 
-    return (int)ceilf(reach) + (VoxelRelief_IsDrawn(inst) ? SHIFT_ROWS : 0);
+static inline float MaxF(float a, float b)
+{
+    return a > b || b != b ? a : b;
+}
+
+/* How far a map's drawing reaches past its cells, rows: south as high as its
+ * highest terrace stands in the world, north as far as it sinks under. (Four
+ * rows of relief both ways once: Route 119's and Mossdeep's highest woods
+ * stand nine and thirteen rows south of their cells, and the rays that met
+ * them stopped under them.) */
+static int DrawnSouth(const VoxelMapInstance *inst)
+{
+    float reach = VoxelRelief_IsDrawn(inst) ? MaxF((float)SHIFT_ROWS, VoxelRelief_DrawnTop(inst)) : 0.0f;
+
+    return (int)ceilf(MaxF(VoxelRelief_Base(inst), 0.0f) + reach);
+}
+
+static int DrawnNorth(const VoxelMapInstance *inst)
+{
+    return (int)ceilf(MaxF(-VoxelRelief_Base(inst), 0.0f)) + (VoxelRelief_IsDrawn(inst) ? SHIFT_ROWS : 0);
 }
 static LightBlock sReachOf[VOXEL_THREADS][BLOCK_CACHE_SIZE];
 #define sReach (sReachOf[VOXEL_WHO])
@@ -215,20 +236,6 @@ static int Tile(float n)
 {
     int i = (int)n;
     return n < (float)i ? i - 1 : i;
-}
-
-/* fminf and fmaxf, NaN handling included (the number, not the NaN), inline:
- * on the console's VFPv2 both are library calls, and Lit took two per cell a
- * ray crosses. They only differ from them on which zero they give for -0 and
- * +0, which is used here only where the sign of a zero changes nothing. */
-static inline float MinF(float a, float b)
-{
-    return a < b || b != b ? a : b;
-}
-
-static inline float MaxF(float a, float b)
-{
-    return a > b || b != b ? a : b;
 }
 
 /*
@@ -683,30 +690,33 @@ static float BlockCeiling(int bx, int bz)
     int x0 = bx * (1 << BLOCK_SHIFT), z0 = bz * (1 << BLOCK_SHIFT);
     int x1 = x0 + (1 << BLOCK_SHIFT), z1 = z0 + (1 << BLOCK_SHIFT);
     bool onMap = false;
-    int margin = 0;
+    int south = 0, north = 0; /* rows a caster of theirs is drawn off its cell */
 
     if (block->generation == sGeneration && block->bx == bx && block->bz == bz)
         return block->ceiling;
     /* Off every map's drawing no cell casts (Cell): not worth classifying
      * sixteen cells, each evicting one rays do test. A map's drawing is its
-     * cells and the rows round them it reaches (DrawnReach): what stands on
+     * cells and the rows round them it reaches (DrawnSouth, DrawnNorth): what stands on
      * its cells is drawn as far south as it stands high, ObjectAt. */
     for (unsigned i = 0; i < VoxelWorld_InstanceCount(); ++i)
     {
         const VoxelMapInstance *inst = VoxelWorld_Instance(i);
-        int reach;
+        int down, up;
 
         if (inst == NULL || inst->originX >= x1 || inst->originX + inst->width <= x0)
             continue;
-        reach = DrawnReach(inst);
-        if (inst->originY < z1 + reach && inst->originY + inst->height > z0 - reach)
+        down = DrawnSouth(inst);
+        up = DrawnNorth(inst);
+        if (inst->originY < z1 + up && inst->originY + inst->height > z0 - down)
         {
             onMap = true;
-            if (reach > margin)
-                margin = reach;
+            if (down > south)
+                south = down;
+            if (up > north)
+                north = up;
         }
     }
-    for (int z = z0 - margin; onMap && z < z1 + margin; ++z)
+    for (int z = z0 - south; onMap && z < z1 + north; ++z)
         for (int x = x0; x < x1; ++x)
         {
             const LightCell *cell = Cell(x, z);

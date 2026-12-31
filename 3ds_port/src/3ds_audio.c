@@ -131,6 +131,11 @@ static unsigned QueuedBuffers(void)
 {
     unsigned queued = 0;
 
+#ifdef CTR_AUDIO_STALL_TEST
+    /* A DSP that stops for good after that many frames (issue #361). */
+    if (sStats.frames >= CTR_AUDIO_STALL_TEST)
+        return CTR_AUDIO_BUFFERS;
+#endif
     for (unsigned i = 0; i < CTR_AUDIO_BUFFERS; ++i)
     {
         if (sWave[i].status == NDSP_WBUF_QUEUED || sWave[i].status == NDSP_WBUF_PLAYING)
@@ -288,6 +293,10 @@ static void (*sMix)(void);
 static volatile bool sGivenUp;
 /* The frames the game thread has asked of the worker, and those mixed. */
 static volatile uint32_t sMixAsked, sMixDone;
+/* Frames mixed on the DSP's clock, and how many shown frames in a row the
+ * game thread has seen no new one (StalledClock). */
+static volatile uint32_t sClockMixes;
+#define CTR_AUDIO_STALL_FRAMES 30
 
 static void DspFrame(void *arg)
 {
@@ -325,6 +334,7 @@ static void Worker(void *arg)
                 uint32_t before = sStats.frames;
 
                 sMix();
+                ++sClockMixes;
                 if (sStats.frames == before)
                     idleUntil = svcGetSystemTick() + (uint64_t)(CTR_AUDIO_CLOCK_IDLE_MS * SYSCLOCK_ARM11 / 1000.0f);
             }
@@ -400,6 +410,45 @@ bool CtrAudio_StartWorker(void (*mix)(void))
     return true;
 }
 
+/*
+ * A DSP that stops taking frames stops its clock, and with it the engine: a
+ * cry then never ends, and the game waits for it for good (a battle stands
+ * still at "Go! TREECKO!", issue #361, on an emulator whose sound had
+ * stopped). After half a second of shown frames without a mix, the game
+ * thread runs the engine itself, once per shown frame and under the worker's
+ * lock, until the worker mixes on the DSP's clock again. The lock is only
+ * tried: a worker in the middle of a mix is not stalled.
+ */
+static void StalledClock(void)
+{
+    static uint32_t sSeen;
+    static unsigned sStill;
+    static bool sLogged;
+    uint32_t mixes = sClockMixes;
+
+    if (mixes != sSeen)
+    {
+        sSeen = mixes;
+        sStill = 0;
+        return;
+    }
+    if (sStill < CTR_AUDIO_STALL_FRAMES)
+    {
+        ++sStill;
+        return;
+    }
+    if (RecursiveLock_TryLock(&sSoundLock) != 0)
+        return;
+    if (!sLogged)
+        CtrLog_Write(CTR_LOG_ERROR, "the DSP's clock stands still (%u of %d buffers queued, %lu frames so far): the "
+                     "sound engine runs with the game meanwhile", QueuedBuffers(), CTR_AUDIO_BUFFERS,
+                     (unsigned long)sStats.frames);
+    sLogged = true;
+    if (sClockMixes == mixes)
+        sMix();
+    RecursiveLock_Unlock(&sSoundLock);
+}
+
 bool CtrAudio_Kick(void)
 {
     if (sGivenUp)
@@ -408,6 +457,7 @@ bool CtrAudio_Kick(void)
     {
         /* The DSP's callback wakes the worker; the game thread never waits. */
         LightEvent_Signal(&sKick);
+        StalledClock();
         return true;
     }
     uint64_t start = svcGetSystemTick();

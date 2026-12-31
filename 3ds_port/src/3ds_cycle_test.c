@@ -12,6 +12,7 @@
  * are not saved, and the game is never saved.
  */
 #include <stdio.h>
+#include <string.h>
 #include "global.h"
 #include "main.h"
 #include "battle.h"
@@ -503,6 +504,396 @@ void CtrCycle_Input(CtrInputSample *sample)
     /* The move choice stays up four seconds, to be looked at. */
     if (sStarted && gMain.callback2 != CB2_Overworld && sFrame % (CtrContestTest_Choosing() ? 240 : 30) < 2)
         sample->buttons |= 1;
+}
+
+#elif defined(CTR_CONTEST_TOUR)
+
+#include "contest.h"
+#include "contest_util.h"
+#include "event_data.h"
+#include "field_screen_effect.h"
+#include "malloc.h"
+#include "script.h"
+#include "constants/event_objects.h"
+#include "constants/maps.h"
+#include "constants/moves.h"
+#include "constants/vars.h"
+#include "constants/contest.h"
+
+/*
+ * Whole contests, one after another (-DCTR_CONTEST_TOUR=n of them): each is
+ * entered as the lobby's script does, warps into its hall and is played by the
+ * hall's own script - the introductions, the five appeals, the results, the
+ * prize - back to the lobby, where a painter may ask for the MASTER RANK
+ * winner's portrait. The rank and the category change with each one (all
+ * twenty in 20), won and lost in turn (MASTER RANK always won), and the
+ * contestants' moves are the game's in order, twenty a contest, so that every
+ * animation a contest can play is played. "CONTEST tour" lines in the log tell
+ * how far it went; the save is left alone. CTR_CONTEST_TOUR_FROM starts later.
+ */
+#ifndef CTR_CONTEST_TOUR_FROM
+#define CTR_CONTEST_TOUR_FROM 0
+#endif
+static u32 sFrame, sIdleSince, sTour, sAppeal, sShown;
+static bool8 sFieldSeen, sRunning, sPress;
+
+/* The contest keeps its audience at fixed places of the heap (contest.h): what
+ * is allocated must end below them. */
+struct HeapBlock { u16 used, magic; u32 size; struct HeapBlock *prev, *next; };  /* malloc.c's */
+
+static u32 HeapTop(void)
+{
+    const struct HeapBlock *head = (const struct HeapBlock *)gHeap, *block = head;
+    u32 top = 0;
+
+    do
+    {
+        if (block->used)
+            top = (u32)((const u8 *)block - gHeap) + sizeof(*block) + block->size;
+        block = block->next;
+    } while (block != head);
+    return top;
+}
+
+static void TourEnter(void)
+{
+    unsigned rank = sTour / CONTEST_CATEGORIES_COUNT % 4, category = sTour % CONTEST_CATEGORIES_COUNT;
+    bool8 win = rank == CONTEST_RANK_MASTER || (sTour & 1) == 0;
+    u8 best = 255;
+
+    CreateMon(&gPlayerParty[0], SPECIES_MILOTIC, 50, 31, TRUE, 0x12345678, OT_ID_PLAYER_ID, 0);
+    if (win)
+        for (unsigned i = 0; i < CONTEST_CATEGORIES_COUNT; ++i)
+            SetMonData(&gPlayerParty[0], MON_DATA_COOL + i, &best);
+    CalculatePlayerPartyCount();
+    gLinkContestFlags = 0;
+    gContestMonPartyIndex = 0;
+    gSpecialVar_ContestCategory = category;
+    gSpecialVar_ContestRank = rank;
+    CreateContestMonFromParty(0);
+    SetContestants(category, rank);
+    if (win)
+        for (unsigned i = 0; i < CONTESTANT_COUNT - 1; ++i)
+            gContestMons[i].cool = gContestMons[i].beauty = gContestMons[i].cute = gContestMons[i].smart
+                                 = gContestMons[i].tough = gContestMons[i].sheen = 0;
+    CalculateRound1Points(category);
+    SetContestTrainerGfxIds();
+    VarSet(VAR_OBJ_GFX_ID_3, OBJ_EVENT_GFX_RIVAL_BRENDAN_NORMAL);
+    VarSet(VAR_CONTEST_TYPE, CONTEST_TYPE_NPC_NORMAL + rank);
+    VarSet(VAR_CONTEST_HALL_STATE, 1);
+    FlagSet(FLAG_HIDE_LILYCOVE_MUSEUM_CURATOR);
+    SetWarpDestination(MAP_GROUP(MAP_CONTEST_HALL_COOL),
+                       category == CONTEST_CATEGORY_COOL ? MAP_NUM(MAP_CONTEST_HALL_COOL)
+                       : category == CONTEST_CATEGORY_BEAUTY ? MAP_NUM(MAP_CONTEST_HALL_BEAUTY)
+                       : category == CONTEST_CATEGORY_CUTE ? MAP_NUM(MAP_CONTEST_HALL_CUTE)
+                       : category == CONTEST_CATEGORY_SMART ? MAP_NUM(MAP_CONTEST_HALL_SMART)
+                                                            : MAP_NUM(MAP_CONTEST_HALL_TOUGH),
+                       WARP_ID_NONE, 7, 5);
+    DoContestHallWarp();
+    CtrLog_Write(CTR_LOG_GAME, "CONTEST tour %lu: rank %u category %u, to be %s", (unsigned long)sTour, rank,
+                 category, win ? "won" : "lost");
+}
+
+/* Each appeal every contestant is given the next move of the game's list. */
+static void TourMoves(void)
+{
+    if (gContestResources == NULL || gContestResources->contest == NULL)
+    {
+        sAppeal = ~0u;
+        return;
+    }
+    for (unsigned i = 0; i < CONTESTANT_COUNT; ++i)
+        eContestantStatus[i].noMoreTurns = eContestantStatus[i].numTurnsSkipped = 0;
+    if (eContest.appealNumber == sAppeal || eContest.appealNumber >= CONTEST_NUM_APPEALS)
+        return;
+    sAppeal = eContest.appealNumber;
+    for (unsigned i = 0; i < CONTESTANT_COUNT; ++i)
+    {
+        unsigned move = 1 + ((sTour * CONTEST_NUM_APPEALS + sAppeal) * CONTESTANT_COUNT + i) % (MOVES_COUNT - 1);
+
+        for (unsigned k = 0; k < MAX_MON_MOVES; ++k)
+            gContestMons[i].moves[k] = move;
+    }
+    CtrLog_Write(CTR_LOG_GAME, "CONTEST tour %lu: appeal %lu, moves %u to %u, heap up to 0x%lx",
+                 (unsigned long)sTour, (unsigned long)sAppeal, gContestMons[0].moves[0], gContestMons[3].moves[0],
+                 (unsigned long)HeapTop());
+}
+
+void CtrCycle_Frame(void)
+{
+    bool8 field = gMain.callback2 == CB2_Overworld && !gMain.inBattle;
+
+    ++sFrame;
+    TourMoves();
+    if (!sFieldSeen)
+    {
+        sPress = sFrame % 40 < 2;
+        if (!field) return;
+        sFieldSeen = TRUE;
+        sTour = CTR_CONTEST_TOUR_FROM;
+    }
+    if ((u32)gMain.callback2 != sShown)
+    {
+        sShown = (u32)gMain.callback2;
+        CtrLog_Write(CTR_LOG_GAME, "CONTEST tour %lu: screen %08lx", (unsigned long)sTour, (unsigned long)sShown);
+    }
+    if (!field || ArePlayerFieldControlsLocked() || ScriptContext_IsEnabled() || gPaletteFade.active
+     || VarGet(VAR_CONTEST_HALL_STATE) == 1)
+    {
+        sIdleSince = 0;
+        sPress = sFrame % 16 < 2;
+        return;
+    }
+    sPress = FALSE;
+    if (!sIdleSince) sIdleSince = sFrame;
+    if (sFrame - sIdleSince != 90) return;
+    if (sRunning)
+    {
+        CtrLog_Write(CTR_LOG_GAME, "CONTEST tour %lu: back on map %d/%d, winner %u, ribbons %lu", (unsigned long)sTour,
+                     gSaveBlock1Ptr->location.mapGroup, gSaveBlock1Ptr->location.mapNum, gContestFinalStandings[3],
+                     (unsigned long)GetMonData(&gPlayerParty[0], MON_DATA_RIBBONS));
+        ++sTour;
+    }
+    sRunning = TRUE;
+    if (sTour == CTR_CONTEST_TOUR)
+    {
+        CtrLog_Write(CTR_LOG_GAME, "CONTEST tour done: %lu contests", (unsigned long)sTour);
+        CtrPlatform_RequestExit();
+        return;
+    }
+    TourEnter();
+}
+
+void CtrCycle_Input(CtrInputSample *sample)
+{
+    if (sPress)
+        sample->buttons |= 1;
+}
+
+#elif defined(CTR_TAP_TEST)
+
+#include "text.h"
+
+/*
+ * Taps and keys from a list (-DCTR_TAP_TEST=1), for looking at the bottom
+ * screen's menus in an emulator nobody has to touch: once the field is first
+ * up, sdmc:/3ds/emerald3ds/taps.txt, a line each: "tap x y" (bottom pixels),
+ * "key bits" (CtrInputSample's, A is 1), "wait frames", "mark text" (a line
+ * in the log, to take a picture at), "quit". Lines may be added while it runs.
+ * "TAP" lines also tell every change of the game's own options and how long
+ * the messages took to print.
+ */
+static u32 sFrame, sNext, sPressUntil, sPrinting;
+static bool8 sFieldSeen;
+static long sRead;
+static CtrInputSample sPress;
+
+static void TapStep(void)
+{
+    char line[80];
+    int a, b;
+
+    FILE *list;
+    bool8 got;
+
+    if (sFrame < sNext) return;
+    sNext = sFrame + 40;
+    list = fopen("sdmc:/3ds/emerald3ds/taps.txt", "r");
+    if (list == NULL) return;
+    got = fseek(list, sRead, SEEK_SET) == 0 && fgets(line, sizeof(line), list) && strchr(line, '\n');
+    if (got) sRead = ftell(list);
+    fclose(list);
+    if (!got) return;
+    line[strcspn(line, "\r\n")] = 0;
+    if (sscanf(line, "tap %d %d", &a, &b) == 2)
+    {
+        sPress = (CtrInputSample){.touchActive = true, .touchX = a, .touchY = b};
+        sPressUntil = sFrame + 6;
+    }
+    else if (sscanf(line, "key %d", &a) == 1)
+    {
+        sPress = (CtrInputSample){.buttons = a};
+        sPressUntil = sFrame + 6;
+    }
+    else if (sscanf(line, "wait %d", &a) == 1)
+        sNext = sFrame + a;
+    else if (strncmp(line, "mark ", 5) == 0)
+        CtrLog_Write(CTR_LOG_GAME, "TAP mark %s", line + 5);
+    else if (strcmp(line, "quit") == 0)
+        CtrPlatform_RequestExit();
+}
+
+void CtrCycle_Frame(void)
+{
+    static u32 sShown = ~0u;
+    u32 options = gSaveBlock2Ptr->optionsTextSpeed | gSaveBlock2Ptr->optionsWindowFrameType << 4
+                | gSaveBlock2Ptr->optionsBattleSceneOff << 12 | gSaveBlock2Ptr->optionsBattleStyle << 13
+                | gSaveBlock2Ptr->optionsSound << 14 | gSaveBlock2Ptr->optionsButtonMode << 16;
+
+    ++sFrame;
+    if (!sFieldSeen)
+    {
+        sFieldSeen = gMain.callback2 == CB2_Overworld;
+        sNext = sFrame + 120;
+        return;
+    }
+    if (options != sShown)
+        CtrLog_Write(CTR_LOG_GAME, "TAP options: text speed %u frame %u scene off %u style %u sound %u buttons %u",
+                     gSaveBlock2Ptr->optionsTextSpeed, gSaveBlock2Ptr->optionsWindowFrameType,
+                     gSaveBlock2Ptr->optionsBattleSceneOff, gSaveBlock2Ptr->optionsBattleStyle,
+                     gSaveBlock2Ptr->optionsSound, gSaveBlock2Ptr->optionsButtonMode);
+    sShown = options;
+    if (IsTextPrinterActive(0))
+        ++sPrinting;
+    else if (sPrinting)
+    {
+        CtrLog_Write(CTR_LOG_GAME, "TAP message printed in %lu frames", (unsigned long)sPrinting);
+        sPrinting = 0;
+    }
+    TapStep();
+}
+
+void CtrCycle_Input(CtrInputSample *sample)
+{
+    if (!sFieldSeen)
+    {
+        if (sFrame % 40 < 2) sample->buttons |= 1;
+    }
+    else if (sFrame < sPressUntil)
+    {
+        sample->buttons |= sPress.buttons;
+        if (sPress.touchActive)
+        {
+            sample->touchActive = true;
+            sample->touchX = sPress.touchX;
+            sample->touchY = sPress.touchY;
+        }
+    }
+}
+
+#elif defined(CTR_TOUR_TEST)
+
+/*
+ * A tour of the world, for looking at every place in an emulator
+ * (TEST_FLAGS=-DCTR_TOUR_TEST=1 FRAME_DUMP=1 DUMP_ASKED=1): A
+ * through the title, then each stop of sdmc:/3ds/emerald3ds/tour.txt ("group
+ * num x y frames" a line): warped to, waited at for that many field frames,
+ * its picture written to frames.raw under the stop's number, and in the log
+ * what the voxel world still lacks there (CtrVoxel_ViewFaults). The characters
+ * are hidden and no script runs: two builds, or two settings, show the same
+ * picture but for what they draw differently. With a button and a number of
+ * frames after it ("0 35 12 18 300 U 40") the player is seen, and holds that
+ * way on the pad (U D L R) for as long before the picture: a walk under a
+ * bridge (a stop on water surfs), over a seam. V turns the 3D world off, or
+ * on again, that long before the picture; S changes the quality of its
+ * shadows; M mirrors the metatiles round the player, west for east, as a
+ * script changes them (MapGridSetMetatileIdAt). Nothing is saved.
+ */
+#include "event_object_movement.h"
+#include "field_camera.h"
+#include "field_screen_effect.h"
+#include "fieldmap.h"
+#include "script.h"
+#include "constants/maps.h"
+
+/* (native: voxel/ctr_voxel.h, video/present.inc) */
+void CtrVoxel_ViewFaults(char *text, unsigned size);
+extern unsigned gCtrDumpAsked;
+static FILE *sTour;
+static bool8 sTourOpen, sAtStop, sFieldSeen;
+static u32 sFrame, sSince, sWait, sStop;
+static int sGroup, sNum, sX, sY, sHold;
+static char sPad;
+
+static void MirrorRound(int x, int y)
+{
+    for (int dy = -8; dy <= 4; ++dy)
+        for (int dx = 1; dx <= 10; ++dx)
+        {
+            int west = MapGridGetMetatileIdAt(x - dx, y + dy), east = MapGridGetMetatileIdAt(x + dx, y + dy);
+
+            MapGridSetMetatileIdAt(x - dx, y + dy, east);
+            MapGridSetMetatileIdAt(x + dx, y + dy, west);
+        }
+    DrawWholeMapView();
+}
+
+static bool8 TourNext(void)
+{
+    char line[64];
+    int frames;
+
+    if (!sTourOpen)
+    {
+        sTourOpen = TRUE;
+        sTour = fopen("sdmc:/3ds/emerald3ds/tour.txt", "r");
+    }
+    while (sTour != NULL && fgets(line, sizeof(line), sTour))
+        if ((sPad = 0, sHold = 0, sscanf(line, "%d %d %d %d %d %c %d", &sGroup, &sNum, &sX, &sY, &frames,
+                                         &sPad, &sHold)) >= 5)
+        {
+            ++sStop;
+            sSince = 0;
+            sWait = frames < 60 ? 60 : frames;
+            sAtStop = TRUE;
+            SetWarpDestination(sGroup, sNum, WARP_ID_NONE, sX, sY);
+            DoWarp();
+            return TRUE;
+        }
+    return FALSE;
+}
+
+void CtrCycle_Frame(void)
+{
+    ++sFrame;
+    if (gMain.callback2 != CB2_Overworld || gMain.inBattle)
+    {
+        sSince = 0;
+        return;
+    }
+    sFieldSeen = TRUE;
+    for (unsigned i = 0; i < OBJECT_EVENTS_COUNT; ++i)
+        if (gObjectEvents[i].active && !(sPad != 0 && gObjectEvents[i].isPlayer))
+            gObjectEvents[i].invisible = TRUE;
+    if (ScriptContext_IsEnabled())
+        ScriptContext_Init();
+    ++sSince;
+    if (sAtStop && sPad == 'V' && sSince + sHold == sWait)
+        CtrSettings_SetVoxel(!CtrSettings_Voxel());
+    if (sAtStop && sPad == 'S' && sSince + sHold == sWait)
+        CtrSettings_SetInt("voxel_shadows", CtrSettings_VoxelShadowsHigh() ? 1 : 2);
+    if (sAtStop && sPad == 'M' && sSince + sHold == sWait)
+        MirrorRound(gSaveBlock1Ptr->pos.x + MAP_OFFSET, gSaveBlock1Ptr->pos.y + MAP_OFFSET);
+    if (sSince < sWait)
+        return;
+    if (sAtStop)
+    {
+        char faults[160];
+
+        if (sSince == sWait)
+            gCtrDumpAsked = sStop;
+        if (sSince < sWait + 4)
+            return;
+        CtrVoxel_ViewFaults(faults, sizeof(faults));
+        CtrLog_Write(CTR_LOG_GAME, "TOUR %lu at %d.%d %d,%d (is %d.%d %d,%d): %s", (unsigned long)sStop,
+                     sGroup, sNum, sX, sY, gSaveBlock1Ptr->location.mapGroup, gSaveBlock1Ptr->location.mapNum,
+                     gSaveBlock1Ptr->pos.x, gSaveBlock1Ptr->pos.y, faults);
+        sAtStop = FALSE;
+    }
+    if (!TourNext())
+    {
+        CtrLog_Write(CTR_LOG_GAME, "TOUR done at frame %lu", (unsigned long)sFrame);
+        CtrPlatform_RequestExit();
+        sWait = ~0u;
+    }
+}
+
+void CtrCycle_Input(CtrInputSample *sample)
+{
+    if (!sFieldSeen && sFrame % 40 < 2)
+        sample->buttons |= 1;
+    if (sFieldSeen && sPad != 0 && strchr("UDLR", sPad) != NULL && sAtStop && sSince + 8 < sWait && sSince + 8 + sHold >= sWait)
+        sample->buttons |= sPad == 'U' ? DPAD_UP : sPad == 'D' ? DPAD_DOWN : sPad == 'L' ? DPAD_LEFT : DPAD_RIGHT;
 }
 
 #else

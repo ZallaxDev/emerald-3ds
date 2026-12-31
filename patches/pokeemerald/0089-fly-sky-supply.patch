@@ -88,7 +88,7 @@ Applies after 0088-fly-direction-and-landing.patch; apply with tools/bootstrap.p
  
 --- a/src/follower_mon.c
 +++ b/src/follower_mon.c
-@@ -651,8 +651,75 @@
+@@ -652,8 +652,75 @@
      sFly.stale = sFly.file;
      sFly.file = NULL;
      sFly.key[0] = '\0';
@@ -164,7 +164,7 @@ Applies after 0088-fly-direction-and-landing.patch; apply with tools/bootstrap.p
  /*
   * Its Poke Ball, a moment where it goes in or comes out: Emerald's own ball
   * picture (the battle's) on an ext palette, opening or closing on the tile.
-@@ -1310,6 +1377,7 @@
+@@ -1315,6 +1382,7 @@
          free(sWild[i].stale);
          sWild[i].file = sWild[i].stale = NULL;
      }

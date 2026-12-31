@@ -144,7 +144,7 @@ class GermanPortTextTests(unittest.TestCase):
                     self.assertTrue(match.group(1).startswith('"Only Pokemon Emerald (USA'),
                                     "%s: %s" % (path.name, match.group(1)))
                 for macro, arity, german_index in (("CTR_TEXT_PT_DE", 3, 2),
-                                                   ("CTR_TEXT_FR_IT_PT_DE", 5, 4)):
+                                                   ("CTR_TEXT_CONSOLE", 6, 5)):
                     pattern = r"\b" + macro + r"\(((?:\s*" + literal + r"\s*,?)+)\)"
                     for match in re.finditer(pattern, source):
                         parts = re.split(r",\s*(?=\")", match.group(1).strip())

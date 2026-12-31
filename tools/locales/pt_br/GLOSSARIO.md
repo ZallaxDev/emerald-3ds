@@ -338,6 +338,15 @@ na faixa de tiles do original: PERFIL, HABILIDADE, ESTADO (ovo), MEMO
 TREINADOR (TRAINER MEMO; "MEMO DO TREINADOR" não cabe nos 72 px), GOLPES,
 EFEITO, DESCRIÇÃO, ITEM, FITAS, ATRIBUTOS (STATS) e EXP.
 
+## Mensagens do POKéMON que acompanha o jogador
+
+Não ficam em `src/`: são do port e estão em
+`3ds_port/src/3ds_follower_ptbr.inc`, uma linha por mensagem, agrupadas por
+situação. `{MON}` é o nome do POKéMON, `{PLAYER}` o do jogador, `{ITEM}` o do
+item e `{P}` abre uma página nova; o jogo quebra as linhas sozinho. As frases
+não marcam o gênero do POKéMON nem o do jogador. Depois de mudar uma, rode
+`python3 3ds_port/tests/follower_text_test.py`.
+
 ## Menus da POKéDEX
 
 Escritos com as fontes do jogo (`3ds_icons_ptbr.c`): as abas ÁREA, GRITO e

@@ -64,5 +64,11 @@ bool VoxelSwoop_Active(const VoxelSwoop *s);
 void VoxelSwoop_Frame(const VoxelSwoop *s, VoxelSwoopFrame *out);
 /* The frame has been drawn: on to the next. */
 void VoxelSwoop_Step(VoxelSwoop *s);
+/* The same, `steps` game frames on (one shown picture at a raised game speed
+ * is several), but never past the start of a phase: each has a picture of its
+ * own. The renderer swaps in FLASH_OUT's, a phase one frame long; stepped over
+ * it, the swoop ended with the voxel world still the last one drawn, and it
+ * began again from there, for ever (issue #358). */
+void VoxelSwoop_Advance(VoxelSwoop *s, unsigned steps);
 
 #endif

@@ -345,7 +345,7 @@ def build_pack(rom_path: Path, payload: Payload, out_pak: Path, progress=None,
         start = time.perf_counter()
         optional, follower_info = followers.build_section(
             follower_fetcher, report.span(0.9, 0.92, "Fetching the follower sprites"),
-            languages=[followers.ROM_LANGUAGES.get(rom.code[3:4], "en")])
+            languages=[code for rom_code, code in followers.ROM_LANGUAGES.items() if rom_code == rom.code[3:4]])
         timings.append(("followers", time.perf_counter() - start))
     report(0.92, "Writing the data pack")
     start = time.perf_counter()

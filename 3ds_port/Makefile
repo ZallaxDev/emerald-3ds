@@ -154,6 +154,11 @@ CPPFLAGS += -DCTR_FRAME_DUMP=1
 ifdef DUMP_SWOOP
 CPPFLAGS += -DCTR_DUMP_SWOOP=1
 endif
+# DUMP_ASKED=1, with FRAME_DUMP=1: a picture only when a test asks for it
+# (3ds_cycle_test.c, TEST_FLAGS=-DCTR_TOUR_TEST=1).
+ifdef DUMP_ASKED
+CPPFLAGS += -DCTR_DUMP_ASKED=1
+endif
 endif
 # A small FPS counter in the top-left corner of the top screen, shown when
 # the bottom screen's options turn it on (off by default).
@@ -605,6 +610,11 @@ verify-sprite-fixes:
 	HOSTCC="$(HOSTCC)" "$(PYTHON)" -B tests/target_cursor_test.py --tree "$(ROOT)"
 	HOSTCC="$(HOSTCC)" "$(PYTHON)" -B tests/field_sprite_palettes_test.py --tree "$(ROOT)"
 	HOSTCC="$(HOSTCC)" "$(PYTHON)" -B tests/hud_slide_test.py
+
+VERIFY_HOST_CHECKS += verify-follower-texts
+.PHONY: verify-follower-texts
+verify-follower-texts:
+	HOSTCC="$(HOSTCC)" "$(PYTHON)" -B tests/follower_text_test.py --tree "$(ROOT)"
 
 VERIFY_HOST_CHECKS += verify-pak
 .PHONY: verify-pak

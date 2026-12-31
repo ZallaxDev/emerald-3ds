@@ -1,0 +1,755 @@
+Emerald 3DS changes to pret/pokeemerald 76463dac15cad36aca5e2b3f6366abf9e53f814f: the summary screen laid out as the Japanese game lays it out
+Applies after 0133-spanish-and-japanese-port-texts.patch; apply with tools/bootstrap.py.
+
+diff --git a/src/pokemon_summary_screen.c b/src/pokemon_summary_screen.c
+--- a/src/pokemon_summary_screen.c
++++ b/src/pokemon_summary_screen.c
+@@ -375,6 +375,18 @@ static const struct BgTemplate sBgTemplates[] =
+     },
+ };
+ 
++// The Japanese game lays its summary out for its own text: other windows (the
++// tables below, from its ROM), the OT and ID labels in two windows the English
++// game leaves empty, every text a pixel lower and most of them at the left
++// edge. The positions under JAPANESE_LAYOUT are the ones its code uses.
++#if defined(PORT_BRIDGE) && GAME_LANGUAGE == LANGUAGE_JAPANESE
++#define JAPANESE_LAYOUT 1
++#define PSS_LABEL_WINDOW_POKEMON_INFO_OT PSS_LABEL_WINDOW_UNUSED1
++#define PSS_LABEL_WINDOW_POKEMON_INFO_ID PSS_LABEL_WINDOW_UNUSED2
++#else
++#define JAPANESE_LAYOUT 0
++#endif
++
+ struct TilemapCtrl
+ {
+     const u16 *gfx;
+@@ -388,21 +400,53 @@ struct TilemapCtrl
+ static const u16 sStatusTilemap[] = INCBIN_U16("graphics/summary_screen/status_tilemap.bin");
+ static const struct TilemapCtrl sStatusTilemapCtrl1 =
+ {
++#if JAPANESE_LAYOUT
++    sStatusTilemap, 1, 10, 2, 0, 17
++#else
+     sStatusTilemap, 1, 10, 2, 0, 18
++#endif
+ };
+ static const struct TilemapCtrl sStatusTilemapCtrl2 =
+ {
++#if JAPANESE_LAYOUT
++    sStatusTilemap, 1, 10, 2, 0, 49
++#else
+     sStatusTilemap, 1, 10, 2, 0, 50
++#endif
+ };
+ static const struct TilemapCtrl sBattleMoveTilemapCtrl =
+ {
++#if JAPANESE_LAYOUT
++    gSummaryScreen_MoveEffect_Battle_Tilemap, 0, 9, 7, 1, 45
++#else
+     gSummaryScreen_MoveEffect_Battle_Tilemap, 0, 10, 7, 0, 45
++#endif
+ };
+ #ifdef PLATFORM_3DS
+ // With ENHANCEMENTS' PHYS/SPEC SPLIT on when the summary opens (sShowCategory),
+ // the battle moves' Effect window is two rows taller than effect_battle.bin
+ // (over the nickname) for a Category row above Power and Accuracy, and with
+ // a wider value column to fit the category icon.
++#if JAPANESE_LAYOUT
++// The Japanese game's window is a column narrower and has other tiles. Its
++// value column is wider in the Category row alone: the labels below need the
++// room, and the icon needs four tiles.
++static const u16 sMoveEffectBattleTilemap[] = {
++    0x302e, 0x302d, 0x302d, 0x302d, 0x302d, 0x302d, 0x302d, 0x302d, 0x302d,
++    0x303e, 0x3432, 0x3078, 0x3079, 0x307a, 0x3031, 0x3031, 0x3032, 0x3021,
++    0x3023, 0x3024, 0x3024, 0x3024, 0x3024, 0x3837, 0x3837, 0x3837, 0x3837,
++    0x3033, 0x3034, 0x3034, 0x3034, 0x3034, 0x3027, 0x3027, 0x3027, 0x3027,
++    0x3033, 0x3034, 0x3034, 0x3034, 0x3034, 0x3034, 0x3027, 0x3027, 0x3027,
++    0x3033, 0x3034, 0x3034, 0x3034, 0x3034, 0x3034, 0x3027, 0x3027, 0x3027,
++    0x3033, 0x3034, 0x3034, 0x3034, 0x3034, 0x3034, 0x3027, 0x3027, 0x3027,
++    0x3823, 0x3824, 0x3824, 0x3824, 0x3824, 0x3824, 0x3037, 0x3037, 0x3037,
++    0x382e, 0x382d, 0x382d, 0x382d, 0x382d, 0x382d, 0x382d, 0x382d, 0x382d,
++};
++static const struct TilemapCtrl sBattleMoveCategoryTilemapCtrl =
++{
++    sMoveEffectBattleTilemap, 0, 9, 9, 1, 43
++};
++#else
+ static const u16 sMoveEffectBattleTilemap[] = {
+     0x302e, 0x302d, 0x302d, 0x302d, 0x302d, 0x302d, 0x302d, 0x302d, 0x302d, 0x302d,
+     0x3073, 0x3074, 0x30ca, 0x30cb, 0x30cc, 0x30cd, 0x30ce, 0x30cf, 0x3474, 0x3075,
+@@ -418,6 +462,7 @@ static const struct TilemapCtrl sBattleMoveCategoryTilemapCtrl =
+ {
+     sMoveEffectBattleTilemap, 0, 10, 9, 0, 43
+ };
++#endif
+ static bool8 sShowCategory;
+ // The Effect window of this summary, everywhere below (a macro does not
+ // expand inside itself).
+@@ -425,7 +470,11 @@ static bool8 sShowCategory;
+ #endif
+ static const struct TilemapCtrl sContestMoveTilemapCtrl =
+ {
++#if JAPANESE_LAYOUT
++    gSummaryScreen_MoveEffect_Contest_Tilemap, 0, 9, 7, 1, 45
++#else
+     gSummaryScreen_MoveEffect_Contest_Tilemap, 0, 10, 7, 0, 45
++#endif
+ };
+ static const s8 sMultiBattleOrder[] = {0, 2, 3, 1, 4, 5};
+ #ifdef PLATFORM_3DS
+@@ -622,9 +671,15 @@ static const struct WindowTemplate sSummaryTemplate[] =
+ // Category, Power and Accuracy; tiles past the page windows'.
+ static const struct WindowTemplate sCategoryPowerAccWindowTemplate = {
+     .bg = 0,
++#if JAPANESE_LAYOUT
++    .tilemapLeft = 2,
++    .tilemapTop = 13,
++    .width = 8,
++#else
+     .tilemapLeft = 1,
+     .tilemapTop = 13,
+     .width = 9,
++#endif
+     .height = 6,
+     .paletteNum = 6,
+     .baseBlock = 680,
+@@ -1268,7 +1323,11 @@ static const u8 sText_Category[] = _("ぶんるい");
+ static const u8 sText_Category[] = _("CATEGORY");
+ #endif
+ // The icon's left edge in the window, in the middle of the value column.
++#if JAPANESE_LAYOUT
++#define CATEGORY_ICON_X 34
++#else
+ #define CATEGORY_ICON_X 43
++#endif
+ 
+ // Physical, special and status: a 28x14 badge in each 32x16 frame (4bpp,
+ // 8 tiles a frame in 1D order), drawn for the port from geometry - an
+@@ -1373,7 +1432,8 @@ static void UpdateNicknameUnderEffectWindow(void)
+     const u16 *tilemap = GetBgTilemapBuffer(win->bg);
+     // The window slides in from the right, its header row first.
+     bool32 covered = sMonSummaryScreen->currPageIndex == PSS_PAGE_BATTLE_MOVES
+-                  && pageTilemap[(sBattleMoveTilemapCtrl.field_9 + 1) * 32 + sBattleMoveTilemapCtrl.field_6 - 1] != 0;
++                  && pageTilemap[(sBattleMoveTilemapCtrl.field_9 + 1) * 32 + sBattleMoveTilemapCtrl.field_8
++                                 + sBattleMoveTilemapCtrl.field_6 - 1] != 0;
+ 
+     if (tilemap == NULL)
+         return;
+@@ -1408,6 +1468,7 @@ static void UpdateEffectTopRowsOnContestPage(void)
+ {
+     u16 *battle = sMonSummaryScreen->bgTilemapBuffers[PSS_PAGE_BATTLE_MOVES][0];
+     u16 *rows = &battle[sBattleMoveTilemapCtrl.field_9 * 32 + sBattleMoveTilemapCtrl.field_8];
++    u32 size = sBattleMoveTilemapCtrl.field_6 * sizeof(u16);
+     int i;
+ 
+     if (sMonSummaryScreen->mode != SUMMARY_MODE_SELECT_MOVE)
+@@ -1417,8 +1478,8 @@ static void UpdateEffectTopRowsOnContestPage(void)
+     {
+         for (i = 0; i < 2; i++)
+         {
+-            memcpy(sEffectTopRows[i], &rows[i * 32], sizeof(sEffectTopRows[i]));
+-            memset(&rows[i * 32], 0, sizeof(sEffectTopRows[i]));
++            memcpy(sEffectTopRows[i], &rows[i * 32], size);
++            memset(&rows[i * 32], 0, size);
+         }
+         sEffectTopRowsStashed = TRUE;
+         ScheduleBgCopyTilemapToVram(1);
+@@ -1427,7 +1488,7 @@ static void UpdateEffectTopRowsOnContestPage(void)
+     else if (sMonSummaryScreen->currPageIndex == PSS_PAGE_BATTLE_MOVES && sEffectTopRowsStashed)
+     {
+         for (i = 0; i < 2; i++)
+-            memcpy(&rows[i * 32], sEffectTopRows[i], sizeof(sEffectTopRows[i]));
++            memcpy(&rows[i * 32], sEffectTopRows[i], size);
+         sEffectTopRowsStashed = FALSE;
+         ScheduleBgCopyTilemapToVram(1);
+         ScheduleBgCopyTilemapToVram(2);
+@@ -3537,17 +3598,23 @@ static void TilemapFiveMovesDisplay(u16 *dst, u16 palette, bool8 remove)
+     }
+ }
+ 
++#if JAPANESE_LAYOUT
++#define POKERUS_CURED_TILE 0x1E3 // beside the species name, two rows higher
++#else
++#define POKERUS_CURED_TILE 0x223
++#endif
++
+ static void DrawPokerusCuredSymbol(struct Pokemon *mon) // This checks if the mon has been cured of pokerus
+ {
+     if (!CheckPartyPokerus(mon, 0) && CheckPartyHasHadPokerus(mon, 0)) // If yes it draws the cured symbol
+     {
+-        sMonSummaryScreen->bgTilemapBuffers[PSS_PAGE_INFO][0][0x223] = 0x2C;
+-        sMonSummaryScreen->bgTilemapBuffers[PSS_PAGE_INFO][1][0x223] = 0x2C;
++        sMonSummaryScreen->bgTilemapBuffers[PSS_PAGE_INFO][0][POKERUS_CURED_TILE] = 0x2C;
++        sMonSummaryScreen->bgTilemapBuffers[PSS_PAGE_INFO][1][POKERUS_CURED_TILE] = 0x2C;
+     }
+     else
+     {
+-        sMonSummaryScreen->bgTilemapBuffers[PSS_PAGE_INFO][0][0x223] = 0x81A;
+-        sMonSummaryScreen->bgTilemapBuffers[PSS_PAGE_INFO][1][0x223] = 0x81A;
++        sMonSummaryScreen->bgTilemapBuffers[PSS_PAGE_INFO][0][POKERUS_CURED_TILE] = 0x81A;
++        sMonSummaryScreen->bgTilemapBuffers[PSS_PAGE_INFO][1][POKERUS_CURED_TILE] = 0x81A;
+     }
+     ScheduleBgCopyTilemapToVram(3);
+ }
+@@ -3671,6 +3738,9 @@ static void ResetWindows(void)
+ 
+ static void PrintTextOnWindow(u8 windowId, const u8 *string, u8 x, u8 y, u8 lineSpacing, u8 colorId)
+ {
++#if JAPANESE_LAYOUT
++    y++;
++#endif
+     AddTextPrinterParameterized4(windowId, FONT_NORMAL, x, y, 0, lineSpacing, sTextColors[colorId], 0, string);
+ }
+ 
+@@ -3688,7 +3758,9 @@ static void PrintMonInfo(void)
+ 
+ static void PrintNotEggInfo(void)
+ {
++#if !JAPANESE_LAYOUT
+     u8 strArray[16];
++#endif
+     struct Pokemon *mon = &sMonSummaryScreen->currentMon;
+     struct PokeSummary *summary = &sMonSummaryScreen->summary;
+     u16 dexNum = SpeciesToPokedexNum(summary->species);
+@@ -3721,12 +3793,20 @@ static void PrintNotEggInfo(void)
+     StringCopy(gStringVar1, gText_LevelSymbol);
+     ConvertIntToDecimalStringN(gStringVar2, summary->level, STR_CONV_MODE_LEFT_ALIGN, 3);
+     StringAppend(gStringVar1, gStringVar2);
++#if JAPANESE_LAYOUT
++    // The level before the nickname, and the species below without a slash.
++    PrintTextOnWindow(PSS_LABEL_WINDOW_PORTRAIT_NICKNAME, gStringVar1, 0, 1, 0, 1);
++    GetMonNickname(mon, gStringVar1);
++    PrintTextOnWindow(PSS_LABEL_WINDOW_PORTRAIT_NICKNAME, gStringVar1, summary->level < 10 ? 24 : 32, 1, 0, 1);
++    PrintTextOnWindow(PSS_LABEL_WINDOW_PORTRAIT_SPECIES, gSpeciesNames[summary->species2], 0, 1, 0, 1);
++#else
+     PrintTextOnWindow(PSS_LABEL_WINDOW_PORTRAIT_SPECIES, gStringVar1, 24, 17, 0, 1);
+     GetMonNickname(mon, gStringVar1);
+     PrintTextOnWindow(PSS_LABEL_WINDOW_PORTRAIT_NICKNAME, gStringVar1, 0, 1, 0, 1);
+     strArray[0] = CHAR_SLASH;
+     StringCopy(&strArray[1], &gSpeciesNames[summary->species2][0]);
+     PrintTextOnWindow(PSS_LABEL_WINDOW_PORTRAIT_SPECIES, strArray, 0, 1, 0, 1);
++#endif
+     PrintGenderSymbol(mon, summary->species2);
+     PutWindowTilemap(PSS_LABEL_WINDOW_PORTRAIT_NICKNAME);
+     PutWindowTilemap(PSS_LABEL_WINDOW_PORTRAIT_SPECIES);
+@@ -3743,15 +3823,21 @@ static void PrintEggInfo(void)
+ 
+ static void PrintGenderSymbol(struct Pokemon *mon, u16 species)
+ {
++#if JAPANESE_LAYOUT
++    u8 x = StringLength(gSpeciesNames[species]) * 8, y = 1; // after the name
++#else
++    u8 x = 57, y = 17;
++#endif
++
+     if (species != SPECIES_NIDORAN_M && species != SPECIES_NIDORAN_F)
+     {
+         switch (GetMonGender(mon))
+         {
+         case MON_MALE:
+-            PrintTextOnWindow(PSS_LABEL_WINDOW_PORTRAIT_SPECIES, gText_MaleSymbol, 57, 17, 0, 3);
++            PrintTextOnWindow(PSS_LABEL_WINDOW_PORTRAIT_SPECIES, gText_MaleSymbol, x, y, 0, 3);
+             break;
+         case MON_FEMALE:
+-            PrintTextOnWindow(PSS_LABEL_WINDOW_PORTRAIT_SPECIES, gText_FemaleSymbol, 57, 17, 0, 4);
++            PrintTextOnWindow(PSS_LABEL_WINDOW_PORTRAIT_SPECIES, gText_FemaleSymbol, x, y, 0, 4);
+             break;
+         }
+     }
+@@ -3791,8 +3877,12 @@ static void PrintSkillsStatLabels(void)
+     {
+         bool8 left = i < 3;
+         u8 window = left ? PSS_LABEL_WINDOW_POKEMON_SKILLS_STATS_LEFT : PSS_LABEL_WINDOW_POKEMON_SKILLS_STATS_RIGHT;
++#if JAPANESE_LAYOUT
++        int x = i == 0 ? 8 : 0;
++#else
+         int x = left ? 6 + GetStringCenterAlignXOffset(FONT_NORMAL, labels[i], 42)
+                      : 2 + GetStringCenterAlignXOffset(FONT_NORMAL, labels[i], 36);
++#endif
+         s8 effect = sNatureColumn[i] < 0 ? 0 : gNatureStatTable[nature][sNatureColumn[i]];
+ 
+         PrintTextOnWindow(window, labels[i], x, 1 + (i % 3) * 16, 0, effect > 0 ? 4 : effect < 0 ? 3 : 1);
+@@ -3806,6 +3896,22 @@ static void PrintPageNamesAndStats(void)
+     int iconXPos;
+     int statsXPos;
+ 
++#if JAPANESE_LAYOUT
++    PrintTextOnWindow(PSS_LABEL_WINDOW_POKEMON_INFO_TITLE, gText_PkmnInfo, 0, 1, 0, 1);
++    PrintTextOnWindow(PSS_LABEL_WINDOW_POKEMON_SKILLS_TITLE, gText_PkmnSkills, 0, 1, 0, 1);
++    PrintTextOnWindow(PSS_LABEL_WINDOW_BATTLE_MOVES_TITLE, gText_BattleMoves, 0, 1, 0, 1);
++    PrintTextOnWindow(PSS_LABEL_WINDOW_CONTEST_MOVES_TITLE, gText_ContestMoves, 0, 1, 0, 1);
++    PrintAOrBButtonIcon(PSS_LABEL_WINDOW_PROMPT_CANCEL, FALSE, 0);
++    PrintTextOnWindow(PSS_LABEL_WINDOW_PROMPT_CANCEL, gText_Cancel2, 16, 1, 0, 0);
++    PrintAOrBButtonIcon(PSS_LABEL_WINDOW_PROMPT_INFO, FALSE, 0);
++    PrintTextOnWindow(PSS_LABEL_WINDOW_PROMPT_INFO, gText_Info, 16, 1, 0, 0);
++    PrintAOrBButtonIcon(PSS_LABEL_WINDOW_PROMPT_SWITCH, FALSE, 0);
++    PrintTextOnWindow(PSS_LABEL_WINDOW_PROMPT_SWITCH, gText_Switch, 16, 1, 0, 0);
++    PrintTextOnWindow(PSS_LABEL_WINDOW_POKEMON_INFO_OT, gText_OTSlash, 0, 1, 0, 1);
++    PrintTextOnWindow(PSS_LABEL_WINDOW_POKEMON_INFO_ID, gText_IDNumber2, 0, 1, 0, 1);
++    (void)stringXPos;
++    (void)iconXPos;
++#else
+     PrintTextOnWindow(PSS_LABEL_WINDOW_POKEMON_INFO_TITLE, gText_PkmnInfo, 2, 1, 0, 1);
+     PrintTextOnWindow(PSS_LABEL_WINDOW_POKEMON_SKILLS_TITLE, gText_PkmnSkills, 2, 1, 0, 1);
+     PrintTextOnWindow(PSS_LABEL_WINDOW_BATTLE_MOVES_TITLE, gText_BattleMoves, 2, 1, 0, 1);
+@@ -3832,6 +3938,7 @@ static void PrintPageNamesAndStats(void)
+     PrintAOrBButtonIcon(PSS_LABEL_WINDOW_PROMPT_SWITCH, FALSE, iconXPos);
+     PrintTextOnWindow(PSS_LABEL_WINDOW_PROMPT_SWITCH, gText_Switch, stringXPos, 1, 0, 0);
+ 
++#endif
+     PrintTextOnWindow(PSS_LABEL_WINDOW_POKEMON_INFO_RENTAL, gText_RentalPkmn, 0, 1, 0, 1);
+     PrintTextOnWindow(PSS_LABEL_WINDOW_POKEMON_INFO_TYPE, gText_TypeSlash, 0, 1, 0, 0);
+ #ifdef PLATFORM_3DS
+@@ -3851,20 +3958,36 @@ static void PrintPageNamesAndStats(void)
+     statsXPos = 2 + GetStringCenterAlignXOffset(FONT_NORMAL, gText_Speed2, 36);
+     PrintTextOnWindow(PSS_LABEL_WINDOW_POKEMON_SKILLS_STATS_RIGHT, gText_Speed2, statsXPos, 33, 0, 1);
+ #endif
++#if JAPANESE_LAYOUT
++    PrintTextOnWindow(PSS_LABEL_WINDOW_POKEMON_SKILLS_EXP, gText_ExpPoints, 0, 1, 0, 1);
++    PrintTextOnWindow(PSS_LABEL_WINDOW_POKEMON_SKILLS_EXP, gText_NextLv, 0, 17, 0, 1);
++    PrintTextOnWindow(PSS_LABEL_WINDOW_POKEMON_SKILLS_STATUS, gText_Status, 0, 1, 0, 1);
++#else
+     PrintTextOnWindow(PSS_LABEL_WINDOW_POKEMON_SKILLS_EXP, gText_ExpPoints, 6, 1, 0, 1);
+     PrintTextOnWindow(PSS_LABEL_WINDOW_POKEMON_SKILLS_EXP, gText_NextLv, 6, 17, 0, 1);
+     PrintTextOnWindow(PSS_LABEL_WINDOW_POKEMON_SKILLS_STATUS, gText_Status, 2, 1, 0, 1);
++#endif
+ #ifdef PLATFORM_3DS
+     if (sShowCategory)
+     {
++#if JAPANESE_LAYOUT
++        PrintTextOnWindow(PSS_LABEL_WINDOW_MOVES_POWER_ACC, sText_Category, 0, 1, 0, 1);
++        PrintTextOnWindow(PSS_LABEL_WINDOW_MOVES_POWER_ACC, gText_Power, 8, 17, 0, 1);
++        PrintTextOnWindow(PSS_LABEL_WINDOW_MOVES_POWER_ACC, gText_Accuracy2, 0, 33, 0, 1);
++#else
+         // Narrow, to leave the value column room for the category icon.
+         AddTextPrinterParameterized4(PSS_LABEL_WINDOW_MOVES_POWER_ACC, FONT_NARROW, 0, 1, 0, 0, sTextColors[1], 0, sText_Category);
+         AddTextPrinterParameterized4(PSS_LABEL_WINDOW_MOVES_POWER_ACC, FONT_NARROW, 0, 17, 0, 0, sTextColors[1], 0, gText_Power);
+         AddTextPrinterParameterized4(PSS_LABEL_WINDOW_MOVES_POWER_ACC, FONT_NARROW, 0, 33, 0, 0, sTextColors[1], 0, gText_Accuracy2);
++#endif
+     }
+     else
+     {
++#if JAPANESE_LAYOUT
++        PrintTextOnWindow(PSS_LABEL_WINDOW_MOVES_POWER_ACC, gText_Power, 8, 1, 0, 1);
++#else
+         PrintTextOnWindow(PSS_LABEL_WINDOW_MOVES_POWER_ACC, gText_Power, 0, 1, 0, 1);
++#endif
+         PrintTextOnWindow(PSS_LABEL_WINDOW_MOVES_POWER_ACC, gText_Accuracy2, 0, 17, 0, 1);
+     }
+ #else
+@@ -3891,6 +4014,13 @@ static void PutPageWindowTilemaps(u8 page)
+         PutWindowTilemap(PSS_LABEL_WINDOW_PROMPT_CANCEL);
+         if (InBattleFactory() == TRUE || InSlateportBattleTent() == TRUE)
+             PutWindowTilemap(PSS_LABEL_WINDOW_POKEMON_INFO_RENTAL);
++#if JAPANESE_LAYOUT
++        else
++        {
++            PutWindowTilemap(PSS_LABEL_WINDOW_POKEMON_INFO_OT);
++            PutWindowTilemap(PSS_LABEL_WINDOW_POKEMON_INFO_ID);
++        }
++#endif
+         PutWindowTilemap(PSS_LABEL_WINDOW_POKEMON_INFO_TYPE);
+         break;
+     case PSS_PAGE_SKILLS:
+@@ -3941,6 +4071,13 @@ static void ClearPageWindowTilemaps(u8 page)
+         ClearWindowTilemap(PSS_LABEL_WINDOW_PROMPT_CANCEL);
+         if (InBattleFactory() == TRUE || InSlateportBattleTent() == TRUE)
+             ClearWindowTilemap(PSS_LABEL_WINDOW_POKEMON_INFO_RENTAL);
++#if JAPANESE_LAYOUT
++        else
++        {
++            ClearWindowTilemap(PSS_LABEL_WINDOW_POKEMON_INFO_OT);
++            ClearWindowTilemap(PSS_LABEL_WINDOW_POKEMON_INFO_ID);
++        }
++#endif
+         ClearWindowTilemap(PSS_LABEL_WINDOW_POKEMON_INFO_TYPE);
+         break;
+     case PSS_PAGE_SKILLS:
+@@ -4072,8 +4209,12 @@ static void PrintMonOTName(void)
+     if (InBattleFactory() != TRUE && InSlateportBattleTent() != TRUE)
+     {
+         windowId = AddWindowFromTemplateList(sPageInfoTemplate, PSS_DATA_WINDOW_INFO_ORIGINAL_TRAINER);
++#if JAPANESE_LAYOUT
++        x = 0; // the label has its own window
++#else
+         PrintTextOnWindow(windowId, gText_OTSlash, 0, 1, 0, 1);
+         x = GetStringWidth(FONT_NORMAL, gText_OTSlash, 0);
++#endif
+         if (sMonSummaryScreen->summary.OTGender == 0)
+             PrintTextOnWindow(windowId, sMonSummaryScreen->summary.OTName, x, 1, 0, 5);
+         else
+@@ -4086,8 +4227,13 @@ static void PrintMonOTID(void)
+     int xPos;
+     if (InBattleFactory() != TRUE && InSlateportBattleTent() != TRUE)
+     {
++#if JAPANESE_LAYOUT
++        ConvertIntToDecimalStringN(gStringVar1, (u16)sMonSummaryScreen->summary.OTID, STR_CONV_MODE_LEADING_ZEROS, 5);
++        xPos = 0; // the label has its own window
++#else
+         ConvertIntToDecimalStringN(StringCopy(gStringVar1, gText_IDNumber2), (u16)sMonSummaryScreen->summary.OTID, STR_CONV_MODE_LEADING_ZEROS, 5);
+         xPos = GetStringRightAlignXOffset(FONT_NORMAL, gStringVar1, 56);
++#endif
+         PrintTextOnWindow(AddWindowFromTemplateList(sPageInfoTemplate, PSS_DATA_WINDOW_INFO_ID), gStringVar1, xPos, 1, 0, 1);
+     }
+ }
+@@ -4168,7 +4314,15 @@ static void BufferNatureString(void)
+ {
+     struct PokemonSummaryScreenData *sumStruct = sMonSummaryScreen;
+     DynamicPlaceholderTextUtil_SetPlaceholderPtr(2, gNatureNamePointers[sumStruct->summary.nature]);
++#if JAPANESE_LAYOUT
++    // "な" between the nature and "せいかく", but after the two ending in い.
++    static const u8 sText_Na[] = _("な");
++    u8 nature = sumStruct->summary.nature;
++
++    DynamicPlaceholderTextUtil_SetPlaceholderPtr(5, nature == NATURE_BOLD || nature == NATURE_GENTLE ? gText_EmptyString5 : sText_Na);
++#else
+     DynamicPlaceholderTextUtil_SetPlaceholderPtr(5, gText_EmptyString5);
++#endif
+ }
+ 
+ static void GetMetLevelString(u8 *output)
+@@ -4235,17 +4389,26 @@ static bool8 IsInGamePartnerMon(void)
+ static void PrintEggOTName(void)
+ {
+     u32 windowId = AddWindowFromTemplateList(sPageInfoTemplate, PSS_DATA_WINDOW_INFO_ORIGINAL_TRAINER);
++#if JAPANESE_LAYOUT
++    u32 width = 0;
++#else
+     u32 width = GetStringWidth(FONT_NORMAL, gText_OTSlash, 0);
+     PrintTextOnWindow(windowId, gText_OTSlash, 0, 1, 0, 1);
++#endif
+     PrintTextOnWindow(windowId, gText_FiveMarks, width, 1, 0, 1);
+ }
+ 
+ static void PrintEggOTID(void)
+ {
+     int x;
++#if JAPANESE_LAYOUT
++    StringCopy(gStringVar1, gText_FiveMarks);
++    x = 0;
++#else
+     StringCopy(gStringVar1, gText_IDNumber2);
+     StringAppend(gStringVar1, gText_FiveMarks);
+     x = GetStringRightAlignXOffset(FONT_NORMAL, gStringVar1, 56);
++#endif
+     PrintTextOnWindow(AddWindowFromTemplateList(sPageInfoTemplate, PSS_DATA_WINDOW_INFO_ID), gStringVar1, x, 1, 0, 1);
+ }
+ 
+@@ -4370,7 +4533,11 @@ static void PrintHeldItemName(void)
+         text = gStringVar1;
+     }
+ 
++#if JAPANESE_LAYOUT
++    x = 0;
++#else
+     x = GetStringCenterAlignXOffset(FONT_NORMAL, text, 72) + 6;
++#endif
+     PrintTextOnWindow(AddWindowFromTemplateList(sPageSkillsTemplate, PSS_DATA_WINDOW_SKILLS_HELD_ITEM), text, x, 1, 0, 0);
+ }
+ 
+@@ -4390,7 +4557,11 @@ static void PrintRibbonCount(void)
+         text = gStringVar4;
+     }
+ 
++#if JAPANESE_LAYOUT
++    x = 0;
++#else
+     x = GetStringCenterAlignXOffset(FONT_NORMAL, text, 70) + 6;
++#endif
+     PrintTextOnWindow(AddWindowFromTemplateList(sPageSkillsTemplate, PSS_DATA_WINDOW_SKILLS_RIBBON_COUNT), text, x, 1, 0, 0);
+ }
+ 
+@@ -4406,6 +4577,12 @@ static const u8 *GetStatsModeValues(void)
+ }
+ #endif
+ 
++#if JAPANESE_LAYOUT
++#define LEFT_STAT_DIGITS 3 // under the current HP
++#else
++#define LEFT_STAT_DIGITS 7
++#endif
++
+ static void BufferLeftColumnStats(void)
+ {
+     u8 *currentHPString = Alloc(8);
+@@ -4417,9 +4594,9 @@ static void BufferLeftColumnStats(void)
+ 
+     if (values != NULL)
+     {
+-        ConvertIntToDecimalStringN(currentHPString, values[STAT_HP], STR_CONV_MODE_RIGHT_ALIGN, 7);
+-        ConvertIntToDecimalStringN(attackString, values[STAT_ATK], STR_CONV_MODE_RIGHT_ALIGN, 7);
+-        ConvertIntToDecimalStringN(defenseString, values[STAT_DEF], STR_CONV_MODE_RIGHT_ALIGN, 7);
++        ConvertIntToDecimalStringN(currentHPString, values[STAT_HP], STR_CONV_MODE_RIGHT_ALIGN, LEFT_STAT_DIGITS);
++        ConvertIntToDecimalStringN(attackString, values[STAT_ATK], STR_CONV_MODE_RIGHT_ALIGN, LEFT_STAT_DIGITS);
++        ConvertIntToDecimalStringN(defenseString, values[STAT_DEF], STR_CONV_MODE_RIGHT_ALIGN, LEFT_STAT_DIGITS);
+         DynamicPlaceholderTextUtil_Reset();
+         DynamicPlaceholderTextUtil_SetPlaceholderPtr(0, currentHPString);
+         DynamicPlaceholderTextUtil_SetPlaceholderPtr(2, attackString);
+@@ -4435,8 +4612,8 @@ static void BufferLeftColumnStats(void)
+ 
+     ConvertIntToDecimalStringN(currentHPString, sMonSummaryScreen->summary.currentHP, STR_CONV_MODE_RIGHT_ALIGN, 3);
+     ConvertIntToDecimalStringN(maxHPString, sMonSummaryScreen->summary.maxHP, STR_CONV_MODE_RIGHT_ALIGN, 3);
+-    ConvertIntToDecimalStringN(attackString, sMonSummaryScreen->summary.atk, STR_CONV_MODE_RIGHT_ALIGN, 7);
+-    ConvertIntToDecimalStringN(defenseString, sMonSummaryScreen->summary.def, STR_CONV_MODE_RIGHT_ALIGN, 7);
++    ConvertIntToDecimalStringN(attackString, sMonSummaryScreen->summary.atk, STR_CONV_MODE_RIGHT_ALIGN, LEFT_STAT_DIGITS);
++    ConvertIntToDecimalStringN(defenseString, sMonSummaryScreen->summary.def, STR_CONV_MODE_RIGHT_ALIGN, LEFT_STAT_DIGITS);
+ 
+     DynamicPlaceholderTextUtil_Reset();
+     DynamicPlaceholderTextUtil_SetPlaceholderPtr(0, currentHPString);
+@@ -4453,7 +4630,11 @@ static void BufferLeftColumnStats(void)
+ 
+ static void PrintLeftColumnStats(void)
+ {
++#if JAPANESE_LAYOUT
++    PrintTextOnWindow(AddWindowFromTemplateList(sPageSkillsTemplate, PSS_DATA_WINDOW_SKILLS_STATS_LEFT), gStringVar4, 0, 1, 0, 0);
++#else
+     PrintTextOnWindow(AddWindowFromTemplateList(sPageSkillsTemplate, PSS_DATA_WINDOW_SKILLS_STATS_LEFT), gStringVar4, 4, 1, 0, 0);
++#endif
+ }
+ 
+ static void BufferRightColumnStats(void)
+@@ -4484,7 +4665,11 @@ static void BufferRightColumnStats(void)
+ 
+ static void PrintRightColumnStats(void)
+ {
++#if JAPANESE_LAYOUT
++    PrintTextOnWindow(AddWindowFromTemplateList(sPageSkillsTemplate, PSS_DATA_WINDOW_SKILLS_STATS_RIGHT), gStringVar4, 0, 1, 0, 0);
++#else
+     PrintTextOnWindow(AddWindowFromTemplateList(sPageSkillsTemplate, PSS_DATA_WINDOW_SKILLS_STATS_RIGHT), gStringVar4, 2, 1, 0, 0);
++#endif
+ }
+ 
+ #ifdef PLATFORM_3DS
+@@ -4496,7 +4681,11 @@ static void CycleSkillsStatsMode(void)
+     sMonSummaryScreen->statsMode = mode;
+     PlaySE(SE_SELECT);
+     FillWindowPixelBuffer(PSS_LABEL_WINDOW_POKEMON_SKILLS_TITLE, PIXEL_FILL(0));
++#if JAPANESE_LAYOUT
++    PrintTextOnWindow(PSS_LABEL_WINDOW_POKEMON_SKILLS_TITLE, titles[mode], 0, 1, 0, 1);
++#else
+     PrintTextOnWindow(PSS_LABEL_WINDOW_POKEMON_SKILLS_TITLE, titles[mode], 2, 1, 0, 1);
++#endif
+     FillWindowPixelBuffer(AddWindowFromTemplateList(sPageSkillsTemplate, PSS_DATA_WINDOW_SKILLS_STATS_LEFT), PIXEL_FILL(0));
+     FillWindowPixelBuffer(AddWindowFromTemplateList(sPageSkillsTemplate, PSS_DATA_WINDOW_SKILLS_STATS_RIGHT), PIXEL_FILL(0));
+     BufferLeftColumnStats();
+@@ -4509,13 +4698,21 @@ static void CycleSkillsStatsMode(void)
+ static void PrintExpPointsNextLevel(void)
+ {
+     struct PokeSummary *sum = &sMonSummaryScreen->summary;
++#if JAPANESE_LAYOUT
++    static const u8 sText_ExpLeft[] = _("あと");
++#endif
+     u8 windowId = AddWindowFromTemplateList(sPageSkillsTemplate, PSS_DATA_WINDOW_EXP);
+     int x;
+     u32 expToNextLevel;
+ 
+     ConvertIntToDecimalStringN(gStringVar1, sum->exp, STR_CONV_MODE_RIGHT_ALIGN, 7);
++#if JAPANESE_LAYOUT
++    PrintTextOnWindow(windowId, gStringVar1, 8, 1, 0, 0);
++    PrintTextOnWindow(windowId, sText_ExpLeft, 0, 17, 0, 0);
++#else
+     x = GetStringRightAlignXOffset(FONT_NORMAL, gStringVar1, 42) + 2;
+     PrintTextOnWindow(windowId, gStringVar1, x, 1, 0, 0);
++#endif
+ 
+     if (sum->level < MAX_LEVEL)
+         expToNextLevel = gExperienceTables[gSpeciesInfo[sum->species].growthRate][sum->level + 1] - sum->exp;
+@@ -4523,8 +4720,13 @@ static void PrintExpPointsNextLevel(void)
+         expToNextLevel = 0;
+ 
+     ConvertIntToDecimalStringN(gStringVar1, expToNextLevel, STR_CONV_MODE_RIGHT_ALIGN, 6);
++#if JAPANESE_LAYOUT
++    x = 16;
++    PrintTextOnWindow(windowId, gStringVar1, x, 17, 0, 0);
++#else
+     x = GetStringRightAlignXOffset(FONT_NORMAL, gStringVar1, 42) + 2;
+     PrintTextOnWindow(windowId, gStringVar1, x, 17, 0, 0);
++#endif
+ }
+ 
+ static void PrintBattleMoves(void)
+@@ -4616,19 +4818,37 @@ static void PrintMoveNameAndPP(u8 moveIndex)
+         DynamicPlaceholderTextUtil_ExpandPlaceholders(gStringVar4, sMovesPPLayout);
+         text = gStringVar4;
+         ppState = GetCurrentPpToMaxPpState(summary->pp[moveIndex], pp) + 9;
++#if JAPANESE_LAYOUT
++        x = 0;
++#else
+         x = GetStringRightAlignXOffset(FONT_NORMAL, text, 44);
++#endif
+     }
+     else
+     {
+         PrintTextOnWindow(moveNameWindowId, gText_OneDash, 0, moveIndex * 16 + 1, 0, 1);
+         text = gText_TwoDashes;
+         ppState = 12;
++#if JAPANESE_LAYOUT
++        x = 8;
++#else
+         x = GetStringCenterAlignXOffset(FONT_NORMAL, text, 44);
++#endif
+     }
+ 
+     PrintTextOnWindow(ppValueWindowId, text, x, moveIndex * 16 + 1, 0, ppState);
+ }
+ 
++#if JAPANESE_LAYOUT
++#define POWER_ACC_VALUE_X     40
++#define POWER_ACC_VALUE_WIDTH 24
++#define DESCRIPTION_X         0
++#else
++#define POWER_ACC_VALUE_X     53
++#define POWER_ACC_VALUE_WIDTH 19
++#define DESCRIPTION_X         6
++#endif
++
+ static void PrintMovePowerAndAccuracy(u16 moveIndex)
+ {
+     const u8 *text;
+@@ -4639,7 +4859,7 @@ static void PrintMovePowerAndAccuracy(u16 moveIndex)
+ #else
+         u8 y = 0;
+ #endif
+-        FillWindowPixelRect(PSS_LABEL_WINDOW_MOVES_POWER_ACC, PIXEL_FILL(0), 53, y, 19, 32);
++        FillWindowPixelRect(PSS_LABEL_WINDOW_MOVES_POWER_ACC, PIXEL_FILL(0), POWER_ACC_VALUE_X, y, POWER_ACC_VALUE_WIDTH, 32);
+ 
+         if (gBattleMoves[moveIndex].power < 2)
+         {
+@@ -4651,7 +4871,7 @@ static void PrintMovePowerAndAccuracy(u16 moveIndex)
+             text = gStringVar1;
+         }
+ 
+-        PrintTextOnWindow(PSS_LABEL_WINDOW_MOVES_POWER_ACC, text, 53, y + 1, 0, 0);
++        PrintTextOnWindow(PSS_LABEL_WINDOW_MOVES_POWER_ACC, text, POWER_ACC_VALUE_X, y + 1, 0, 0);
+ 
+         if (gBattleMoves[moveIndex].accuracy == 0)
+         {
+@@ -4663,7 +4883,7 @@ static void PrintMovePowerAndAccuracy(u16 moveIndex)
+             text = gStringVar1;
+         }
+ 
+-        PrintTextOnWindow(PSS_LABEL_WINDOW_MOVES_POWER_ACC, text, 53, y + 17, 0, 0);
++        PrintTextOnWindow(PSS_LABEL_WINDOW_MOVES_POWER_ACC, text, POWER_ACC_VALUE_X, y + 17, 0, 0);
+     }
+ }
+ 
+@@ -4729,7 +4949,7 @@ static void PrintContestMoveDescription(u8 moveSlot)
+     if (move != MOVE_NONE)
+     {
+         u8 windowId = AddWindowFromTemplateList(sPageMovesTemplate, PSS_DATA_WINDOW_MOVE_DESCRIPTION);
+-        PrintTextOnWindow(windowId, gContestEffectDescriptionPointers[gContestMoves[move].effect], 6, 1, 0, 0);
++        PrintTextOnWindow(windowId, gContestEffectDescriptionPointers[gContestMoves[move].effect], DESCRIPTION_X, 1, 0, 0);
+     }
+ }
+ 
+@@ -4745,11 +4965,11 @@ static void PrintMoveDetails(u16 move)
+         if (sMonSummaryScreen->currPageIndex == PSS_PAGE_BATTLE_MOVES)
+         {
+             PrintMovePowerAndAccuracy(move);
+-            PrintTextOnWindow(windowId, gMoveDescriptionPointers[move - 1], 6, 1, 0, 0);
++            PrintTextOnWindow(windowId, gMoveDescriptionPointers[move - 1], DESCRIPTION_X, 1, 0, 0);
+         }
+         else
+         {
+-            PrintTextOnWindow(windowId, gContestEffectDescriptionPointers[gContestMoves[move].effect], 6, 1, 0, 0);
++            PrintTextOnWindow(windowId, gContestEffectDescriptionPointers[gContestMoves[move].effect], DESCRIPTION_X, 1, 0, 0);
+         }
+         PutWindowTilemap(windowId);
+     }
+@@ -4784,7 +5004,11 @@ static void PrintNewMoveDetailsOrCancelText(void)
+         DynamicPlaceholderTextUtil_SetPlaceholderPtr(0, gStringVar1);
+         DynamicPlaceholderTextUtil_SetPlaceholderPtr(1, gStringVar1);
+         DynamicPlaceholderTextUtil_ExpandPlaceholders(gStringVar4, sMovesPPLayout);
++#if JAPANESE_LAYOUT
++        PrintTextOnWindow(windowId2, gStringVar4, 0, 65, 0, 12);
++#else
+         PrintTextOnWindow(windowId2, gStringVar4, GetStringRightAlignXOffset(FONT_NORMAL, gStringVar4, 44), 65, 0, 12);
++#endif
+     }
+ }
+ 
+@@ -4818,7 +5042,7 @@ static void PrintHMMovesCantBeForgotten(void)
+ {
+     u8 windowId = AddWindowFromTemplateList(sPageMovesTemplate, PSS_DATA_WINDOW_MOVE_DESCRIPTION);
+     FillWindowPixelBuffer(windowId, PIXEL_FILL(0));
+-    PrintTextOnWindow(windowId, gText_HMMovesCantBeForgotten2, 6, 1, 0, 0);
++    PrintTextOnWindow(windowId, gText_HMMovesCantBeForgotten2, DESCRIPTION_X, 1, 0, 0);
+ }
+ 
+ static void ResetSpriteIds(void)
+@@ -4886,6 +5110,18 @@ static void CreateMoveTypeIcons(void)
+     }
+ }
+ 
++#if JAPANESE_LAYOUT
++#define MOVE_TYPE_ICON_X    87
++#define CAUGHT_BALL_Y       120 // left of the species name
++#define STATUS_SPRITE_Y     144
++#define MOVE_SELECTOR_X     88
++#else
++#define MOVE_TYPE_ICON_X    85
++#define CAUGHT_BALL_Y       136
++#define STATUS_SPRITE_Y     152
++#define MOVE_SELECTOR_X     89
++#endif
++
+ static void SetTypeSpritePosAndPal(u8 typeId, u8 x, u8 y, u8 spriteArrayId)
+ {
+     struct Sprite *sprite = &gSprites[sMonSummaryScreen->spriteIds[spriteArrayId]];
+@@ -4926,7 +5162,7 @@ static void SetMoveTypeIcons(void)
+     for (i = 0; i < MAX_MON_MOVES; i++)
+     {
+         if (summary->moves[i] != MOVE_NONE)
+-            SetTypeSpritePosAndPal(gBattleMoves[summary->moves[i]].type, 85, 32 + (i * 16), i + SPRITE_ARR_ID_TYPE);
++            SetTypeSpritePosAndPal(gBattleMoves[summary->moves[i]].type, MOVE_TYPE_ICON_X, 32 + (i * 16), i + SPRITE_ARR_ID_TYPE);
+         else
+             SetSpriteInvisibility(i + SPRITE_ARR_ID_TYPE, TRUE);
+     }
+@@ -4939,7 +5175,7 @@ static void SetContestMoveTypeIcons(void)
+     for (i = 0; i < MAX_MON_MOVES; i++)
+     {
+         if (summary->moves[i] != MOVE_NONE)
+-            SetTypeSpritePosAndPal(NUMBER_OF_MON_TYPES + gContestMoves[summary->moves[i]].contestCategory, 85, 32 + (i * 16), i + SPRITE_ARR_ID_TYPE);
++            SetTypeSpritePosAndPal(NUMBER_OF_MON_TYPES + gContestMoves[summary->moves[i]].contestCategory, MOVE_TYPE_ICON_X, 32 + (i * 16), i + SPRITE_ARR_ID_TYPE);
+         else
+             SetSpriteInvisibility(i + SPRITE_ARR_ID_TYPE, TRUE);
+     }
+@@ -4954,9 +5190,9 @@ static void SetNewMoveTypeIcon(void)
+     else
+     {
+         if (sMonSummaryScreen->currPageIndex == PSS_PAGE_BATTLE_MOVES)
+-            SetTypeSpritePosAndPal(gBattleMoves[sMonSummaryScreen->newMove].type, 85, 96, SPRITE_ARR_ID_TYPE + 4);
++            SetTypeSpritePosAndPal(gBattleMoves[sMonSummaryScreen->newMove].type, MOVE_TYPE_ICON_X, 96, SPRITE_ARR_ID_TYPE + 4);
+         else
+-            SetTypeSpritePosAndPal(NUMBER_OF_MON_TYPES + gContestMoves[sMonSummaryScreen->newMove].contestCategory, 85, 96, SPRITE_ARR_ID_TYPE + 4);
++            SetTypeSpritePosAndPal(NUMBER_OF_MON_TYPES + gContestMoves[sMonSummaryScreen->newMove].contestCategory, MOVE_TYPE_ICON_X, 96, SPRITE_ARR_ID_TYPE + 4);
+     }
+ }
+ 
+@@ -5153,7 +5389,7 @@ static void CreateCaughtBallSprite(struct Pokemon *mon)
+     u8 ball = ItemIdToBallId(GetMonData(mon, MON_DATA_POKEBALL));
+ 
+     LoadBallGfx(ball);
+-    sMonSummaryScreen->spriteIds[SPRITE_ARR_ID_BALL] = CreateSprite(&gBallSpriteTemplates[ball], 16, 136, 0);
++    sMonSummaryScreen->spriteIds[SPRITE_ARR_ID_BALL] = CreateSprite(&gBallSpriteTemplates[ball], 16, CAUGHT_BALL_Y, 0);
+     gSprites[sMonSummaryScreen->spriteIds[SPRITE_ARR_ID_BALL]].callback = SpriteCallbackDummy;
+     gSprites[sMonSummaryScreen->spriteIds[SPRITE_ARR_ID_BALL]].oam.priority = 3;
+ }
+@@ -5164,7 +5400,7 @@ static void CreateSetStatusSprite(void)
+     u8 statusAnim;
+ 
+     if (*spriteId == SPRITE_NONE)
+-        *spriteId = CreateSprite(&sSpriteTemplate_StatusCondition, 64, 152, 0);
++        *spriteId = CreateSprite(&sSpriteTemplate_StatusCondition, 64, STATUS_SPRITE_Y, 0);
+ 
+     statusAnim = GetMonAilment(&sMonSummaryScreen->currentMon);
+     if (statusAnim != 0)
+@@ -5191,7 +5427,7 @@ static void CreateMoveSelectorSprites(u8 idArrayStart)
+ 
+         for (i = 0; i < MOVE_SELECTOR_SPRITES_COUNT; i++)
+         {
+-            spriteIds[i] = CreateSprite(&sMoveSelectorSpriteTemplate, i * 16 + 89, 40, subpriority);
++            spriteIds[i] = CreateSprite(&sMoveSelectorSpriteTemplate, i * 16 + MOVE_SELECTOR_X, 40, subpriority);
+             if (i == 0)
+                 StartSpriteAnim(&gSprites[spriteIds[i]], 4); // left
+             else if (i == 9)

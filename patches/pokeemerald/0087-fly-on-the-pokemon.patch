@@ -30,7 +30,7 @@ Applies after 0086-fly-3d-cinematic.patch; apply with tools/bootstrap.py.
  #endif // GUARD_FOLLOWER_MON_H
 --- a/src/follower_mon.c
 +++ b/src/follower_mon.c
-@@ -10,6 +10,7 @@
+@@ -11,6 +11,7 @@
  #include "event_data.h"
  #include "event_object_lock.h"
  #include "event_object_movement.h"
@@ -38,7 +38,7 @@ Applies after 0086-fly-3d-cinematic.patch; apply with tools/bootstrap.py.
  #include "field_player_avatar.h"
  #include "field_weather.h"
  #include "fieldmap.h"
-@@ -34,6 +35,7 @@
+@@ -35,6 +36,7 @@
  #include "constants/characters.h"
  #include "constants/event_object_movement.h"
  #include "constants/event_objects.h"
@@ -46,7 +46,7 @@ Applies after 0086-fly-3d-cinematic.patch; apply with tools/bootstrap.py.
  #include "constants/flags.h"
  #include "constants/items.h"
  #include "constants/layouts.h"
-@@ -514,6 +516,140 @@
+@@ -515,6 +517,140 @@
      free(sWild[slot].stale);
      sWild[slot].stale = sWild[slot].file;
      sWild[slot].file = NULL;
@@ -187,7 +187,7 @@ Applies after 0086-fly-3d-cinematic.patch; apply with tools/bootstrap.py.
  }
  
  /*
-@@ -672,6 +808,10 @@
+@@ -673,6 +809,10 @@
          return TRUE;
      if ((sFollower.flags & FMN_FLAG_TOO_TALL) && IsMapTypeIndoors(gMapHeader.mapType))
          return TRUE;

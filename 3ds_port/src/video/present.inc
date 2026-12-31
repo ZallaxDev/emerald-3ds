@@ -335,6 +335,9 @@ VIDEO_PIECE void FrameBegun(PresentFrame *f)
 }
 
 /* A dump build's pictures of the last frame. Nothing in any other build. */
+#ifdef CTR_DUMP_ASKED
+unsigned gCtrDumpAsked; /* the picture asked for (3ds_cycle_test.c, CTR_TOUR_TEST), 0 none */
+#endif
 VIDEO_PIECE void FrameDump(void)
 {
 #ifdef CTR_FRAME_DUMP
@@ -384,6 +387,11 @@ VIDEO_PIECE void FrameDump(void)
     bool due = game != lastGame && game % CTR_DUMP_GAME_FRAMES == 0;
     lastGame = game;
     if (due && dumped++ < 60)
+#elif defined(CTR_DUMP_ASKED)
+    /* The next picture, whenever a test asks for one by its number. */
+    unsigned asked = gCtrDumpAsked;
+    gCtrDumpAsked = 0;
+    if (asked != 0)
 #else
     if (sStats.frames >= 150 && (sStats.frames - 150) % 150 == 0 && sStats.frames <= 6000)
 #endif
@@ -399,6 +407,8 @@ VIDEO_PIECE void FrameDump(void)
             frame -= battleStart;
 #elif defined(CTR_DUMP_SWOOP) || defined(CTR_DUMP_GAME_FRAMES)
             frame = (uint32_t)CtrPlatform_FrameCount();
+#elif defined(CTR_DUMP_ASKED)
+            frame = asked;
 #endif
             fwrite(&frame, 4, 1, dump);
             fwrite(sTop->frameBuf.colorBuf, 4, 240 * 400, dump);
@@ -957,8 +967,7 @@ VIDEO_PIECE void FrameOverlays(const PresentFrame *f)
             else
             {
                 held = 0;
-                while (steps-- != 0 && VoxelSwoop_Active(&sSwoop))
-                    VoxelSwoop_Step(&sSwoop);
+                VoxelSwoop_Advance(&sSwoop, steps);
             }
         }
     }

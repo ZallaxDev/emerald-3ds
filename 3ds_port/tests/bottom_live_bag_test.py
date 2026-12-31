@@ -34,7 +34,7 @@ for name, body in groups:
     assert len(re.findall(r'\bGROUP\(', body)) <= 4, name
 
 snapshot = (ROOT / "3ds_port/src/3ds_bottom_snapshot.inc").read_text(encoding="utf-8")
-start = snapshot.index("static void SnapshotLiveBag(ViewState *s)\n{")
+start = snapshot.index("static void LiveBagRowName(u8 *dst, u8 pocket, u16 item)\n{")
 end = snapshot.index("\n/* A stored selection can outlive", start)
 fn = snapshot[start:end]
 swipe_start = actions.index("static int LiveBagSwipeRows(int startY, int endY)\n{")
@@ -56,6 +56,15 @@ typedef u8 bool8;
 #define TMHM_POCKET 2
 #define BERRIES_POCKET 3
 #define KEYITEMS_POCKET 4
+#define FIRST_BERRY_INDEX 133
+#define ITEM_TM01 289
+#define ITEM_HM01 339
+#define CHAR_A 'A'
+#define CHAR_SPACE ' '
+#define CHAR_EXTRA_SYMBOL '~'
+#define CHAR_NO '#'
+#define STR_CONV_MODE_LEADING_ZEROS 2
+#define CTR_TEXT(en, ...) (en)
 #define POCKETS_COUNT 5
 #define CTR_BAG_ROWS 8
 #define BAG_ROW_H 18
@@ -105,6 +114,17 @@ static u16 BagGetQuantityByPocketPosition(u8 pocket, u16 pos)
     return gBagPockets[pocket - 1].itemSlots[pos].quantity;
 }
 static const u8 *GetItemName(u16 item) { (void)item; return (const u8 *)"POTION"; }
+static u8 GetItemImportance(u16 item) { return item >= ITEM_HM01; }
+static const u8 gMoveNames[60][13] = {[7] = "HAIL", [58] = "CUT"};
+static u16 ItemIdToBattleMoveId(u16 item) { return item - ITEM_TM01 + 1 - (item >= ITEM_HM01 ? -7 : 0); }
+static u8 *ConvertIntToDecimalStringN(u8 *dst, int value, int mode, u8 digits)
+{
+    assert(mode == STR_CONV_MODE_LEADING_ZEROS && digits == 2);
+    *dst++ = '0' + value / 10;
+    *dst++ = '0' + value % 10;
+    *dst = 0;
+    return dst;
+}
 static const u8 *GetItemDescription(u16 item) { (void)item; return (const u8 *)"A useful item"; }
 
 /* PRODUCTION_SNAPSHOT */
@@ -113,7 +133,8 @@ int main(void)
 {
     struct ItemSlot items[14] = {{0}};
     struct ItemSlot keys[3] = {{42, 1}, {43, 1}, {0, 0}};
-    struct ItemSlot tms[4] = {{50, 1}, {0, 0}, {30, 1}, {40, 1}};
+    struct ItemSlot tms[4] = {{339, 1}, {0, 0}, {289, 1}, {295, 1}};
+    struct ItemSlot berries[1] = {{134, 9}};
     unsigned total;
     ViewState state = {0};
 
@@ -179,9 +200,21 @@ int main(void)
     sLiveBagPocket = TMHM_POCKET;
     sLiveBagCursor[TMHM_POCKET] = 2;
     SnapshotLiveBag(&state);
-    assert(state.bv.total == 3 && state.bv.item == 40);
+    assert(state.bv.total == 3 && state.bv.item == 295);
     assert(LiveBagNativeIndex(TMHM_POCKET, 2, &total) == 1 && total == 3);
-    assert(tms[0].itemId == 50 && tms[1].itemId == ITEM_NONE);
+    assert(tms[0].itemId == 339 && tms[1].itemId == ITEM_NONE);
+
+    /* A TM or an HM is told by its move, as in the Bag; an HM has no count. */
+    assert(strcmp((char *)state.bv.names[2], "~#07 HAIL") == 0);
+    assert(strcmp((char *)state.bv.names[0], "HM01 CUT") == 0);
+    assert(state.bv.flags[0] == 0 && state.bv.flags[2] == CTR_BAG_ROW_COUNT);
+    memset(&state, 0, sizeof(state));
+    gBagPockets[BERRIES_POCKET].itemSlots = berries;
+    gBagPockets[BERRIES_POCKET].capacity = 1;
+    sLiveBagPocket = BERRIES_POCKET;
+    SnapshotLiveBag(&state);
+    assert(strcmp((char *)state.bv.names[0], "~#02 POTION") == 0);
+    assert(state.bv.flags[0] == CTR_BAG_ROW_COUNT);
 
     /* Registered key items are marked, and all five pockets remain valid. */
     memset(&state, 0, sizeof(state));

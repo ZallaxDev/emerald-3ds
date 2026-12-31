@@ -208,6 +208,17 @@ class AuditTests(unittest.TestCase):
                 found = release_audit.audit_programs("payload/emerald3ds.recipe", recipe.to_bytes())
             self.assertEqual([f.rule for f in found], rules)
 
+    def test_counting_tables_are_not_rom_content(self):
+        import random
+        import release_audit
+        game = random.Random(1).randbytes(400)
+        words = struct.pack("<300H", *range(300))
+        index = release_audit.RomIndex(bytes(range(256)) + words + game)
+        self.assertEqual(index.copied_bytes(b"\1" + words[40:400]), 0)
+        self.assertEqual(index.copied_bytes(words[40:400]), 0)
+        self.assertEqual(index.copied_bytes(bytes(range(256))), 0)
+        self.assertGreater(index.copied_bytes(words + game[101:201]), 60)
+
 
 class BuildTests(unittest.TestCase):
     """build_pack with precompiled files: no generator, or only the rest."""

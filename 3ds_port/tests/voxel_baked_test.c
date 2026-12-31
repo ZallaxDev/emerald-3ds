@@ -4,10 +4,12 @@
  * builds them and read back from the file, the two compared triangle by
  * triangle; and what must send a chunk back to the builder does.
  *
- *     voxel_baked_test MAPS [step [part of parts]]
+ *     voxel_baked_test MAPS [step [part parts]]
  *
  * MAPS is gen_voxel_baked.py --world's. Each `step`-th map is looked at,
- * under suns that change from map to map.
+ * under suns that change from map to map, and then
+ * with tiles changed as scripts change them. With a step of 1, every map in
+ * every layout and every chunk of its neighbours the view reaches.
  */
 #include <assert.h>
 #include <math.h>
@@ -129,8 +131,8 @@ static double Area(const VoxelGpuVertex *a, const VoxelGpuVertex *b, const Voxel
 
 static struct
 {
-    unsigned chunks, entered, refusedNear, near, liveTris, same, shades, shadesOff, worstShade;
-    unsigned liveVertices, bakedVertices, uvOff, over, swapped;
+    unsigned chunks, entered, stale, refusedNear, near, liveTris, same, shades, shadesOff, worstShade;
+    unsigned liveVertices, bakedVertices, uvOff, over, swapped, beside;
     double liveArea, bakedArea, worstUv, areaOff;
 } sSum;
 
@@ -397,6 +399,54 @@ static void Guards(void)
     assert(VoxelBaked_Entry(block, inst, -1, 0) == NULL && VoxelBaked_Entry(block, inst, 0, 999) == NULL);
 }
 
+static unsigned Random(unsigned below)
+{
+    static unsigned seed = 20261231u;
+
+    seed = seed * 1103515245u + 12345u;
+    return (seed >> 8) % below;
+}
+
+/* What scripts do to a map entered (doors, puzzles, bases): tiles of its own
+ * put elsewhere. A chunk still read from the file must be the one the
+ * console would build now, however far the change is from it. */
+static void Changed(unsigned sun)
+{
+    const VoxelMapInstance *inst = VoxelWorld_Instance(0);
+    const uint8_t *block = Block(inst->layoutId);
+
+    for (unsigned round = 0; block != NULL && round < 6u; ++round)
+    {
+        const int w = 1 + (int)Random(3), h = 1 + (int)Random(3);
+        const int x = (int)Random((unsigned)inst->width), y = (int)Random((unsigned)inst->height);
+        const int fx = (int)Random((unsigned)inst->width), fy = (int)Random((unsigned)inst->height);
+        unsigned was[3][3] = {{0}};
+
+        for (int j = 0; j < h; ++j)
+            for (int i = 0; i < w; ++i)
+                if (x + i < inst->width && y + j < inst->height)
+                {
+                    was[j][i] = VoxelBakeGame_Block(x + i, y + j);
+                    VoxelBakeGame_SetBlock(x + i, y + j, VoxelBakeGame_Block((fx + i) % inst->width,
+                                                                             (fy + j) % inst->height));
+                }
+        for (int cy = y / CHUNK - 3; cy <= y / CHUNK + 3; ++cy)
+            for (int cx = x / CHUNK - 3; cx <= x / CHUNK + 3; ++cx)
+            {
+                const VoxelBakedEntry *entry = VoxelBaked_Entry(block, inst, cx, cy);
+
+                if (entry == NULL)
+                    continue;
+                ++sSum.beside;
+                Compare(inst, block, entry, cx, cy, sun);
+            }
+        for (int j = 0; j < h; ++j)
+            for (int i = 0; i < w; ++i)
+                if (x + i < inst->width && y + j < inst->height)
+                    VoxelBakeGame_SetBlock(x + i, y + j, was[j][i]);
+    }
+}
+
 int main(int argc, char **argv)
 {
     unsigned step = argc > 2 ? (unsigned)atoi(argv[2]) : 7u;
@@ -457,16 +507,31 @@ int main(int argc, char **argv)
                     {
                         sSum.refusedNear += k != 0;
                         if (k == 0)
-                            printf("note: layout %d chunk %d,%d is built, from its own map\n", inst->layoutId, cx, cy);
+                        {
+                            const VoxelBakedMap *map = (const VoxelBakedMap *)(const void *)block;
+                            const VoxelBakedEntry *had = (const VoxelBakedEntry *)(const void *)(map + 1)
+                                                       + cy * map->w + cx;
+                            float from, to, add;
+                            /* baked, and not for the map as it is: a map
+                             * edited since the bake, which the game would
+                             * not say either - it builds the chunk itself */
+                            bool stale = cx >= map->w || cy >= map->h
+                                      || (had->raw != 0 && !VoxelRelief_Stretch(inst, &from, &to, &add));
+
+                            printf("%s: layout %d chunk %d,%d is built, from its own map\n",
+                                   stale ? "FAIL, stale" : "note", inst->layoutId, cx, cy);
+                            sSum.stale += stale;
+                        }
                         continue;
                     }
                     /* every chunk of the map, a few of its neighbours' */
-                    if (k == 0 || looked++ % 5u == 0)
+                    if (k == 0 || step == 1u || looked++ % 5u == 0)
                         Compare(inst, block, entry, cx, cy, sun);
                     if (k == 0 && cx == cy)
                         Lifted(inst, block, entry, cx, cy, sun);
                 }
         }
+        Changed(sun);
     }
     VoxelBaked_Yield();
     assert(guarded || parts > 1);
@@ -474,11 +539,13 @@ int main(int argc, char **argv)
     off = 100.0 * sSum.shadesOff / (sSum.shades + 1e-9);
     printf("%u chunks compared (%u of the maps entered, %u of their neighbours in reach, %u of those built again)\n",
            sSum.chunks, sSum.entered, sSum.near, sSum.refusedNear);
+    printf("%u chunks compared beside tiles changed since the bake\n", sSum.beside);
     printf("triangles alike %.2f%%, surface %.4f%% apart, shades apart by over 1/1024: %.3f%% (worst %u/16384), "
            "ground texture at most %.3f texels off, vertices %u -> %u\n",
            same, 100.0 * fabs(sSum.liveArea - sSum.bakedArea) / sSum.liveArea, off, sSum.worstShade, sSum.worstUv,
            sSum.liveVertices, sSum.bakedVertices);
     printf("drawings one over another: %u, in another order: %u\n", sSum.over, sSum.swapped);
+    assert(sSum.stale == 0); /* `make` again: baked.bin is older than a map */
     assert(sSum.uvOff == 0 && sSum.areaOff == 0.0 && same > 90.0 && off < 0.5 && sSum.worstUv < 0.08);
     puts("PASS baked chunks: as the console builds them, and refused where the world is another");
     return 0;

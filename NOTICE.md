@@ -61,4 +61,6 @@ from forks that keep those commits (https://github.com/ZallaxDev/pokeheartgold,
 https://github.com/ZallaxDev/poke-corpus), each file checked against
 the SHA-256 listed in `builder/emerald3ds_builder/followers_sources.py` and
 converted for the console. They are Nintendo, Game Freak and Creatures' work;
-not relicensed.
+not relicensed. HeartGold and SoulSilver have no Brazilian Portuguese
+version: that game's messages are a translation made for this port
+(`3ds_port/src/3ds_follower_ptbr.inc`).

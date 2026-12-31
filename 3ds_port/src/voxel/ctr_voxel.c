@@ -995,9 +995,9 @@ static float sLeadX, sLeadZ;
 #define VOXEL_VIEW_REACH_MAX 44
 /*
  * The heights a square not yet built is assumed to span, over its map's base,
- * when asking whether it is on screen: ground and trees. A taller model is
- * found once its chunk is built (it is inside the prefetch ring anyway), and
- * then drawn by its real box.
+ * when asking whether it is on screen: ground and trees. What stands
+ * higher is looked for by its own (SiteStandsInView), and once built drawn by
+ * its real box.
  */
 #define VOXEL_UNBUILT_LOW (-1.0f)
 #define VOXEL_UNBUILT_HIGH 2.5f
@@ -7106,6 +7106,84 @@ static bool SiteVisible(const ChunkSite *site, const VoxelChunk *chunk)
                       (float)site->x1, base + VOXEL_UNBUILT_HIGH, (float)site->y1 + rows);
 }
 
+/* The models of a map that stand past their own square (VoxelBuildings_Reaches):
+ * are these on screen? */
+static bool ReachVisible(const VoxelMapInstance *inst, const VoxelBuildingReach *r)
+{
+    float base = VoxelRelief_Base(inst), rows = DrawnBase(base);
+
+    return BoxVisible((float)inst->originX + r->x0, base + r->y0, (float)inst->originY + rows + r->z0,
+                      (float)inst->originX + r->x1, base + r->y1, (float)inst->originY + rows + r->z1);
+}
+
+/* The heights of the ground of the squares lately asked for, in tiles over
+ * their map's base: 64 reads of the relief, done once. */
+#define GROUND_SPANS 128u /* a power of two */
+static struct
+{
+    uint32_t key;
+    float low, top;
+} sGroundSpans[GROUND_SPANS];
+
+/* Is ground of this square higher than SiteVisible takes it for on screen? */
+static bool HighGroundVisible(const ChunkSite *site)
+{
+    const VoxelMapInstance *inst = site->inst;
+    const uint32_t key = 1u + (((uint32_t)inst->layoutId << 16 | (uint32_t)site->cx << 8 | (uint32_t)site->cy) * 31u
+                               + (uint32_t)inst->lift);
+    const unsigned slot = (key ^ key >> 7 ^ key >> 16) & (GROUND_SPANS - 1u);
+    float base = VoxelRelief_Base(inst), rows = DrawnBase(base), top, low;
+
+    if (VoxelRelief_DrawnTop(inst) <= VOXEL_UNBUILT_HIGH)
+        return false;
+    if (sGroundSpans[slot].key != key)
+    {
+        top = low = 0.0f;
+        for (int y = site->y0; y < site->y1; ++y)
+            for (int x = site->x0; x < site->x1; ++x)
+            {
+                float bottom, high = VoxelRelief_SurfaceTop(inst, x, y, &bottom);
+
+                top = fmaxf(top, high);
+                low = fminf(low, bottom);
+            }
+        sGroundSpans[slot].key = key;
+        sGroundSpans[slot].low = low;
+        sGroundSpans[slot].top = top;
+    }
+    low = sGroundSpans[slot].low;
+    top = sGroundSpans[slot].top;
+    /* (a face leans north with its height) */
+    return top > VOXEL_UNBUILT_HIGH
+        && BoxVisible((float)site->x0, base + low, (float)site->y0 + rows - VoxelRelief_Lean() * top,
+                      (float)site->x1, base + top, (float)site->y1 + rows);
+}
+
+/*
+ * A square with no mesh of its own yet, none or its flat draft, and off
+ * screen at the heights SiteVisible gives it: is a mountain or a building
+ * it would place on screen? A model is its top-left cell's, and the Battle
+ * Frontier's reach fifteen cells from it. Taken for a square of the ring, it
+ * was built when nothing on screen was left to build and only with VRAM to
+ * spare, and in the busiest places there is none: the building stayed
+ * missing, bare ground where it stands, till its corner came into view.
+ */
+static bool SiteStandsInView(const ChunkSite *site)
+{
+    unsigned count = 0;
+    const VoxelBuildingReach *r;
+
+    if (site->border)
+        return false;
+    if (HighGroundVisible(site))
+        return true;
+    r = sHaveBuildings ? VoxelBuildings_Reaches(site->inst, VOXEL_CHUNK, &count) : NULL;
+    for (unsigned i = 0; i < count; ++i)
+        if (r[i].cx == site->cx && r[i].cy == site->cy)
+            return ReachVisible(site->inst, &r[i]);
+    return false;
+}
+
 /* Does the slab meet the frustum? x and y between theirs and z - y between
  * w0 and w1 (VoxelChunkParts), from (ox, oz). As BoxVisible: outside only if
  * wholly behind one plane, whose furthest point forward is picked by the
@@ -7862,7 +7940,9 @@ static void VisitSite(const ChunkSite *site, VoxelAtlasSlot *atlas,
                                   site->cx, site->cy);
     bool drawable, stale = false, hashKnown = false;
     uint32_t hash = 0;
-    bool inView = SiteVisible(site, chunk);
+    bool seen = SiteVisible(site, chunk);
+    /* (no hole then, only what is to stand higher) */
+    bool inView = seen || ((chunk == NULL || chunk->draft) && SiteStandsInView(site));
     /* Off screen, its shadow on it (HIGH): a shadow-only caster. */
     bool shades = !inView && SiteShadowReaches(site, chunk);
     /* ... and built ahead before the rest of the ring while it has nothing
@@ -7879,12 +7959,12 @@ static void VisitSite(const ChunkSite *site, VoxelAtlasSlot *atlas,
                 ahead = NEED_SHADOW;
                 ++sShadowNeeds;
             }
-            Request(site, atlas, NULL, NULL, inView ? NEED_HOLE : ahead,
+            Request(site, atlas, NULL, NULL, seen ? NEED_HOLE : inView ? NEED_STALE : ahead,
                     playerX, playerZ);
         }
-        else if (inView)
+        else if (seen)
             AddFill(site, sMapFill); /* no atlas to read its own colour from */
-        if (inView)
+        if (seen)
             ++*missing;
         return;
     }
@@ -7984,7 +8064,7 @@ static void VisitSite(const ChunkSite *site, VoxelAtlasSlot *atlas,
             ++sShadowNeeds;
         }
         Request(site, atlas, chunk, hashKnown ? &hash : NULL,
-                inView ? (drawable ? NEED_STALE : NEED_HOLE) : ahead,
+                inView ? (drawable || !seen ? NEED_STALE : NEED_HOLE) : ahead,
                 playerX, playerZ);
     }
     if (!inView)
@@ -7996,7 +8076,7 @@ static void VisitSite(const ChunkSite *site, VoxelAtlasSlot *atlas,
     }
     if (drawable)
         Draw(chunk, site->baseX, site->baseY);
-    else
+    else if (seen)
         ++*missing;
 }
 
@@ -8433,6 +8513,26 @@ static unsigned VisitView(float playerX, float playerZ, unsigned *missing, bool 
                 VisitSite(&site, atlas,
                           playerX, playerZ, missing);
             }
+        /* ... and the squares past it whose buildings reach into it. */
+        if (sHaveBuildings)
+        {
+            unsigned count;
+            const VoxelBuildingReach *r = VoxelBuildings_Reaches(inst, VOXEL_CHUNK, &count);
+
+            for (unsigned k = 0; k < count; ++k)
+            {
+                ChunkSite site;
+
+                if ((r[k].cx >= (ix0 - inst->originX) / VOXEL_CHUNK && r[k].cx <= (ix1 - 1 - inst->originX) / VOXEL_CHUNK
+                  && r[k].cy >= (iy0 - inst->originY) / VOXEL_CHUNK && r[k].cy <= (iy1 - 1 - inst->originY) / VOXEL_CHUNK)
+                 || inst->originX + r[k].x1 <= (float)ix0 || inst->originX + r[k].x0 >= (float)ix1
+                 || inst->originY + r[k].z1 <= (float)iy0 || inst->originY + r[k].z0 >= (float)iy1)
+                    continue;
+                ++sites;
+                SiteOf(&site, inst, false, r[k].cx, r[k].cy);
+                VisitSite(&site, atlas, playerX, playerZ, missing);
+            }
+        }
     }
 
     /* The belt, on the current map's grid: only squares some tile of which
@@ -17568,6 +17668,45 @@ void CtrVoxel_FrameCounts(unsigned *modelsSkipped, unsigned *spritesLeftOut)
     *modelsSkipped = sModelsSkipped;
     *spritesLeftOut = VoxelEntities_SpritesLeftOut();
 }
+
+#ifdef CTR_FRAME_DUMP
+void CtrVoxel_ViewFaults(char *text, unsigned size)
+{
+    unsigned drafts = 0, models = 0, noMesh = 0, noPage = 0, absent = 0;
+
+    /* buildings on screen whose square has no mesh with them in it */
+    for (unsigned i = 0; sHaveBuildings && i < VoxelWorld_InstanceCount(); ++i)
+    {
+        const VoxelMapInstance *inst = VoxelWorld_Instance(i);
+        unsigned count;
+        const VoxelBuildingReach *r = VoxelBuildings_Reaches(inst, VOXEL_CHUNK, &count);
+
+        for (unsigned k = 0; k < count; ++k)
+            if (ReachVisible(inst, &r[k]))
+            {
+                const VoxelChunk *chunk = FindChunk(false, inst->mapGroup, inst->mapNum, r[k].cx, r[k].cy);
+
+                absent += chunk == NULL || chunk->draft;
+            }
+    }
+    for (unsigned i = 0; i < sDrawCount; ++i)
+    {
+        const VoxelChunk *chunk = sDraws[i].chunk;
+
+        drafts += chunk->draft;
+        if (chunk->draft || (chunk->staticCount == 0 && chunk->count == chunk->buildingFirst))
+            continue;
+        noPage += BuildingPage(chunk->buildingPage) == NULL;
+        for (unsigned k = 0; k < chunk->staticCount; ++k, ++models)
+            noMesh += StaticMeshSlot(chunk->statics[k].pageModel, chunk->statics[k].lit) == NULL;
+    }
+    snprintf(text, size, "%s draws=%u missing=%u drafts=%u absent=%u models=%u nomesh=%u nopage=%u pending=%u arena=%lu/%lu "
+             "linear=%lu heap=%lu", sReady ? "voxel" : "2D", sDrawCount, sStats.chunksMissing, drafts, absent, models, noMesh,
+             noPage, sStats.pendingBuilds, (unsigned long)(sChunkArena.used >> 10),
+             (unsigned long)(VoxelArena_LargestGap(&sChunkArena) >> 10), (unsigned long)(linearSpaceFree() >> 10),
+             (unsigned long)(CtrPlatform_HeapRoom() >> 10));
+}
+#endif
 
 /* `casting`: into the shadow map, each where the sun finds it - the
  * shadow-only casters' too (sShadowDraws), after the picture's. `addsOnly`:
