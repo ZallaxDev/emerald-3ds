@@ -13,6 +13,19 @@ on:
       - "tools/release_audit_allow.toml"
       - "tools/test_windows_builder.py"
       - "upstream.lock"
+  push:
+    branches: [dev]
+    paths:
+      - ".github/workflows/windows-builder.yml"
+      - "builder/**"
+      - "3ds_port/scripts/**"
+      - "tools/build_release.py"
+      - "tools/ci-packaging-requirements.txt"
+      - "tools/build_web_payload.py"
+      - "tools/release_audit*.py"
+      - "tools/release_audit_allow.toml"
+      - "tools/test_windows_builder.py"
+      - "upstream.lock"
   workflow_dispatch:
 
 permissions:
@@ -53,4 +66,10 @@ jobs:
           python -m pip install "Pillow==$env:PILLOW" -r tools/ci-packaging-requirements.txt
           python -m pip check
       - name: Audit and run the extracted Windows builders
-        run: python tools/test_windows_builder.py
+        run: python tools/test_windows_builder.py --keep windows-builder
+      # The executables alone: a release made on Linux completes its Windows ZIP with them.
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: windows-builder
+          path: windows-builder
+          if-no-files-found: error

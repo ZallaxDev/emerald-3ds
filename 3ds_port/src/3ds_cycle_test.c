@@ -129,6 +129,8 @@ void CtrCycle_Input(CtrInputSample *sample)
  *   hofpc                    the Hall of Fame on a PC
  *   battle N                 that trainer's battle (TRAINER_x), won: a hit takes
  *                            each foe, the player's own stays full
+ *   legend SPECIES           that legendary's battle (SPECIES_x), with its own
+ *                            transition
  *   eat KIB                  the heap taken until that much is left of it
  *   left LINEAR VRAM         the GPU's memory taken until those KiB are left
  *   dock SCREEN FRAMES       a button of the bottom screen's dock (SCR_x), over
@@ -235,6 +237,13 @@ static void FieldStep(void)
         gSaveBlock2Ptr->optionsBattleStyle = OPTIONS_BATTLE_STYLE_SET; /* no question between two foes */
         BattleSetup_StartTrainerBattle();
         sWin = TRUE;
+        sLeft = 60;
+    }
+    else if (sscanf(sLine, "legend %d", &a) == 1)
+    {
+        CreateMon(&gEnemyParty[0], a, 70, 31, FALSE, 0, OT_ID_PLAYER_ID, 0);
+        LockPlayerFieldControls();
+        BattleSetup_StartLegendaryBattle();
         sLeft = 60;
     }
     else if (sscanf(sLine, "eat %d", &a) == 1)

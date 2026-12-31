@@ -1,4 +1,11 @@
-"""Build, audit and run the native Windows package with synthetic inputs."""
+"""Build, audit and run the native Windows package with synthetic inputs.
+
+    python tools/test_windows_builder.py [--keep DIR]
+
+--keep leaves the tested builder (its executables, no payload) in DIR: a release
+made on another system completes its Windows ZIP with it.
+"""
+import argparse
 from pathlib import Path
 import shutil
 import subprocess
@@ -14,6 +21,9 @@ from release_audit import main as audit
 def main() -> None:
     if sys.platform != "win32":
         raise SystemExit("Run this smoke test on Windows")
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--keep", type=Path)
+    args = ap.parse_args()
     with tempfile.TemporaryDirectory(prefix="emerald3ds-windows-") as tmp:
         root = Path(tmp)
         fixture = make_synthetic(root / "fixture")
@@ -75,6 +85,8 @@ def main() -> None:
         )
         subprocess.run([cli, "--run-script", pack_probe], cwd=root, check=True, timeout=180)
         subprocess.run([cli, "verify", "--pak", root / "synthetic.pak"], cwd=root, check=True, timeout=60)
+        if args.keep:
+            shutil.copytree(installed, args.keep, ignore=shutil.ignore_patterns("payload"))
         print("The extracted Windows builders loaded Tcl and Pillow and built and verified a synthetic pack.")
 
 

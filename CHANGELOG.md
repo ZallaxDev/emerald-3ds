@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.2 — 2027-01-01
 
 - Voxel: the outdoor world comes ready made in the data pack. The console used
   to build every piece of land as you came near it; now it reads it from the SD
@@ -277,6 +277,8 @@
   memory. What was there before comes back, also after the PC boxes' card.
 - Link battles: a rare freeze at the start, when the sound changed its clock
   just as the game was waiting for it, can no longer happen.
+- Rayquaza's battle intro in the 2D overworld no longer fills the map with
+  stray pieces of the picture (issue #374). By @mkrieger95 (pull request #375).
 
 ## 0.6.1 — 2026-12-19
 
