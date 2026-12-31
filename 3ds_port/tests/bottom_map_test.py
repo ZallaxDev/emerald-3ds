@@ -72,6 +72,7 @@ def main():
 #include <stdio.h>
 #include "3ds_clock_store.h"
 #include "3ds_naming_layout.h"
+#include "3ds_live_nav.h"
 typedef uint8_t u8; typedef uint16_t u16; typedef uint32_t u32; typedef int8_t s8; typedef int16_t s16;
 typedef bool bool8;
 #define TRUE true
@@ -820,6 +821,14 @@ static void TestDirty(void) {
     b=a;b.native=NATIVE_NONE;assert(!DirtyRect(&b,&a,&r));
     /* Without a native view those fields are not a part. */
     a.native=NATIVE_NONE;b=a;b.pv.cursor=1;assert(!DirtyRect(&b,&a,&r));
+    /* Live PokéNav: a selection update repaints its area, but an unchanged
+     * snapshot or a clock update while browsing never repaints the area. */
+    a=Field(SCR_POKENAV);a.native=NATIVE_LIVE_NAV;a.liveNav.page=LIVE_NAV_CONDITION;sShown=a;
+    b=a;assert(memcmp(&b,&a,sizeof(a))==0);
+    b=a;b.liveNav.selectedRow=1;
+    assert(DirtyRect(&b,&a,&r)&&Inside(r,AREA_X,AREA_Y,AREA_X+AREA_W,AREA_Y+AREA_H)&&r.y1<=DOCK_TOP+PLATE_MB);
+    b=a;b.clockMinute++;assert(DirtyRect(&b,&a,&r));
+    ClockRect(&x0,&y0,&x1,&y1);assert(r.x0==x0&&r.y0==y0&&r.x1==x1&&r.y1==y1);
     /* Elsewhere the options' fields are not a part. */
     a=Field(SCR_CARD);b=a;b.options[0]=1;assert(!DirtyRect(&b,&a,&r));
     b=a;b.cardBack=1;assert(!DirtyRect(&b,&a,&r));
