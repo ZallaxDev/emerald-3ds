@@ -132,6 +132,9 @@ def sync_overlay(tree: Path) -> None:
 
 
 def main() -> int:
+    if sys.version_info < (3, 12):
+        print("Native development requires Python 3.12 or newer.", file=sys.stderr)
+        return 2
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--dir", type=Path, default=ROOT / "build" / "upstream")
     ap.add_argument("--clean", action="store_true", help="reset the tree to the pinned commit first")

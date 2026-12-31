@@ -7,7 +7,7 @@
   `picasso` shader assembler.
 - A native host C/C++ compiler for the decomp tools and the host tests
   (on Windows, MSYS2 MinGW64's gcc/g++ on `PATH`).
-- Python 3.11+ with Pillow.
+- Python 3.15+ with Pillow. Use the Python and Pillow versions in `upstream.lock` for reproducible release builds. The browser builder retains its separate Pyodide runtime.
 - git.
 
 ## Getting a tree

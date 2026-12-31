@@ -31,7 +31,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python: ["3.11", "${{ needs.release-versions.outputs.python }}"]
+        # The oldest Python the builder and tools/bootstrap.py accept, and the release's.
+        python: ["3.12", "${{ needs.release-versions.outputs.python }}"]
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: actions/setup-python@v7.1.0

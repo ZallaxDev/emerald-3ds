@@ -9,7 +9,7 @@ ROM, in the Brazilian Portuguese fan translation when the release has it
 
 Release users get a standalone Windows executable (no Python needed; a macOS
 standalone package can also be built with `tools/build_release.py --platform macOS`).
-From source (any OS, Python 3.11+ and Pillow):
+From source (any OS, Python 3.12+ and Pillow; the web builder has its own Pyodide runtime):
 
 ```
 python -m emerald3ds_builder                          # window

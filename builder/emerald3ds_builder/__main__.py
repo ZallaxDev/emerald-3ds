@@ -22,6 +22,9 @@ def run_script(argv: list[str]) -> int:
 
 
 def main() -> int:
+    if sys.version_info < (3, 12):
+        print("The desktop builder requires Python 3.12 or newer.", file=sys.stderr)
+        return 2
     if len(sys.argv) > 2 and sys.argv[1] == "--run-script":
         return run_script(sys.argv[2:])
     if len(sys.argv) > 1:

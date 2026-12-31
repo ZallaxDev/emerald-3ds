@@ -7,7 +7,7 @@ name = "emerald3ds-builder"
 version = "0.6.0"
 description = "Builds the Emerald 3DS data pack from the player's own Pokémon Emerald ROM"
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.12"
 dependencies = ["Pillow>=10"]
 license = {text = "CC-BY-NC-SA-4.0; see LICENSE-PORT.md in the repository"}
 
