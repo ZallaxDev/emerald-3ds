@@ -2703,7 +2703,7 @@ index 0a0226c608da187311d58ef67ec06ce98de539ab..71b7ace46257a1daaae3f3c04c4566fc
  {
      DestroyTask(taskId);
 diff --git a/src/battle_main.c b/src/battle_main.c
-index ed50332bb801f155d11e88ea844d082c6f52ffa8..27664d25489e05f35040a3dea1b0ff02c9bfcb01 100644
+index ed50332bb801f155d11e88ea844d082c6f52ffa8..246530b85bacb2f40d99c1a99852d987070ef541 100644
 --- a/src/battle_main.c
 +++ b/src/battle_main.c
 @@ -150,8 +150,8 @@ EWRAM_DATA struct MultiPartnerMenuPokemon gMultiPartnerParty[MULTI_PARTY_SIZE] =
@@ -2726,7 +2726,16 @@ index ed50332bb801f155d11e88ea844d082c6f52ffa8..27664d25489e05f35040a3dea1b0ff02
  COMMON_DATA void (*gBattleMainFunc)(void) = NULL;
  COMMON_DATA struct BattleResults gBattleResults = {0};
  COMMON_DATA u8 gLeveledUpInBattle = 0;
-@@ -5156,8 +5156,23 @@ static void FreeResetData_ReturnToOvOrDoEvolutions(void)
+@@ -852,6 +852,8 @@ static void SetAllPlayersBerryData(void)
+             {
+                 src = (struct BattleEnigmaBerry *)(gBlockRecvBuffer[i] + 2);
+                 battler = gLinkPlayers[i].id;
++                if (battler >= MAX_BATTLERS_COUNT)
++                    continue;
+ 
+                 for (j = 0; j < BERRY_NAME_LENGTH; j++)
+                     gEnigmaBerries[battler].name[j] = src->name[j];
+@@ -5156,8 +5158,23 @@ static void FreeResetData_ReturnToOvOrDoEvolutions(void)
  {
      if (!gPaletteFade.active)
      {
@@ -2750,7 +2759,7 @@ index ed50332bb801f155d11e88ea844d082c6f52ffa8..27664d25489e05f35040a3dea1b0ff02
          {
              gBattleMainFunc = ReturnFromBattleToOverworld;
              return;
-@@ -5168,6 +5183,7 @@ static void FreeResetData_ReturnToOvOrDoEvolutions(void)
+@@ -5168,6 +5185,7 @@ static void FreeResetData_ReturnToOvOrDoEvolutions(void)
          }
      }
  
@@ -2758,7 +2767,7 @@ index ed50332bb801f155d11e88ea844d082c6f52ffa8..27664d25489e05f35040a3dea1b0ff02
      FreeAllWindowBuffers();
      if (!(gBattleTypeFlags & BATTLE_TYPE_LINK))
      {
-@@ -5175,6 +5191,7 @@ static void FreeResetData_ReturnToOvOrDoEvolutions(void)
+@@ -5175,6 +5193,7 @@ static void FreeResetData_ReturnToOvOrDoEvolutions(void)
          FreeBattleResources();
          FreeBattleSpritesData();
      }
@@ -3635,7 +3644,7 @@ index ea721743ddde06694a56f99abf3ec9de8c1edd31..ffe5f38743298202b73c481a63936d08
                  if (gBattleStruct->synchronizeMoveEffect == MOVE_EFFECT_TOXIC)
                      gBattleStruct->synchronizeMoveEffect = MOVE_EFFECT_POISON;
 diff --git a/src/berry_blender.c b/src/berry_blender.c
-index 6a9b196440316b908c0045d3cae3d4c04d42a22f..9e6d8b75cf396f51fdd783e9cf490602b28d41fc 100644
+index 6a9b196440316b908c0045d3cae3d4c04d42a22f..c07dd3c859b8ce386c38a125dbb9ca175db712c7 100644
 --- a/src/berry_blender.c
 +++ b/src/berry_blender.c
 @@ -39,6 +39,11 @@
@@ -3680,7 +3689,36 @@ index 6a9b196440316b908c0045d3cae3d4c04d42a22f..9e6d8b75cf396f51fdd783e9cf490602
      RunTasks();
      AnimateSprites();
      BuildOamBuffer();
-@@ -3149,6 +3161,10 @@ static void UpdateBlenderCenter(void)
+@@ -2996,7 +3008,8 @@ static void CB2_CheckPlayAgainLocal(void)
+ 
+ static void ProcessLinkPlayerCmds(void)
+ {
+-    if (gReceivedRemoteLinkPlayers)
++    // To blend again, the link stays while the game has been freed.
++    if (gReceivedRemoteLinkPlayers && sBerryBlender != NULL)
+     {
+         if (CheckRecvCmdMatches(gRecvCmds[0][BLENDER_COMM_INPUT_STATE], LINKCMD_SEND_PACKET, RFUCMD_SEND_PACKET))
+         {
+@@ -3007,15 +3020,15 @@ static void ProcessLinkPlayerCmds(void)
+                 {
+                 case LINKCMD_CONT_BLOCK: // Someone selected "No" to continue playing
+                     sBerryBlender->canceledPlayerCmd = LINKCMD_CONT_BLOCK;
+-                    sBerryBlender->canceledPlayerId = gRecvCmds[0][BLENDER_COMM_PLAYER_ID];
++                    sBerryBlender->canceledPlayerId = min(gRecvCmds[0][BLENDER_COMM_PLAYER_ID], MAX_LINK_PLAYERS - 1);
+                     break;
+                 case LINKCMD_BLENDER_NO_BERRIES:
+                     sBerryBlender->canceledPlayerCmd = LINKCMD_BLENDER_NO_BERRIES;
+-                    sBerryBlender->canceledPlayerId = gRecvCmds[0][BLENDER_COMM_PLAYER_ID];
++                    sBerryBlender->canceledPlayerId = min(gRecvCmds[0][BLENDER_COMM_PLAYER_ID], MAX_LINK_PLAYERS - 1);
+                     break;
+                 case LINKCMD_BLENDER_NO_PBLOCK_SPACE:
+                     sBerryBlender->canceledPlayerCmd = LINKCMD_BLENDER_NO_PBLOCK_SPACE;
+-                    sBerryBlender->canceledPlayerId = gRecvCmds[0][BLENDER_COMM_PLAYER_ID];
++                    sBerryBlender->canceledPlayerId = min(gRecvCmds[0][BLENDER_COMM_PLAYER_ID], MAX_LINK_PLAYERS - 1);
+                     break;
+                 }
+ 
+@@ -3149,6 +3162,10 @@ static void UpdateBlenderCenter(void)
  
  static void SetBgPos(void)
  {
@@ -3691,7 +3729,7 @@ index 6a9b196440316b908c0045d3cae3d4c04d42a22f..9e6d8b75cf396f51fdd783e9cf490602
      SetGpuReg(REG_OFFSET_BG1HOFS, sBerryBlender->bg_X);
      SetGpuReg(REG_OFFSET_BG1VOFS, sBerryBlender->bg_Y);
  
-@@ -3442,8 +3458,12 @@ static bool8 UpdateBlenderLandScreenShake(void)
+@@ -3442,8 +3459,12 @@ static bool8 UpdateBlenderLandScreenShake(void)
  
  static void SpriteCB_PlayerArrow(struct Sprite *sprite)
  {
@@ -3706,7 +3744,7 @@ index 6a9b196440316b908c0045d3cae3d4c04d42a22f..9e6d8b75cf396f51fdd783e9cf490602
  }
  
  static void TryUpdateBerryBlenderRecord(void)
-@@ -3546,7 +3566,12 @@ static bool8 PrintBlendingResults(void)
+@@ -3546,7 +3567,12 @@ static bool8 PrintBlendingResults(void)
          }
          break;
      case 4:
@@ -3719,7 +3757,7 @@ index 6a9b196440316b908c0045d3cae3d4c04d42a22f..9e6d8b75cf396f51fdd783e9cf490602
              sBerryBlender->mainState++;
          break;
      case 5:
-@@ -3738,7 +3763,11 @@ static bool8 PrintBlendingRanking(void)
+@@ -3738,7 +3764,11 @@ static bool8 PrintBlendingRanking(void)
              sBerryBlender->mainState++;
          break;
      case 5:
@@ -3731,7 +3769,7 @@ index 6a9b196440316b908c0045d3cae3d4c04d42a22f..9e6d8b75cf396f51fdd783e9cf490602
          {
              PlaySE(SE_SELECT);
              sBerryBlender->mainState++;
-@@ -3902,3 +3931,7 @@ static bool32 PrintMessage(s16 *textState, const u8 *string, s32 textSpeed)
+@@ -3902,3 +3932,7 @@ static bool32 PrintMessage(s16 *textState, const u8 *string, s32 textSpeed)
  
      return FALSE;
  }
@@ -3739,6 +3777,21 @@ index 6a9b196440316b908c0045d3cae3d4c04d42a22f..9e6d8b75cf396f51fdd783e9cf490602
 +#ifdef PLATFORM_3DS
 +#include "3ds_blender_view.inc"
 +#endif
+diff --git a/src/berry_crush.c b/src/berry_crush.c
+index b116fc21f2b1020b0b2a4b51ce611eefcbd6d602..a1f5e12968b161ef2892d7068dfe1d8ae2bec73d 100644
+--- a/src/berry_crush.c
++++ b/src/berry_crush.c
+@@ -1143,7 +1143,9 @@ static void MainTask(u8 taskId)
+     if (sGame->cmdCallback)
+         sGame->cmdCallback(sGame, sGame->commandArgs);
+ 
+-    UpdateGame(sGame);
++    // The command that quits has freed the game.
++    if (sGame)
++        UpdateGame(sGame);
+ }
+ 
+ static void SetNamesAndTextSpeed(struct BerryCrushGame *game)
 diff --git a/src/bg.c b/src/bg.c
 index 6264a1e426e753aeb8cddd86b2f062fbc565ed95..0c1d772f6a05868dcd56875d654c432a9863eb9f 100644
 --- a/src/bg.c
@@ -3923,6 +3976,19 @@ index 91872b88a0bd2dedfea0ff7fe42c7cd98240a882..7f475546a947fc9df3676e7c0e568de6
      DecompressGlyphTile(glyphs, gCurGlyph.gfxBufferTop);
      DecompressGlyphTile(glyphs + 0x8, gCurGlyph.gfxBufferTop + 8);
      DecompressGlyphTile(glyphs + 0x80, gCurGlyph.gfxBufferBottom);
+diff --git a/src/cable_club.c b/src/cable_club.c
+index 5305326589d3da4fa043012a2c61ff753f877459..ffb22f4667bb05452c78afc2acfbcbd67c489cf4 100644
+--- a/src/cable_club.c
++++ b/src/cable_club.c
+@@ -441,7 +441,7 @@ bool32 AreBattleTowerLinkSpeciesSame(u16 *speciesList1, u16 *speciesList2)
+     {
+         for (j = 0; j < FRONTIER_MULTI_PARTY_SIZE; j++)
+         {
+-            if (speciesList1[i] == speciesList2[j])
++            if (speciesList1[i] == speciesList2[j] && speciesList1[i] < NUM_SPECIES)
+             {
+                 if (numSameSpecies == 0)
+                 {
 diff --git a/src/clear_save_data_screen.c b/src/clear_save_data_screen.c
 index 39f9e1a0fcff49c40bb4bc1756555d235209887a..7f37820a5fe925f9c94db7dafb23113cefc5c999 100644
 --- a/src/clear_save_data_screen.c
@@ -4669,7 +4735,7 @@ index d774efe8cef23b955bb5d9950370f32b7303dadc..a978fc1af38d78e2651d683007c8cde8
      cursor = sDma3RequestCursor;
  
 diff --git a/src/dodrio_berry_picking.c b/src/dodrio_berry_picking.c
-index 456cead41e9ac22e53016297792a8224f974c393..10a7d6e80a4c20723b4f4fe8e6228b1258577ef7 100644
+index 456cead41e9ac22e53016297792a8224f974c393..f3d8ddb139a30bdffcafbeda3fccc13b48cb3027 100644
 --- a/src/dodrio_berry_picking.c
 +++ b/src/dodrio_berry_picking.c
 @@ -10,6 +10,7 @@
@@ -4698,7 +4764,15 @@ index 456cead41e9ac22e53016297792a8224f974c393..10a7d6e80a4c20723b4f4fe8e6228b12
  {
      sExitingGame = FALSE;
  
-@@ -2769,7 +2770,13 @@ static u32 GetScoreByRanking(u8 ranking)
+@@ -1335,6 +1336,7 @@ static void ExitGame(void)
+             SetMainCallback2(sGame->exitCallback);
+             DestroyTask(sGame->taskId);
+             Free(sGame);
++            sGfx = NULL; // Part of sGame
+             FreeAllWindowBuffers();
+         }
+         break;
+@@ -2769,7 +2771,13 @@ static u32 GetScoreByRanking(u8 ranking)
      u8 numPlayers = sGame->numPlayers;
  
      for (i = 0; i < numPlayers; i++)
@@ -4712,7 +4786,7 @@ index 456cead41e9ac22e53016297792a8224f974c393..10a7d6e80a4c20723b4f4fe8e6228b12
  
      // Sort the scores in the array highest to lowest
      while (unsorted)
-@@ -4258,12 +4265,6 @@ static void SetBerryAnim(u16 id, u8 animNum)
+@@ -4258,12 +4266,6 @@ static void SetBerryAnim(u16 id, u8 animNum)
      StartSpriteAnim(&gSprites[*sBerrySpriteIds[id]], animNum);
  }
  
@@ -4725,6 +4799,17 @@ index 456cead41e9ac22e53016297792a8224f974c393..10a7d6e80a4c20723b4f4fe8e6228b12
  // Gamefreak made a mistake there and goes out of bounds for the data array as it holds 8 elements
  // in turn overwriting sprite's subpriority and subsprites fields.
  #ifdef UBFIX
+@@ -4566,6 +4568,10 @@ struct
+ static void SetGfxFuncById(u8 funcId)
+ {
+     u8 i;
++
++    // Task_CommunicateMonInfo erases its message before the graphics are there.
++    if (!sGfx)
++        return;
+     for (i = 0; i < ARRAY_COUNT(sGfxFuncs); i++)
+     {
+         if (sGfxFuncs[i].id == funcId)
 diff --git a/src/easy_chat.c b/src/easy_chat.c
 index 760b07e382f31eed650f84faa61abe9b46f0f309..6bbc7401ccdd1d053928a296bac13e1289ae8759 100644
 --- a/src/easy_chat.c
@@ -5605,7 +5690,7 @@ index f09425720ab4ceb002215d1d01c27b5f3d365369..16d891b2b9f6c9359cf180aeabcdcb63
      Free(sBgAnimPal);
  }
 diff --git a/src/field_camera.c b/src/field_camera.c
-index e76ba3d855cd6ce38aa5e73006701a17f10ddfe4..ae97f4cab64e4b7f036d64749495d4af7c57d715 100644
+index e76ba3d855cd6ce38aa5e73006701a17f10ddfe4..38ee2e0bdc4f9b52e20e5e7a3f824b14a7939183 100644
 --- a/src/field_camera.c
 +++ b/src/field_camera.c
 @@ -12,29 +12,107 @@
@@ -5765,7 +5850,7 @@ index e76ba3d855cd6ce38aa5e73006701a17f10ddfe4..ae97f4cab64e4b7f036d64749495d4af
  
      SetGpuReg(REG_OFFSET_BG1HOFS, r5);
      SetGpuReg(REG_OFFSET_BG1VOFS, r4);
-@@ -87,39 +183,393 @@ void FieldUpdateBgTilemapScroll(void)
+@@ -87,39 +183,398 @@ void FieldUpdateBgTilemapScroll(void)
  
  void GetCameraOffsetWithPan(s16 *x, s16 *y)
  {
@@ -5786,10 +5871,15 @@ index e76ba3d855cd6ce38aa5e73006701a17f10ddfe4..ae97f4cab64e4b7f036d64749495d4af
 +
 +// Whether the camera draws the terrain now (3ds_field_terrain.h). Not while
 +// the voxel world is drawn alone: the terrain is stale from then on, until a
-+// whole view is drawn again.
++// whole view is drawn again. Nor with the field's tilemaps gone: a task that
++// leaves the field frees them and warps in the middle of a frame whose camera
++// has yet to run (Task_StartActivity, entering a link room), and the camera
++// takes the new place for a jump and draws the map anew. The load that
++// follows draws it whole.
 +static bool8 TerrainDrawn(void)
 +{
-+    if (CtrFieldTerrain_Wanted())
++    if (CtrFieldTerrain_Wanted() && gOverworldTilemapBuffer_Bg1 != NULL
++     && gOverworldTilemapBuffer_Bg2 != NULL && gOverworldTilemapBuffer_Bg3 != NULL)
 +        return TRUE;
 +    sTerrainStale = TRUE;
 +    return FALSE;
@@ -6174,7 +6264,7 @@ index e76ba3d855cd6ce38aa5e73006701a17f10ddfe4..ae97f4cab64e4b7f036d64749495d4af
  static void RedrawMapSlicesForCameraUpdate(struct FieldCameraOffset *cameraOffset, int x, int y)
  {
      const struct MapLayout *mapLayout = gMapHeader.mapLayout;
-@@ -137,69 +587,54 @@ static void RedrawMapSlicesForCameraUpdate(struct FieldCameraOffset *cameraOffse
+@@ -137,69 +592,54 @@ static void RedrawMapSlicesForCameraUpdate(struct FieldCameraOffset *cameraOffse
  
  static void RedrawMapSliceNorth(struct FieldCameraOffset *cameraOffset, const struct MapLayout *mapLayout)
  {
@@ -6271,7 +6361,7 @@ index e76ba3d855cd6ce38aa5e73006701a17f10ddfe4..ae97f4cab64e4b7f036d64749495d4af
  
  void CurrentMapDrawMetatileAt(int x, int y)
  {
-@@ -207,6 +642,14 @@ void CurrentMapDrawMetatileAt(int x, int y)
+@@ -207,6 +647,14 @@ void CurrentMapDrawMetatileAt(int x, int y)
  
      if (offset >= 0)
      {
@@ -6286,7 +6376,7 @@ index e76ba3d855cd6ce38aa5e73006701a17f10ddfe4..ae97f4cab64e4b7f036d64749495d4af
          DrawMetatileAt(gMapHeader.mapLayout, offset, x, y);
          sFieldCameraOffset.copyBGToVRAM = TRUE;
      }
-@@ -218,6 +661,16 @@ void DrawDoorMetatileAt(int x, int y, u16 *tiles)
+@@ -218,6 +666,16 @@ void DrawDoorMetatileAt(int x, int y, u16 *tiles)
  
      if (offset >= 0)
      {
@@ -6303,7 +6393,7 @@ index e76ba3d855cd6ce38aa5e73006701a17f10ddfe4..ae97f4cab64e4b7f036d64749495d4af
          DrawMetatile(METATILE_LAYER_TYPE_COVERED, tiles, offset);
          sFieldCameraOffset.copyBGToVRAM = TRUE;
      }
-@@ -225,11 +678,30 @@ void DrawDoorMetatileAt(int x, int y, u16 *tiles)
+@@ -225,11 +683,30 @@ void DrawDoorMetatileAt(int x, int y, u16 *tiles)
  
  static void DrawMetatileAt(const struct MapLayout *mapLayout, u16 offset, int x, int y)
  {
@@ -6334,7 +6424,7 @@ index e76ba3d855cd6ce38aa5e73006701a17f10ddfe4..ae97f4cab64e4b7f036d64749495d4af
      if (metatileId < NUM_METATILES_IN_PRIMARY)
      {
          metatiles = mapLayout->primaryTileset->metatiles;
-@@ -239,7 +711,54 @@ static void DrawMetatileAt(const struct MapLayout *mapLayout, u16 offset, int x,
+@@ -239,7 +716,54 @@ static void DrawMetatileAt(const struct MapLayout *mapLayout, u16 offset, int x,
          metatiles = mapLayout->secondaryTileset->metatiles;
          metatileId -= NUM_METATILES_IN_PRIMARY;
      }
@@ -6389,7 +6479,7 @@ index e76ba3d855cd6ce38aa5e73006701a17f10ddfe4..ae97f4cab64e4b7f036d64749495d4af
  }
  
  static void DrawMetatile(s32 metatileLayerType, const u16 *tiles, u16 offset)
-@@ -304,20 +823,124 @@ static void DrawMetatile(s32 metatileLayerType, const u16 *tiles, u16 offset)
+@@ -304,20 +828,124 @@ static void DrawMetatile(s32 metatileLayerType, const u16 *tiles, u16 offset)
          gOverworldTilemapBuffer_Bg1[offset + 0x21] = tiles[7];
          break;
      }
@@ -6517,7 +6607,7 @@ index e76ba3d855cd6ce38aa5e73006701a17f10ddfe4..ae97f4cab64e4b7f036d64749495d4af
  
      y = (y - gSaveBlock1Ptr->pos.y) * 2;
      if (y >= 32 || y < 0)
-@@ -325,7 +948,12 @@ static s32 MapPosToBgTilemapOffset(struct FieldCameraOffset *cameraOffset, s32 x
+@@ -325,7 +953,12 @@ static s32 MapPosToBgTilemapOffset(struct FieldCameraOffset *cameraOffset, s32 x
      y = y + cameraOffset->yTileOffset;
      if (y >= 32)
          y -= 32;
@@ -6530,7 +6620,7 @@ index e76ba3d855cd6ce38aa5e73006701a17f10ddfe4..ae97f4cab64e4b7f036d64749495d4af
      return y * 32 + x;
  }
  
-@@ -400,9 +1028,9 @@ void CameraUpdate(void)
+@@ -400,9 +1033,9 @@ void CameraUpdate(void)
      if (curMovementOffsetY != 0 && curMovementOffsetY == -movementSpeedY)
      {
          if (movementSpeedY > 0)
@@ -6542,7 +6632,7 @@ index e76ba3d855cd6ce38aa5e73006701a17f10ddfe4..ae97f4cab64e4b7f036d64749495d4af
      }
  
      gFieldCamera.x += movementSpeedX;
-@@ -417,10 +1045,40 @@ void CameraUpdate(void)
+@@ -417,10 +1050,40 @@ void CameraUpdate(void)
          RotatingGatePuzzleCameraUpdate(deltaX, deltaY);
          SetBerryTreesSeen();
          AddCameraTileOffset(&sFieldCameraOffset, deltaX * 2, deltaY * 2);
@@ -6583,7 +6673,7 @@ index e76ba3d855cd6ce38aa5e73006701a17f10ddfe4..ae97f4cab64e4b7f036d64749495d4af
      gTotalCameraPixelOffsetX -= movementSpeedX;
      gTotalCameraPixelOffsetY -= movementSpeedY;
  }
-@@ -458,8 +1116,15 @@ void UpdateCameraPanning(void)
+@@ -458,8 +1121,15 @@ void UpdateCameraPanning(void)
      if (sFieldCameraPanningCallback != NULL)
          sFieldCameraPanningCallback();
      //Update sprite offset of overworld objects
@@ -11238,7 +11328,7 @@ index ee5dbe6af4c50031278a19e7ddd81081ad6cc5b9..6f709491ce8582738e41eb4f58278ee4
      }
  }
 diff --git a/src/link.c b/src/link.c
-index bb74574a316e1483313d8cd303a227f1b8bc9239..30b3894ebdee6ce61cf072e6744057ff1f6f3648 100644
+index bb74574a316e1483313d8cd303a227f1b8bc9239..32de42951af938e78b95cce38d039b8bfc9e2d32 100644
 --- a/src/link.c
 +++ b/src/link.c
 @@ -236,6 +236,9 @@ static const u8 sUnusedData[] = {0x00, 0xFF, 0xFE, 0xFF, 0x00};
@@ -11267,7 +11357,21 @@ index bb74574a316e1483313d8cd303a227f1b8bc9239..30b3894ebdee6ce61cf072e6744057ff
  
  void SetWirelessCommType1(void)
  {
-@@ -2183,6 +2188,9 @@ static bool8 DoHandshake(void)
+@@ -1850,6 +1855,13 @@ u8 GetWirelessCommType(void)
+ 
+ void ConvertLinkPlayerName(struct LinkPlayer *player)
+ {
++    // Every player received comes through here. What indexes a table, or ends
++    // a text, is what this game can take, whatever the other console sent.
++    player->name[PLAYER_NAME_LENGTH] = EOS;
++    if (player->gender != MALE)
++        player->gender = FEMALE;
++    if (player->id >= MAX_RFU_PLAYERS)
++        player->id = 0;
+     player->progressFlagsCopy = player->progressFlags; // ? Perhaps relocating for a longer name field
+     ConvertInternationalString(player->name, player->language);
+ }
+@@ -2183,6 +2195,9 @@ static bool8 DoHandshake(void)
      u8 i;
      u8 playerCount;
      u16 minRecv;
@@ -11277,7 +11381,7 @@ index bb74574a316e1483313d8cd303a227f1b8bc9239..30b3894ebdee6ce61cf072e6744057ff
  
      playerCount = 0;
      minRecv = 0xFFFF;
-@@ -2194,7 +2202,12 @@ static bool8 DoHandshake(void)
+@@ -2194,7 +2209,12 @@ static bool8 DoHandshake(void)
      {
          REG_SIOMLT_SEND = SLAVE_HANDSHAKE;
      }
@@ -11290,7 +11394,7 @@ index bb74574a316e1483313d8cd303a227f1b8bc9239..30b3894ebdee6ce61cf072e6744057ff
      REG_SIOMLT_RECV = 0;
      gLink.handshakeAsMaster = FALSE;
      for (i = 0; i < MAX_LINK_PLAYERS; i++)
-@@ -2234,8 +2247,13 @@ static void DoRecv(void)
+@@ -2234,8 +2254,13 @@ static void DoRecv(void)
      u16 recv[4];
      u8 i;
      u8 index;
@@ -11305,7 +11409,7 @@ index bb74574a316e1483313d8cd303a227f1b8bc9239..30b3894ebdee6ce61cf072e6744057ff
      {
          for (i = 0; i < gLink.playerCount; i++)
 diff --git a/src/link_rfu_2.c b/src/link_rfu_2.c
-index 6b20cf96781496274fcbdbe6a45064c9450f406f..595e5a365aba1ac5ddb1cc1687ebf68a77c5df8a 100644
+index 6b20cf96781496274fcbdbe6a45064c9450f406f..1932c5d8ba90b2ad65e3d785848bc39936d1dda1 100644
 --- a/src/link_rfu_2.c
 +++ b/src/link_rfu_2.c
 @@ -326,6 +326,7 @@ void InitRFU(void)
@@ -11324,6 +11428,114 @@ index 6b20cf96781496274fcbdbe6a45064c9450f406f..595e5a365aba1ac5ddb1cc1687ebf68a
  
  static void Task_ParentSearchForChildren(u8 taskId)
  {
+@@ -1021,9 +1023,9 @@ static u8 LoadLinkPlayerIds(const u8 *ids)
+     if (gRfu.parentChild == MODE_PARENT)
+         return FALSE;
+     for (i = 0; i < RFU_CHILD_MAX; i++)
+-        gRfu.linkPlayerIdx[i] = ids[i];
++        gRfu.linkPlayerIdx[i] = ids[i] < MAX_RFU_PLAYERS ? ids[i] : 0;
+ 
+-    return ids[gRfu.childSlot];
++    return gRfu.linkPlayerIdx[gRfu.childSlot];
+ }
+ 
+ static void SendKeysToRfu(void)
+@@ -1088,12 +1090,12 @@ static void RfuHandleReceiveCommand(u8 unused)
+         case RFUCMD_SEND_PLAYER_IDS:
+             if (gRfuLinkStatus->parentChild == MODE_CHILD)
+             {
+-                gRfu.playerCount = gRecvCmds[i][1];
++                gRfu.playerCount = min(gRecvCmds[i][1], MAX_RFU_PLAYERS);
+                 gRfu.multiplayerId = LoadLinkPlayerIds((u8 *)(gRecvCmds[i] + 2));
+             }
+             break;
+         case RFUCMD_SEND_BLOCK_INIT:
+-            if (gRfu.recvBlock[i].receiving == RECV_STATE_READY)
++            if (gRfu.recvBlock[i].receiving == RECV_STATE_READY && gRecvCmds[i][1] < ARRAY_COUNT(sAllBlocksReceived))
+             {
+                 gRfu.recvBlock[i].next = 0;
+                 gRfu.recvBlock[i].count = gRecvCmds[i][1];
+@@ -1107,6 +1109,9 @@ static void RfuHandleReceiveCommand(u8 unused)
+             if (gRfu.recvBlock[i].receiving == RECV_STATE_RECEIVING)
+             {
+                 gRfu.recvBlock[i].next = gRecvCmds[i][0] & 0xff;
++                // Past the end of the buffer: not a part of any block.
++                if ((gRfu.recvBlock[i].next + 1) * 6 > (int)ARRAY_COUNT(gBlockRecvBuffer[i]))
++                    break;
+                 gRfu.recvBlock[i].receivedFlags |= (1 << gRfu.recvBlock[i].next);
+                 for (j = 0; j < 6; j++)
+                     gBlockRecvBuffer[i][gRfu.recvBlock[i].next * 6 + j] = gRecvCmds[i][j + 1];
+@@ -1120,6 +1125,8 @@ static void RfuHandleReceiveCommand(u8 unused)
+             }
+             break;
+         case RFUCMD_SEND_BLOCK_REQ:
++            if (gRecvCmds[i][1] >= ARRAY_COUNT(sBlockRequests))
++                break;
+             Rfu_InitBlockSend(sBlockRequests[gRecvCmds[i][1]].address, (u16)sBlockRequests[gRecvCmds[i][1]].size);
+             break;
+         case RFUCMD_READY_CLOSE_LINK:
+@@ -1141,7 +1148,7 @@ static void RfuHandleReceiveCommand(u8 unused)
+                         rfu_LMAN_requestChangeAgbClockMaster();
+                         gRfu.disconnectMode = gRecvCmds[i][2];
+                     }
+-                    gRfu.playerCount = gRecvCmds[i][3];
++                    gRfu.playerCount = min(gRecvCmds[i][3], MAX_RFU_PLAYERS);
+                     ClearSelectedLinkPlayerIds(gRecvCmds[i][1]);
+                 }
+             }
+@@ -1686,6 +1693,11 @@ bool32 HasTrainerLeftPartnersList(u16 trainerId, const u8 *name)
+ void SendRfuStatusToPartner(u8 status, u16 trainerId, const u8 *name)
+ {
+     u8 idx = GetPartnerIndexByNameAndTrainerID(name, trainerId);
++
++    // Gone while the question about them was on screen. The wait that follows
++    // finds that out by itself (WaitSendRfuStatusToPartner).
++    if (idx == 0xFF)
++        return;
+     gRfu.partnerSendStatuses[idx] = status;
+     rfu_clearSlot(TYPE_NI_SEND, idx);
+     rfu_NI_setSendData(1 << idx, 8, &gRfu.partnerSendStatuses[idx], 1);
+@@ -1853,9 +1865,9 @@ static void ClearSelectedLinkPlayerIds(u16 selected)
+ static void ReceiveRfuLinkPlayers(const struct SioInfo *sioInfo)
+ {
+     s32 i;
+-    gRfu.playerCount = sioInfo->playerCount;
++    gRfu.playerCount = min(sioInfo->playerCount, MAX_RFU_PLAYERS);
+     for (i = 0; i < RFU_CHILD_MAX; i++)
+-        gRfu.linkPlayerIdx[i] = sioInfo->linkPlayerIdx[i];
++        gRfu.linkPlayerIdx[i] = sioInfo->linkPlayerIdx[i] < MAX_RFU_PLAYERS ? sioInfo->linkPlayerIdx[i] : 0;
+     for (i = 0; i < MAX_RFU_PLAYERS; i++)
+     {
+         gLinkPlayers[i] = sioInfo->linkPlayers[i];
+diff --git a/src/link_rfu_3.c b/src/link_rfu_3.c
+index 8a9c28f1b0494343980225ff2321ca34841aba2b..c0efbebae4b0309c554639ad31b3f4a3ba50ab26 100644
+--- a/src/link_rfu_3.c
++++ b/src/link_rfu_3.c
+@@ -681,6 +681,16 @@ void InitHostRfuGameData(struct RfuGameData *data, u8 activity, bool32 startedAc
+     data->compatibility.gameClear = FlagGet(FLAG_SYS_GAME_CLEAR);
+ }
+ 
++// What a player nearby has on the trading board indexes the tables of names.
++static void CheckTradeBoardData(struct RfuGameData *gameData)
++{
++    if (gameData->tradeSpecies > SPECIES_EGG || gameData->tradeType >= NUMBER_OF_MON_TYPES)
++    {
++        gameData->tradeSpecies = SPECIES_NONE;
++        gameData->tradeType = TYPE_NORMAL;
++    }
++}
++
+ bool8 Rfu_GetCompatiblePlayerData(struct RfuGameData *gameData, u8 *username, u8 idx)
+ {
+     bool8 retVal;
+@@ -713,6 +723,7 @@ bool8 Rfu_GetCompatiblePlayerData(struct RfuGameData *gameData, u8 *username, u8
+             memset(username, 0, RFU_USER_NAME_LENGTH);
+         }
+     }
++    CheckTradeBoardData(gameData);
+     return retVal;
+ }
+ 
 diff --git a/src/list_menu.c b/src/list_menu.c
 index 6929b20b42b235bf9eb49a8c07cb62f28ccb27c8..4234b63a0d931ce7ba162a5ec63126b9a4e81b96 100644
 --- a/src/list_menu.c
@@ -18909,6 +19121,21 @@ index caed0bcdc38163bbe7d5291411b244fa635c7ae4..1d4a83a39a02b2e6a03eef33e5d3bf1e
              sprite->animDelayCounter = sprite->anims[sprite->animNum][sprite->animCmdIndex].frame.duration & 0xFF;
              sprite->animCmdIndex++;
              result = sprite->animCmdIndex;
+diff --git a/src/pokemon_jump.c b/src/pokemon_jump.c
+old mode 100755
+new mode 100644
+index 326512acf09df73f5bc61ca9d95464adb7954076..693b9dbaf3fb5cdf6cd44f3401ac7cc61bda6532
+--- a/src/pokemon_jump.c
++++ b/src/pokemon_jump.c
+@@ -4013,7 +4013,7 @@ static bool32 RecvPacket_LeaderState(struct PokemonJump_Player *player, struct P
+         return FALSE;
+ 
+     memcpy(&packet, &gRecvCmds[0][1], sizeof(packet));
+-    if (packet.id != PACKET_LEADER_STATE)
++    if (packet.id != PACKET_LEADER_STATE || packet.funcId >= FUNC_NONE)
+         return FALSE;
+ 
+     comm->jumpScore = packet.jumpScore;
 diff --git a/src/pokemon_size_record.c b/src/pokemon_size_record.c
 index 7c88e5bf10434d9df4186197f7eb096aaed6feda..dce52b9793bdcef23561b1626b739e9d5f813ffe 100644
 --- a/src/pokemon_size_record.c
@@ -26426,7 +26653,7 @@ index 1d605d1fc056e63002b3f7a6c1fd9cb48c770531..8a32785a3222ffc2ac81aeeac27516ef
 +}
 +#endif
 diff --git a/src/trade.c b/src/trade.c
-index e9c2984087302e2858d7617fce6d0408d3427513..57c1bd6ff0d3d17e4537480d96d2120b5b1fd62f 100644
+index e9c2984087302e2858d7617fce6d0408d3427513..7ffbbbfc6a76f942b47ee290fe262eb8c390f187 100644
 --- a/src/trade.c
 +++ b/src/trade.c
 @@ -51,6 +51,16 @@
@@ -26446,6 +26673,24 @@ index e9c2984087302e2858d7617fce6d0408d3427513..57c1bd6ff0d3d17e4537480d96d2120b
  // IDs for RunTradeMenuCallback
  enum {
      CB_MAIN_MENU,
+@@ -1226,7 +1236,7 @@ static void Leader_ReadLinkBuffer(u8 mpId, u8 status)
+             sTradeMenu->partnerSelectStatus = STATUS_CANCEL;
+             break;
+         case LINKCMD_READY_TO_TRADE:
+-            sTradeMenu->partnerCursorPosition = gBlockRecvBuffer[1][1] + PARTY_SIZE;
++            sTradeMenu->partnerCursorPosition = min(gBlockRecvBuffer[1][1], PARTY_SIZE - 1) + PARTY_SIZE;
+             sTradeMenu->partnerSelectStatus = STATUS_READY;
+             break;
+         case LINKCMD_INIT_BLOCK:
+@@ -1256,7 +1266,7 @@ static void Follower_ReadLinkBuffer(u8 mpId, u8 status)
+             sTradeMenu->callbackId = CB_HANDLE_TRADE_CANCELED;
+             break;
+         case LINKCMD_SET_MONS_TO_TRADE:
+-            sTradeMenu->partnerCursorPosition = gBlockRecvBuffer[0][1] + PARTY_SIZE;
++            sTradeMenu->partnerCursorPosition = min(gBlockRecvBuffer[0][1], PARTY_SIZE - 1) + PARTY_SIZE;
+             rbox_fill_rectangle(0);
+             SetSelectedMon(sTradeMenu->cursorPosition);
+             SetSelectedMon(sTradeMenu->partnerCursorPosition);
 @@ -2673,7 +2683,7 @@ static void SpriteCB_LinkMonShadow(struct Sprite *sprite)
          if (++sprite->data[0] == 12)
              sprite->data[0] = 0;
@@ -26511,7 +26756,7 @@ index e9c2984087302e2858d7617fce6d0408d3427513..57c1bd6ff0d3d17e4537480d96d2120b
 diff --git a/src/trainer_card.c b/src/trainer_card.c
 old mode 100755
 new mode 100644
-index 78a4bb56fe5101e676e5d1192483f08e6f5ce25e..0fdb0d704728a10a818299810f4110ffd36df4a6
+index 78a4bb56fe5101e676e5d1192483f08e6f5ce25e..b0991250d0eee814b28dd7904bed86f02e19025b
 --- a/src/trainer_card.c
 +++ b/src/trainer_card.c
 @@ -32,6 +32,7 @@
@@ -26562,7 +26807,17 @@ index 78a4bb56fe5101e676e5d1192483f08e6f5ce25e..0fdb0d704728a10a818299810f4110ff
  }
  
  // States for Task_TrainerCard. Skips the initial states, which are done once in order
-@@ -858,7 +871,7 @@ static void InitGpuRegs(void)
+@@ -809,6 +822,9 @@ void CopyTrainerCardData(struct TrainerCard *dst, struct TrainerCard *src, u8 ga
+         dst->frontierBP = *((u16 *)&src->linkPoints.frontier);
+         break;
+     }
++    // Received: the stars choose the palettes, the name ends.
++    dst->stars = min(dst->stars, 4);
++    dst->playerName[PLAYER_NAME_LENGTH] = EOS;
+ }
+ 
+ static void SetDataFromTrainerCard(void)
+@@ -858,7 +874,7 @@ static void InitGpuRegs(void)
      SetGpuReg(REG_OFFSET_WININ, WININ_WIN0_BG_ALL | WININ_WIN0_OBJ | WININ_WIN0_CLR);
      SetGpuReg(REG_OFFSET_WINOUT, WINOUT_WIN01_BG1 | WINOUT_WIN01_BG2 | WINOUT_WIN01_BG3 | WINOUT_WIN01_OBJ);
      SetGpuReg(REG_OFFSET_WIN0V, DISPLAY_HEIGHT);
@@ -26571,7 +26826,7 @@ index 78a4bb56fe5101e676e5d1192483f08e6f5ce25e..0fdb0d704728a10a818299810f4110ff
      if (gReceivedRemoteLinkPlayers)
          EnableInterrupts(INTR_FLAG_VBLANK | INTR_FLAG_HBLANK | INTR_FLAG_VCOUNT | INTR_FLAG_TIMER3 | INTR_FLAG_SERIAL);
      else
-@@ -1900,3 +1913,26 @@ static void CreateTrainerCardTrainerPic(void)
+@@ -1900,3 +1916,26 @@ static void CreateTrainerCardTrainerPic(void)
                      WIN_TRAINER_PIC);
      }
  }
@@ -26771,7 +27026,7 @@ index f7b19aa8d9248316751b4e623530954ab7d3f856..309e75f62c9f87855105af9b8407679f
      return 0;
  }
 diff --git a/src/union_room.c b/src/union_room.c
-index cd94cf23bf870a27e07d7f89e7f9dc744d7fe0e0..f9f187e81f90a818d954e89a5078070f772cc894 100644
+index cd94cf23bf870a27e07d7f89e7f9dc744d7fe0e0..867edc93c1fd9bc5ba24ef74f79c3d897212eccb 100644
 --- a/src/union_room.c
 +++ b/src/union_room.c
 @@ -194,7 +194,12 @@ enum {
@@ -26825,8 +27080,20 @@ index cd94cf23bf870a27e07d7f89e7f9dc744d7fe0e0..f9f187e81f90a818d954e89a5078070f
  
  bool16 BufferUnionRoomPlayerName(void)
  {
+@@ -4255,9 +4270,9 @@ static s32 GetChatLeaderActionRequestMessage(u8 *dst, u32 gender, u16 *activityD
+         {
+             if (gRfuLinkStatus->partner[i].serialNo == RFU_SERIAL_GAME)
+             {
++                species = activityData[1] <= SPECIES_EGG ? activityData[1] : SPECIES_NONE;
+                 ConvertIntToDecimalStringN(uroom->activityRequestStrbufs[2], activityData[2], STR_CONV_MODE_LEFT_ALIGN, 3);
+-                StringCopy(uroom->activityRequestStrbufs[3], gSpeciesNames[activityData[1]]);
+-                species = activityData[1];
++                StringCopy(uroom->activityRequestStrbufs[3], gSpeciesNames[species == SPECIES_EGG ? SPECIES_NONE : species]);
+                 break;
+             }
+         }
 diff --git a/src/union_room_chat.c b/src/union_room_chat.c
-index 8cdd4bb1448e6e1b8714bc6e8b74d8afe24e8b6b..67d2e716d0b25e7da4b7cb0c8ce0103a845f57b3 100644
+index 8cdd4bb1448e6e1b8714bc6e8b74d8afe24e8b6b..6bd5b093a64437be8312681c85d97e39a0620e04 100644
 --- a/src/union_room_chat.c
 +++ b/src/union_room_chat.c
 @@ -26,6 +26,20 @@
@@ -26941,7 +27208,18 @@ index 8cdd4bb1448e6e1b8714bc6e8b74d8afe24e8b6b..67d2e716d0b25e7da4b7cb0c8ce0103a
          {
              StartDisplaySubtask(CHATDISPLAY_FUNC_DESTROY_YESNO, 0);
              sChat->funcState = 4;
-@@ -1953,7 +1973,7 @@ static u8 *GetLimitedMessageStartPtr(void)
+@@ -1870,6 +1890,10 @@ static bool32 ProcessReceivedChatMessage(u8 *dest, u8 *recvMessage)
+     u8 *name = recvMessage + 1;
+     recvMessage = name;
+     recvMessage += PLAYER_NAME_LENGTH + 1;
++    // Neither text goes past its place, whatever was received.
++    name[PLAYER_NAME_LENGTH] = EOS;
++    if (cmd == CHAT_MESSAGE_CHAT)
++        recvMessage[2 * MAX_MESSAGE_LENGTH] = EOS;
+ 
+     switch (cmd)
+     {
+@@ -1953,7 +1977,7 @@ static u8 *GetLimitedMessageStartPtr(void)
      for (i = 0; i < numChars; i++)
      {
          if (*str == CHAR_EXTRA_SYMBOL)
@@ -26950,7 +27228,7 @@ index 8cdd4bb1448e6e1b8714bc6e8b74d8afe24e8b6b..67d2e716d0b25e7da4b7cb0c8ce0103a
  
          str++;
      }
-@@ -2780,12 +2800,25 @@ static void DestroyYesNoMenuWindow(void)
+@@ -2780,12 +2804,25 @@ static void DestroyYesNoMenuWindow(void)
  
  static s8 ProcessMenuInput(void)
  {
@@ -26976,7 +27254,7 @@ index 8cdd4bb1448e6e1b8714bc6e8b74d8afe24e8b6b..67d2e716d0b25e7da4b7cb0c8ce0103a
      int windowId;
      struct WindowTemplate template;
      template.bg = 0;
-@@ -2853,6 +2886,9 @@ static void AddStdMessageWindow(int msgId, u16 bg0vofs)
+@@ -2853,6 +2890,9 @@ static void AddStdMessageWindow(int msgId, u16 bg0vofs)
  
  static void HideStdMessageWindow(void)
  {
@@ -26986,7 +27264,7 @@ index 8cdd4bb1448e6e1b8714bc6e8b74d8afe24e8b6b..67d2e716d0b25e7da4b7cb0c8ce0103a
      if (sDisplay->messageWindowId != WINDOW_NONE)
      {
          ClearStdWindowAndFrameToTransparent(sDisplay->messageWindowId, FALSE);
-@@ -2864,6 +2900,9 @@ static void HideStdMessageWindow(void)
+@@ -2864,6 +2904,9 @@ static void HideStdMessageWindow(void)
  
  static void DestroyStdMessageWindow(void)
  {
@@ -26996,7 +27274,7 @@ index 8cdd4bb1448e6e1b8714bc6e8b74d8afe24e8b6b..67d2e716d0b25e7da4b7cb0c8ce0103a
      if (sDisplay->messageWindowId != WINDOW_NONE)
      {
          RemoveWindow(sDisplay->messageWindowId);
-@@ -3015,6 +3054,9 @@ static void PrintChatMessage(u16 row, u8 *str, u8 colorIdx)
+@@ -3015,6 +3058,9 @@ static void PrintChatMessage(u16 row, u8 *str, u8 colorIdx)
  {
      // colorIdx: 0 = gray, 1 = red, 2 = green, 3 = blue
      u8 color[3];
@@ -27006,7 +27284,7 @@ index 8cdd4bb1448e6e1b8714bc6e8b74d8afe24e8b6b..67d2e716d0b25e7da4b7cb0c8ce0103a
      color[0] = TEXT_COLOR_WHITE;
      color[1] = colorIdx * 2 + 2;
      color[2] = colorIdx * 2 + 3;
-@@ -3214,9 +3256,8 @@ static void MoveKeyboardCursor(void)
+@@ -3214,9 +3260,8 @@ static void MoveKeyboardCursor(void)
  
  static void SetRegisteredTextPalette(bool32 registering)
  {
@@ -27017,7 +27295,7 @@ index 8cdd4bb1448e6e1b8714bc6e8b74d8afe24e8b6b..67d2e716d0b25e7da4b7cb0c8ce0103a
  }
  
  static void StartKeyboardCursorAnim(void)
-@@ -3319,3 +3360,7 @@ static void UpdateRButtonLabel(void)
+@@ -3319,3 +3364,7 @@ static void UpdateRButtonLabel(void)
      }
  
  }

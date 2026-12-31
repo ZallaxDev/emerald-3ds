@@ -159,6 +159,19 @@
 - Japanese: Wallace's question in the Cave of Origin offers the three places
   again, not the trade menu's labels (issue #339). By @luksgrin (pull request
   #340).
+- Local wireless: the game no longer crashes on the way into the Trade Center,
+  the Colosseums and the Record Corner. It drew the map one last time with the
+  memory for it already given back. Broken since 0.5.0.
+- Local wireless minigames: Dodrio Berry-Picking no longer crashes as it starts,
+  Berry Crush as it ends, and the Berry Blender as you choose to blend again.
+  Each used the memory of the game before it was there or once it was gone.
+- Local wireless: what the other console sends is checked before it is used, so
+  a damaged message cannot crash the game, and nor can a friend who leaves
+  while the Mystery Gift question about them is on screen.
+- Local wireless in the voxel world: in the link rooms the camera follows your
+  own character on every console, not the first player's.
+- Link battles: on the consoles that joined, the targets of a double battle show
+  the Pokémon really there, and IDLE TAUNTS keeps to the console that leads.
 - Japanese: battle texts put やせいの and あいての in front of the Pokémon's
   name, and the EXP. Points text shows its number again. Money is written
   with 円 after the amount, in windows wide enough for six digits, and the

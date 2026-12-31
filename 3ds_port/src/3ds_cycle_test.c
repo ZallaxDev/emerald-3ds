@@ -895,6 +895,9 @@ void CtrCycle_Input(CtrInputSample *sample)
     if (sFieldSeen && sPad != 0 && strchr("UDLR", sPad) != NULL && sAtStop && sSince + 8 < sWait && sSince + 8 + sHold >= sWait)
         sample->buttons |= sPad == 'U' ? DPAD_UP : sPad == 'D' ? DPAD_DOWN : sPad == 'L' ? DPAD_LEFT : DPAD_RIGHT;
 }
+#elif defined(CTR_LINK_TEST)
+
+#include "3ds_link_test.inc"
 
 #else
 

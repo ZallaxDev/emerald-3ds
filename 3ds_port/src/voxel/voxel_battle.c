@@ -145,7 +145,7 @@ static struct
 
 void VoxelBattle_BeginStage(void)
 {
-    const struct ObjectEvent *player = &gObjectEvents[gPlayerAvatar.objectEventId];
+    const struct ObjectEvent *player = &gObjectEvents[VoxelWorld_PlayerObject()];
     const VoxelMapInstance *current = VoxelWorld_Instance(0);
     bool surfing = TestPlayerAvatarFlags(PLAYER_AVATAR_FLAG_SURFING) != 0;
     bool wild = !(gBattleTypeFlags & (BATTLE_TYPE_TRAINER | BATTLE_TYPE_LINK | BATTLE_TYPE_RECORDED_LINK

@@ -432,7 +432,7 @@ static void ActivateDock(u8 screen, u8 mode)
     /* The game's card with the classic menus, as the PokéNav. */
     if (screen == SCR_CARD && sClassicMenus)
     {
-        if (FieldIdle())
+        if (FieldIdle() && CtrStartMenu_Available())
         {
             StartPlan(PLAN_START, START_PLAYER);
             BeginSession(FALSE);

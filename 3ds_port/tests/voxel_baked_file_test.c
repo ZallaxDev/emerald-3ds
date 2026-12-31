@@ -84,15 +84,13 @@ int main(void)
     FILE *f = fopen("romfs/voxel/baked.bin", "rb");
     const VoxelBakedFile *head;
     size_t tables;
-    uint8_t *copy;
     unsigned seed = 7;
 
     assert(f != NULL && fseek(f, 0, SEEK_END) == 0);
     sBytes = (size_t)ftell(f);
     rewind(f);
     sGood = malloc(sBytes);
-    copy = malloc(sBytes);
-    assert(sGood != NULL && copy != NULL && fread(sGood, 1, sBytes, f) == sBytes);
+    assert(sGood != NULL && fread(sGood, 1, sBytes, f) == sBytes);
     fclose(f);
     head = (const VoxelBakedFile *)(const void *)sGood;
     tables = sizeof(*head) + head->suns * sizeof(VoxelBakedSun) + head->layouts * sizeof(VoxelBakedLayout);
@@ -119,7 +117,6 @@ int main(void)
 
     /* each byte of its header and tables changed: refused, or a file whose
      * blocks are still the baked ones (only its small start is rewritten) */
-    memcpy(copy, sGood, sBytes);
     Write(sGood, sBytes);
     for (size_t at = 0; at < tables; ++at)
     {
@@ -163,6 +160,7 @@ int main(void)
         assert(sBlocksRefused == (head->layouts + 4u) / 5u && sBlocksRead == head->layouts - sBlocksRefused);
     }
     remove(HURT);
+    free(sGood);
     printf("voxel baked file: PASS (%u files, %u refused whole)\n", sFiles, sFilesRefused);
     return 0;
 }

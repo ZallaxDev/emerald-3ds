@@ -149,6 +149,10 @@ unsigned VoxelWorld_ClosedEdges(void);
 /* The pan a script shakes the 2D field with, GBA pixels: right and down
  * (GetScriptCameraPanning, field_camera.c). Zero but for those shakes. */
 void VoxelWorld_GetScriptPan(int *x, int *y);
+/* The player's object event: the avatar's, or in a link room, which has no
+ * avatar, this console's own among the players' (OBJECT_EVENTS_COUNT or more:
+ * none). */
+unsigned VoxelWorld_PlayerObject(void);
 void VoxelWorld_GetPlayerWorldCoords(float *worldX, float *worldZ);
 /*
  * A map whose sides fade to one colour (VoxelWorld_EdgeFade, CtrVoxel_Draw):

@@ -521,8 +521,8 @@ static float CreatureDeck(float worldX, float worldZ)
         return 0.0f;
     elevation = MapGridGetElevationAt((int)floorf(worldX + 0.5f) - home->originX + MAP_OFFSET,
                                       (int)floorf(worldZ + 0.5f) - home->originY + MAP_OFFSET);
-    if ((elevation == 0 || elevation == 15) && gPlayerAvatar.objectEventId < OBJECT_EVENTS_COUNT)
-        elevation = gObjectEvents[gPlayerAvatar.objectEventId].previousElevation;
+    if ((elevation == 0 || elevation == 15) && VoxelWorld_PlayerObject() < OBJECT_EVENTS_COUNT)
+        elevation = gObjectEvents[VoxelWorld_PlayerObject()].previousElevation;
     return DeckAt(elevation, worldX, worldZ);
 }
 
@@ -543,7 +543,7 @@ static float DeckShift(float deck)
 
 float VoxelEntities_PlayerDeck(void)
 {
-    const struct ObjectEvent *obj = &gObjectEvents[gPlayerAvatar.objectEventId];
+    const struct ObjectEvent *obj = &gObjectEvents[VoxelWorld_PlayerObject()];
     float x = 0.0f, z = 0.0f;
 
     if (!obj->active || obj->spriteId >= MAX_SPRITES)
@@ -559,7 +559,7 @@ float VoxelEntities_PlayerDeck(void)
 
 float VoxelEntities_PlayerGround(void)
 {
-    const struct ObjectEvent *obj = &gObjectEvents[gPlayerAvatar.objectEventId];
+    const struct ObjectEvent *obj = &gObjectEvents[VoxelWorld_PlayerObject()];
     float x = 0.0f, z = 0.0f;
 
     if (!obj->active || obj->spriteId >= MAX_SPRITES)
@@ -580,7 +580,7 @@ float VoxelEntities_PlayerGround(void)
 
 void VoxelEntities_GetPlayerWorldPos(float *worldX, float *worldZ)
 {
-    const struct ObjectEvent *obj = &gObjectEvents[gPlayerAvatar.objectEventId];
+    const struct ObjectEvent *obj = &gObjectEvents[VoxelWorld_PlayerObject()];
     float x = 0.0f, z = 0.0f;
 
     if (!obj->active || obj->spriteId >= MAX_SPRITES)
@@ -3298,8 +3298,8 @@ void VoxelEntities_Emit(VoxelBuilder *builder, const VoxelCamera *camera,
 
         /* Where it will be drawn, near enough to tell whether the camera
          * can see it (the placement below). */
-        reference = gPlayerAvatar.objectEventId < OBJECT_EVENTS_COUNT
-                  ? &objects[gPlayerAvatar.objectEventId] : NULL;
+        reference = VoxelWorld_PlayerObject() < OBJECT_EVENTS_COUNT
+                  ? &objects[VoxelWorld_PlayerObject()] : NULL;
         if (effect->tile)
         {
             float cx = (float)(sprite->data[1] - MAP_OFFSET) + 0.5f;
@@ -3444,7 +3444,7 @@ void VoxelEntities_Emit(VoxelBuilder *builder, const VoxelCamera *camera,
         EmitBillboard(builder, &sSlots[i], i, card->worldX + 0.5f, card->worldZ + 0.5f,
                       0.0f, 0.0f, rise, card->deck, rightX, rightZ, stretch, card->shade * dusk, 1.0f,
                       &card->keystone);
-        if (i == gPlayerAvatar.objectEventId && builder->count == first + 6)
+        if (i == VoxelWorld_PlayerObject() && builder->count == first + 6)
             sPlayerVertexFirst = (int)first;
     }
 
@@ -3507,8 +3507,8 @@ void VoxelEntities_Emit(VoxelBuilder *builder, const VoxelCamera *camera,
         {
             /* Placed from the player as a decal is: its picture's bottom
              * edge 8 px under the middle of the player's tile. */
-            reference = gPlayerAvatar.objectEventId < OBJECT_EVENTS_COUNT
-                      ? &objects[gPlayerAvatar.objectEventId] : NULL;
+            reference = VoxelWorld_PlayerObject() < OBJECT_EVENTS_COUNT
+                      ? &objects[VoxelWorld_PlayerObject()] : NULL;
             if (reflections != NULL && reference != NULL && reference->drawn)
                 EmitClouds(reflections, &sSlots[effect->slot], effect->slot, camera,
                            reference->worldX + 0.5f
@@ -3527,9 +3527,9 @@ void VoxelEntities_Emit(VoxelBuilder *builder, const VoxelCamera *camera,
             float cz = (float)(sprite->data[2] - MAP_OFFSET) + 0.5f;
             float shade = 1.0f;
 
-            if (gPlayerAvatar.objectEventId < OBJECT_EVENTS_COUNT
-             && objects[gPlayerAvatar.objectEventId].drawn)
-                shade = objects[gPlayerAvatar.objectEventId].shade;
+            if (VoxelWorld_PlayerObject() < OBJECT_EVENTS_COUNT
+             && objects[VoxelWorld_PlayerObject()].drawn)
+                shade = objects[VoxelWorld_PlayerObject()].shade;
 
             if (VoxelWorld_InstanceCount() > 0)
             {
@@ -3572,8 +3572,8 @@ void VoxelEntities_Emit(VoxelBuilder *builder, const VoxelCamera *camera,
         }
         /* On its own: placed from the player, whose feet are on the centre of
          * its tile and whose picture ends at the tile's bottom edge. */
-        reference = gPlayerAvatar.objectEventId < OBJECT_EVENTS_COUNT
-                  ? &objects[gPlayerAvatar.objectEventId] : NULL;
+        reference = VoxelWorld_PlayerObject() < OBJECT_EVENTS_COUNT
+                  ? &objects[VoxelWorld_PlayerObject()] : NULL;
         if (reference == NULL || !reference->drawn)
             continue;
         {

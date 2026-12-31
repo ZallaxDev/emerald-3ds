@@ -1089,9 +1089,16 @@ void VoxelWorld_GetMapDimensions(int *width, int *height)
     }
 }
 
+unsigned VoxelWorld_PlayerObject(void)
+{
+    if (gLocalLinkPlayerId < ARRAY_COUNT(gLinkPlayerObjectEvents) && gLinkPlayerObjectEvents[gLocalLinkPlayerId].active)
+        return gLinkPlayerObjectEvents[gLocalLinkPlayerId].objEventId;
+    return gPlayerAvatar.objectEventId;
+}
+
 void VoxelWorld_GetPlayerWorldCoords(float *worldX, float *worldZ)
 {
-    const struct ObjectEvent *player = &gObjectEvents[gPlayerAvatar.objectEventId];
+    const struct ObjectEvent *player = &gObjectEvents[VoxelWorld_PlayerObject()];
     float x = (float)(player->currentCoords.x - MAP_OFFSET);
     float z = (float)(player->currentCoords.y - MAP_OFFSET);
 

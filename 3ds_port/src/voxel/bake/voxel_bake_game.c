@@ -10,6 +10,7 @@
 #include "event_object_movement.h"
 #include "fieldmap.h"
 #include "main.h"
+#include "overworld.h"
 #include "constants/layouts.h"
 #include "voxel_bake_game.h"
 
@@ -19,6 +20,8 @@ struct SaveBlock1 gBakeSave, *gSaveBlock1Ptr = &gBakeSave;
 struct Main gMain;
 struct ObjectEvent gObjectEvents[OBJECT_EVENTS_COUNT];
 struct PlayerAvatar gPlayerAvatar;
+struct LinkPlayerObjectEvent gLinkPlayerObjectEvents[4];
+u8 gLocalLinkPlayerId;
 
 /* The tilesets the voxel code knows by name: their attributes filled in
  * place (VoxelBakeGame_Load). */

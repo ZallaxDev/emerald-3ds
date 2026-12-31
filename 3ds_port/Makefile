@@ -214,6 +214,7 @@ GAMECFLAGS += -Wno-error=incompatible-pointer-types -Wno-error=int-conversion -W
 # TEST_FLAGS (3ds_cycle_test.c only, touch it to rebuild):
 #   CTR_BATTLE_TEST=SPECIES_x, CTR_BATTLE_TEST_LEVEL=n, CTR_BATTLE_TEST_TRAINER=TRAINER_x: a battle on demand.
 #   CTR_WEATHER_TEST=frames: the field's weathers in turn, that many field frames each (frame dumps).
+#   CTR_LINK_TEST: a play script of two or more emulators that link (scripts/link_test.py).
 -include local.mk
 include full.mk
 OBJECTS += $(FULL_OBJECTS)
@@ -610,6 +611,7 @@ verify-sprite-fixes:
 	HOSTCC="$(HOSTCC)" "$(PYTHON)" -B tests/target_cursor_test.py --tree "$(ROOT)"
 	HOSTCC="$(HOSTCC)" "$(PYTHON)" -B tests/field_sprite_palettes_test.py --tree "$(ROOT)"
 	HOSTCC="$(HOSTCC)" "$(PYTHON)" -B tests/hud_slide_test.py
+	HOSTCC="$(HOSTCC)" "$(PYTHON)" -B tests/field_camera_unbound_test.py --tree "$(ROOT)"
 
 VERIFY_HOST_CHECKS += verify-follower-texts
 .PHONY: verify-follower-texts

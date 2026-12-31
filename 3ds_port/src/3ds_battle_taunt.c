@@ -216,6 +216,9 @@ void CtrBattleTaunt_Waiting(void)
 
     previous = mode;
     last = frame;
+    /* A link battle's gBattleMons are the leader's alone: on the other consoles
+     * they are what the battle before left there. */
+    if ((gBattleTypeFlags & BATTLE_TYPE_LINK) && !(gBattleTypeFlags & BATTLE_TYPE_IS_MASTER)) reset = TRUE;
     if (reset || mode < TAUNT_FOE || mode > TAUNT_BOTH || (gHitMarker & HITMARKER_NO_ANIMATIONS))
     {
         reply = MAX_BATTLERS_COUNT;

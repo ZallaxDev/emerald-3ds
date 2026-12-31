@@ -13,6 +13,8 @@ struct SaveBlock1 *gSaveBlock1Ptr;
 struct Main gMain;
 struct ObjectEvent gObjectEvents[OBJECT_EVENTS_COUNT];
 struct PlayerAvatar gPlayerAvatar;
+struct LinkPlayerObjectEvent gLinkPlayerObjectEvents[4];
+u8 gLocalLinkPlayerId;
 const struct Tileset gTileset_General = {0};
 static u16 sFortreeAttributes[280] = {
     [628 - NUM_METATILES_IN_PRIMARY] = MB_PUDDLE,

@@ -615,6 +615,28 @@ static void SnapshotPartyBalls(ViewState *s)
         s->partyBalls[n++] = PARTY_BALL_EMPTY;
 }
 
+/* A link battle's gBattleMons are the leader's alone; the others have the
+ * battlers in the two parties, which the leader keeps up to date. */
+static const struct BattlePokemon *TargetMon(u8 b)
+{
+    static struct BattlePokemon mon;
+    struct Pokemon *from;
+
+    if (!(gBattleTypeFlags & BATTLE_TYPE_LINK) || (gBattleTypeFlags & BATTLE_TYPE_IS_MASTER))
+        return &gBattleMons[b];
+    memset(&mon, 0, sizeof(mon));
+    if (b >= gBattlersCount || gBattlerPartyIndexes[b] >= PARTY_SIZE)
+        return &mon;
+    from = &(GetBattlerSide(b) == B_SIDE_PLAYER ? gPlayerParty : gEnemyParty)[gBattlerPartyIndexes[b]];
+    mon.species = GetMonData(from, MON_DATA_SPECIES);
+    mon.personality = GetMonData(from, MON_DATA_PERSONALITY);
+    mon.hp = GetMonData(from, MON_DATA_HP);
+    mon.maxHP = GetMonData(from, MON_DATA_MAX_HP);
+    mon.level = GetMonData(from, MON_DATA_LEVEL);
+    GetMonData(from, MON_DATA_NICKNAME, mon.nickname);
+    return &mon;
+}
+
 /* The battlers the target plates show. */
 static void SnapshotTargets(ViewState *s, u8 user)
 {
@@ -622,7 +644,7 @@ static void SnapshotTargets(ViewState *s, u8 user)
     {
         TargetView *t = &s->targets[i];
         u8 b = GetBattlerAtPosition(sTargetPlatePos[i]);
-        const struct BattlePokemon *mon = &gBattleMons[b];
+        const struct BattlePokemon *mon = TargetMon(b);
 
         if (b >= gBattlersCount || (gAbsentBattlerFlags & (1u << b)) || mon->species == SPECIES_NONE)
             continue;
