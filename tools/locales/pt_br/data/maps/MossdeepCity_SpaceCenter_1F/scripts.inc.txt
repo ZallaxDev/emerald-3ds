@@ -152,18 +152,18 @@ foguetes. Mas ultimamente são as\l
 rochas que andam falando.\p
 Nossos instrumentos captam um sinal\n
 fraco, de origem geológica.\l
-Vem do fundo da CATARATA DOS METEOROS.\p
+Vem do fundo da CACHOEIRA DO METEORO.\p
 Rochas do espaço, enterradas nas\n
 rochas do nosso mundo…\p
 Isso foge de nós. Somos cientistas\n
 de foguetes, não de rochas.\p
 Se ao menos conhecêssemos um!\n
 O STEVEN, talvez? Ele foi à\l
-catarata estudar as camadas.$
+cachoeira estudar as camadas.$
 
 [MossdeepCity_SpaceCenter_1F_Text_JirachiResonance] ab900de75e
 Você… você o capturou!\n
-O POKéMON da catarata!\p
+O POKéMON da cachoeira!\p
 Veja os instrumentos! Assim que\n
 JIRACHI entrou na sala, o sinal\l
 disparou.\p
@@ -174,8 +174,8 @@ vinda do vazio.$
 [MossdeepCity_SpaceCenter_1F_Text_SecondSignal] 63758ab812
 Há um segundo sinal. Muito mais\n
 forte que o primeiro.\p
-Ele não vem da CATARATA DOS\n
-METEOROS. Vem do mar… de uma ilha\l
+Ele não vem da CACHOEIRA DO\n
+METEORO. Vem do mar… de uma ilha\l
 que não aparece em nenhum dos\l
 nossos mapas.\p
 Leve este {STR_VAR_1}. A balsa\n

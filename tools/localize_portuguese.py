@@ -191,7 +191,8 @@ class Charset:
 
 
 def placeholders(text: str) -> list[str]:
-    return sorted(re.findall(r"\{[^}]*\}", text))
+    # A text may go narrow to fit; the marker stands for nothing.
+    return sorted(re.findall(r"\{(?!FONT_NARROW\})[^}]*\}", text))
 
 
 # --- sources ----------------------------------------------------------------

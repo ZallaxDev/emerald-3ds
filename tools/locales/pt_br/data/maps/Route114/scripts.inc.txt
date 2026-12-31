@@ -14,7 +14,7 @@ O RUGIDO faz os POKéMON fugirem.$
 Au! Au-au!$
 
 [Route114_Text_MeteorFallsSign] 9ca57553ce
-CATARATA DOS METEOROS\n
+CACHOEIRA DO METEORO\n
 POR AQUI PARA A CIDADE DE RUSTBORO$
 
 [Route114_Text_FossilManiacsHouseSign] ddab699986

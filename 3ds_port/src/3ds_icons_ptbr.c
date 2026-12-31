@@ -590,6 +590,519 @@ static void DrawMoneyLabel(unsigned char *tiles)
 }
 
 /*
+ * graphics/bag/check_berry.4bpp: the berry tag's flavours, SPICY, DRY, SWEET,
+ * BITTER and SOUR, one row of 25 tiles from 0x27 on (tiles 4-28 of the
+ * screen's row 12), ink B seven rows high with a shadow of 8 on 3. Each is
+ * centred in the ring drawn over it, 40 pixels apart, 32 clear inside:
+ * PICANTE is 30 wide.
+ */
+#define FLAVOURS_TILE 0x27
+#define FLAVOURS_TILES 25
+
+static void DrawBerryFlavours(unsigned char *strip)
+{
+    static const char *const sNames[][7] = {
+        {
+            "###..#..##...##..#..#.###.####",
+            "#..#.#.#..#.#..#.##.#..#..#...",
+            "#..#.#.#....#..#.##.#..#..#...",
+            "###..#.#....####.#.##..#..###.",
+            "#....#.#....#..#.#.##..#..#...",
+            "#....#.#..#.#..#.#..#..#..#...",
+            "#....#..##..#..#.#..#..#..####",
+        },
+        {
+            ".###.####..##...##.",
+            "#....#....#..#.#..#",
+            "#....#....#....#..#",
+            ".##..###..#....#..#",
+            "...#.#....#....#..#",
+            "...#.#....#..#.#..#",
+            "###..####..##...##.",
+        },
+        {
+            "###...##...##..####",
+            "#..#.#..#.#..#.#...",
+            "#..#.#..#.#....#...",
+            "#..#.#..#.#....###.",
+            "#..#.#..#.#....#...",
+            "#..#.#..#.#..#.#...",
+            "###...##...##..####",
+        },
+        {
+            ".##..#...#..##..###...##...##.",
+            "#..#.##.##.#..#.#..#.#..#.#..#",
+            "#..#.#.#.#.#..#.#..#.#....#..#",
+            "####.#.#.#.####.###..#.##.#..#",
+            "#..#.#...#.#..#.#.#..#..#.#..#",
+            "#..#.#...#.#..#.#..#.#..#.#..#",
+            "#..#.#...#.#..#.#..#..###..##.",
+        },
+        {
+            ".##..####.####.###...##.",
+            "#..#....#.#....#..#.#..#",
+            "#..#...#..#....#..#.#..#",
+            "####...#..###..#..#.#..#",
+            "#..#..#...#....#..#.#..#",
+            "#..#.#....#....#..#.#..#",
+            "#..#.####.####.###...##.",
+        },
+    };
+    static const unsigned char sInk[] = {0xB, 0xB, 0xB, 0xB, 0xB, 0xB, 0xB};
+    int i;
+
+    FillSheetBox(strip, 0, 0, FLAVOURS_TILES * 8 - 1, 7, 0x3);
+    for (i = 0; i < 5; i++)
+        DrawPixelWord(strip, 20 + 40 * i - (int)strlen(sNames[i][0]) / 2, 0, sNames[i], 7, sInk, 0x3, 0, 0x8);
+}
+
+/*
+ * graphics/roulette/credit.4bpp (64x32): the CREDIT over the player's coins,
+ * 2-pixel strokes on rows 8-14 (D, D, F, F, F, F, E from the top) with a
+ * shadow of 1 on 0. FICHAS, the coins' name in the rest of the game.
+ */
+static void DrawRouletteCredit(unsigned char *tiles)
+{
+    static const char *const sFichas[] = {
+        "######..######..#####..##..##..####...#####",
+        "##........##...##...##.##..##.##..##.##....",
+        "##........##...##......##..##.##..##.##....",
+        "#####.....##...##......######.######..####.",
+        "##........##...##......##..##.##..##.....##",
+        "##........##...##...##.##..##.##..##.....##",
+        "##......######..#####..##..##.##..##.#####.",
+    };
+    static const unsigned char sInk[] = {0xD, 0xD, 0xF, 0xF, 0xF, 0xF, 0xE};
+
+    FillSheetBox(tiles, 8, 8, 55, 15, 0x0);
+    DrawPixelWord(tiles, 32 - (int)strlen(sFichas[0]) / 2, 8, sFichas, 7, sInk, 0x0, 0, 0x1);
+}
+
+/*
+ * graphics/pokeblock/use_screen/updown.4bpp (32x16 twice): what a POKéBLOCK
+ * did to a condition, UP outlined in 2 and DOWN in 3, ink 1 on clear 0.
+ * SUBIU and CAIU, 2-pixel strokes nine rows high as UP's.
+ */
+static void DrawPokeblockUpDown(unsigned char *tiles)
+{
+    static const char *const sSubiu[] = {
+        ".####.##..##.#####..##.##..##",
+        "##....##..##.##..##.##.##..##",
+        "##....##..##.##..##.##.##..##",
+        "##....##..##.##..##.##.##..##",
+        ".###..##..##.#####..##.##..##",
+        "...##.##..##.##..##.##.##..##",
+        "...##.##..##.##..##.##.##..##",
+        "...##.######.##..##.##.######",
+        "####...####..#####..##..####.",
+    };
+    static const char *const sCaiu[] = {
+        ".####...####..##.##..##",
+        "##..##.##..##.##.##..##",
+        "##.....##..##.##.##..##",
+        "##.....##..##.##.##..##",
+        "##.....######.##.##..##",
+        "##.....##..##.##.##..##",
+        "##.....##..##.##.##..##",
+        "##..##.##..##.##.######",
+        ".####..##..##.##..####.",
+    };
+    static const unsigned char sInk[] = {1, 1, 1, 1, 1, 1, 1, 1, 1};
+
+    FillSheetBox(tiles, 0, 0, 31, 31, 0x0);
+    DrawPixelWord(tiles, 1, 3, sSubiu, 9, sInk, 0x0, 0x2, 0);
+    DrawPixelWord(tiles, 4, 19, sCaiu, 9, sInk, 0x0, 0x3, 0);
+}
+
+/*
+ * graphics/berry_blender/start.4bpp (64x32): START, after the blender's
+ * 3, 2, 1: ink C, a line of 1 round it and one of F round that, on clear 0.
+ */
+static void DrawBlenderStart(unsigned char *tiles)
+{
+    static const char *const sJa[] = {
+        "..........................####.............",
+        ".........................#####.............",
+        "........................#####.........#####",
+        ".......................#####..........#####",
+        "......................#####...........#####",
+        "......................................#####",
+        "......................................#####",
+        "......................................#####",
+        "........#####..........#####..........#####",
+        "........#####..........#####..........#####",
+        "........#####.........#######.........#####",
+        "........#####.........#######..........###.",
+        "........#####........#########.........###.",
+        "........#####........####.####.........###.",
+        "........#####........####.####.........###.",
+        "........#####.......####...####........###.",
+        "........#####.......###########........###.",
+        "........#####......#############.......###.",
+        "#####...#####......#############...........",
+        "#####...#####......####.....####...........",
+        "############......####.......####.....#####",
+        ".###########......####.......####.....#####",
+        "..#########......#####.......#####....#####",
+        "...#######.......####.........####....#####",
+    };
+    unsigned char ink[sizeof(sJa) / sizeof(sJa[0])];
+    int x, y;
+
+    memset(ink, 0xC, sizeof(ink));
+    FillSheetBox(tiles, 0, 0, 63, 31, 0x0);
+    DrawPixelWord(tiles, 32 - (int)strlen(sJa[0]) / 2, 4, sJa, (int)sizeof(ink), ink, 0x0, 0x1, 0);
+    for (y = 1; y < 31; y++)
+        for (x = 1; x < 63; x++)
+            if (SheetPixel(tiles, x, y) == 0
+             && (SheetPixel(tiles, x - 1, y) == 1 || SheetPixel(tiles, x + 1, y) == 1
+              || SheetPixel(tiles, x, y - 1) == 1 || SheetPixel(tiles, x, y + 1) == 1))
+                SetSheetPixel(tiles, x, y, 0xF);
+}
+
+/*
+ * Letters drawn by hand for the graphics whose own are smaller, bolder or
+ * taller than the game's fonts: a glyph is its rows from the top, '#' the
+ * ink, with a '/' between them. In the six-row font the small letters are
+ * narrow capitals (e, v, a, r), and x, y, z the page key's a, b, c.
+ */
+struct HandGlyph
+{
+    char ch;
+    const char *rows;
+};
+
+struct HandFont
+{
+    const struct HandGlyph *glyphs;
+    int count, height, gap;
+};
+
+static const struct HandGlyph sHand5Glyphs[] = {
+    {' ', "../../../../.."},
+    {'-', "../../##/../.."},
+    {'.', "././././#"},
+    {'A', ".##./#..#/#..#/####/#..#"},
+    {'C', ".###/#.../#.../#.../.###"},
+    {'D', "###./#..#/#..#/#..#/###."},
+    {'E', "####/#.../###./#.../####"},
+    {'G', ".###/#.../#.##/#..#/.###"},
+    {'I', "#/#/#/#/#"},
+    {'L', "#../#../#../#../###"},
+    {'M', "#...#/##.##/#.#.#/#...#/#...#"},
+    {'N', "#..#/##.#/#.##/#..#/#..#"},
+    {'O', ".##./#..#/#..#/#..#/.##."},
+    {'P', "###./#..#/###./#.../#..."},
+    {'R', "###./#..#/###./#.#./#..#"},
+    {'T', "###/.#./.#./.#./.#."},
+    {'U', "#..#/#..#/#..#/#..#/.##."},
+    {'V', "#..#/#..#/#..#/#.#./.#.."},
+    {'X', "#..#/#..#/.##./#..#/#..#"},
+    {'Z', "####/..#./.#../#.../####"},
+};
+static const struct HandFont sHand5 = {sHand5Glyphs, sizeof(sHand5Glyphs) / sizeof(sHand5Glyphs[0]), 5, 1};
+
+static const struct HandGlyph sHand6Glyphs[] = {
+    {'!', "#/#/#/#/./#"},
+    {'1', ".#./##./.#./.#./.#./###"},
+    {'2', "###./...#/..#./.#../#.../####"},
+    {'3', "###./...#/.##./...#/...#/###."},
+    {'?', "##./..#/.#./.#./.../.#."},
+    {'A', ".##./#..#/#..#/#..#/####/#..#"},
+    {'B', "###./#..#/###./#..#/#..#/###."},
+    {'C', ".###/#.../#.../#.../#.../.###"},
+    {'D', "###./#..#/#..#/#..#/#..#/###."},
+    {'E', "####/#.../#.../###./#.../####"},
+    {'I', "#/#/#/#/#/#"},
+    {'L', "#../#../#../#../#../###"},
+    {'M', "#...#/##.##/##.##/#.#.#/#...#/#...#"},
+    {'N', "#..#/##.#/##.#/#.##/#..#/#..#"},
+    {'O', ".##./#..#/#..#/#..#/#..#/.##."},
+    {'R', "###./#..#/#..#/###./#.#./#..#"},
+    {'T', "###/.#./.#./.#./.#./.#."},
+    {'V', "#..#/#..#/#..#/#..#/#.#./.#.."},
+    {'a', ".#./#.#/#.#/###/#.#/#.#"},
+    {'e', "###/#../#../##./#../###"},
+    {'r', "##./#.#/#.#/##./#.#/#.#"},
+    {'v', "#.#/#.#/#.#/#.#/#.#/.#."},
+    {'x', "..../..../.###/#..#/#..#/.###"},
+    {'y', "#.../#.../###./#..#/#..#/###."},
+    {'z', "..../..../.###/#.../#.../.###"},
+};
+static const struct HandFont sHand6 = {sHand6Glyphs, sizeof(sHand6Glyphs) / sizeof(sHand6Glyphs[0]), 6, 1};
+
+static const struct HandGlyph sHand7Glyphs[] = {
+    {'A', ".##./#..#/#..#/####/#..#/#..#/#..#"},
+    {'I', "###/.#./.#./.#./.#./.#./###"},
+    {'L', "#.../#.../#.../#.../#.../#.../####"},
+    {'O', ".##./#..#/#..#/#..#/#..#/#..#/.##."},
+    {'P', "###./#..#/#..#/###./#.../#.../#..."},
+    {'R', "###./#..#/#..#/###./#.#./#..#/#..#"},
+    {'S', ".###/#.../#.../.##./...#/...#/###."},
+    {'T', "###/.#./.#./.#./.#./.#./.#."},
+    {'U', "#..#/#..#/#..#/#..#/#..#/#..#/.##."},
+    {'V', "#..#/#..#/#..#/#..#/#..#/.##./.##."},
+};
+static const struct HandFont sHand7 = {sHand7Glyphs, sizeof(sHand7Glyphs) / sizeof(sHand7Glyphs[0]), 7, 1};
+
+static const struct HandGlyph sHand7NarrowGlyphs[] = {
+    {'A', ".#./#.#/#.#/###/#.#/#.#/#.#"},
+    {'E', "###/#../#../##./#../#../###"},
+    {'G', ".##/#../#../#.#/#.#/#.#/.##"},
+    {'I', "#/#/#/#/#/#/#"},
+    {'L', "#../#../#../#../#../#../###"},
+    {'O', "###/#.#/#.#/#.#/#.#/#.#/###"},
+    {'R', "##./#.#/#.#/##./#.#/#.#/#.#"},
+    {'S', ".##/#../#../.#./..#/..#/##."},
+    {'T', "###/.#./.#./.#./.#./.#./.#."},
+    {'V', "#.#/#.#/#.#/#.#/#.#/#.#/.#."},
+};
+static const struct HandFont sHand7Narrow = {sHand7NarrowGlyphs, sizeof(sHand7NarrowGlyphs) / sizeof(sHand7NarrowGlyphs[0]), 7, 1};
+
+static const struct HandGlyph sHand9Glyphs[] = {
+    {'.', "../../../../../../../##/##"},
+    {'A', ".###./##.##/##.##/##.##/#####/##.##/##.##/##.##/##.##"},
+    {'B', "####./##.##/##.##/##.##/####./##.##/##.##/##.##/####."},
+    {'C', ".###./##.##/##.../##.../##.../##.../##.../##.##/.###."},
+    {'E', "####/##../##../##../###./##../##../##../####"},
+    {'F', "####/##../##../##../###./##../##../##../##.."},
+    {'I', "##/##/##/##/##/##/##/##/##"},
+    {'L', "##../##../##../##../##../##../##../##../####"},
+    {'O', ".###./##.##/##.##/##.##/##.##/##.##/##.##/##.##/.###."},
+    {'P', "####./##.##/##.##/##.##/####./##.../##.../##.../##..."},
+    {'R', "####./##.##/##.##/##.##/####./##.##/##.##/##.##/##.##"},
+    {'S', ".###./##.##/##.../##.../.###./...##/...##/##.##/.###."},
+    {'T', "####/.##./.##./.##./.##./.##./.##./.##./.##."},
+    {'U', "##.##/##.##/##.##/##.##/##.##/##.##/##.##/##.##/.###."},
+    {'V', "##.##/##.##/##.##/##.##/##.##/##.##/.###./.###./..#.."},
+    {'Z', "#####/...##/...##/..##./..##./.##../##.../##.../#####"},
+};
+static const struct HandFont sHand9 = {sHand9Glyphs, sizeof(sHand9Glyphs) / sizeof(sHand9Glyphs[0]), 9, 1};
+
+static const struct HandGlyph sHand13Glyphs[] = {
+    {' ', "././././././././././././."},
+    {'A', ".###./#####/##.##/##.##/##.##/##.##/##.##/#####/#####/##.##/##.##/##.##/##.##"},
+    {'B', "####./#####/##.##/##.##/##.##/#####/####./#####/##.##/##.##/##.##/#####/####."},
+    {'D', "####./#####/##.##/##.##/##.##/##.##/##.##/##.##/##.##/##.##/##.##/#####/####."},
+    {'E', "#####/#####/##.../##.../##.../##.../####./####./##.../##.../##.../#####/#####"},
+    {'F', "#####/#####/##.../##.../##.../##.../####./####./##.../##.../##.../##.../##..."},
+    {'H', "##.##/##.##/##.##/##.##/##.##/#####/#####/##.##/##.##/##.##/##.##/##.##/##.##"},
+    {'I', "##/##/##/##/##/##/##/##/##/##/##/##/##"},
+    {'L', "##.../##.../##.../##.../##.../##.../##.../##.../##.../##.../##.../#####/#####"},
+    {'N', "##..##/##..##/##..##/###.##/###.##/###.##/######/######/##.###/##.###/##..##/##..##/##..##"},
+    {'O', ".###./#####/##.##/##.##/##.##/##.##/##.##/##.##/##.##/##.##/##.##/#####/.###."},
+    {'P', "####./#####/##.##/##.##/##.##/##.##/#####/####./##.../##.../##.../##.../##..."},
+    {'R', "####./#####/##.##/##.##/##.##/##.##/#####/####./##.##/##.##/##.##/##.##/##.##"},
+    {'S', ".####/#####/##.../##.../##.../####./#####/.####/...##/...##/...##/#####/####."},
+    {'T', "######/######/..##../..##../..##../..##../..##../..##../..##../..##../..##../..##../..##.."},
+};
+static const struct HandFont sHand13 = {sHand13Glyphs, sizeof(sHand13Glyphs) / sizeof(sHand13Glyphs[0]), 13, 2};
+
+/* The title font set closer, for a longer title. */
+static const struct HandFont sHand13Tight = {sHand13Glyphs, sizeof(sHand13Glyphs) / sizeof(sHand13Glyphs[0]), 13, 1};
+
+/* A word in one of them, as DrawPixelWord, in one colour. */
+static void DrawHandWord(unsigned char *tiles, int x0, int y0, const struct HandFont *font, const char *text,
+                         unsigned ink, unsigned ground, unsigned outline, unsigned shadow)
+{
+    char art[13][132];
+    const char *rows[13];
+    unsigned char rowInk[13];
+    int i, y, w, x = 0;
+
+    for (; *text != 0; text++)
+    {
+        for (i = 0; i < font->count && font->glyphs[i].ch != *text; i++)
+            ;
+        if (i == font->count)
+            continue;
+        w = (int)strcspn(font->glyphs[i].rows, "/");
+        if (x + w + font->gap >= (int)sizeof(art[0]))
+            break;
+        for (y = 0; y < font->height; y++)
+        {
+            memcpy(&art[y][x], &font->glyphs[i].rows[y * (w + 1)], w);
+            memset(&art[y][x + w], '.', font->gap);
+        }
+        x += w + font->gap;
+    }
+    if (x == 0)
+        return;
+    for (y = 0; y < font->height; y++)
+    {
+        art[y][x - font->gap] = 0;
+        rows[y] = art[y];
+        rowInk[y] = (unsigned char)ink;
+    }
+    DrawPixelWord(tiles, x0, y0, rows, font->height, rowInk, ground, outline, shadow);
+}
+
+/*
+ * The words of these sheets, each a box cleared to its ground and the word
+ * in it (none: only cleared):
+ * - naming_screen: the page key's UPPER, lower and others, as the bottom
+ *   screen's own keyboard names them.
+ * - contest/interface: APPEAL and JAM (as gText_Appeal and gText_Jam), the
+ *   five categories (40x16 each; FORCA's cedilla is drawn after) and
+ *   APPLAUSE, also on its meter; nextturn: NEXT TURN, left of its number.
+ * - easy_chat: the mode signs, MODE over the mode's name, and the window's
+ *   MODE, DELETE and CANCEL; its BUTTON goes, the B stays.
+ * - union_room_chat: REGISTER. - battle_frontier: CANCEL and EXIT, lit and
+ *   not.
+ */
+static const struct HandLabel
+{
+    const char *file;
+    unsigned char tilesWide, x0, y0, x1, y1, ground, x, y, ink, outline, shadow;
+    const struct HandFont *font;
+    const char *text;
+} sHandLabels[] = {
+    {"naming_screen/page_swap_upper.4bpp", 5, 0, 0, 23, 7, 0x7, 5, 1, 0x1, 0x6, 0x0, &sHand6, "ABC"},
+    {"naming_screen/page_swap_lower.4bpp", 5, 0, 0, 23, 7, 0x9, 5, 1, 0x1, 0x8, 0x0, &sHand6, "xyz"},
+    {"naming_screen/page_swap_others.4bpp", 5, 0, 0, 23, 7, 0xb, 2, 1, 0x1, 0xa, 0x0, &sHand6, "123!?"},
+    {"contest/interface.4bpp", 16, 72, 8, 103, 15, 0x1, 74, 10, 0xa, 0x0, 0x0, &sHand5, "APELO"},
+    {"contest/interface.4bpp", 16, 72, 16, 103, 23, 0xc, 74, 18, 0xa, 0x0, 0x0, &sHand5, "ATRAP."},
+    {"contest/interface.4bpp", 16, 1, 33, 38, 46, 0x1, 5, 35, 0xd, 0x0, 0x2, &sHand9, "ESTILO"},
+    {"contest/interface.4bpp", 16, 41, 33, 78, 46, 0x4, 43, 35, 0xd, 0x0, 0x5, &sHand9, "BELEZA"},
+    {"contest/interface.4bpp", 16, 81, 33, 118, 46, 0x7, 83, 35, 0xd, 0x0, 0x8, &sHand9, "FOFURA"},
+    {"contest/interface.4bpp", 16, 81, 49, 118, 62, 0x9, 82, 51, 0xd, 0x0, 0xa, &sHand9, "ESPERT."},
+    {"contest/interface.4bpp", 16, 81, 65, 118, 78, 0xb, 85, 67, 0xd, 0x0, 0xc, &sHand9, "FORCA"},
+    {"contest/interface.4bpp", 16, 56, 80, 95, 86, 0x1, 56, 80, 0x6, 0x0, 0x0, &sHand7, "APLAUSOS"},
+    {"contest/applause.4bpp", 8, 8, 7, 47, 13, 0x4, 9, 7, 0x5, 0x0, 0x0, &sHand7, "APLAUSOS"},
+    {"contest/nextturn.4bpp", 8, 0, 1, 57, 6, 0x8, 2, 2, 0xf, 0x0, 0x0, &sHand5, "PROX. VEZ"},
+    {"easy_chat/mode.4bpp", 8, 31, 14, 52, 21, 0xe, 31, 15, 0xf, 0xc, 0x0, &sHand6, "MODO"},
+    {"easy_chat/mode.4bpp", 8, 35, 22, 44, 28, 0xe, 0, 0, 0x0, 0x0, 0x0, &sHand5, ""},
+    {"easy_chat/mode.4bpp", 8, 43, 22, 56, 28, 0xf, 44, 23, 0xc, 0x0, 0x0, &sHand5, "A-Z"},
+    {"easy_chat/mode.4bpp", 8, 29, 46, 54, 53, 0xe, 31, 47, 0xf, 0xc, 0x0, &sHand6, "MODO"},
+    {"easy_chat/mode.4bpp", 8, 31, 54, 56, 60, 0xf, 32, 55, 0xc, 0x0, 0x0, &sHand5, "GRUPO"},
+    {"easy_chat/button_window.4bpp", 8, 34, 16, 55, 21, 0x5, 35, 16, 0xf, 0xc, 0x0, &sHand5, "MODO"},
+    {"easy_chat/button_window.4bpp", 8, 24, 29, 55, 35, 0x5, 26, 30, 0xf, 0xc, 0x0, &sHand5, "APAGAR"},
+    {"easy_chat/button_window.4bpp", 8, 32, 41, 55, 45, 0x5, 0, 0, 0x0, 0x0, 0x0, &sHand5, ""},
+    {"easy_chat/button_window.4bpp", 8, 25, 47, 55, 53, 0x5, 28, 48, 0xf, 0xc, 0x0, &sHand5, "VOLTAR"},
+    {"union_room_chat/r_button_labels.4bpp", 4, 0, 52, 31, 59, 0xf, 1, 52, 0xe, 0x0, 0x0, &sHand7Narrow, "REGISTRO"},
+    {"battle_frontier/tourney_buttons.4bpp", 4, 4, 5, 27, 11, 0x6, 5, 5, 0x4, 0x0, 0x9, &sHand7Narrow, "VOLTAR"},
+    {"battle_frontier/tourney_buttons.4bpp", 4, 4, 21, 27, 27, 0x2, 5, 21, 0x4, 0x0, 0x8, &sHand7Narrow, "VOLTAR"},
+    {"battle_frontier/tourney_buttons.4bpp", 4, 4, 69, 27, 75, 0x6, 7, 69, 0x4, 0x0, 0x9, &sHand7, "SAIR"},
+    {"battle_frontier/tourney_buttons.4bpp", 4, 4, 85, 27, 91, 0x2, 7, 85, 0x4, 0x0, 0x8, &sHand7, "SAIR"},
+};
+
+/* graphics/naming_screen/back_button.4bpp (40x24): BACK, in C and 1 on D,
+ * over B BUTTON; VOLTAR over the B and an arrow, as START and SELECT have. */
+static void DrawNamingBackButton(unsigned char *tiles)
+{
+    static const char *const sKey[] = {"##....##..", "#.#...###.", "##....####", "#.#...###.", "##....##.."};
+    static const unsigned char sInk[] = {1, 1, 1, 1, 1};
+
+    FillSheetBox(tiles, 7, 4, 32, 12, 0xD);
+    FillSheetBox(tiles, 6, 5, 33, 11, 0xD);
+    DrawHandWord(tiles, 7, 5, &sHand7Narrow, "V", 0x1, 0xD, 0xC, 0);
+    DrawHandWord(tiles, 11, 5, &sHand7, "O", 0x1, 0xD, 0xC, 0);
+    DrawHandWord(tiles, 16, 5, &sHand7Narrow, "L", 0x1, 0xD, 0xC, 0);
+    DrawHandWord(tiles, 20, 5, &sHand7, "TAR", 0x1, 0xD, 0xC, 0);
+    FillSheetBox(tiles, 5, 4, 5, 12, 0x1);
+    FillSheetBox(tiles, 34, 4, 34, 12, 0x1);
+    FillSheetBox(tiles, 3, 16, 35, 22, 0x4);
+    DrawPixelWord(tiles, 15, 17, sKey, 5, sInk, 0x4, 0xF, 0);
+}
+
+/* Tiles scattered in a sheet, to a grid of their own and back. */
+static void TilesToGrid(unsigned char *grid, unsigned char *sheet, const unsigned char *tiles, int count, int toGrid)
+{
+    int i;
+
+    for (i = 0; i < count; i++)
+        memcpy(toGrid ? grid + i * 32 : sheet + tiles[i] * 32, toGrid ? sheet + tiles[i] * 32 : grid + i * 32, 32);
+}
+
+/* graphics/frontier_pass/bg.4bpp: FRONTIER PASS, ink 1 on E on rows 10-22,
+ * and CANCEL, 4 on 1 and lit D on 1, seven tiles by two each. */
+static void DrawFrontierPassWords(unsigned char *tiles)
+{
+    static const unsigned char sCancel[2][14] = {
+        {0x8C, 0x8D, 0x8E, 0x8F, 0xAC, 0xAD, 0xAE, 0x9C, 0x9D, 0x9E, 0x9F, 0xBC, 0xBD, 0xBE},
+        {0xCC, 0xCD, 0xCE, 0xCF, 0xEC, 0xED, 0xEE, 0xDC, 0xDD, 0xDE, 0xDF, 0xFC, 0xFD, 0xFE},
+    };
+    unsigned char grid[14 * 32];
+    int i;
+
+    FillSheetBox(tiles, 0, 8, 119, 23, 0xE);
+    DrawHandWord(tiles, 4, 10, &sHand13, "PASSE DA FRONTEIRA", 0x1, 0xE, 0, 0);
+    for (i = 0; i < 2; i++)
+    {
+        TilesToGrid(grid, tiles, sCancel[i], 14, 1);
+        sTilesWide = 7;
+        FillSheetBox(grid, 0, 3, 55, 11, 0x1);
+        DrawHandWord(grid, 4, 3, &sHand9, "VOLTAR", i ? 0xD : 0x4, 0x1, 0, 0);
+        sTilesWide = SHEET_TILES_WIDE;
+        TilesToGrid(grid, tiles, sCancel[i], 14, 0);
+    }
+}
+
+/* graphics/frontier_pass/map_screen.4bpp: BATTLE FRONTIER, as the pass's
+ * title, sixteen tiles by two. */
+static void DrawFrontierMapTitle(unsigned char *tiles)
+{
+    static const unsigned char sTitle[] = {
+        0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x30, 0x31,
+        0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1A, 0x1B, 0x1C, 0x1D, 0x1E, 0x1F, 0x40, 0x41,
+    };
+    unsigned char grid[sizeof(sTitle) * 32];
+
+    TilesToGrid(grid, tiles, sTitle, sizeof(sTitle), 1);
+    FillSheetBox(grid, 0, 0, 127, 15, 0xE);
+    DrawHandWord(grid, 2, 2, &sHand13Tight, "FRONTEIRA DE BATALHA", 0x1, 0xE, 0, 0);
+    TilesToGrid(grid, tiles, sTitle, sizeof(sTitle), 0);
+}
+
+/* graphics/union_room_chat/background.4bpp: the buttons along the chat's
+ * top, 23 tiles in a row: BACK, SWITCH and SEND, ink E on boxes of F. */
+static void DrawChatButtons(unsigned char *tiles)
+{
+    static const unsigned char sStrip[] = {
+        0x0F, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1A,
+        0x1B, 0x1C, 0x1D, 0x1E, 0x25, 0x1F, 0x20, 0x21, 0x22, 0x23, 0x24,
+    };
+    static const struct { unsigned char x0, x1, end; const char *text; } sWords[] = {
+        {38, 58, 66, "VOLTAR"}, {93, 124, 122, "TROCAR"}, {159, 178, 182, "eNvIar"},
+    };
+    unsigned char grid[sizeof(sStrip) * 32];
+    unsigned i;
+
+    TilesToGrid(grid, tiles, sStrip, sizeof(sStrip), 1);
+    sTilesWide = sizeof(sStrip);
+    for (i = 0; i < sizeof(sWords) / sizeof(sWords[0]); i++)
+    {
+        FillSheetBox(grid, sWords[i].x0, 0, sWords[i].x1, 6, 0x1);
+        FillSheetBox(grid, sWords[i].x0, 7, sWords[i].x1, 7, 0xD);
+        FillSheetBox(grid, sWords[i].x0, 0, sWords[i].end, 7, 0xF);
+        DrawHandWord(grid, sWords[i].x0 + 1, 1, &sHand6, sWords[i].text, 0xE, 0xF, 0, 0);
+    }
+    sTilesWide = SHEET_TILES_WIDE;
+    TilesToGrid(grid, tiles, sStrip, sizeof(sStrip), 0);
+}
+
+/* The labels of the table that the sheet has. */
+static void DrawHandLabels(const char *path, unsigned char *data, unsigned size)
+{
+    unsigned i;
+
+    for (i = 0; i < sizeof(sHandLabels) / sizeof(sHandLabels[0]); i++)
+    {
+        const struct HandLabel *label = &sHandLabels[i];
+        size_t n = strlen(path), m = strlen(label->file);
+
+        if (n < m || strcmp(path + n - m, label->file) != 0
+         || size < (label->y1 / 8 * label->tilesWide + label->x1 / 8 + 1u) * 32)
+            continue;
+        sTilesWide = label->tilesWide;
+        FillSheetBox(data, label->x0, label->y0, label->x1, label->y1, label->ground);
+        DrawHandWord(data, label->x, label->y, label->font, label->text, label->ink, label->ground, label->outline,
+                     label->shadow);
+        sTilesWide = SHEET_TILES_WIDE;
+    }
+}
+
+/*
  * graphics/party_menu/bg.4bpp (8 tiles to a row): the HP labels of the
  * party's slots, two of them, 2-pixel strokes five rows high on D, E on
  * their top two rows and F below; PS in their place.
@@ -1017,6 +1530,139 @@ static void DrawConditionCancel(unsigned char *tiles)
                 SetSheetPixel(tiles, 7 + x, 5 + y, 0xF);
 }
 
+/*
+ * graphics/pokenav/condition/graph.4bpp (16 tiles to a row): the condition
+ * graph's five names, letters seven rows high in colour 1 with an outline of
+ * 4 (F at its outer corners), over the panel (3), the coloured circles, 24
+ * pixels wide, and the pentagon's edge. The English ones go first, what is
+ * under them drawn again; ESTILO, BELEZA, FOFURA, ESPERTEZA and FORCA take
+ * their places. The screen that gives a POKeBLOCK has a copy of the sheet
+ * (graphics/pokeblock/use_screen/graph.4bpp), with the same graph.
+ */
+static void DrawConditionGraphNames(unsigned char *tiles)
+{
+    /* The English names with their outlines, and the circle each touches:
+     * its first column, first row and colour. */
+    static const struct
+    {
+        unsigned char x0, y0, x1, y1, circleX, circleY, colour;
+    } sEnglish[] = {
+        {55, 1, 81, 9, 56, 4, 0x6},      /* COOL */
+        {89, 24, 122, 32, 88, 30, 0xE},  /* BEAUTY */
+        {83, 84, 109, 92, 76, 69, 0xC},  /* CUTE */
+        {19, 84, 51, 92, 35, 69, 0xA},   /* SMART */
+        {12, 24, 43, 32, 23, 31, 0x8},   /* TOUGH */
+    };
+    /* The circles' inset, a row each, from the top or the bottom to the middle. */
+    static const unsigned char sInset[12] = {9, 7, 5, 4, 3, 2, 2, 1, 1, 0, 0, 0};
+    /* The pentagon's edge under BEAUTY's and TOUGH's ends. */
+    static const unsigned char sEdge[][3] = {
+        {90, 31, 0x5}, {91, 31, 0x2}, {90, 32, 0x5}, {91, 32, 0x5}, {92, 32, 0x2},
+        {43, 31, 0x2}, {43, 32, 0x5}, {42, 32, 0x2},
+    };
+    static const struct
+    {
+        unsigned char x, y, rows;
+        const char *art[9];
+    } sNames[] = {
+        {53, 2, 7, {  /* ESTILO */
+            "####..###..#####.###.#.....###.",
+            "#....#...#...#....#..#....#...#",
+            "#....#.......#....#..#....#...#",
+            "###...###....#....#..#....#...#",
+            "#........#...#....#..#....#...#",
+            "#....#...#...#....#..#....#...#",
+            "####..###....#...###.####..###.",
+        }},
+        {91, 25, 7, {  /* BELEZA */
+            "####..####.#....####.####..###.",
+            "#...#.#....#....#.......#.#...#",
+            "#...#.#....#....#......#..#...#",
+            "####..###..#....###...#...#####",
+            "#...#.#....#....#....#....#...#",
+            "#...#.#....#....#....#....#...#",
+            "####..####.####.####.####.#...#",
+        }},
+        {80, 85, 7, {  /* FOFURA */
+            "####..###..####.#...#.####...###.",
+            "#....#...#.#....#...#.#...#.#...#",
+            "#....#...#.#....#...#.#...#.#...#",
+            "###..#...#.###..#...#.####..#####",
+            "#....#...#.#....#...#.#...#.#...#",
+            "#....#...#.#....#...#.#...#.#...#",
+            "#.....###..#.....###..#...#.#...#",
+        }},
+        {14, 85, 7, {  /* ESPERTEZA */
+            "####..###..####..####.####..#####.####.####..###.",
+            "#....#...#.#...#.#....#...#...#...#.......#.#...#",
+            "#....#.....#...#.#....#...#...#...#......#..#...#",
+            "###...###..####..###..####....#...###...#...#####",
+            "#........#.#.....#....#...#...#...#....#....#...#",
+            "#....#...#.#.....#....#...#...#...#....#....#...#",
+            "####..###..#.....####.#...#...#...####.####.#...#",
+        }},
+        {15, 25, 9, {  /* FORÇA */
+            "####..###..####...###...###.",
+            "#....#...#.#...#.#...#.#...#",
+            "#....#...#.#...#.#.....#...#",
+            "###..#...#.####..#.....#####",
+            "#....#...#.#...#.#.....#...#",
+            "#....#...#.#...#.#...#.#...#",
+            "#.....###..#...#..###..#...#",
+            "...................#........",
+            "..................##........",
+        }},
+    };
+    unsigned i;
+    int x, y, dx, dy;
+
+    for (i = 0; i < sizeof(sEnglish) / sizeof(sEnglish[0]); i++)
+        for (y = sEnglish[i].y0; y <= sEnglish[i].y1; y++)
+            for (x = sEnglish[i].x0; x <= sEnglish[i].x1; x++)
+            {
+                unsigned v = SheetPixel(tiles, x, y);
+                int row = y - sEnglish[i].circleY, column = x - sEnglish[i].circleX;
+
+                if (v != 0x1 && v != 0x4 && v != 0xF)
+                    continue;
+                if (row > 11)
+                    row = 23 - row;
+                SetSheetPixel(tiles, x, y, row >= 0 && column >= sInset[row] && column <= 23 - sInset[row]
+                                               ? sEnglish[i].colour : 0x3);
+            }
+    for (i = 0; i < sizeof(sEdge) / sizeof(sEdge[0]); i++)
+        SetSheetPixel(tiles, sEdge[i][0], sEdge[i][1], sEdge[i][2]);
+    for (i = 0; i < sizeof(sNames) / sizeof(sNames[0]); i++)
+    {
+        int rows = sNames[i].rows, w = (int)strlen(sNames[i].art[0]);
+
+#define CN_INK(c, r) ((r) >= 0 && (r) < rows && (c) >= 0 && (c) < w && sNames[i].art[r][c] == '#')
+        for (y = -1; y <= rows; y++)
+            for (x = -1; x <= w; x++)
+            {
+                int beside = CN_INK(x - 1, y) || CN_INK(x + 1, y) || CN_INK(x, y - 1) || CN_INK(x, y + 1);
+                int corner = 0;
+
+                for (dy = -1; dy <= 1; dy += 2)
+                    for (dx = -1; dx <= 1; dx += 2)
+                        corner |= CN_INK(x + dx, y + dy);
+                if (CN_INK(x, y) || beside || corner)
+                    SetSheetPixel(tiles, sNames[i].x + x, sNames[i].y + y,
+                                  CN_INK(x, y) ? 0x1 : beside ? 0x4 : 0xF);
+            }
+#undef CN_INK
+    }
+}
+
+/* graphics/pokeblock/use_screen/condition.4bpp: the tab of the screen that
+ * gives a POKeBLOCK, CONDITION on two 64x32 sprites side by side (a grid 16
+ * tiles wide), ink 1 and shadow 2 on 8, x 16-69, rows 7-16. */
+static const struct GameLabel sPokeblockConditionLabel = {12, 3, 62, 16, 7, 0x1, 0x2, 1, "CONDIÇÃO", 0};
+
+/* graphics/pokeblock/menu.4bpp (8 tiles to a row): the POKéBLOCK case's FEEL,
+ * ink 9 and shadow B on 3, in the 5 tiles left of the number. */
+static const struct GameLabel sPokeblockFeelLabel = {15, 27, 33, 12, 28, 0x9, 0xB, 0, "MACIEZ", 0};
+
 static const struct GameLabel sHoennMapHeaders[] = {
     {1, 5, 54, 13, 7, 0x1, 0x2, 1, "MAPA", 0},
     {1, 5, 54, 13, 7, 0x1, 0x2, 1, "VISÃO GERAL", 0},
@@ -1086,7 +1732,9 @@ static void DrawLogo(unsigned char *data)
 
 /*
  * The contest results' title (graphics/contest/results_screen/tiles.4bpp,
- * 16 tiles to a row): the rank and the category, each 40x16, in a tall
+ * 16 tiles to a row): the rank and the category, each 40x16, and CONTEST,
+ * 48x16, put first by the game's code (LoadContestResultsTitleBarTilemaps):
+ * CONCURSO, the category, the rank. In a tall
  * narrow font of 2-pixel strokes that no font of the game matches, drawn
  * here: ink 1, its shadow 9 to the right and below, on 8. The four ranks
  * share the tiles of RANK, after the rank's own: those become NÍVEL and the
@@ -1134,9 +1782,9 @@ static const char *TitleGlyph(char ch, int row, int *width)
     return NULL;
 }
 
-static void DrawContestTitle(unsigned char *tiles, int x0, int y0, const char *text)
+static void DrawContestTitle(unsigned char *tiles, int x0, int y0, int room, const char *text)
 {
-    unsigned char ink[16][40];
+    unsigned char ink[16][48];
     int width = -1, x, y, w;
     const char *p;
 
@@ -1146,7 +1794,7 @@ static void DrawContestTitle(unsigned char *tiles, int x0, int y0, const char *t
         width += w + 1;
     }
     memset(ink, 0, sizeof(ink));
-    x = (40 - width) / 2;
+    x = (room - width) / 2;
     for (p = text; *p; p++)
     {
         int r, c;
@@ -1154,30 +1802,30 @@ static void DrawContestTitle(unsigned char *tiles, int x0, int y0, const char *t
         {
             const char *row = TitleGlyph(*p, r, &w);
             for (c = 0; row != NULL && c < w; c++)
-                if (row[c] == '#' && x + c >= 0 && x + c < 40)
+                if (row[c] == '#' && x + c >= 0 && x + c < room)
                     ink[r + 2][x + c] = 1;
         }
         if (*p == 'i') /* the acute, two rows above */
         {
-            if (x + 2 < 40) ink[0][x + 2] = 1;
-            if (x + 1 < 40) ink[1][x + 1] = 1;
+            if (x + 2 < room) ink[0][x + 2] = 1;
+            if (x + 1 < room) ink[1][x + 1] = 1;
         }
-        if (*p == 'c' && x + 2 < 40) /* the cedilla, below */
+        if (*p == 'c' && x + 2 < room) /* the cedilla, below */
             ink[13][x + 2] = 1;
         x += w + 1;
     }
     for (y = 0; y < 16; y++)
-        for (x = 0; x < 40; x++)
+        for (x = 0; x < room; x++)
             SetSheetPixel(tiles, x0 + x, y0 + y, ink[y][x] ? 0x1 : 0x8);
     for (y = 0; y < 16; y++)
-        for (x = 0; x < 40; x++)
+        for (x = 0; x < room; x++)
         {
             int dx, dy;
             if (!ink[y][x])
                 continue;
             for (dy = 0; dy <= 1; dy++)
                 for (dx = 0; dx <= 1; dx++)
-                    if ((dx || dy) && x + dx < 40 && y + dy < 16 && SheetPixel(tiles, x0 + x + dx, y0 + y + dy) == 0x8)
+                    if ((dx || dy) && x + dx < room && y + dy < 16 && SheetPixel(tiles, x0 + x + dx, y0 + y + dy) == 0x8)
                         SetSheetPixel(tiles, x0 + x + dx, y0 + y + dy, 0x9);
         }
 }
@@ -1197,6 +1845,7 @@ static const struct
     {80, 96, "FOFURA"}, /* 202-206 */
     {0, 112, "ESPERT."}, /* SMART, 224-228 */
     {40, 112, "FORcA"}, /* TOUGH, 229-233 */
+    {80, 112, "CONCURSO"}, /* CONTEST, 234-239, 48 wide */
 };
 
 /* A rank's title tilemap, 10x2: its own five tiles, then RANK's. */
@@ -1225,6 +1874,9 @@ void Port_TransformAsset(const char *path, unsigned char *data, unsigned size)
 {
     unsigned i;
 
+    /* The two contest sheets come below, for what follows their labels. */
+    if (!EndsWith(path, "contest/interface.4bpp") && !EndsWith(path, "contest/nextturn.4bpp"))
+        DrawHandLabels(path, data, size);
     if (EndsWith(path, "interface/menu_info.4bpp") && size >= 128 * 128 / 2)
     {
         for (i = 0; i < sizeof(sTypeNames) / sizeof(sTypeNames[0]); i++)
@@ -1248,7 +1900,8 @@ void Port_TransformAsset(const char *path, unsigned char *data, unsigned size)
     else if (EndsWith(path, "contest/results_screen/tiles.4bpp") && size >= 256 * 32)
     {
         for (i = 0; i < sizeof(sContestTitles) / sizeof(sContestTitles[0]); i++)
-            DrawContestTitle(data, sContestTitles[i].x, sContestTitles[i].y, sContestTitles[i].text);
+            DrawContestTitle(data, sContestTitles[i].x, sContestTitles[i].y,
+                             sContestTitles[i].x == 80 && sContestTitles[i].y == 112 ? 48 : 40, sContestTitles[i].text);
     }
     else if ((EndsWith(path, "results_screen/title_normal.bin") || EndsWith(path, "results_screen/title_super.bin")
            || EndsWith(path, "results_screen/title_hyper.bin") || EndsWith(path, "results_screen/title_master.bin"))
@@ -1294,6 +1947,18 @@ void Port_TransformAsset(const char *path, unsigned char *data, unsigned size)
         DrawConditionCancel(data);
         sTilesWide = SHEET_TILES_WIDE;
     }
+    else if ((EndsWith(path, "pokenav/condition/graph.4bpp") || EndsWith(path, "use_screen/graph.4bpp"))
+          && size >= 192 * 32)
+    {
+        DrawConditionGraphNames(data);
+    }
+    else if (EndsWith(path, "use_screen/condition.4bpp") && size >= 2 * 32 * 32)
+    {
+        unsigned char grid[64 * 32];
+        SpritesToGrid(grid, data, 8, 4, 2, 1);
+        DrawGameLabel(grid, &sPokeblockConditionLabel);
+        SpritesToGrid(grid, data, 8, 4, 2, 0);
+    }
     else if (EndsWith(path, "region_map/city_zoom_text.4bpp") && size >= 5 * 12 * 32)
     {
         sTilesWide = 12;
@@ -1335,6 +2000,63 @@ void Port_TransformAsset(const char *path, unsigned char *data, unsigned size)
     {
         sTilesWide = 2;
         DrawBagHmTag(data);
+        sTilesWide = SHEET_TILES_WIDE;
+    }
+    else if (EndsWith(path, "bag/check_berry.4bpp") && size >= (FLAVOURS_TILE + FLAVOURS_TILES) * 32)
+    {
+        sTilesWide = FLAVOURS_TILES;
+        DrawBerryFlavours(data + FLAVOURS_TILE * 32);
+        sTilesWide = SHEET_TILES_WIDE;
+    }
+    else if (EndsWith(path, "roulette/credit.4bpp") && size >= 32 * 32)
+    {
+        sTilesWide = 8;
+        DrawRouletteCredit(data);
+        sTilesWide = SHEET_TILES_WIDE;
+    }
+    else if (EndsWith(path, "pokeblock/menu.4bpp") && size >= 40 * 32)
+    {
+        sTilesWide = 8;
+        DrawGameLabel(data, &sPokeblockFeelLabel);
+        sTilesWide = SHEET_TILES_WIDE;
+    }
+    else if (EndsWith(path, "use_screen/updown.4bpp") && size >= 16 * 32)
+    {
+        sTilesWide = 4;
+        DrawPokeblockUpDown(data);
+        sTilesWide = SHEET_TILES_WIDE;
+    }
+    else if (EndsWith(path, "berry_blender/start.4bpp") && size >= 32 * 32)
+    {
+        sTilesWide = 8;
+        DrawBlenderStart(data);
+        sTilesWide = SHEET_TILES_WIDE;
+    }
+    else if (EndsWith(path, "naming_screen/back_button.4bpp") && size >= 15 * 32)
+    {
+        sTilesWide = 5;
+        DrawNamingBackButton(data);
+        sTilesWide = SHEET_TILES_WIDE;
+    }
+    else if (EndsWith(path, "frontier_pass/bg.4bpp") && size >= 0xFF * 32)
+        DrawFrontierPassWords(data);
+    else if (EndsWith(path, "frontier_pass/map_screen.4bpp") && size >= 0x42 * 32)
+        DrawFrontierMapTitle(data);
+    else if (EndsWith(path, "union_room_chat/background.4bpp") && size >= 0x26 * 32)
+        DrawChatButtons(data);
+    else if (EndsWith(path, "contest/interface.4bpp") && strstr(path, "japanese") == NULL && size >= 96 * 32)
+    {
+        /* FORCA's cedilla, over the category's shadow. */
+        DrawHandLabels(path, data, size);
+        FillSheetBox(data, 104, 76, 105, 76, 0xD);
+        SetSheetPixel(data, 104, 77, 0xD);
+    }
+    else if (EndsWith(path, "contest/nextturn.4bpp") && size >= 8 * 32)
+    {
+        sTilesWide = 8;
+        DrawHandLabels(path, data, size);
+        sTilesWide = 8;
+        SetSheetPixel(data, 14, 1, 0xF); /* the O's accent */
         sTilesWide = SHEET_TILES_WIDE;
     }
     else if (EndsWith(path, "shop/money.4bpp") && size >= 8 * 32)

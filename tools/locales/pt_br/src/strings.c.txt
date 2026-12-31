@@ -1784,7 +1784,7 @@ ETIQUETA
 PÓ ENERGÉTICO{CLEAR_TO 114}{FONT_SMALL}50
 
 [gText_EnergyRoot80] 77bd16fbdd width=104
-RAIZ ENERGIA{CLEAR_TO 114}{FONT_SMALL}80
+RAIZ ENERGÉT.{CLEAR_TO 114}{FONT_SMALL}80
 
 [gText_HealPowder50] b68eacee72 width=104
 PÓ CURATIVO{CLEAR_TO 114}{FONT_SMALL}50
@@ -2025,13 +2025,13 @@ SLATEPORT
 FRONTEIRA
 
 [gText_SouthernIsland] 900820999a width=81
-ILHA DO SUL
+ILHA SUL
 
 [gText_NavelRock] 5deb0fc318 width=81
 ROCHA UMBIGO
 
 [gText_BirthIsland] 8d9285fdd2 width=81
-ILHA NATAL
+ILHA DA ORIGEM
 
 [gText_FarawayIsland] 527c87e057 width=81
 ILHA DISTANTE
@@ -2657,8 +2657,8 @@ DECORAR
 [gText_PutAway] 17efaae8bd
 GUARDAR
 
-[gText_Toss2] 4e8ae1245c width=48
-JOGAR
+[gText_Toss2] 4e8ae1245c width=56
+DESCARTAR
 
 [gText_PutOutSelectedDecorItem] 33ddec06a2 width=208
 Coloca a decoração escolhida.
@@ -2832,10 +2832,10 @@ TCHAU!
 # direita em 216 px.
 
 [gText_TrainerCardName] fec4d1213b width=54
-NOME:
+NOME: 
 
 [gText_TrainerCardIDNo] 8b9d3d695a width=54
-Nº ID
+Nº ID 
 
 [gText_TrainerCardMoney] 6bfef49ec2 width=54
 DINHEIRO
@@ -2892,8 +2892,8 @@ V/{COLOR RED}{SHADOW LIGHT_RED}{STR_VAR_1}{COLOR DARK_GRAY}{SHADOW LIGHT_GRAY}  
 
 # mensagens na janela de pergunta.
 
-[gText_Spicy] 234b920b28 width=40
-APIM.
+[gText_Spicy] 234b920b28 width=42
+{FONT_NARROW}PICANTE
 
 [gText_Dry] 1feeb060cd width=40
 SECO
@@ -2955,7 +2955,7 @@ Ruim
 O pior
 
 [gText_Spicy2] 680c1e02bc width=80
-apimentado
+picante
 
 [gText_Dry2] ef926a8521 width=80
 seco
@@ -3215,7 +3215,7 @@ DESAFIO EXPERT
 TEMPOS
 
 [gText_TimeCleared] 804a3163a6 width=80
-TEMPO
+TEMPO 
 
 [gText_XMinYDotZSec] 67b734ba10
 {STR_VAR_1} min. {STR_VAR_2}.{STR_VAR_3} s
@@ -3275,19 +3275,19 @@ NATUR./
  ganha um {POKEBLOCK}?
 
 [gText_Coolness] d8b69bdec6 width=80
-O ESTILO
+O ESTILO 
 
 [gText_Beauty3] 43834164d5 width=80
-A BELEZA
+A BELEZA 
 
 [gText_Cuteness] a993d4ad0f width=80
-A FOFURA
+A FOFURA 
 
 [gText_Smartness] 021fd70718 width=80
-A ESPERTEZA
+A ESPERTEZA 
 
 [gText_Toughness] e7651a149e width=80
-A FORÇA
+A FORÇA 
 
 [gText_WasEnhanced] d85e61a9cf width=100
 melhorou!
@@ -3479,7 +3479,7 @@ Erro de comunicação…
 Chegue mais perto dos parceiros.\nEvite obstáculos entre vocês.
 
 [gText_FromSpace] 6e9b4e1652
-De
+De 
 
 [gText_Friend] 2394299d6f
 Amigo
@@ -3490,11 +3490,11 @@ PRECISÃO/
 [gText_MoveRelearnerAppeal] e1a476f66b width=50
 IMPACTO
 
-[gText_MoveRelearnerBattleMoves] 0e54668249 width=120
-GOLPES DE BATALHA
+[gText_MoveRelearnerBattleMoves] 0e54668249 width=74
+BATALHA
 
-[gText_MoveRelearnerContestMovesTitle] fba5a778b9 width=120
-GOLPES DE CONCURSO
+[gText_MoveRelearnerContestMovesTitle] fba5a778b9 width=74
+CONCURSO
 
 [gText_MoveRelearnerJam] 18951a64f6 width=40
 ATRAP.

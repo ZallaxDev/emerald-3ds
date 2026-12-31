@@ -12,7 +12,7 @@ uma coisa tão importante?$
 
 [AquaHideout_1F_Text_WhereMightMagmaHideoutBe] 2cedfd0493
 Quê? Quê?\n
-Você é CAPANGA da EQUIPE MAGMA?\p
+Você é RECRUTA da EQUIPE MAGMA?\p
 Ouvi dizer que a EQUIPE MAGMA quer\n
 despertar um POKéMON incrível no\l
 ESCONDERIJO deles.\p
@@ -40,7 +40,7 @@ uma coisa tão importante?$
 
 [AquaHideout_1F_Text_TeamMagmaAtMtChimney] b683fab4b2
 Quê? Quê?\n
-Você é CAPANGA da EQUIPE MAGMA?\p
+Você é RECRUTA da EQUIPE MAGMA?\p
 Ouvi dizer que a EQUIPE MAGMA está\n
 atrás de um POKéMON incrível no\l
 MONTE CHIMNEY.\p

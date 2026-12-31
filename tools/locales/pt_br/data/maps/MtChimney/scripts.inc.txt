@@ -55,7 +55,7 @@ Hehehe!\p
 Então você veio até aqui!\p
 Mas chegou tarde!\n
 Já entreguei ao CHEFE o METEORITO\l
-da CATARATA DOS METEOROS!$
+da CACHOEIRA DO METEORO!$
 
 [MtChimney_Text_TabithaDefeat] 5a2618a30b
 Hehehe…\p

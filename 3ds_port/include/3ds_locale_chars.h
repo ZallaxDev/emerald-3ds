@@ -19,6 +19,9 @@
 #define CTR_CHAR_PERCENT_2 0x0B
 #else
 #define CTR_CHAR_POINT CHAR_PERIOD
+/* The glyph of "Lv" in the Latin fonts, for what draws the fonts
+ * (3ds_compat.c); a text takes the sign from CtrChars_Lv. */
+#define CTR_GLYPH_LV CHAR_LV
 #endif
 
 static inline unsigned char *CtrChars_Put(unsigned char *out, unsigned char latin, unsigned char japanese)

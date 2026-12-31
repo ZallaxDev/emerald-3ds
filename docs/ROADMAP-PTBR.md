@@ -296,17 +296,17 @@ O maior volume do projeto, sem equivalente no wiki.
   - [x] Littleroot, Oldale, Route 101–103, Petalburg (caminhão,
         LITTLEROOT inteira, ROTAS 101 a 103, OLDALE, PETALBURG inteira
         com o GINÁSIO)
-  - [x] Rustboro, Dewford, Slateport (até o 3º ginásio): ROTA 104, BOSQUE
+  - [x] Rustboro, Dewford, Slateport (até o 3º ginásio): ROTA 104, FLORESTA
         DE PETALBURG, RUSTBORO, ROTA 116, TÚNEL RUSTURF, DEWFORD, CAVERNA
         GRANITO, ROTAS 105 a 109 e SLATEPORT inteira
   - [x] Mauville até Fortree (4º ao 6º ginásio): ROTA 110 com a CASA DOS
         TRUQUES, MAUVILLE, ROTAS 111 a 119, VERDANTURF, MONTE CHIMNEY,
-        LAVARIDGE, FALLARBOR, CATARATA DOS METEOROS, ESCONDERIJO MAGMA,
-        INSTITUTO DO CLIMA e FORTREE
+        LAVARIDGE, FALLARBOR, CACHOEIRA DO METEORO, ESCONDERIJO MAGMA,
+        INSTITUTO DE METEOROLOGIA e FORTREE
   - [x] Lilycove, Mossdeep, Sootopolis, Team Magma/Aqua
         (feitos: ROTAS 120 e 121, MONTE PYRE, LILYCOVE inteira,
         ESCONDERIJO AQUA, ROTA 124, MOSSDEEP com o GINÁSIO e o CENTRO
-        ESPACIAL, CAMINHO SUBMARINO, ROTA 128, SOOTOPOLIS com o GINÁSIO,
+        ESPACIAL, CAVERNA DO FUNDO DO MAR, ROTA 128, SOOTOPOLIS com o GINÁSIO,
         CAVERNA DA ORIGEM, PILAR CELESTE, ESTRADA DA VITÓRIA, EVER
         GRANDE, a LIGA POKéMON, PACIFIDLOG, ROTA 123, NAVIO ABANDONADO,
         S.S. TIDAL, NOVA MAUVILLE, TORRE MIRAGEM e CAVERNA DO BANCO DE
@@ -322,7 +322,7 @@ O maior volume do projeto, sem equivalente no wiki.
   - [x] Treinadores comuns das rotas (`data/text/trainers.inc`, 1.142
         textos) e a ZONA DE SAFÁRI (`data/scripts/safari_zone.inc`), 09/10
   - [x] Os outros `data/scripts` compartilhados (homem de MAUVILLE, salão
-        de concursos, moça de LILYCOVE, LIQUIDIFICADOR, CENTRO DE CUIDADOS,
+        de concursos, moça de LILYCOVE, LIQUIDIFICADOR, CRECHE,
         BASES SECRETAS, árvores de FRUTA, golpes de campo, ROLETA e os
         PRESENTES MISTERIOSOS: 22 arquivos, cerca de 470 textos), 09/10
   - [x] O resto de `src/strings.c` (09/10, a pedido do usuário): todos os

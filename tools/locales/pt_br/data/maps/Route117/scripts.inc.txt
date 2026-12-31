@@ -1,8 +1,8 @@
-# ROTA 117: o CENTRO DE CUIDADOS, as flores e as placas.
+# ROTA 117: a CRECHE, as flores e as placas.
 
 [Route117_Text_DayCarePokemonHadNewMove] a4c531e374
-Deixei o meu POKéMON no CENTRO DE\n
-CUIDADOS POKéMON.\p
+Deixei o meu POKéMON na CRECHE\n
+POKéMON.\p
 Quando peguei de volta, ele sabia um\n
 golpe novo que eu não ensinei.\l
 Fiquei muito, muito surpreso.$
@@ -24,5 +24,5 @@ ROTA 117\n
 {RIGHT_ARROW} CIDADE DE MAUVILLE$
 
 [Route117_Text_DayCareSign] 0f72cec9ae
-CENTRO DE CUIDADOS POKéMON\n
+CRECHE POKéMON\n
 “Deixe a gente criar o seu POKéMON.”$

@@ -17,10 +17,12 @@ houver um, e registre a escolha na segunda tabela.
 | Berry | FRUTA | jogos, anime |
 | Elite Four | ELITE DOS QUATRO | |
 | Champion | CAMPEÃO / CAMPEÃ | flexiona: evite quando vale para o jogador |
+| Day Care | CRECHE POKéMON | Bulbapedia pt_br: animações; “Creche” no mangá; nas falas, CRECHE. Era CENTRO DE CUIDADOS (só no manual de Red e Blue) até 27/12 |
 | Egg | OVO | |
 | Evolution | EVOLUÇÃO | |
 | Experience | EXPERIÊNCIA | |
 | Fainted | DESMAIADO | |
+| Grunt | RECRUTA | o cargo, e na batalha RECRUTA DA EQUIPE AQUA / MAGMA (Pokémon GO: “Recruta da Equipe GO Rocket”). Era CAPANGA até 27/12; “goon” e “thug”, o xingamento, continuam capanga |
 | Gym | GINÁSIO | |
 | Gym Leader | LÍDER DE GINÁSIO | |
 | HM | MÁQUINA OCULTA (MO) | |
@@ -57,6 +59,12 @@ houver um, e registre a escolha na segunda tabela.
 | Ícones de condição (PSN, PAR, SLP, FRZ, BRN, FNT) | ENV, PAR, DOR, CON, QUE, DES (PKRS fica) | sem abreviação oficial no Brasil; escolha do projeto, 09/10 |
 | TM | MÁQUINA TÉCNICA (MT) | |
 | Type | TIPO | |
+| Bird Keeper / Camper / Hiker / Ninja Boy | ORNITÓLOGO / ESCOTEIRO / MONTANHISTA / MENINO NINJA | 27/12. Eram CRIADOR DE AVES, CAMPISTA, ALPINISTA (só no mangá) e NINJA MIRIM |
+| Birth Island / Southern Island | ILHA DA ORIGEM / ILHA SUL | 27/12. Eram ILHA NATAL e ILHA DO SUL |
+| Meteor Falls | CACHOEIRA DO METEORO | 27/12; CACH. DO METEORO no mapa. Era CATARATA DOS METEOROS |
+| Petalburg Woods | FLORESTA DE PETALBURG | 27/12; FLOR. PETALBURG no mapa. Era BOSQUE DE PETALBURG |
+| Seafloor Cavern | CAVERNA DO FUNDO DO MAR | mangá, 27/12; CAV. FUNDO MAR no mapa. Era CAMINHO SUBMARINO |
+| Weather Institute | INSTITUTO DE METEOROLOGIA | 27/12; INST. METEOROLOGIA no POKéNAV. Era INSTITUTO DO CLIMA |
 
 Os tipos: NORMAL, FOGO, ÁGUA, PLANTA, ELÉTRICO, GELO, LUTADOR, VENENOSO,
 TERRESTRE, VOADOR, PSÍQUICO, INSETO, PEDRA, FANTASMA, DRAGÃO, SOMBRIO, AÇO.
@@ -81,8 +89,8 @@ Os nomes dos POKéMON não se traduzem.
 | Berry Pocket | BOLSO DE FRUTAS | |
 | Salon Maiden / Dome Ace / Factory Head / Pike Queen / Arena Tycoon / Palace Maven / Pyramid King | DAMA DO SALÃO / ÁS DA CÚPULA / CHEFE DA FÁBRICA / RAINHA DO PICO / MAGNATA DA ARENA / SÁBIO DO PALÁCIO / REI DA PIRÂMIDE | títulos dos CÉREBROS DA FRONTEIRA |
 | Frontier Maniac | MANÍACO DA FRONTEIRA | |
-| Classes de treinador nas falas (provisório, até `trainer_class_names` ser traduzido) | LASS GAROTA, YOUNGSTER JOVEM, HIKER ALPINISTA, BEAUTY BELDADE, FISHERMAN PESCADOR, LADY DAMA, TRIATHLETE TRIATLETA, BUG CATCHER CAÇA-INSETOS, SCHOOL KID ESTUDANTE, RICH BOY RIQUINHO, BLACK BELT FAIXA-PRETA, TUBER NADADOR(A) MIRIM, HEX MANIAC BRUXA, POKéMON BREEDER CRIADOR(A) POKéMON, BATTLE GIRL LUTADORA, GUITARIST GUITARRISTA, GENTLEMAN CAVALHEIRO, POKéFAN POKéFÃ, EXPERT ESPECIALISTA, DRAGON TAMER DOMADOR DE DRAGÕES, BIRD KEEPER CRIADOR DE PÁSSAROS, NINJA BOY NINJA MIRIM, PARASOL LADY DAMA DA SOMBRINHA, BUG MANIAC MANÍACO POR INSETOS, SAILOR MARINHEIRO, COLLECTOR COLECIONADOR, POKéMON RANGER GUARDA POKéMON, AROMA LADY DAMA DOS AROMAS, RUIN MANIAC MANÍACO POR RUÍNAS, COOLTRAINER TREINADOR(A) ÁS, POKéMANIAC POKéMANÍACO, KINDLER FOGUISTA, CAMPER CAMPISTA, PICNICKER PIQUENIQUEIRA, PSYCHIC MÉDIUM, SWIMMER NADADOR(A) | o PC dos menus deve usar os mesmos ao traduzir as classes |
-| Classes de treinador no jogo (`trainer_class_names`, até 12 caracteres) | as da linha acima, e quando não cabem: TREINADOR {PKMN}, CRIADOR {PKMN}, TREINADOR ÁS, CRIADOR AVES, NADADOR / NADADORA, NAD. MIRIM, DAMA AROMAS, DAMA SOMBR., MAN. RUÍNAS, MAN. INSETOS, DOMA DRAGÕES, PASSEADORA (PICNICKER), REPÓRTER (INTERVIEWER), GUARDA {PKMN}, ADMIN. AQUA / MAGMA, LÍDER AQUA / MAGMA, ELITE DOS 4, SR. E JR., CASAL JOVEM / IDOSO, IRMÃOS, GÊMEAS; os CÉREBROS: DAMA SALÃO, ÁS DA CÚPULA, SÁBIO PALÁC., MAGN. ARENA, CHEFE FÁBR., RAINHA PICO, REI PIRÂMIDE | 09/10; nas falas valem os nomes inteiros |
+| Classes de treinador nas falas (provisório, até `trainer_class_names` ser traduzido) | LASS GAROTA, YOUNGSTER JOVEM, HIKER MONTANHISTA, BEAUTY BELDADE, FISHERMAN PESCADOR, LADY DAMA, TRIATHLETE TRIATLETA, BUG CATCHER CAÇA-INSETOS, SCHOOL KID ESTUDANTE, RICH BOY RIQUINHO, BLACK BELT FAIXA-PRETA, TUBER NADADOR(A) MIRIM, HEX MANIAC BRUXA, POKéMON BREEDER CRIADOR(A) POKéMON, BATTLE GIRL LUTADORA, GUITARIST GUITARRISTA, GENTLEMAN CAVALHEIRO, POKéFAN POKéFÃ, EXPERT ESPECIALISTA, DRAGON TAMER DOMADOR DE DRAGÕES, BIRD KEEPER CRIADOR DE PÁSSAROS, NINJA BOY MENINO NINJA, PARASOL LADY DAMA DA SOMBRINHA, BUG MANIAC MANÍACO POR INSETOS, SAILOR MARINHEIRO, COLLECTOR COLECIONADOR, POKéMON RANGER GUARDA POKéMON, AROMA LADY DAMA DOS AROMAS, RUIN MANIAC MANÍACO POR RUÍNAS, COOLTRAINER TREINADOR(A) ÁS, POKéMANIAC POKéMANÍACO, KINDLER FOGUISTA, CAMPER ESCOTEIRO, PICNICKER PIQUENIQUEIRA, PSYCHIC MÉDIUM, SWIMMER NADADOR(A) | o PC dos menus deve usar os mesmos ao traduzir as classes |
+| Classes de treinador no jogo (`trainer_class_names`, até 12 caracteres) | as da linha acima, e quando não cabem: TREINADOR {PKMN}, CRIADOR {PKMN}, TREINADOR ÁS, ORNITÓLOGO, NADADOR / NADADORA, NAD. MIRIM, DAMA AROMAS, DAMA SOMBR., MAN. RUÍNAS, MAN. INSETOS, DOMA DRAGÕES, PASSEADORA (PICNICKER), REPÓRTER (INTERVIEWER), GUARDA {PKMN}, ADMIN. AQUA / MAGMA, LÍDER AQUA / MAGMA, ELITE DOS 4, SR. E JR., CASAL JOVEM / IDOSO, IRMÃOS, GÊMEAS; os CÉREBROS: DAMA SALÃO, ÁS DA CÚPULA, SÁBIO PALÁC., MAGN. ARENA, CHEFE FÁBR., RAINHA PICO, REI PIRÂMIDE | 09/10; nas falas valem os nomes inteiros |
 | Ability Symbol | Símbolo do Talento | símbolo da TORRE |
 | Tactics Symbol | Símbolo da Tática | símbolo da CÚPULA |
 | Knowledge Symbol | Símbolo do Saber | símbolo da FÁBRICA |
@@ -98,7 +106,7 @@ Os nomes dos POKéMON não se traduzem.
 | Rental Pokémon | POKéMON de aluguel | |
 | Referee / Tourney tree / Round | JUIZ / Chave do Torneio / fase (Fase 1, Fase 2, Semifinal, Final) | as fases vêm de `battle_message.c` |
 | Littleroot Town e as outras cidades | CIDADE DE LITTLEROOT | o nome fica, a parte genérica se traduz |
-| Nomes de lugares no mapa (placa ao entrar, mapa da região, resumo) | as cidades só com o nome próprio (LITTLEROOT, EVER GRANDE), ROTA 101; até 16 caracteres, abreviando: CAT. METEOROS, ESTR. DA VITÓRIA, CAV. BANCO AREIA, CAM. SUBMARINO, CAV. DA ORIGEM, BOSQUE PETALBURG, ESCOND. AQUA / MAGMA, FRONT. BATALHA, COL. TREINADORES, PASS. DO DESERTO; e CAMINHO ARDENTE, RUÍNAS DESERTO, TUMBA ANTIGA, CÂMARA SELADA, LAJE CHAMUSCADA, CAVERNA DA ILHA, CAVERNA ARTESÃ / MARINHA / TERRA, FUNDO DO MAR, NO CAMINHÃO | opção (a), decidida em 09/10; nos diálogos valem as formas inteiras |
+| Nomes de lugares no mapa (placa ao entrar, mapa da região, resumo) | as cidades só com o nome próprio (LITTLEROOT, EVER GRANDE), ROTA 101; até 16 caracteres, abreviando: CACH. DO METEORO, ESTR. DA VITÓRIA, CAV. BANCO AREIA, CAV. FUNDO MAR, CAV. DA ORIGEM, FLOR. PETALBURG, ESCOND. AQUA / MAGMA, FRONT. BATALHA, COL. TREINADORES, PASS. DO DESERTO; e CAMINHO ARDENTE, RUÍNAS DESERTO, TUMBA ANTIGA, CÂMARA SELADA, LAJE CHAMUSCADA, CAVERNA DA ILHA, CAVERNA ARTESÃ / MARINHA / TERRA, FUNDO DO MAR, NO CAMINHÃO | opção (a), decidida em 09/10; nos diálogos valem as formas inteiras |
 | Pokémon Wireless Club | CLUBE SEM FIO POKéMON | |
 | Trainer Card (Gold/Silver) | CARTÃO DE OURO / DE PRATA | |
 | Key Items | ITENS CHAVE | só "Objeto Chave", num manual; sem hífen para caber no bolso da BOLSA |
@@ -127,7 +135,7 @@ Os nomes dos POKéMON não se traduzem.
 | Name Rater | AVALIADOR DE NOMES | |
 | Energy Guru / Effort Ribbon | GURU DA ENERGIA / FITA DO ESFORÇO | |
 | Berry Powder / Berry Crush / Direct Corner | PÓ DE FRUTA / TRITURA FRUTAS / CANTO DIRETO | os dois últimos são menus de `strings.c`: o PC dos menus deve usar os mesmos |
-| Weather Institute / Hideout | INSTITUTO DO CLIMA / ESCONDERIJO | |
+| Hideout | ESCONDERIJO | |
 | MC / Contest Judge | APRESENTADOR / JUIZ DE CONCURSO | |
 | Trick House / Trick Master / Mechadoll | CASA DOS TRUQUES / MESTRE DOS TRUQUES / ROBONECO | |
 | Cycling Road / Rydel's Cycles | ESTRADA DE BICICLETA / BICICLETARIA DO RYDEL | |
@@ -137,18 +145,17 @@ Os nomes dos POKéMON não se traduzem.
 | Record Corner / Colosseum | CANTO DOS RECORDES / COLISEU | nomes de menus de `strings.c`: o PC dos menus deve usar os mesmos |
 | Cable Club / Union Room / Pokémon Jump / Dodrio Berry-Picking | CLUBE DO CABO POKéMON / SALA UNIÃO / PULO POKéMON / COLHEITA DO DODRIO | `cable_club.inc`; o PC dos menus deve usar os mesmos |
 | + Control Pad | Botão Direcional | |
-| Pokémon Day Care | CENTRO DE CUIDADOS POKéMON | |
 | Mirage Tower | TORRE MIRAGEM | |
 | Old Lady's Rest Stop | CANTINHO DA VOVÓ | |
 | Trainer Hill | COLINA DOS TREINADORES | |
 | Time Attack / Time Board | Contra o Tempo / Quadro de Tempos | COLINA DOS TREINADORES |
 | Faraway Island | ILHA DISTANTE | |
-| Navel Rock / Birth Island / Southern Island | ROCHA UMBIGO / ILHA NATAL / ILHA DO SUL | destinos do S.S. TIDAL; sem nome oficial conferido |
+| Navel Rock | ROCHA UMBIGO | destino do S.S. TIDAL; sem nome oficial conferido |
 | Mimic Circle | CLUBE DA MÍMICA | treinadores da ROTA 119 |
 | Altering Cave | CAVERNA MUTANTE | sem nome oficial no Brasil; os POKéMON dela mudam com o evento |
 | Trading Board / Wireless Communication System / Greetings (SALA UNIÃO) | QUADRO DE TROCAS / SISTEMA DE COMUNICAÇÃO SEM FIO / CUMPRIMENTO | `union_room.h`, 10/10 |
 | Tunneler's Rest House / Ocean Current / Hunter's House / Safari Zone Entrance | CASA DOS ESCAVADORES / CORRENTE MARINHA / CASA DO CAÇADOR / ENTRADA DO SAFÁRI | pontos do mapa da POKéNAV (`landmark.c`), 10/10 |
-| Pontos do mapa da POKéNAV que não cabem | CAT. DOS METEOROS, COL. DOS TREINADORES, CAV. DO BANCO DE AREIA, CASA DO MAN. FÓSSEIS, CASA DO MESTRE FRUTAS, CENTRO DE CUIDADOS (Day Care); placa da PIRÂMIDE: PIRÂMIDE ANDAR 1 | 10/10 |
+| Pontos do mapa da POKéNAV que não cabem | CACH. DO METEORO, INST. METEOROLOGIA, CAV. FUNDO DO MAR, COL. DOS TREINADORES, CAV. DO BANCO DE AREIA, CASA DO MAN. FÓSSEIS, CASA DO MESTRE FRUTAS, CRECHE POKéMON (Day Care); placa da PIRÂMIDE: PIRÂMIDE ANDAR 1 | 10/10 |
 | Stamp Card / Battle Count Card / Wonder Card / Wonder News / Stamp | CARTÃO DE SELOS / CARTÃO DE BATALHAS / CARTÃO MARAVILHA / NOTÍCIAS MARAVILHA / SELO | PRESENTE MISTERIOSO |
 | Mystery Event Club | CLUBE DO EVENTO MISTERIOSO | homem dos perfis |
 | Favor Lady / Quiz Lady / Contest Lady | MOÇA DOS FAVORES / MOÇA DO QUIZ / MOÇA DOS CONCURSOS | CENTRO POKéMON de LILYCOVE |
@@ -166,16 +173,14 @@ Os nomes dos POKéMON não se traduzem.
 | Glass Workshop | OFICINA DE VIDRO | |
 | Move Tutor | TUTOR DE GOLPES | |
 | Fossil Maniac | MANÍACO POR FÓSSEIS | |
-| Meteor Falls | CATARATA DOS METEOROS | |
 | Pokémon Storage System | Sistema de Armazenamento POKéMON | |
 | Super Rank | NÍVEL SUPER | como NÍVEL NORMAL |
 | Feather Badge | INSÍGNIA DA PENA | |
 | Magma Hideout | ESCONDERIJO MAGMA | |
 | Cave of Origin | CAVERNA DA ORIGEM | |
 | Mt. Pyre | MONTE PYRE | |
-| Grunt | CAPANGA | |
 | Bird Pokémon | POKéMON PÁSSARO | |
-| Super Repel | SUPER REPELENTE | REPELENTE SUP no nome do item |
+| Super Repel | SUPER REPELENTE | SUPER REPEL. no nome do item |
 | Contest Hall / Master Rank | SALÃO DE CONCURSOS / NÍVEL MESTRE (no título do resultado, NÍVEL NORMAL, SUPER, HIPER, MESTRE e ESPERT. para SMART) | concursos: CONCURSO DE ESTILO, BELEZA, FOFURA, ESPERTEZA, FORÇA |
 | Department Store | LOJA DE DEPARTAMENTOS | andares: T, 1º, 2º… como no Brasil |
 | Move Deleter | APAGADOR DE GOLPES | |
@@ -191,7 +196,6 @@ Os nomes dos POKéMON não se traduzem.
 | Diving Treasure Hunter | CAÇADOR DE TESOUROS SUBMARINOS | |
 | Warp panel | painel de teletransporte | |
 | Rain Badge | INSÍGNIA DA CHUVA | |
-| Seafloor Cavern | CAMINHO SUBMARINO | |
 | Submarine Explorer 1 | EXPLORADOR SUBMARINO 1 | |
 | Full Restore | RESTAURAÇÃO TOTAL | RESTAURAÇÃO no nome do item |
 | inches (tamanho do SEEDOT/LOTAD) | polegadas | o número vem do código em polegadas; trocar por cm exige um patch |
@@ -213,11 +217,42 @@ Os nomes dos POKéMON não se traduzem.
 | IV / EV (Individual Values / Effort Values) | IV / EV | página do resumo (patch 0015), 05/12; sem nome oficial no Brasil, como no espanhol, no francês e no italiano |
 | Wallpaper “FRIENDS” (PC) | “AMIGOS” | o pai da WALDA cita o nome: o menu do PC (`gPCText_Friends`, em `strings.c`) deve usar o mesmo |
 
+## Exceções: o oficial existe, mas fica o nosso
+
+Conferido no Bulbapedia (`pt_br`) em 27/12: o nome oficial é outro, às vezes só
+do anime ou do mangá, e o usuário decidiu manter o do projeto.
+
+| Inglês | Fica | Oficial |
+| :--- | :--- | :--- |
+| Altering Cave | CAVERNA MUTANTE | CAVERNA DA ALTERAÇÃO |
+| Arena Tycoon / Dome Ace / Factory Head / Palace Maven / Salon Maiden | MAGNATA DA ARENA / ÁS DA CÚPULA / CHEFE DA FÁBRICA / SÁBIO DO PALÁCIO / DAMA DO SALÃO | COMANDANTE DA ARENA / ESTRELA DA CÚPULA / CABEÇA DA FÁBRICA / GUARDIÃO DO PALÁCIO / DONZELA DO SALÃO |
+| Aroma Lady | DAMA DOS AROMAS | SENHORITA AROMA |
+| Artisan Cave | CAVERNA ARTESÃ | CAVERNA ATELIÊ |
+| Beauty | BELDADE | MODELO |
+| Berry Blender | LIQUIDIFICADOR DE FRUTAS | PROCESSADOR DE FRUTAS |
+| Department Store (LILYCOVE) | LOJA DE DEPARTAMENTOS | SHOPPING DE LILYCOVE |
+| Ever Grande City / Mt. Chimney / Mt. Pyre | EVER GRANDE / MONTE CHIMNEY / MONTE PYRE | CIDADE SEMPRE GRANDE / MONTE CHAMINÉ / MONTE DA PIRA (o nome próprio fica) |
+| Game Corner | SALÃO DE JOGOS | CASINO, FLIPERAMA ou ÁREA DE JOGOS, conforme a fonte |
+| Hex Maniac | BRUXA | MANÍACO(A) DE FEITIÇOS |
+| Interviewer | REPÓRTER | ENTREVISTADORA |
+| Jagged Pass | TRILHA ESCARPADA | PASSO PONTUDO |
+| Kindler | FOGUISTA | ATEADOR DE FOGO |
+| Mail | CARTA | PAPEL DE CARTA |
+| Name Rater | AVALIADOR DE NOMES | NOMEADOR |
+| New Mauville | NOVA MAUVILLE | NEW MAUVILLE |
+| Picnicker | PIQUENIQUEIRA (PASSEADORA na batalha) | FÃ DE PIQUENIQUE |
+| Sr. and Jr. | VETERANA E CALOURA | COMPANHEIROS DE EQUIPE |
+| Trainers' School | ESCOLA DE TREINADORES | ESCOLA DOS TREINADORES |
+| Trick House | CASA DOS TRUQUES | CASA MALUCA (o dono é o MESTRE DOS TRUQUES, oficial) |
+| Itens: Full Restore, Star Piece, Soothe Bell, Devon Goods, Old Sea Map | RESTAURAÇÃO TOTAL, FRAG. ESTRELA, GUIZO CALMO, PEÇAS DEVON, MAPA ANTIGO | RESTAURAÇÃO COMPLETA, PEDAÇO DE ESTRELA, GUIZO CALMANTE, ARTIGO DA CORPORAÇÃO DEVON, MAPA DE NAVEGAÇÃO ANTIGO |
+| Golpes: Razor Wind, Water Sport | VENTO AFIADO, ESPORTE ÁGUA | VENTO CORTANTE, ESPORTE AQUÁTICO (12 letras no máximo) |
+| Habilidades: Shield Dust, Suction Cups | PÓ ESCUDO, VENTOSAS | POEIRA ESCUDEIRA, VENTOSAS DE SUCÇÃO (12 letras no máximo) |
+
 ## Nomes de itens
 
 Os nomes dos itens cabem em 13 bytes (`src/data/items.h`). Quando o nome
-oficial não cabe, ele é abreviado no estilo do jogo: REPELENTE MÁX, REPELENTE
-SUP, BOLA PRESENT. (BOLA PRESENTEADA nos diálogos), BOLA REPETIÇ., CURA
+oficial não cabe, ele é abreviado no estilo do jogo: REPEL. MÁXIMO, SUPER
+REPEL., BOLA PRESENT. (BOLA PRESENTEADA nos diálogos), BOLA REPETIÇ., CURA
 PARALIS., MÁX. REVIVER. As frutas são FRUTA + nome (FRUTA ORAN), como nos
 jogos oficiais; as MÁQUINAS são MT01–MT50 e MO01–MO08. A lista completa, com
 o nome escolhido para cada item, está em `src/data/items.h.txt`.
@@ -227,7 +262,12 @@ o nome escolhido para cada item, está em `src/data/items.h.txt`.
 Os golpes têm o nome oficial brasileiro (o primeiro nome “games” do
 Bulbapedia), em até 12 bytes (`src/data/text/move_names.h`): abreviado no
 estilo do jogo quando não cabe (GOLPE CARATÊ, REV. D'ÁGUA, DANÇA ESPADA,
-ATAQ. RÁPIDO). Quando há mais de um nome oficial, vale o dos jogos; quando
+ATAQ. RÁPIDO). Ao abreviar, encurta-se a primeira palavra e fica o “de”
+quando cabe (ATAQ. DE ASA, ATAQ. DO CÉU, ATQ. DE LAMA, RAJ. DE FOGO, CORT. DE
+AR, DIV. DE DOR), e palavra cortada leva ponto (OLHAR PENET.). Quando nem
+assim fica natural, vale outro nome oficial que caiba inteiro (FURACÃO, ATQ.
+FURIOSO, PODER ANTIGO, VISÃO FUTURA, CHUTE ROLAN.) ou só a primeira palavra
+(LUFADA, TEIA); decidido em 24/12. Quando há mais de um nome oficial, vale o dos jogos; quando
 dois golpes ficariam iguais, um deles usa a alternativa do anime (SOCO
 TROVÃO, VENTO GELADO, LANÇA GELO). A lista completa está em
 `src/data/text/move_names.h.txt`.
@@ -237,9 +277,10 @@ TROVÃO, VENTO GELADO, LANÇA GELO). A lista completa está em
 As habilidades seguem a mesma regra, em até 12 bytes
 (`src/data/text/abilities.h`): ARM. BATALHA, ABS.VOLTAICA, INDULG. SER.,
 SUPERCRESC., PRATO CHUVA (o oficial é PRATO DE CHUVA, com 14). Quando o Bulbapedia não traz nome brasileiro (STENCH, SHIELD
-DUST, ARENA TRAP, LIQUID OOZE, WHITE SMOKE, AIR LOCK, CACOPHONY), vale o da
+DUST, ARENA TRAP, WHITE SMOKE, CACOPHONY), vale o da
 cópia do HoennKantoWiki ou a tradução direta: FEDOR, PÓ ESCUDO, ARMAD.
-ARENA, LODO LÍQUIDO, FUM. BRANCA, ECLUSA DE AR, CACOFONIA. FORECAST vira
+ARENA, FUM. BRANCA, CACOFONIA. LIQUID OOZE é CORR.LÍQUIDA (Corrosão
+Líquida) e AIR LOCK é TRAVA AÉREA, os oficiais (24/12). FORECAST vira
 PREV. TEMPO para não repetir o golpe PREVISÃO. A lista completa está em
 `src/data/text/abilities.h.txt`.
 

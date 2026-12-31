@@ -1,4 +1,4 @@
-# CAMINHO SUBMARINO: o submarino roubado.
+# CAVERNA DO FUNDO DO MAR: o submarino roubado.
 
 [Underwater_SeafloorCavern_Text_SubExplorer1] 216187ffb4
 “EXPLORADOR SUBMARINO 1” está\n

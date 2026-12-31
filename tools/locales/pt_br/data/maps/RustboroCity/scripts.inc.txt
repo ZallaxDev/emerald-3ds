@@ -87,7 +87,7 @@ Não leva as minhas PEÇAS!$
 [RustboroCity_Text_HelpMeIWasRobbed] 6afa9a5855
 Ah, é você!\p
 Você treina POKéMON muito bem, você\n
-me ajudou no BOSQUE DE PETALBURG!\p
+me ajudou na FLORESTA DE PETALBURG!\p
 Me ajuda! A EQUIPE AQUA me roubou!\n
 Preciso recuperar as PEÇAS DEVON!\p
 Se eu não conseguir…\n
@@ -128,7 +128,7 @@ no POKéNAV.$
 
 [RustboroCity_Text_MayPassedBrineyWantToBattle] 0e2d163eb1
 MAY: Ah, falando nisso, passei pelo\n
-SR. BRINEY no BOSQUE DE PETALBURG.\p
+SR. BRINEY na FLORESTA DE PETALBURG.\p
 Acho que ele estava voltando pra\n
 casinha dele à beira-mar.\p
 Como vai a sua POKéDEX, {PLAYER}{KUN}?\n
@@ -176,7 +176,8 @@ no POKéNAV.$
 
 [RustboroCity_Text_BrendanPassedBrineyWantToBattle] e82d84e7f5
 BRENDAN: Falando nisso, {PLAYER}, passei\n
-pelo SR. BRINEY no BOSQUE DE PETALBURG.\p
+pelo SR. BRINEY na FLORESTA DE\l
+PETALBURG.\p
 Aposto que ele estava voltando pra\n
 casinha dele à beira-mar.\p
 {PLAYER}, como vai a sua POKéDEX?\n

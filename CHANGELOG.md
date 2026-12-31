@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- The Portuguese nickname screen's title no longer shows the last name the game
+  used in place of the Pokémon's.
+- Portuguese: the contest results' title is all in Portuguese, the POKéBLOCK
+  CASE's title fits its window, and the texts that go on with a name or a
+  number (a letter's signature, an enhanced condition) keep their space.
 - Japanese: battle texts put やせいの and あいての in front of the Pokémon's
   name, and the EXP. Points text shows its number again. Money is written
   with 円 after the amount, in windows wide enough for six digits, and the

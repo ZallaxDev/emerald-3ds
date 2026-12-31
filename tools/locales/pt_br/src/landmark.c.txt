@@ -7,7 +7,7 @@
 FLORICULTURA
 
 [LandmarkName_PetalburgWoods] 637c1852dc width=117
-BOSQUE PETALBURG
+FLOR. PETALBURG
 
 [LandmarkName_MrBrineysCottage] 67206dfdbf width=117
 CASA DO SR. BRINEY
@@ -46,10 +46,10 @@ TELEFÉRICO
 OFICINA DE VIDRO
 
 [LandmarkName_WeatherInstitute] 71711cc1dd width=117
-INSTITUTO DO CLIMA
+INST. METEOROLOGIA
 
 [LandmarkName_MeteorFalls] b2b9b65f79 width=117
-CAT. DOS METEOROS
+CACH. DO METEORO
 
 [LandmarkName_TunnelersRestHouse] 0088471d9d width=117
 CASA DOS ESCAVADORES
@@ -58,7 +58,7 @@ CASA DOS ESCAVADORES
 TÚNEL RUSTURF
 
 [LandmarkName_PokemonDayCare] f7f5acccd2 width=117
-CENTRO DE CUIDADOS
+CRECHE POKéMON
 
 [LandmarkName_SafariZoneEntrance] 505e7bfa66 width=117
 ENTRADA DO SAFÁRI
@@ -70,7 +70,7 @@ MONTE PYRE
 CAV. DO BANCO DE AREIA
 
 [LandmarkName_SeafloorCavern] 467c314328 width=117
-CAMINHO SUBMARINO
+CAV. FUNDO DO MAR
 
 [LandmarkName_GraniteCave] e348becb34 width=117
 CAVERNA GRANITO

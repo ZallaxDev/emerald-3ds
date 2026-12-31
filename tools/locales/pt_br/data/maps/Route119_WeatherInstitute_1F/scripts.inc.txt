@@ -1,4 +1,4 @@
-# INSTITUTO DO CLIMA: térreo.
+# INSTITUTO DE METEOROLOGIA: térreo.
 
 [Route119_WeatherInstitute_1F_Text_Grunt1Intro] 3735724464
 O CHEFE se interessou pela pesquisa\n
@@ -11,7 +11,7 @@ Derrotado por uma criança…$
 
 [Route119_WeatherInstitute_1F_Text_Grunt1PostBattle] 7742073e28
 O nosso CHEFE sabe de tudo.\p
-Mas eu sou só um CAPANGA. Como vou\n
+Mas eu sou só um RECRUTA. Como vou\n
 saber o que ele está pensando?$
 
 [Route119_WeatherInstitute_1F_Text_Grunt4Intro] f8a87b408d

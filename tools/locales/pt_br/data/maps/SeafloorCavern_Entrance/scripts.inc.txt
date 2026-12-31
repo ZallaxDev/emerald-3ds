@@ -1,4 +1,4 @@
-# CAMINHO SUBMARINO: a entrada.
+# CAVERNA DO FUNDO DO MAR: a entrada.
 
 [SeafloorCavern_Entrance_Text_HearMagmaNearMossdeep] c97dd61bb6
 Ei!\n

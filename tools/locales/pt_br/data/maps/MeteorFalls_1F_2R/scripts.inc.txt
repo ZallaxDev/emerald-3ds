@@ -1,4 +1,4 @@
-# CATARATA DOS METEOROS: os treinadores de DRAGÃO e o casal JOHN e JAY.
+# CACHOEIRA DO METEORO: os treinadores de DRAGÃO e o casal JOHN e JAY.
 
 [MeteorFalls_1F_2R_Text_NicolasIntro] d5cae43d1f
 É aqui que nós, usuários de DRAGÃO,\n

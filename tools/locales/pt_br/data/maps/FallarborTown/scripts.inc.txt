@@ -9,7 +9,7 @@ saindo da casa do PROF. COZMO…$
 [FallarborTown_Text_RegionKnownForMeteors] c38ba80e4e
 Esta região é famosa pelos meteoros\n
 desde os tempos antigos.\p
-Dizem que a CATARATA DOS METEOROS foi\n
+Dizem que a CACHOEIRA DO METEORO foi\n
 cavada pela queda de um meteorito.$
 
 [FallarborTown_Text_MyPreciousAzurill] ffdad0277e

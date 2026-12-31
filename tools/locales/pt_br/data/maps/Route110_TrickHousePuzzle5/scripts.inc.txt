@@ -63,7 +63,7 @@ o PROF. BIRCH?$
 [Route110_TrickHousePuzzle5_Text_Mechadoll2Quiz3] 4dee28c132
 QUIZ DO ROBONECO 2.\p
 Qual destes POKéMON a EQUIPE AQUA\n
-usou no BOSQUE DE PETALBURG?$
+usou na FLORESTA DE PETALBURG?$
 
 [Route110_TrickHousePuzzle5_Text_Mechadoll3Intro] f9b5ec15a8
 TIQUE-TAQUE…\n

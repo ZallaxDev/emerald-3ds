@@ -3,8 +3,8 @@
 [RustboroCity_Mart_Text_BuyingHealsInCaseOfShroomish] e35448ae6f
 Estou comprando CURA PARALISIA e\n
 ANTÍDOTOS.\p
-Caso eu encontre SHROOMISH no\n
-BOSQUE DE PETALBURG.$
+Caso eu encontre SHROOMISH na\n
+FLORESTA DE PETALBURG.$
 
 [RustboroCity_Mart_Text_ShouldBuySuperPotionsInstead] 6389e30466
 Meu POKéMON evoluiu.\n

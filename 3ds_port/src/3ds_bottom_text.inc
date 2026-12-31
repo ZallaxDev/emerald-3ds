@@ -37,9 +37,18 @@ static inline u16 GlyphBits(const Font *font, u16 glyph, int row, int half)
 }
 
 /* Japanese glyphs are all 8 pixels wide, as the game draws them. */
+#if CTR_LANG_PT_BR
+u8 CtrFont_LatinWidth(const u8 *widths, u16 glyphId);
+#endif
+
 static inline int GlyphWidth(const Font *font, u16 glyph)
 {
+#if CTR_LANG_PT_BR
+    /* The level symbol is Nv there, wider than the table's Lv (3ds_compat.c). */
+    return font->japanese || (glyph & GLYPH_JAPANESE) ? 8 : CtrFont_LatinWidth(font->widths, glyph);
+#else
     return font->japanese || (glyph & GLYPH_JAPANESE) ? 8 : font->widths[glyph];
+#endif
 }
 
 static const u16 *ResolveFontBase(const u16 *glyphs)

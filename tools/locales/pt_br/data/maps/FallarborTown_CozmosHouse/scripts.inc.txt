@@ -5,8 +5,8 @@ PROF. COZMO: Ah…\n
 Nunca devia ter caído na conversa\l
 da EQUIPE MAGMA e contado onde\l
 achar METEORITOS…\p
-Aquele METEORITO da CATARATA DOS\n
-METEOROS… Nunca vai ser meu…$
+Aquele METEORITO da CACHOEIRA DO\n
+METEORO… Nunca vai ser meu…$
 
 [FallarborTown_CozmosHouse_Text_IsThatMeteoriteMayIHaveIt] 5b41ce0aab
 Oh!\n
@@ -14,7 +14,7 @@ Hã?\p
 Esse item…\p
 Será que é…\p
 É o METEORITO que a EQUIPE MAGMA\n
-levou da CATARATA DOS METEOROS?\p
+levou da CACHOEIRA DO METEORO?\p
 Por favor, pode me dar?\p
 Não estou pedindo de graça.\n
 Que tal em troca desta MT?$
@@ -40,8 +40,8 @@ Não estou pedindo de graça.\n
 Que tal em troca desta MT?$
 
 [FallarborTown_CozmosHouse_Text_CozmoWentToMeteorFalls] 57354edbe0
-O PROF. COZMO foi pra CATARATA DOS\n
-METEOROS, na ROTA 114, com uns\l
+O PROF. COZMO foi pra CACHOEIRA DO\n
+METEORO, na ROTA 114, com uns\l
 caras da EQUIPE MAGMA.$
 
 [FallarborTown_CozmosHouse_Text_FeelSorryForCozmo] 822bd15555

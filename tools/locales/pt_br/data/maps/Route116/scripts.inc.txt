@@ -33,7 +33,7 @@ do túnel! Posso voltar a cavar!$
 
 [Route116_Text_ThankYouTokenOfAppreciation] f013841e87
 Ah! É você!\p
-Você não só me ajudou no BOSQUE DE\n
+Você não só me ajudou na FLORESTA DE\n
 PETALBURG, como também recuperou o\l
 pacote roubado e ainda fez a gentileza\l
 de entregá-lo em SLATEPORT!\p

@@ -1,4 +1,4 @@
-# CATARATA DOS METEOROS B1F: a sala dos BAGON e as marcas na parede.
+# CACHOEIRA DO METEORO B1F: a sala dos BAGON e as marcas na parede.
 
 [MeteorFalls_B1F_2R_Text_Marks] b110f9e998
 Marcas antigas estão gravadas fundo\n

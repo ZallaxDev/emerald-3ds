@@ -1,4 +1,4 @@
-# CAMINHO SUBMARINO: a sala do KYOGRE, com ARCHIE e MAXIE.
+# CAVERNA DO FUNDO DO MAR: a sala do KYOGRE, com ARCHIE e MAXIE.
 
 [SeafloorCavern_Room9_Text_ArchieHoldItRightThere] 0c4d3278dc
 ARCHIE: Pare aí mesmo.$

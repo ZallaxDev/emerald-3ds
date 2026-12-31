@@ -1371,7 +1371,7 @@ Se fosse pesca, você não teria chance\ncontra mim.\lEntão, manda os seus POK�
 Se fosse pesca, eu teria ganhado…$
 
 [Route114_Text_ClaudePostBattle] d1967b7d02
-Acho que vou tentar fisgar um peixão\nna CATARATA DOS METEOROS.\pTem que ter alguma coisa lá.\nEu sei que tem.$
+Acho que vou tentar fisgar um peixão\nna CACHOEIRA DO METEORO.\pTem que ter alguma coisa lá.\nEu sei que tem.$
 
 [Route114_Text_NolanIntro] fa64d3a31e
 Gosto de pescar. Mas também gosto\nde batalhar!\pSe alguém me desafia, eu topo,\nmesmo pescando.$
@@ -1566,7 +1566,7 @@ Se o túnel não atravessa, então\neu passo por cima.$
 Uf… Uf…\nPerder me cansou…$
 
 [Route116_Text_ClarkPostBattle] e002d096b0
-Não faz mal não ter túnel.\nPra um ALPINISTA, montanha é estrada!$
+Não faz mal não ter túnel.\nPra MONTANHISTA, montanha é estrada!$
 
 [Route116_Text_JoeyIntro] fd0759d6a4
 Os meus POKéMON são demais!\nOlha só!$
@@ -1695,7 +1695,7 @@ Vou dobrar o treino.\nVocê viria ver como estamos?$
 Os POKéMON que ando criando estão\nindo bem, como antes.$
 
 [Route117_Text_IsaacRematchDefeat] 3c4385778e
-Você sabe criar POKéMON direitinho.\nTalvez tenha jeito pra CENTRO DE\lCUIDADOS…$
+Você sabe criar POKéMON direitinho.\nTalvez tenha jeito pra CRECHE…$
 
 [Route117_Text_IsaacPostRematch] 7f7aa0c4a5
 Os seus POKéMON estão crescendo bem!\nDevia inscrever eles em CONCURSOS.$
@@ -2790,7 +2790,7 @@ IRIS: KIM, a gente vai mesmo entrar\nna CAVERNA DO BANCO DE AREIA?\lVamos ficar 
 IRIS: Ah, a gente nunca, jamais faria\numa batalha de 2 contra 1.$
 
 [Route125_Text_PresleyIntro] 832776ec27
-Por que um CRIADOR DE PÁSSAROS como\neu viria pro mar?$
+Por que um ORNITÓLOGO como\neu viria pro mar?$
 
 [Route125_Text_PresleyDefeat] 6f7014f9cb
 Tá bom.\nVou contar por que estou aqui.$
@@ -3390,7 +3390,7 @@ A maré selvagem daqui nos deixa\nmais fortes do que nunca.$
 Admito a derrota de bom grado.$
 
 [Route134_Text_AaronPostBattle] a83ee8b045
-Vamos voltar pra treinar mais na\nCATARATA DOS METEOROS.\pSe quiser, vá também.\nCom certeza vai te deixar mais forte!$
+Vamos voltar pra treinar mais na\nCACHOEIRA DO METEORO.\pSe quiser, vá também.\nCom certeza vai te deixar mais forte!$
 
 [Route134_Text_KelvinIntro] fb5e447234
 O-o nosso barco!\nA maré levou!$

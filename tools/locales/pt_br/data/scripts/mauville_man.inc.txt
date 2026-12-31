@@ -371,13 +371,13 @@ ganhou na LOTERIA POKéMON$
 Lá vai uma história lendária…\p{STR_VAR_3} ganhou na LOTERIA\nPOKéMON {STR_VAR_1} vezes!\p{STR_VAR_3} deve ter muitos amigos\npra trocar POKéMON!$
 
 [MauvilleCity_PokemonCenter_1F_Text_UsedDaycareTitle] 0f7934ece7
-Lenda do CENTRO DE CUIDADOS$
+Lenda da CRECHE$
 
 [MauvilleCity_PokemonCenter_1F_Text_UsedDaycareAction] 1e77586ff0
-deixou POKéMON no CENTRO DE CUIDADOS$
+deixou POKéMON na CRECHE$
 
 [MauvilleCity_PokemonCenter_1F_Text_UsedDaycareStory] c91348e5a8
-Lá vai uma história lendária…\p{STR_VAR_3} deixou POKéMON no CENTRO\nDE CUIDADOS {STR_VAR_1} vezes!\p{STR_VAR_3} deve levar muito a\nsério a criação de POKéMON!$
+Lá vai uma história lendária…\p{STR_VAR_3} deixou POKéMON na CRECHE\n{STR_VAR_1} vezes!\p{STR_VAR_3} deve levar muito a\nsério a criação de POKéMON!$
 
 [MauvilleCity_PokemonCenter_1F_Text_RodeCableCarTitle] e2de92de9f
 Lenda do TELEFÉRICO$

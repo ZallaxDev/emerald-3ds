@@ -72,8 +72,8 @@ Se mudar de ideia sobre chocar\n
 este OVO, estarei aqui.$
 
 [LavaridgeTown_Text_EverySoOftenEggFoundAtDayCare] 32cb49bc34
-De vez em quando, aparece um OVO no\n
-CENTRO DE CUIDADOS POKéMON.\p
+De vez em quando, aparece um OVO na\n
+CRECHE POKéMON.\p
 Pelo menos é o que dizem por aí.$
 
 [LavaridgeTown_Text_HotSpringsNeverRunDry] a4770d1bce

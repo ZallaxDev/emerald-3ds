@@ -758,7 +758,7 @@ MAY: {PLAYER}{KUN}, oi.\pO MONTE PYRE é um memorial pros\nPOKéMON que já part
 MAY: Oi, {PLAYER}{KUN}!\pEu tava indo pras águas termais\nde LAVARIDGE.\pMas no caminho, perto da TRILHA\nESCARPADA, topei com uns tipos\lmal-encarados. O clima tava feio!$
 
 [MatchCall_Text_May10] e3afc4b060
-MAY: Oi, {PLAYER}{KUN}!\nViu as notícias?\pDizem que o CAP. STERN descobriu\no CAMINHO SUBMARINO na sua\lexpedição de submarino.$
+MAY: Oi, {PLAYER}{KUN}!\nViu as notícias?\pDizem que o CAP. STERN descobriu\na CAVERNA DO FUNDO DO MAR na sua\lexpedição de submarino.$
 
 [MatchCall_Text_May11] 09517da486
 MAY: Oi, {PLAYER}{KUN}!\nNão acha incrível?\pMesmo sem barco, dá pra\natravessar o mar com o golpe\lde um POKéMON.\pSabia que tem mais?\pTem um golpe POKéMON que te\nleva até o fundo do mar.$
@@ -803,7 +803,7 @@ BRENDAN: {PLAYER}!\pO MONTE PYRE é um memorial pros\nPOKéMON que já partiram.
 BRENDAN: E aí, {PLAYER}.\pEu tava voltando pras águas\ntermais de LAVARIDGE.\pMas perto da TRILHA ESCARPADA,\ntopei com uns tipos mal-encarados.\pAqueles esquisitos…\nAcho que eram da EQUIPE MAGMA.$
 
 [MatchCall_Text_Brendan10] a144dba0ca
-BRENDAN: Oi, {PLAYER}!\nViu as notícias?\pDizem que o CAP. STERN descobriu\no CAMINHO SUBMARINO na sua\lexpedição de submarino.$
+BRENDAN: Oi, {PLAYER}!\nViu as notícias?\pDizem que o CAP. STERN descobriu\na CAVERNA DO FUNDO DO MAR na sua\lexpedição de submarino.$
 
 [MatchCall_Text_Brendan11] 990c663350
 BRENDAN: E aí, {PLAYER}!\nNão acha irado?\pMesmo sem barco, dá pra\natravessar o mar com o golpe\lde um POKéMON.\pE tem um golpe que te leva\naté o fundo do mar.\pCara, os POKéMON fazem de tudo!$

@@ -12,9 +12,9 @@ sabe algo sobre isso!$
 [PlayersHouse_1F_Text_MomLetterContents] dbf33fceed
 Vejamos… “Ao TREINADOR que voa\n
 com o POKéMON EON:\p
-seu parente o espera numa ilha\n
-do sul. Mostre este bilhete no\l
-porto de LILYCOVE.”\p
+seu parente o espera na ILHA SUL.\n
+Mostre este bilhete no porto\l
+de LILYCOVE.”\p
 E tem um bilhete aqui dentro.\n
 Tome, meu bem.$
 
