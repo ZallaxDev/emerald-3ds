@@ -327,5 +327,6 @@ static void GpuResetMend(void)
     CtrVideo_GpuStateUnknown();
     CtrVoxel_GpuWasReset();
     sSurfacesLost = true;
+    sBloomBlack = false;
     CtrLog_Write(CTR_LOG_ERROR, "STALL mended: drawing again, %u so far", sGpuResets);
 }

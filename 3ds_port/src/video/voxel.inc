@@ -100,7 +100,12 @@ static void VoxelBloomPrepare(void)
     unsigned t = (unsigned)(BLOOM_THRESHOLD * 255.0f + 0.5f);
     C3D_TexEnv *env;
 
-    C2D_TargetClear(sBloom, C2D_Color32(0, 0, 0, 255));
+    /* Once: the 100x60 drawn here are replaced whole each time, and what is
+     * past them, which the filter reaches at their edge, stays black. A fill
+     * less an eye. The world's list is ended before this by the callers. */
+    if (!sBloomBlack)
+        C2D_TargetClear(sBloom, C2D_Color32(0, 0, 0, 255));
+    sBloomBlack = true;
     SceneOn(sBloom);
     C2D_ViewReset();
     Blend(5, false, false);
@@ -387,15 +392,33 @@ static void ComposeVoxelOverlay(void)
  */
 static bool sWorldCleared;
 static uint32_t sWorldClear;
+#if CTR_SHOW_FPS
+static void DrawFps(C3D_RenderTarget *target); /* (overlays.inc) */
+static bool sFpsDrawn; /* this frame's pictures have the counter */
+#endif
 
 static void WorldClearEarly(uint32_t clear)
 {
     if (!QueueLong()) return;
+    C2D_Flush();
+    TexCacheDropBack();
     C2D_TargetClear(sLogical, clear);
     GpuStartEarly(CTR_EARLY_VOXEL);
     sEarlyCommands = sFrameQueue->numEntries;
     sWorldCleared = true;
     sWorldClear = clear;
+    CtrVoxel_EarlyOn(sLogical);
+}
+
+void CtrVideo_VoxelEarlyDone(void)
+{
+    /* as RenderVoxelTo leaves the world's program and state */
+    sSceneOn = NULL;
+    C3D_SetScissor(GPU_SCISSOR_DISABLE, 0, 0, 0, 0);
+    C2D_Prepare();
+    C3D_DepthTest(false, GPU_ALWAYS, GPU_WRITE_COLOR);
+    BlendForget();
+    sEarlyCommands = sFrameQueue->numEntries;
 }
 
 /*
@@ -419,8 +442,11 @@ static void RenderVoxelTo(C3D_RenderTarget *target, int eye, uint32_t clear, boo
     unsigned cut = CtrVoxel_MeasureCut();
 
     /* C2D_TargetClear clears colour and depth, which the 3D pass needs. */
-    if (!(first && sWorldCleared && sWorldClear == clear))
+    if (!CtrVoxel_EarlyFits(eye) || !first || !sWorldCleared || sWorldClear != clear)
+    {
+        CtrVoxel_EarlyForget();
         C2D_TargetClear(sLogical, clear);
+    }
     sWorldCleared = false;
     CtrLog_Mark("present: draw, voxel world");
     CtrVoxel_Draw(sLogical, eye);
@@ -459,11 +485,12 @@ static void RenderVoxelTo(C3D_RenderTarget *target, int eye, uint32_t clear, boo
      * taps' base, and the taps over them. */
     bool blur = CtrSettings_VoxelBlur() && !(cut & CTR_VOXEL_CUT_DIORAMA);
     float diorama = blur ? DioramaAmount() : 0.0f;
-    bool fused = diorama > 0.005f && CtrVoxel_FusedBlurOn() && target->frameBuf.height == CTR_GAME_WIDTH;
+    bool fused = diorama > 0.005f && CtrVoxel_FusedBlurOn(eye) && target->frameBuf.height == CTR_GAME_WIDTH;
     /* The picture covers all 400x240 of the screen's target, so it needs no
      * clear before it (384,000 bytes an eye) if it replaces what is there.
+     * With the bands apart the regions and they cover it just the same.
      * The bloom's list is still split off: it is sampled further down. */
-    bool opaque = !fused && CtrVoxel_OpaqueCopyOn() && target->frameBuf.height == CTR_GAME_WIDTH;
+    bool opaque = CtrVoxel_OpaqueCopyOn() && target->frameBuf.height == CTR_GAME_WIDTH;
 
     if (!opaque)
         C2D_TargetClear(target, C2D_Color32(0, 0, 0, 255));
@@ -479,8 +506,13 @@ static void RenderVoxelTo(C3D_RenderTarget *target, int eye, uint32_t clear, boo
     {
         C3D_AlphaTest(false, GPU_ALWAYS, 0);
         C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_ONE, GPU_ZERO, GPU_ONE, GPU_ZERO);
+        ColourReadOff();
+    }
+    if (opaque && !fused)
+    {
         C2D_DrawImageAt((C2D_Image){&sSurface, &logical}, 0, 0, 0, NULL, 1, 1);
         C2D_Flush();
+        ColourReadOn();
         BlendForget();
         Blend(5, false, false);
     }
@@ -492,6 +524,7 @@ static void RenderVoxelTo(C3D_RenderTarget *target, int eye, uint32_t clear, boo
         C2D_Flush();
         if (CtrVoxel_DioramaFused(&sSurface, diorama, DIORAMA_TOP, DIORAMA_BOTTOM))
         {
+            if (opaque) ColourReadOn();
             /* Back to the 2D compositor, as after the world: its program, no
              * depth, its blend state forgotten, and the scene begun again so
              * its projection is sent anew. */
@@ -507,6 +540,10 @@ static void RenderVoxelTo(C3D_RenderTarget *target, int eye, uint32_t clear, boo
             fused = false;
             PictureRegion(1, 0, CTR_GAME_WIDTH - 2, DIORAMA_TOP);
             PictureRegion(1, CTR_GAME_HEIGHT - DIORAMA_BOTTOM, CTR_GAME_WIDTH - 2, DIORAMA_BOTTOM);
+            C2D_Flush();
+            if (opaque) ColourReadOn();
+            BlendForget();
+            Blend(5, false, false);
         }
     }
     else
@@ -521,6 +558,16 @@ static void RenderVoxelTo(C3D_RenderTarget *target, int eye, uint32_t clear, boo
     if (!(Reg(0) & 128) && !(cut & CTR_VOXEL_CUT_OVERLAY)) ComposeVoxelOverlay();
     C2D_Flush();
     C3D_SetScissor(GPU_SCISSOR_DISABLE, 0, 0, 0, 0);
+#if CTR_SHOW_FPS
+    /* In this eye's own list: on the two finished pictures (FrameOverlays) it
+     * was a list more, each target taken up again, 0.6 ms of an Old 3DS's
+     * GPU. Under what a transition or a flight lays over the picture. */
+    if (CtrSettings_ShowFps() && !sTransition)
+    {
+        DrawFps(target);
+        sFpsDrawn = true;
+    }
+#endif
     GpuSplit();
     sGpuStage = CTR_STAGE_POST;
 }

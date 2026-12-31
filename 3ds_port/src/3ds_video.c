@@ -71,6 +71,8 @@ static bool SkyPuffTexture(void); /* the sky scene's cloud dollops, made at star
 
 #include "video/vram.inc"
 
+static void ColourReadProbe(void); /* (video/colour_read.inc) */
+
 #include "video/banks.inc"
 
 #include "video/frame.inc"
@@ -128,12 +130,12 @@ static C3D_RenderTarget *TopScreenTarget(gfx3dSide_t side)
 bool CtrVideo_Init(void)
 {
     const char *step = "C3D_Init command buffer";
-    /* 512 KiB, down from 1 MiB: a frame's fullest use is 4% of 1 MiB (the
-     * stats line's cmdbuf=, Azahar: the field, the voxel battle with the
-     * slider up), so the half given back to the linear heap - full in a
-     * battle on hardware - still leaves twelve times the headroom. */
+    /* 256 KiB: a frame's fullest use on an Old 3DS, both eyes recorded whole,
+     * was 87 KiB (the stats line's cmdbuf=, 2026-12-30), and the linear heap
+     * is full in a long game. The world's kept lists (voxel sKept) took half
+     * of what 512 KiB had to spare. */
     sC3dHooking = true; /* (video/stall.inc) */
-    sC3d = C3D_Init(0x80000);
+    sC3d = C3D_Init(0x40000);
     sC3dHooking = false;
     if (!sC3d) goto fail;
     ChainQueueDone();
@@ -161,6 +163,7 @@ bool CtrVideo_Init(void)
         C3D_TexSetFilter(&sBloomTex, GPU_LINEAR, GPU_LINEAR);
         C3D_TexSetWrap(&sBloomTex, GPU_CLAMP_TO_EDGE, GPU_CLAMP_TO_EDGE);
         sBloom = C3D_RenderTargetCreateFromTex(&sBloomTex, GPU_TEXFACE_2D, 0, -1);
+        sBloomBlack = false;
     }
     step = "top screen render target";
     sTop = TopScreenTarget(GFX_LEFT);
@@ -197,6 +200,9 @@ bool CtrVideo_Init(void)
     C2D_Prepare();
     Flat2D();
     FastInit();
+    ColourReadProbe();
+    C2D_Prepare();
+    Flat2D();
 #ifdef CTR_STEREO_BATTLE
     /* The developer feature is OFF unless selected explicitly. */
     if (CtrStereoBattle_Enabled()) CtrStereoBattle_Reserve();
@@ -237,6 +243,8 @@ void CtrVideo_Bind(CtrVideoMemory memory)
 #include "video/toggles.inc"
 
 #include "video/bscene.inc"
+
+#include "video/colour_read.inc"
 
 #include "video/bottom.inc"
 
@@ -286,6 +294,7 @@ void CtrVideo_Present(void)
     FrameTrust();
     FrameObjList();
     FramePrepare();
+    FrameAhead(&f);
     /* Wait for previous GPU work before editing the atlas. C3D owns VBlank
      * pacing and swap: no gfxSwapBuffers/gspWaitForVBlank in this path. */
     f.waitStart = svcGetSystemTick();

@@ -278,11 +278,27 @@ VIDEO_PIECE void FramePrepare(void)
     sVramAsked = false;
 }
 
+/* The voxel field after a frame of it, which the CPU is about to wait for:
+ * the world placed and its first picture begun meanwhile (CtrVoxel_Ahead).
+ * What the frame decides otherwise later on drops it (CtrVoxel_Update). */
+VIDEO_PIECE void FrameAhead(const PresentFrame *f)
+{
+    bool world = !f->down && !sStage && !sCentred && !sBattle && !sTransition && sFieldMode == FIELD_MODE_VOXEL
+                 && sWorldDrawnFrame + 1u == sStats.frames && CtrSettings_Voxel() && QueueLong()
+                 && !VoxelSwoop_Active(&sSwoop) && !VoxelFly_Active(&sFly) && CtrGame_IsOverworld()
+                 && CtrVoxel_IsAvailable() && CtrVoxel_GpuBound();
+
+    CtrVoxel_Ahead(world ? sLogical : NULL, sStats.waitMs);
+}
+
 /* FrameBegin past: the time it waited, and what must go before any drawing. */
 VIDEO_PIECE void FrameBegun(PresentFrame *f)
 {
     PaceTaken();
     sWorldCleared = false;
+#if CTR_SHOW_FPS
+    sFpsDrawn = false;
+#endif
     sReport.kind = CTR_PRESENT_DRAWN;
     sReport.boundary = sPerfBoundary;
     sPerfBoundary = false;
@@ -498,7 +514,13 @@ VIDEO_PIECE void FrameVoxel(PresentFrame *f)
     if (f->voxelStereoWanted) sRenderReserve = RENDER_RESERVE_MOST;
     if (f->overworld && !f->down && !sTransition && sFieldMode == FIELD_MODE_VOXEL
         && !VoxelSwoop_Active(&sSwoop) && CtrVoxel_GpuBound())
-        WorldClearEarly(f->clear);
+    {
+        /* (f->voxelClear, as it came out of the last frame) */
+        uint32_t clear = f->clear, ground;
+
+        if (CtrVoxel_WideBackdrop(&ground)) clear = ground;
+        WorldClearEarly(clear);
+    }
     f->voxel = f->overworld && CtrVoxel_Update();
     if (sWorldCleared) TexelsWritten();
     /* Under a wide camera (the swoop's, the Fly's) the world is cleared to
@@ -950,7 +972,7 @@ VIDEO_PIECE void FrameOverlays(const PresentFrame *f)
         sTopDark = true;
     }
 #if CTR_SHOW_FPS
-    if (CtrSettings_ShowFps())
+    if (CtrSettings_ShowFps() && !sFpsDrawn)
     {
         if (!f->down || f->dexTop) DrawFps(sTop);
         if (f->stereo) DrawFps(sTopRight);
@@ -1016,6 +1038,7 @@ VIDEO_PIECE void FrameFinish(const PresentFrame *f, float gpuStartMs)
     ++sStats.frames;
     ++sFpsFrames;
     sStats.cpuMs = (svcGetSystemTick() - f->start) * 1000.0 / SYSCLOCK_ARM11 - sSettleMs;
+    sStats.settleMs = sSettleMs;
     sStats.gpuStartMs = gpuStartMs >= 0.0f ? gpuStartMs : sStats.cpuMs;
     sStats.voxelFrame = f->voxel || f->battleUpdated;
     sReport.image = ReportSubmit(sStats.gpuStartMs, f->start);

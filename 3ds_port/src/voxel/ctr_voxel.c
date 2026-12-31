@@ -159,6 +159,10 @@ typedef struct
      * UVs stay valid, only chunks that missed an id need building again. */
     uint32_t extension;
     bool extendPending;
+    /* A square of the view stands with ids this atlas lacks and nothing is
+     * asked for them any more (VisitSite): the update they are asked for
+     * again at. 0: none. */
+    uint32_t askFrame;
     /* Extension requests settled: a job begun and published or dropped, or
      * none needed. A rebuild held back for the extension (JobHoldForAtlas)
      * waits for the round after the one in flight, not for ever. */
@@ -166,6 +170,11 @@ typedef struct
     bool valid;
     VoxelAtlasMap map;
 } VoxelAtlasSlot;
+
+/* A square of the view still missing ids: when they are asked for again, and
+ * when after a request that found nothing to add (VoxelAtlasSlot.askFrame). */
+#define VOXEL_ASK_FRAMES 30u
+#define VOXEL_ASK_AGAIN_FRAMES 300u
 
 /* A map composed ahead of time found no free VRAM: none is tried again until
  * an atlas gives its VRAM back or the player is on another map (its group and
@@ -388,6 +397,7 @@ static bool sAtlasCapped;
 /* One atlas upload per frame: the queued copy still owns this source after
  * AcquireAtlas returns. Cache hits need no upload and remain unrestricted. */
 static uint16_t *sAtlasStaging;
+static uint32_t sAtlasProgressFrame; /* (VOXEL_STARVE_FRAMES) */
 static bool sAtlasUploadPending;
 /* The animated tiles (AnimateTiles): those written since the last pass
  * began, and the pass in progress - the atlas each of its pairs is and the
@@ -923,6 +933,11 @@ typedef struct
 
 static VoxelChunkDraw sDraws[VOXEL_DRAW_MAX];
 static unsigned sDrawCount;
+/* Those the kept list draws (WorldListAgain). */
+static uint8_t sDrawCovered[VOXEL_DRAW_MAX];
+static void KeptInit(void);
+static void KeptRelease(void);
+static void KeptAhead(void);
 
 /*
  * HIGH's shadow-only casters: chunks off screen whose shadow falls on it. A
@@ -1553,6 +1568,41 @@ static void ProcTexBack(uint32_t on)
     *(uint32_t *)(void *)(__C3D_Context + C3DI_CONTEXT_FLAGS) |= C3DI_FLAG_UNITS;
 }
 
+/*
+ * The units a draw reads none of (`units`: bits of those it does) off for it,
+ * what they hold kept: a unit that is on is read for every pixel, whether a
+ * stage takes it or not, and the light in the air is drawn over most of the
+ * picture. What is given back goes to TexUnitsBack after the draw.
+ */
+void C3Di_UpdateContext(void); /* Citro3D's, before each draw of its own */
+static uint32_t TexUnitsOnly(uint32_t used)
+{
+    uint32_t *flags = (uint32_t *)(void *)(__C3D_Context + C3DI_CONTEXT_FLAGS);
+    uint32_t *units = (uint32_t *)(void *)(__C3D_Context + C3DI_CONTEXT_UNITS);
+    uint32_t off;
+
+    if ((*units & C3DI_UNITS_KNOWN) == 0)
+        return 0;
+    /* (a texture still to be sent turns its unit on as it is) */
+    if ((*flags & (C3DI_FLAG_TEX(0) | C3DI_FLAG_TEX(1) | C3DI_FLAG_TEX(2))) != 0)
+        C3Di_UpdateContext();
+    off = *units & 7u & ~used;
+    if (off != 0)
+    {
+        *units &= ~off;
+        *flags |= C3DI_FLAG_UNITS;
+    }
+    return off;
+}
+
+static void TexUnitsBack(uint32_t off)
+{
+    if (off == 0)
+        return;
+    *(uint32_t *)(void *)(__C3D_Context + C3DI_CONTEXT_UNITS) |= off;
+    *(uint32_t *)(void *)(__C3D_Context + C3DI_CONTEXT_FLAGS) |= C3DI_FLAG_UNITS;
+}
+
 /* A unit off again, `tex` being what it holds (see ReleaseDappleUnit). */
 static bool TexFree(int unit, const C3D_Tex *tex)
 {
@@ -1668,8 +1718,11 @@ static bool sMeasureIndex = true;
  * CtrVoxel_DioramaFused instead of blended in four passes over the picture.
  * Off by default: on an Old 3DS (2026-11-10, Route 112) it took 0.2-0.4 ms
  * off the GPU and put 0.2-0.4 ms on the CPU, and the GPU's queue drained at
- * the same time (20.50 against 20.45 ms in stereo). */
-static bool sMeasureFusedBlur = false;
+ * the same time (20.50 against 20.45 ms in stereo). That was with the target
+ * cleared under them; without it (RenderVoxelTo), and the GPU the last to end
+ * in 3D with the CPU waiting for it, on for the pair (-1), off for one
+ * picture. */
+static int sMeasureFusedBlur = -1;
 /* settings.txt voxel_opaque_copy=0: the world's picture blended over a
  * cleared target instead of laid on it opaque, with no clear and no read of
  * it (1.4 ms of both eyes' on an Old 3DS, 2026-12-29). */
@@ -3352,6 +3405,7 @@ bool CtrVoxel_Init(void)
     if (sDynamic == NULL)
         goto fail;
     step = "fill buffer in linear memory";
+    KeptInit();
     sFillGpu = linearAlloc(VOXEL_FILL_MAX * 6u * sizeof(VoxelGpuVertex));
     if (sFillGpu == NULL)
         goto fail;
@@ -3586,6 +3640,7 @@ void CtrVoxel_Shutdown(void)
     sDynamic = NULL;
     linearFree(sFillGpu);
     sFillGpu = NULL;
+    KeptRelease();
     sFillCount = 0;
     if (sHaveWeatherProgram)
     {
@@ -4028,6 +4083,15 @@ static VoxelAtlasSlot *AcquireAtlas(const VoxelMapInstance *inst, bool mayEvict)
     if (hit != NULL)
     {
         hit->stamp = ++sAtlasStamp;
+        if (mayEvict && hit->askFrame != 0 && (int32_t)(sFrame - hit->askFrame) >= 0)
+        {
+            hit->askFrame = 0;
+            hit->extendPending = true;
+        }
+        /* A map on screen missing tiles does not wait behind one composed
+         * ahead of time, here either (that one is asked for again). */
+        if (hit->extendPending && mayEvict && AtlasJobBusy() && !sAtlasJob.forView && !sAtlasUploadPending)
+            AtlasJobCancel();
         /*
          * A chunk met ids this atlas was not built with - a neighbour that
          * came into view, a metatile a script placed. The atlas grows in place
@@ -4042,12 +4106,15 @@ static VoxelAtlasSlot *AcquireAtlas(const VoxelMapInstance *inst, bool mayEvict)
             {
                 sAtlasJob.slot = hit;
                 sAtlasJob.forView = true; /* its chunks are missing tiles */
+                sAtlasProgressFrame = sFrame;
             }
             else
             {
                 if (sAtlasJob.job.ok)
                     ++sAtlasExtensionsSkipped;
                 ++hit->extendRounds; /* nothing to add, or no heap to add it */
+                /* (one still missing would ask at once, for ever) */
+                hit->askFrame = (sFrame + (sAtlasJob.job.ok ? VOXEL_ASK_AGAIN_FRAMES : VOXEL_ASK_FRAMES)) | 1u;
             }
         }
         return hit;
@@ -4089,6 +4156,13 @@ static VoxelAtlasSlot *AcquireAtlas(const VoxelMapInstance *inst, bool mayEvict)
 
         if (!slot->valid)
         {
+            /* (its own, put off for a map on screen, still holds its page) */
+            if (slot->tex.data != NULL && slot->primaryTileset == inst->primaryTileset
+             && slot->secondaryTileset == inst->secondaryTileset)
+            {
+                victim = slot;
+                break;
+            }
             if (victim->valid || slot->stamp < victim->stamp)
                 victim = slot;
         }
@@ -4190,6 +4264,7 @@ static VoxelAtlasSlot *AcquireAtlas(const VoxelMapInstance *inst, bool mayEvict)
     }
     sAtlasJob.slot = victim;
     sAtlasJob.forView = mayEvict;
+    sAtlasProgressFrame = sFrame;
     return NULL;
 }
 
@@ -4212,7 +4287,11 @@ static VoxelAtlasSlot *AcquireAtlas(const VoxelMapInstance *inst, bool mayEvict)
  */
 #define VOXEL_STARVE_FRAMES 4u
 #define VOXEL_STARVE_MS 2.0f
-static uint32_t sAtlasProgressFrame;
+/* ... and one composed ahead of time, no hole of its own but holding the
+ * staging every other atlas and the animated tiles wait for: a small step
+ * inside the frame past this many without one. */
+#define VOXEL_STARVE_AHEAD_FRAMES 6u
+#define VOXEL_STARVE_AHEAD_IDS 12u
 /*
  * Frames in a row whose time after FrameEnd could not take a slice
  * (CtrVoxel_AfterSubmit). A request only starves while this holds: with time
@@ -4253,11 +4332,16 @@ static void RunAtlasJob(uint64_t started, float budget, bool inFrame)
         static float sAtlasStepMs[4];
         unsigned phase = job->phase;
         float *estimate = &sAtlasStepMs[phase & 3u];
+        unsigned ids = 24;
 
         if (MsSince(started) + *estimate > budget && !(sAtlasJob.forView && steps == 0 && budget > 0.0f))
-            return;
+        {
+            if (steps != 0 || !inFrame || sFrame - sAtlasProgressFrame < VOXEL_STARVE_AHEAD_FRAMES)
+                return;
+            ids = VOXEL_STARVE_AHEAD_IDS;
+        }
         uint64_t stepStart = svcGetSystemTick();
-        sAtlasJob.ready = VoxelAtlas_JobStep(job, 24);
+        sAtlasJob.ready = VoxelAtlas_JobStep(job, ids);
         float stepMs = MsSince(stepStart);
         float capped = stepMs < VOXEL_SLICE_CAP_MS ? stepMs : VOXEL_SLICE_CAP_MS;
 
@@ -7226,8 +7310,9 @@ static void DrawChunkRange(const VoxelChunkDraw *draw, unsigned range)
  * replaces, with parts of its own (the audit caught a part in sight left
  * out that way). The frustum is still the update's. The vertices left out
  * come off the update's count once, however many pictures are drawn of it.
+ * `addsOnly`: of those the kept list does not draw (WorldListAgain).
  */
-static void DrawParts(void)
+static void DrawParts(bool addsOnly)
 {
     static uint32_t counted = ~0u;
     bool count = counted != sFrame;
@@ -7235,6 +7320,8 @@ static void DrawParts(void)
     counted = sFrame;
     for (unsigned i = 0; i < sDrawCount; ++i)
     {
+        if (addsOnly && sDrawCovered[i])
+            continue;
         sDraws[i].parts = (uint16_t)ChunkPartsSeen(sDraws[i].chunk, sDraws[i].worldX, sDraws[i].worldZ);
         DrawRowsSeen(&sDraws[i]);
         if (count)
@@ -7849,6 +7936,10 @@ static void VisitSite(const ChunkSite *site, VoxelAtlasSlot *atlas,
         stale = true; /* only its draft stands (DraftChunk); drawable meanwhile */
     else if (chunk->uncovered && chunk->atlasExtension != atlas->extension)
         stale = true; /* the atlas grew the ids it was missing; still drawable */
+    else if (chunk->uncovered && inView && atlas->askFrame == 0 && !atlas->extendPending)
+        /* Still missing ids, and the extension it asked for settled without
+         * them (too far off the view then, no heap): asked for again. */
+        atlas->askFrame = (sFrame + VOXEL_ASK_FRAMES) | 1u;
     else if (chunk->audit != 0)
         stale = true; /* an audit owed (AuditBegin): built again, drawn meanwhile */
     else if (chunk->staleEpoch == sEpoch)
@@ -8552,7 +8643,9 @@ static float InFrameBudget(void)
      * set to work: by it the budget was 2-4 ms too generous, and every hole
      * built inside a frame cost that frame. */
     if (sInFrameReal && video->gpuDoneMs > 0.0f)
-        return Clamp(VOXEL_INFRAME_TARGET_MS - (video->gpuDoneMs - sInFrameBuildMs), 0.0f, VOXEL_INFRAME_MAX_MS);
+        /* (less the wait for the last swap's VBlank, time left over too) */
+        return Clamp(VOXEL_INFRAME_TARGET_MS - (video->gpuDoneMs - video->settleMs - sInFrameBuildMs),
+                     0.0f, VOXEL_INFRAME_MAX_MS);
     return Clamp(VOXEL_INFRAME_TARGET_MS - fixed - video->gpuMs, 0.0f, VOXEL_INFRAME_MAX_MS);
 }
 
@@ -9769,6 +9862,8 @@ void CtrVoxel_AfterSubmit(uint64_t frameBeginTick)
     if (!sReady || !sViewReady)
         return;
     sViewReady = false;
+    /* (before a build can take a chunk just drawn) */
+    KeptAhead();
     /* The cold meshes read back in an earlier frame, written by now. */
     if (sColdPendingCount != 0)
     {
@@ -9792,6 +9887,13 @@ void CtrVoxel_AfterSubmit(uint64_t frameBeginTick)
 
         if (gpuDone > length)
             length = gpuDone < 2.0f * VOXEL_FRAME_MS ? gpuDone : 2.0f * VOXEL_FRAME_MS;
+        else
+            /* The wait for the last swap's VBlank before FrameEnd (SwapSettle)
+             * is time left over, not spent: a frame begun that much later only
+             * waits that much less. Counted as spent, a world at the
+             * display's rate had no time left at all, ever: no atlas was
+             * composed ahead, and one begun was never done (2026-12-30). */
+            length += CtrVideo_GetStats()->settleMs;
         budget = length - TicksMs(started - frameBeginTick) - sOthersMs - VOXEL_AFTER_MARGIN_MS;
     }
     if (sCrossingSoon)
@@ -11120,7 +11222,7 @@ static void AnimateTiles(const VoxelMapInstance *inst)
  * holds its tilesets, not those of the maps beside it, whose runs keep the
  * frame they were drawn with until it is the current map again.
  */
-static void AnimateBuildings(const VoxelMapInstance *inst)
+static void AnimateBuildings(const VoxelMapInstance *inst, bool late)
 {
     unsigned used = 0;
     bool left = false;
@@ -11155,7 +11257,9 @@ static void AnimateBuildings(const VoxelMapInstance *inst)
             continue;   /* not drawn now; redrawn at the next write once it is */
         if (bytes > VOXEL_BUILDING_ANIM_BYTES)
             continue;   /* never fits: the pass is not held at it for good */
-        if (used + bytes > VOXEL_BUILDING_ANIM_BYTES || !CtrVideo_TryVoxelUpload())
+        /* (late, the shared room is the drawing's own by then) */
+        if (used + bytes > VOXEL_BUILDING_ANIM_BYTES
+         || !(late ? CtrVideo_TryVoxelAnimUpload() : CtrVideo_TryVoxelUpload()))
         {
             left = true;    /* this frame is full: the rest at the next */
             sBuildingAnimNext = run;
@@ -11176,6 +11280,25 @@ static void AnimateBuildings(const VoxelMapInstance *inst)
         for (unsigned i = 0; i < sizeof(sBuildingAnimDirty) && !sBuildingAnimPending; ++i)
             sBuildingAnimPending = sBuildingAnimDirty[i] != 0;
     }
+}
+
+/* AnimateTiles owed by this frame's update, at its last Draw; an update that
+ * finds it still owed (a frame not drawn) does it itself. */
+static bool sTilesOwed;
+static bool sBuildingsOwed; /* AnimateBuildings, likewise */
+
+static void AnimateTilesLate(void)
+{
+    uint64_t started = svcGetSystemTick();
+
+    if (!sTilesOwed && !sBuildingsOwed)
+        return;
+    if (sTilesOwed)
+        AnimateTiles(VoxelWorld_Instance(0));
+    if (sBuildingsOwed)
+        AnimateBuildings(VoxelWorld_Instance(0), true);
+    sTilesOwed = sBuildingsOwed = false;
+    sStats.animMs += MsSince(started);
 }
 
 static void DropTileAnimation(void)
@@ -11271,18 +11394,37 @@ static void BillboardsLog(float lampsMs, float emitMs)
  * VOXEL_PARTS_FRAMES frames that drew. Port_ProfTick: nothing without the
  * profiler.
  */
-enum { DRAW_ALL, DRAW_CHUNKS, DRAW_CARDS, DRAW_AIR, DRAW_WEATHER, DRAW_PARTS };
+enum { DRAW_ALL, DRAW_CHUNKS, DRAW_CARDS, DRAW_AIR, DRAW_WEATHER, DRAW_SETUP, DRAW_PARTS };
 static uint32_t sDrawTicks[DRAW_PARTS];
+
+/* The update's own parts, over the same frames. */
+#define UPDATE_PARTS 7u
+static void UpdatePartsLog(float sum[UPDATE_PARTS], unsigned frames)
+{
+    CtrLog_Write(CTR_LOG_VIDEO, "VOXEL update in %u frames (ms mean a frame): all %.2f world %.2f visit %.2f "
+                 "builds %.2f drafts %.2f pages %.2f animation %.2f", frames, sum[0] / frames, sum[1] / frames,
+                 sum[2] / frames, sum[3] / frames, sum[4] / frames, sum[5] / frames, sum[6] / frames);
+    memset(sum, 0, UPDATE_PARTS * sizeof(sum[0]));
+}
+
+static void KeptLog(unsigned frames);
 
 /* At each update, before anything of its frame draws: the last frame's
  * figures are in the record and the log, and this one's begin at 0. */
 static void DrawPartsFrame(void)
 {
-    static float sum[DRAW_PARTS], worst[DRAW_PARTS];
+    static float sum[DRAW_PARTS], worst[DRAW_PARTS], updates[UPDATE_PARTS];
     static unsigned frames;
 
     if (sDrawTicks[DRAW_ALL] != 0)
     {
+        updates[0] += sStats.updateMs;
+        updates[1] += sStats.worldMs;
+        updates[2] += sStats.atlasMs;
+        updates[3] += sStats.meshMs - sStats.atlasMs - sStats.draftMs;
+        updates[4] += sStats.draftMs;
+        updates[5] += sStats.streamMs;
+        updates[6] += sStats.animMs;
         for (unsigned i = 0; i < DRAW_PARTS; ++i)
         {
             float ms = TicksMs(sDrawTicks[i]);
@@ -11293,11 +11435,14 @@ static void DrawPartsFrame(void)
         if (++frames == VOXEL_PARTS_FRAMES)
         {
             CtrLog_Write(CTR_LOG_VIDEO, "VOXEL draw cpu in %u frames (ms mean/worst a frame, eyes summed): "
-                         "all %.2f/%.2f chunks %.2f/%.2f cards %.2f/%.2f air %.2f/%.2f weather %.2f/%.2f",
+                         "all %.2f/%.2f chunks %.2f/%.2f cards %.2f/%.2f air %.2f/%.2f weather %.2f/%.2f, "
+                         "before the chunks %.2f/%.2f",
                          frames, sum[DRAW_ALL] / frames, worst[DRAW_ALL], sum[DRAW_CHUNKS] / frames,
                          worst[DRAW_CHUNKS], sum[DRAW_CARDS] / frames, worst[DRAW_CARDS],
                          sum[DRAW_AIR] / frames, worst[DRAW_AIR], sum[DRAW_WEATHER] / frames,
-                         worst[DRAW_WEATHER]);
+                         worst[DRAW_WEATHER], sum[DRAW_SETUP] / frames, worst[DRAW_SETUP]);
+            UpdatePartsLog(updates, frames);
+            KeptLog(frames);
             memset(sum, 0, sizeof(sum));
             memset(worst, 0, sizeof(worst));
             frames = 0;
@@ -11328,27 +11473,33 @@ static void DrawPartsNote(void)
  * terrain's draws read is written here - the cards go to the dynamic
  * buffer and the sprite atlas, which only the draws recorded after read.
  */
-static void UpdateBillboards(uint32_t lampsTicks, int mapGroup, int mapNum)
+static struct
 {
-    uint64_t spritesStart = svcGetSystemTick();
-    VoxelBuilder sprites, reflections;
+    bool ready;         /* made in the wait before frame `frame`, still to be placed */
+    uint32_t frame;
+    VoxelCamera camera; /* what they face, and the tile they are packed about */
+    VoxelBuilder sprites, reflections, shadows;
+    uint32_t emitTicks;
+    float makeMs;
+} sCards;
+
+/* The CPU's part: nothing the GPU reads is written. */
+static void BillboardsMake(void)
+{
+    uint64_t started = svcGetSystemTick();
     VoxelBuilder *shadowBuilder = NULL;
     VoxelVertex *dynamic = sDynamicScratch;
-#if CTR_VOXEL_LIGHTING
-    VoxelBuilder shadows;
-#endif
+    uint32_t emitStart;
 
-    uint32_t emitStart, emitTicks, packStart, packTicks;
-
-    VoxelBuilder_Init(&sprites, dynamic, VOXEL_SPRITE_RESERVE);
-    VoxelBuilder_SetOrigin(&sprites, sDynamicX, sDynamicZ);
-    VoxelBuilder_Init(&reflections, dynamic + VOXEL_REFLECTION_FIRST,
+    VoxelBuilder_Init(&sCards.sprites, dynamic, VOXEL_SPRITE_RESERVE);
+    VoxelBuilder_SetOrigin(&sCards.sprites, sDynamicX, sDynamicZ);
+    VoxelBuilder_Init(&sCards.reflections, dynamic + VOXEL_REFLECTION_FIRST,
                       VOXEL_REFLECTION_RESERVE);
-    VoxelBuilder_SetOrigin(&reflections, sDynamicX, sDynamicZ);
+    VoxelBuilder_SetOrigin(&sCards.reflections, sDynamicX, sDynamicZ);
 #if CTR_VOXEL_LIGHTING
-    VoxelBuilder_Init(&shadows, dynamic + VOXEL_SHADOW_FIRST, VOXEL_SHADOW_RESERVE);
-    VoxelBuilder_SetOrigin(&shadows, sDynamicX, sDynamicZ);
-    shadowBuilder = &shadows;
+    VoxelBuilder_Init(&sCards.shadows, dynamic + VOXEL_SHADOW_FIRST, VOXEL_SHADOW_RESERVE);
+    VoxelBuilder_SetOrigin(&sCards.shadows, sDynamicX, sDynamicZ);
+    shadowBuilder = &sCards.shadows;
 #endif
 #ifdef CTR_FRAME_DUMP
     /* nocache.txt bit 65536: every slot gathered, as before (A/B frames).
@@ -11379,49 +11530,77 @@ static void UpdateBillboards(uint32_t lampsTicks, int mapGroup, int mapNum)
         }
     }
     emitStart = Port_ProfTick();
-    VoxelEntities_Emit(&sprites, (uint16_t *)sSpriteAtlas.data, &sCamera, shadowBuilder, &reflections);
+    VoxelEntities_Emit(&sCards.sprites, &sCamera, shadowBuilder, &sCards.reflections);
+    sCards.emitTicks = Port_ProfTick() - emitStart;
+    sCards.makeMs = MsSince(started);
+}
+
+/* ... and what was made put where the GPU reads it, the frame open. */
+static void BillboardsPlace(int mapGroup, int mapNum)
+{
+    VoxelVertex *dynamic = sDynamicScratch;
+    uint32_t packStart, packTicks;
+
+    if (VoxelEntities_Decode((uint16_t *)sSpriteAtlas.data))
+        CtrVideo_TexelsWritten();
     packStart = Port_ProfTick();
-    emitTicks = packStart - emitStart;
-    sReflectionVertices = reflections.count;
-    sStats.reflections = reflections.count / 6u;   /* quads (EmitReflection: a strip each) */
-    PackDynamic(dynamic + VOXEL_REFLECTION_FIRST, reflections.count,
+    sReflectionVertices = sCards.reflections.count;
+    sStats.reflections = sCards.reflections.count / 6u;   /* quads (EmitReflection: a strip each) */
+    PackDynamic(dynamic + VOXEL_REFLECTION_FIRST, sCards.reflections.count,
                 sDynamic + VOXEL_REFLECTION_FIRST);
     packTicks = Port_ProfTick() - packStart;
-    if (reflections.dropped != 0)
+    if (sCards.reflections.dropped != 0)
     {
         ++sStats.errors;
         CtrLog_Write(CTR_LOG_ERROR, "VOXEL: reflection staging overflow");
     }
-    sSpriteVertices = sprites.count;
+    sSpriteVertices = sCards.sprites.count;
     packStart = Port_ProfTick();
-    PackDynamic(dynamic, sprites.count, sDynamic);
+    PackDynamic(dynamic, sCards.sprites.count, sDynamic);
 #if CTR_VOXEL_LIGHTING
-    sShadowVertices = shadows.count;
-    PackDynamic(dynamic + VOXEL_SHADOW_FIRST, shadows.count, sDynamic + VOXEL_SHADOW_FIRST);
+    sShadowVertices = sCards.shadows.count;
+    PackDynamic(dynamic + VOXEL_SHADOW_FIRST, sCards.shadows.count, sDynamic + VOXEL_SHADOW_FIRST);
 #endif
     packTicks += Port_ProfTick() - packStart;
 #if CTR_VOXEL_LIGHTING
-    if (shadows.dropped != 0)
+    if (sCards.shadows.dropped != 0)
     {
         ++sStats.errors;
         CtrLog_Write(CTR_LOG_ERROR, "VOXEL: cast shadow staging overflow");
     }
 #endif
-    if (sprites.dropped != 0 && !sOverflowReported)
+    if (sCards.sprites.dropped != 0 && !sOverflowReported)
     {
         sOverflowReported = true;
         ++sStats.errors;
         CtrLog_Write(CTR_LOG_ERROR, "VOXEL: no staging room for billboards");
     }
-    sStats.spritesMs = (float)((svcGetSystemTick() - spritesStart) * 1000.0 / SYSCLOCK_ARM11);
     sStats.gatherMs = TicksMs(VoxelEntities_TakeGatherTicks());
     sStats.packMs = TicksMs(packTicks);
-    BillboardsLog(TicksMs(lampsTicks), TicksMs(emitTicks) - sStats.gatherMs);
     ReportPackErrors("the billboards around", sDynamicX, sDynamicZ, mapGroup, mapNum);
     sStats.vertices += sSpriteVertices + sReflectionVertices;
 #if CTR_VOXEL_LIGHTING
     sStats.vertices += sShadowVertices;
 #endif
+}
+
+/* Whether the cards made in the wait are this picture's. */
+static bool CardsStand(void)
+{
+    return sCards.ready && sCards.frame == sFrame && memcmp(&sCards.camera, &sCamera, sizeof(sCamera)) == 0;
+}
+
+static void UpdateBillboards(uint32_t lampsTicks, int mapGroup, int mapNum)
+{
+    uint64_t placeStart;
+
+    if (!CardsStand())
+        BillboardsMake();
+    sCards.ready = false;
+    placeStart = svcGetSystemTick();
+    BillboardsPlace(mapGroup, mapNum);
+    sStats.spritesMs = sCards.makeMs + MsSince(placeStart);
+    BillboardsLog(TicksMs(lampsTicks), TicksMs(sCards.emitTicks) - sStats.gatherMs);
 }
 
 /* The billboards of this update are still to be made, at the draw
@@ -11445,7 +11624,36 @@ static int sBillboardsMapGroup, sBillboardsMapNum;
 static unsigned sKickVertices = 0;
 /* settings.txt voxel_sprites_late=0: made in the update, as before. */
 static bool sMeasureSpritesLate = true;
-static bool sEyeList;
+static bool sEyeList = true;
+/*
+ * The first eye's terrain, handed to the GPU as soon as the update has placed
+ * the camera (EarlyTerrain): with the kept list there is nothing to record,
+ * only what is of the eye to send before it. The update - what is in view,
+ * what is built, the lamps - and the 2D that goes before the world took 3-4
+ * ms more, in which the GPU had nothing (port.log, 2026-12-31: idle 2.3-3 ms
+ * a frame of the pair, 98 % of them from the kept list). The rest of the
+ * picture is drawn where it always was (sEarly.resume), the chunks come into
+ * view since among it. In the queue's order, so whatever the update copies
+ * over what the list draws comes after it. settings.txt voxel_early=0: off.
+ */
+static struct
+{
+    bool drawing;   /* DrawWorld stops at the kept list */
+    bool drawn;     /* ... and it was given: the target holds it */
+    bool agreed;    /* ... and stands for the picture now drawn (CtrVoxel_EarlyFits) */
+    bool resume;    /* DrawWorld goes on from it */
+    int eye;
+    uint32_t frame, until; /* none before `until`: one was drawn for nothing */
+    C3D_RenderTarget *target;
+    VoxelCamera camera;
+    float slider, swoop, bright;
+    bool white;
+} sEarly;
+static bool sEarlyOn = true;
+static bool sEarlyWait = true; /* CtrVoxel_Ahead; settings.txt voxel_early_wait=0: off */
+#define VOXEL_EARLY_AGAIN 60u /* frames */
+static void EarlyTerrain(void);
+static bool CtrVoxel_EarlySame(void);
 
 /* What the keys did (see the keys of the chunks' meshes), every
  * VOXEL_KEYS_LOG_FRAMES updates. */
@@ -11498,84 +11706,29 @@ static void KeysLog(void)
     LightLock_Unlock(&sColdLock);
 }
 
-bool CtrVoxel_Update(void)
+/*
+ * The update's first part: the instances, what was read of the map, the sun,
+ * and the camera at the player. The CPU's alone, unless something of them has
+ * changed: done in the update, or before the frame is open (CtrVoxel_Ahead).
+ */
+static struct
+{
+    bool pending;   /* done ahead of the update to come */
+    bool mapChanged, cut;
+    int mapGroup, mapNum;
+    float playerX, playerZ;
+    float swoop;
+} sPlaced;
+
+static bool UpdatePlace(bool ahead)
 {
     const VoxelMapInstance *inst;
     float playerX = 0.0f, playerZ = 0.0f;
     float smoothX = 0.0f, smoothZ = 0.0f;
     int mapGroup = -1, mapNum = -1;
     bool mapChanged, cut = false;
-    uint64_t started;
+    uint64_t started = svcGetSystemTick();
 
-    /* The last frame's Draws were reported (3ds_prof.c): this one's begin. */
-    DrawPartsFrame();
-    if (!sReady || sParked || sVramLost)
-        return false;
-    /* The game has left the battle: the field is drawn again, as it was. */
-    if (sBattle.on && !VoxelBattle_GameInBattle())
-        CtrVoxel_EndBattle();
-    started = svcGetSystemTick();
-    ++sFrame;
-    sOutdoorLit = false;
-    DumpBitsRead();
-    if (sFrame % VOXEL_KEYS_LOG_FRAMES == 0)
-        KeysLog();
-
-    /* CtrVideo_Present has opened the frame and waited for the previous GPU
-     * queue. Only now may the sources of last frame's uploads be reused. */
-    sStagingUsed = 0;
-    sChunkUploads = 0;
-    /* ... and the cold meshes read back then landed, if the time after the
-     * last FrameEnd did not do it - every one of an earlier update, written
-     * by that same wait, so their staging is this frame's again; none is kept
-     * through a battle. */
-    if (sBattle.on)
-        CtrVoxel_ColdRelease();
-    for (unsigned i = 0; i < sColdPendingCount; ++i)
-        if (sColdPending[i].frame < sFrame)
-        {
-            uint64_t landStart = svcGetSystemTick();
-
-            ColdLand();
-            sKeyCounts.coldMs += MsSince(landStart);
-            break;
-        }
-    if (sColdPendingCount == 0)
-        sStagingTop = 0;
-#ifdef CTR_FRAME_DUMP
-    /* 1048576: every 1200th update outside a battle, every atlas dropped as
-     * a release of atlases out of view drops one, and composed again - a
-     * test of the plan and the UV keys over fresh rebuilds. */
-    if ((CtrVideo_DumpOff() & 1048576u) && !sBattle.on && sFrame % 1200u == 600u && !AtlasJobBusy()
-     && !sAtlasUploadPending)
-    {
-        unsigned dropped = 0;
-
-        for (unsigned i = 0; i < VOXEL_ATLAS_SLOTS; ++i)
-            if (sAtlases[i].valid)
-            {
-                FreeAtlasTextures(&sAtlases[i]);
-                AnimForget(&sAtlases[i]);
-                memset(&sAtlases[i].tex, 0, sizeof(sAtlases[i].tex));
-                ++dropped;
-            }
-        sAtlasCapped = false;
-        CtrLog_Write(CTR_LOG_VIDEO, "VOXEL dump test: %u atlases dropped at update %lu", dropped,
-                     (unsigned long)sFrame);
-    }
-#endif
-    /* ... and the static meshes replaced while that frame drew them; a
-     * converted one that found no room beside the stale mesh that frame drew
-     * takes its place now, before anything of this frame draws either. */
-    StaticMeshesLateFree();
-    StaticBuildPlaceHeld();
-    sAtlasUploadPending = false;
-    sAtlasCapacityBlocked = false;
-    sViewReady = false;
-    sBillboardsOwed = false; /* (an update whose draw never came) */
-    /* Nothing retires an asset payload between here and the end of the
-     * update, so resolved pointers may be reused throughout. */
-    VoxelWorld_BeginBatch();
     /* (the build's worker reads the instances: home before they are set
      * down again, JobAwayHome) */
     if (!VoxelWorld_InstancesAreCurrent())
@@ -11583,8 +11736,11 @@ bool CtrVoxel_Update(void)
     /* Built again only once what the set is made from has changed: the map,
      * its layout, the map version, a swap's answer (voxel_world.c). */
     VoxelWorld_UpdateInstances();
-    ReadAhead();
-    BakedWant();
+    if (!ahead)
+    {
+        ReadAhead();
+        BakedWant();
+    }
     inst = VoxelWorld_Instance(0);
     if (inst == NULL)
         return false;
@@ -11655,13 +11811,15 @@ bool CtrVoxel_Update(void)
         sGlowShadows = CtrSettings_GetInt("voxel_glow_shadows", 1) != 0;
         sMeasurePlain = CtrSettings_GetInt("voxel_plain_vs", 1) != 0;
         sMeasureIndex = CtrSettings_GetInt("voxel_index", 1) != 0;
-        sMeasureFusedBlur = CtrSettings_GetInt("voxel_fused_blur", 0) != 0;
+        sMeasureFusedBlur = CtrSettings_GetInt("voxel_fused_blur", -1);
         sMeasureOpaqueCopy = CtrSettings_GetInt("voxel_opaque_copy", 1) != 0;
         sMeasureScissor = CtrSettings_GetInt("voxel_scissor", 1) != 0;
         sMeasureParts = CtrSettings_GetInt("voxel_parts", 1) != 0;
         sMeasureRows = CtrSettings_GetInt("voxel_rows", 1) != 0;
         sMeasureSpritesLate = CtrSettings_GetInt("voxel_sprites_late", 1) != 0;
         sEyeList = CtrSettings_GetInt("voxel_eye_list", 1) != 0;
+        sEarlyOn = CtrSettings_GetInt("voxel_early", 1) != 0;
+        sEarlyWait = CtrSettings_GetInt("voxel_early_wait", 1) != 0;
         {
             int kick = CtrSettings_GetInt("voxel_kick_verts", 0);
 
@@ -11823,7 +11981,8 @@ bool CtrVoxel_Update(void)
     {
         for (unsigned a = 0; a < VOXEL_ATLAS_SLOTS; ++a)
         {
-            sAtlases[a].extendPending = false;
+            /* (what was asked for stays asked: a square of the last map's
+             * ring, missing ids, is the new one's view) */
             ++sAtlases[a].extendRounds; /* (and none is waited for) */
         }
         cut = !HandleMapChange(mapGroup, mapNum, smoothX, smoothZ);
@@ -11906,6 +12065,113 @@ bool CtrVoxel_Update(void)
     sMeshMapNum = mapNum;
     NotePart(PART_CROSSING, &partStart);
     LogParts();
+    sPlaced.mapChanged = mapChanged;
+    sPlaced.cut = cut;
+    sPlaced.mapGroup = mapGroup;
+    sPlaced.mapNum = mapNum;
+    sPlaced.playerX = playerX;
+    sPlaced.playerZ = playerZ;
+    return true;
+}
+
+bool CtrVoxel_Update(void)
+{
+    const VoxelMapInstance *inst;
+    float playerX, playerZ;
+    int mapGroup, mapNum;
+    bool cut, ahead;
+    uint64_t started;
+
+    /* The last frame's Draws were reported (3ds_prof.c): this one's begin. */
+    DrawPartsFrame();
+    if (!sReady || sParked || sVramLost)
+        return false;
+    /* The game has left the battle: the field is drawn again, as it was. */
+    if (sBattle.on && !VoxelBattle_GameInBattle())
+        CtrVoxel_EndBattle();
+    started = svcGetSystemTick();
+    ahead = sPlaced.pending && !sBattle.on && !sFly.active && sSwoop == sPlaced.swoop;
+    sPlaced.pending = false;
+    if (!ahead)
+    {
+        ++sFrame;
+        sOutdoorLit = false;
+    }
+    DumpBitsRead();
+    if (sFrame % VOXEL_KEYS_LOG_FRAMES == 0)
+        KeysLog();
+
+    /* CtrVideo_Present has opened the frame and waited for the previous GPU
+     * queue. Only now may the sources of last frame's uploads be reused. */
+    sStagingUsed = 0;
+    sChunkUploads = 0;
+    /* ... and the cold meshes read back then landed, if the time after the
+     * last FrameEnd did not do it - every one of an earlier update, written
+     * by that same wait, so their staging is this frame's again; none is kept
+     * through a battle. */
+    if (sBattle.on)
+        CtrVoxel_ColdRelease();
+    for (unsigned i = 0; i < sColdPendingCount; ++i)
+        if (sColdPending[i].frame < sFrame)
+        {
+            uint64_t landStart = svcGetSystemTick();
+
+            ColdLand();
+            sKeyCounts.coldMs += MsSince(landStart);
+            break;
+        }
+    if (sColdPendingCount == 0)
+        sStagingTop = 0;
+#ifdef CTR_FRAME_DUMP
+    /* 1048576: every 1200th update outside a battle, every atlas dropped as
+     * a release of atlases out of view drops one, and composed again - a
+     * test of the plan and the UV keys over fresh rebuilds. */
+    if ((CtrVideo_DumpOff() & 1048576u) && !sBattle.on && sFrame % 1200u == 600u && !AtlasJobBusy()
+     && !sAtlasUploadPending)
+    {
+        unsigned dropped = 0;
+
+        for (unsigned i = 0; i < VOXEL_ATLAS_SLOTS; ++i)
+            if (sAtlases[i].valid)
+            {
+                FreeAtlasTextures(&sAtlases[i]);
+                AnimForget(&sAtlases[i]);
+                memset(&sAtlases[i].tex, 0, sizeof(sAtlases[i].tex));
+                ++dropped;
+            }
+        sAtlasCapped = false;
+        CtrLog_Write(CTR_LOG_VIDEO, "VOXEL dump test: %u atlases dropped at update %lu", dropped,
+                     (unsigned long)sFrame);
+    }
+#endif
+    /* ... and the static meshes replaced while that frame drew them; a
+     * converted one that found no room beside the stale mesh that frame drew
+     * takes its place now, before anything of this frame draws either. */
+    StaticMeshesLateFree();
+    StaticBuildPlaceHeld();
+    sAtlasUploadPending = false;
+    sAtlasCapacityBlocked = false;
+    sViewReady = false;
+    sBillboardsOwed = false; /* (an update whose draw never came) */
+    /* Nothing retires an asset payload between here and the end of the
+     * update, so resolved pointers may be reused throughout. */
+    VoxelWorld_BeginBatch();
+    if (ahead)
+    {
+        ReadAhead();
+        BakedWant();
+    }
+    else if (!UpdatePlace(false))
+        return false;
+    inst = VoxelWorld_Instance(0);
+    mapGroup = sPlaced.mapGroup;
+    mapNum = sPlaced.mapNum;
+    playerX = sPlaced.playerX;
+    playerZ = sPlaced.playerZ;
+    cut = sPlaced.cut;
+    if (sPlaced.mapChanged || cut)
+        sEarly.target = NULL;
+    EarlyTerrain();
 
     sStats.worldMs = (float)((svcGetSystemTick() - started) * 1000.0 / SYSCLOCK_ARM11);
     {
@@ -11962,11 +12228,31 @@ bool CtrVoxel_Update(void)
          * tileset animation writes every frame again and each pass with it.
          */
         if (VoxelBattle_GameInBattle())
+        {
+            sTilesOwed = sBuildingsOwed = false;
             DropTileAnimation();
+        }
         else
         {
-            AnimateTiles(inst);
-            AnimateBuildings(inst);
+            /* Where the GPU is waited on, once the world is drawn: composed
+             * here it held up the frame's first list. The tiles are the next
+             * picture's then (AnimateTilesLate). */
+            if (sTilesOwed ? !sEarly.drawn : !CtrVoxel_GpuBound())
+            {
+                sTilesOwed = false;
+                AnimateTiles(inst);
+            }
+            else
+                sTilesOwed = true;
+            /* (the pair's two alike: not between the first's terrain and the
+             * second's) */
+            if (sEarly.drawn)
+                sBuildingsOwed = true;
+            else
+            {
+                sBuildingsOwed = false;
+                AnimateBuildings(inst, false);
+            }
         }
         sStats.animMs = MsSince(animStart);
     }
@@ -13490,7 +13776,7 @@ static void SetGrade(const VoxelLight *light)
 #if CTR_VOXEL_LIGHTING
 static float sDappleDrift; /* this frame's, in tiles along the pattern */
 /* The pattern's axes for this frame's sun, worked out once a frame
- * (DappleFrame): DappleUniforms only adds a draw's own offset. */
+ * (DappleFrame): DappleUniforms adds the anchor's own place. */
 static float sDappleC, sDappleS, sDappleSu, sDappleSv, sDappleU[3], sDappleV[3];
 
 static float DappleLattice(int x, int y, int period, uint32_t seed)
@@ -13902,6 +14188,7 @@ static float NightVeilAmount(void)
 static void DrawNightVeil(const VoxelLight *unlit, float amount)
 {
     unsigned strength = (unsigned)(amount * VOXEL_VEIL_MOST * 255.0f + 0.5f);
+    uint32_t units;
     C3D_Mtx ortho, identity;
     C3D_TexEnv *env;
 
@@ -13931,7 +14218,9 @@ static void DrawNightVeil(const VoxelLight *unlit, float amount)
     C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD,
                    GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA, GPU_ZERO, GPU_ONE);
     BindVertices(sNightVeil);
+    units = TexUnitsOnly(0);
     C3D_DrawArrays(GPU_TRIANGLES, 0, (int)sNightVeilCount);
+    TexUnitsBack(units);
     C3D_DepthTest(true, GPU_GREATER, GPU_WRITE_ALL);
 }
 
@@ -13966,7 +14255,7 @@ static void DrawRays(const VoxelLight *light, const VoxelLight *unlit)
     float drift = (float)fmod(seconds * VOXEL_RAY_DRIFT * (cycle->moonRays > 0.0f ? VOXEL_MOON_RAY_DRIFT : 1.0f),
                               1.0);
     unsigned strength = (unsigned)(light->rays * 255.0f + 0.5f);
-    uint32_t colour = VOXEL_RAY_COLOUR;
+    uint32_t colour = VOXEL_RAY_COLOUR, units;
     unsigned meshCount;
     const VoxelGpuVertex *mesh = RayMesh(&meshCount);
     C3D_Mtx ortho, identity, model;
@@ -14086,7 +14375,10 @@ static void DrawRays(const VoxelLight *light, const VoxelLight *unlit)
     C3D_DepthTest(false, GPU_ALWAYS, GPU_WRITE_COLOR);
     C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_SRC_ALPHA, GPU_ONE, GPU_ZERO, GPU_ONE);
     BindVertices((VoxelGpuVertex *)mesh);
+    /* (the pattern, and the moon's light has none: above) */
+    units = TexUnitsOnly(moon && VOXEL_MOON_RAY_CUT <= 0.0f ? 0u : 2u);
     C3D_DrawArrays(GPU_TRIANGLES, 0, (int)meshCount);
+    TexUnitsBack(units);
     if (timed)
         UploadModelView(&identity);
     C3D_DepthTest(true, GPU_GREATER, GPU_WRITE_ALL);
@@ -14516,30 +14808,24 @@ static void DrawFireflies(const C3D_Mtx *view, const VoxelLight *light, const Vo
 }
 
 /*
- * The pattern's coordinates for a draw measured from (worldX, worldZ). A
- * point is first slid along the sun by its height, (x + DX y, z + DZ y), so a
- * roof and the ground beside it take the patch the same light passed through;
- * then turned so the pattern's long axis and its drift follow the sun. The
- * draw's own corner goes in as a wrapped offset: the shader then only ever
- * sees small coordinates, whatever the map. `lift` is the height the draw is
- * translated by (a static model's), slid along the sun like its vertices'.
+ * The pattern's coordinates for every draw of a Draw (SetModelView). A point
+ * is first slid along the sun by its height, (x + DX y, z + DZ y), so a roof
+ * and the ground beside it take the patch the same light passed through; then
+ * turned so the pattern's long axis and its drift follow the sun. The shader
+ * takes them from the point as it stands from the anchor, `origin` in it, so
+ * one pair of uniforms serves all the draws; the anchor's own place goes in
+ * wrapped, and the shader only ever sees small coordinates, whatever the map.
  * After DappleFrame.
  */
-static void DappleUniforms(int worldX, int worldZ, float lift)
+static void DappleUniforms(void)
 {
     /* Anchored: a crossing moves the origin, and the pattern must not move
      * with it. */
-    worldX += sDappleAnchorX;
-    worldZ += sDappleAnchorZ;
+    float x = (float)(sDrawAnchorX + sDappleAnchorX), z = (float)(sDrawAnchorZ + sDappleAnchorZ);
     float c = sDappleC, s = sDappleS;
-    float u0 = (c * (float)worldX + s * (float)worldZ - sDappleDrift) * sDappleSu;
-    float v0 = (c * (float)worldZ - s * (float)worldX) * sDappleSv;
+    float u0 = (c * x + s * z - sDappleDrift) * sDappleSu;
+    float v0 = (c * z - s * x) * sDappleSv;
 
-    if (lift != 0.0f)
-    {
-        u0 += sDappleU[1] * lift;
-        v0 += sDappleV[1] * lift;
-    }
     sSetupAsked.dapples += 2;
     sSetupKept.dapples += SetUniform(DRAW_SET_DAPPLE_U, sUniDappleU,
                                      sDappleU[0], sDappleU[1], sDappleU[2], u0 - floorf(u0));
@@ -15303,7 +15589,7 @@ static void ShadowBlurPass(void)
 }
 
 /* Whether the screen's tilt-shift bands are drawn by CtrVoxel_DioramaFused
- * (settings voxel_fused_blur, off by default). */
+ * (sMeasureFusedBlur). */
 unsigned CtrVoxel_MeasureCut(void)
 {
     return sMeasureCut;
@@ -15314,9 +15600,9 @@ bool CtrVoxel_OpaqueCopyOn(void)
     return sMeasureOpaqueCopy;
 }
 
-bool CtrVoxel_FusedBlurOn(void)
+bool CtrVoxel_FusedBlurOn(int eye)
 {
-    return sMeasureFusedBlur;
+    return sMeasureFusedBlur < 0 ? eye >= 0 : sMeasureFusedBlur != 0;
 }
 
 /* One band's quad: x from 1 to the picture's last column but one, y0..y1, the
@@ -15863,8 +16149,8 @@ static void DrawGlitter(const VoxelLight *light, const CtrDayNightLight *cycle, 
     float gain = Clamp(light->glitter, 0.0f, 1.0f);
     uint32_t colour = 0xFF000000u;
     double seconds = EffectSeconds();
-    double driftU = ((double)sGlitX - (double)VOXEL_GLITTER_DRIFT_X * seconds) / VOXEL_GLITTER_PERIOD_X;
-    double driftV = ((double)sGlitZ - (double)VOXEL_GLITTER_DRIFT_Z * seconds) / VOXEL_GLITTER_PERIOD_Z;
+    double driftU = ((double)sDrawAnchorX - (double)VOXEL_GLITTER_DRIFT_X * seconds) / VOXEL_GLITTER_PERIOD_X;
+    double driftV = ((double)sDrawAnchorZ - (double)VOXEL_GLITTER_DRIFT_Z * seconds) / VOXEL_GLITTER_PERIOD_Z;
     C3D_TexEnv *env;
 
     for (unsigned channel = 0; channel < 3; ++channel)
@@ -15873,7 +16159,7 @@ static void DrawGlitter(const VoxelLight *light, const CtrDayNightLight *cycle, 
 
         colour |= (uint32_t)(Clamp(c * gain, 0.0f, 1.0f) * 255.0f + 0.5f) << (channel * 8u);
     }
-    /* the noise's pattern stays on the ground: the origin's own place in it, wrapped */
+    /* the noise's pattern stays on the ground: the anchor's own place in it, wrapped */
     driftU -= floor(driftU);
     driftV -= floor(driftV);
 
@@ -16654,6 +16940,31 @@ static void StaticMeshFree(StaticMesh *mesh)
     memset(mesh, 0, sizeof(*mesh));
 }
 
+/*
+ * Room in the linear heap before a mesh takes more of it: the models of the
+ * places left behind go, the one unseen the longest first, while less than
+ * this is free. Kept until every slot was full they filled the heap in a long
+ * game, and the bottom screen and the battle found none (Old 3DS, 2026-12-31:
+ * 25 KiB free, 473 KiB of meshes).
+ */
+#define VOXEL_STATIC_LINEAR_SPARE (256u << 10)
+#define VOXEL_STATIC_UNSEEN 600u /* frames */
+static void StaticMeshesTrim(unsigned bytes)
+{
+    while (linearSpaceFree() < bytes + VOXEL_STATIC_LINEAR_SPARE)
+    {
+        StaticMesh *oldest = NULL;
+
+        for (unsigned i = 0; i < VOXEL_STATIC_MESHES; ++i)
+            if (sStaticMeshes[i].used && sFrame - sStaticMeshes[i].stamp > VOXEL_STATIC_UNSEEN
+             && (oldest == NULL || sStaticMeshes[i].stamp < oldest->stamp))
+                oldest = &sStaticMeshes[i];
+        if (oldest == NULL)
+            break;
+        StaticMeshFree(oldest);
+    }
+}
+
 static void StaticBuildEnd(bool bad);
 
 static void StaticMeshesFree(void)
@@ -17020,6 +17331,7 @@ static const StaticMesh *StaticBuildFinish(bool update)
     }
     if (mesh == NULL)
     {
+        StaticMeshesTrim(block);
         for (unsigned i = 0; i < VOXEL_STATIC_MESHES; ++i)
             if (!sStaticMeshes[i].used)
             {
@@ -17258,8 +17570,9 @@ void CtrVoxel_FrameCounts(unsigned *modelsSkipped, unsigned *spritesLeftOut)
 }
 
 /* `casting`: into the shadow map, each where the sun finds it - the
- * shadow-only casters' too (sShadowDraws), after the picture's. */
-static void DrawStatics(const C3D_Mtx *view, const VoxelLight *dapples, bool glowing, bool casting)
+ * shadow-only casters' too (sShadowDraws), after the picture's. `addsOnly`:
+ * DrawTerrain's. */
+static void DrawStatics(const C3D_Mtx *view, const VoxelLight *dapples, bool glowing, bool casting, bool addsOnly)
 {
     const float lean = casting ? VoxelRelief_Lean() : 0.0f;
     const C3D_Tex *bound = NULL;
@@ -17273,7 +17586,7 @@ static void DrawStatics(const C3D_Mtx *view, const VoxelLight *dapples, bool glo
         int worldZ = only ? sShadowDraws[i - sDrawCount].worldZ : sDraws[i].worldZ;
         C3D_Tex *tex;
 
-        if (chunk->staticCount == 0 || chunk->draft)
+        if (chunk->staticCount == 0 || chunk->draft || (addsOnly && sDrawCovered[i]))
             continue;
         tex = only ? ShadowOnlyPage(chunk->buildingPage) : BuildingPage(chunk->buildingPage);
         if (tex == NULL)
@@ -17334,13 +17647,6 @@ static void DrawStatics(const C3D_Mtx *view, const VoxelLight *dapples, bool glo
             }
             if (sShadowOn && !casting)
                 ShadowUprightAt(s->y);
-#if CTR_VOXEL_LIGHTING
-            /* The dapples are worked out from the model's own frame: whole
-             * tiles of its spot (a model stands on a whole cell), slid along
-             * the sun by the height it stands at, as the ground there is. */
-            if (dapples != NULL)
-                DappleUniforms((int)floorf(x + 0.5f), (int)floorf(z + 0.5f), s->y);
-#endif
             BindVertices(mesh->vertices);
             C3D_DrawElements(GPU_TRIANGLES, (int)mesh->count, C3D_UNSIGNED_SHORT, mesh->indices);
         }
@@ -17535,7 +17841,7 @@ static void ShadowMapCasters(const C3D_Mtx *identity)
                 ShadowPassChunk(sShadowDraws[i].chunk, sShadowDraws[i].worldX, sShadowDraws[i].worldZ,
                                 pass, true, &boundTex);
         if (pass == VOXEL_ATLAS_PAGES + 1u && sHaveBuildings)
-            DrawStatics(identity, NULL, false, true);
+            DrawStatics(identity, NULL, false, true, false);
     }
 }
 
@@ -17850,23 +18156,199 @@ static void ShadowMapRender(C3D_RenderTarget *target)
 }
 
 /*
- * The world's draws recorded once for the two eyes. Between the first and the
- * last of them nothing is of the eye but the projection, sent before: the
- * view, the parts left out, the textures and the shadow map are the pair's.
- * So the left eye's are closed into a command list of their own, and the
- * right eye has the GPU run that list again after its own projection, instead
- * of recording some 100 draws anew - 3-4 ms of an Old 3DS's CPU, with the GPU
- * waiting for them at the frame's end (perf.bin 2026-12-29).
+ * The chunks on the list, a pass for each page of their atlases, one for the
+ * trees and one for the buildings; with `statics`, the models they place after
+ * those (else the caller draws them). `addsOnly`: but for those the kept list
+ * draws (sDrawCovered, WorldListAgain). DrawParts first.
+ */
+static void DrawTerrain(const VoxelLight *dapples, bool glowing, bool addsOnly, bool statics)
+{
+    /* the terrain given to the GPU in parts (sKickVertices) */
+    bool kickParts = sBillboardsOwed && sKickVertices != 0;
+    unsigned recorded = 0;
+
+    statics = statics && sHaveBuildings;
+    for (unsigned pass = 0; pass < VOXEL_ATLAS_PAGES + 2u; ++pass)
+    {
+        const C3D_Tex *boundTex = NULL;
+        bool glows = glowing && pass == VOXEL_ATLAS_PAGES + 1u;
+
+        C3D_AlphaTest(true, GPU_GREATER, 0);
+        if (sShadowOn)
+            ShadowReceive(true);
+        if (sMeasureCut & (pass < VOXEL_ATLAS_PAGES ? CTR_VOXEL_CUT_GROUND
+                           : pass == VOXEL_ATLAS_PAGES ? CTR_VOXEL_CUT_TREES : CTR_VOXEL_CUT_BUILDINGS))
+            continue;
+
+        for (unsigned i = 0; i < sDrawCount; ++i)
+        {
+            const VoxelChunk *chunk = sDraws[i].chunk;
+            unsigned first = pass < VOXEL_ATLAS_PAGES ? chunk->terrainFirst[pass]
+                           : pass == VOXEL_ATLAS_PAGES ? chunk->terrainCount : chunk->buildingFirst;
+            unsigned count = pass < VOXEL_ATLAS_PAGES ? chunk->terrainFirst[pass + 1u] - first
+                           : pass == VOXEL_ATLAS_PAGES ? chunk->buildingFirst - chunk->treeShadow - first
+                           : chunk->count - first;
+            C3D_Tex *tex;
+
+            if (count == 0 || (addsOnly && sDrawCovered[i]))
+                continue;
+            tex = pass < VOXEL_ATLAS_PAGES ? AtlasTex(chunk->atlas, pass)
+                : pass == VOXEL_ATLAS_PAGES ? &sTreeAtlas : BuildingPage(chunk->buildingPage);
+            if (tex == NULL)
+                continue;
+            /* The GPU set to work on what is recorded so far (see
+             * sKickVertices), by the vertices listed (a part left out of
+             * the picture counts too: this is only a measure of the work). */
+            if (kickParts && recorded >= sKickVertices)
+            {
+                CtrVideo_VoxelTerrainRecorded();
+                recorded = 0;
+            }
+            recorded += count;
+
+            SetModelView(sDraws[i].worldX, sDraws[i].worldZ);
+            if (boundTex != tex)
+            {
+                boundTex = tex;
+                BindAtlas(tex);
+                if (glows)
+                {
+                    BuildingPageSlot *page = FindPage(chunk->buildingPage);
+
+                    BuildingGlowEnv(GlowTex(page),
+                                    CtrDayNight_Get()->glow, dapples);
+                }
+            }
+            if (pass == VOXEL_ATLAS_PAGES && sShadowOn && chunk->treeCrowns != 0)
+            {
+                /* the crowns keep their own light under the map: their
+                 * shadows are on the ground, and a crown behind its own (or
+                 * a neighbour's) turned card would read as shaded */
+                DrawChunkRange(&sDraws[i], VOXEL_RANGE_TREES);
+                if (KindParts(sDraws[i].parts, VOXEL_KIND_TREES) != 0)
+                {
+                    ShadowReceive(false);
+                    DrawChunkRange(&sDraws[i], VOXEL_RANGE_CROWNS);
+                    ShadowReceive(true);
+                }
+                continue;
+            }
+            /* (a kind wholly in the picture is one draw: the trees' two
+             * ranges are one run of vertices) */
+            if (KindParts(sDraws[i].parts & ~sDraws[i].cut, pass < VOXEL_ATLAS_PAGES ? VOXEL_KIND_GROUND
+                          : pass == VOXEL_ATLAS_PAGES ? VOXEL_KIND_TREES : VOXEL_KIND_BUILDINGS) != VOXEL_PARTS_MASK)
+            {
+                if (pass == VOXEL_ATLAS_PAGES)
+                {
+                    DrawChunkRange(&sDraws[i], VOXEL_RANGE_TREES);
+                    DrawChunkRange(&sDraws[i], VOXEL_RANGE_CROWNS);
+                }
+                else
+                    DrawChunkRange(&sDraws[i], pass < VOXEL_ATLAS_PAGES ? pass : VOXEL_RANGE_BUILDINGS);
+                continue;
+            }
+            DrawChunkVertices(chunk, first, count);
+        }
+        if (pass == VOXEL_ATLAS_PAGES + 1u && statics)
+            DrawStatics(&sDrawModelView, dapples, glows, false, addsOnly);
+    }
+}
+
+/*
+ * What a chunk's draws are made of, as one number, for a list of them kept
+ * (sKept): where it stands, where its vertices lie and how they are divided,
+ * its textures, the models it places. 0: something of it is still to come
+ * and it cannot be kept. All of it is marked as drawn from, as drawing it does.
+ */
+static uint32_t KeptStamp(const VoxelChunk *chunk, int worldX, int worldZ, bool glowing, bool statics)
+{
+    uint32_t stamp = 2166136261u;
+
+#define STAMP(v) (stamp = (stamp ^ (uint32_t)(v)) * 16777619u)
+    if (!chunk->used || chunk->count == 0)
+        return 0;
+    STAMP(worldX);
+    STAMP(worldZ);
+    STAMP((uintptr_t)chunk->vram);
+    STAMP(chunk->count);
+    STAMP(chunk->unique);
+    STAMP(chunk->sum);
+    STAMP(chunk->terrainCount);
+    STAMP(chunk->buildingFirst);
+    STAMP(chunk->treeShadow);
+    STAMP(chunk->treeCrowns);
+    STAMP(chunk->draft);
+    for (unsigned page = 0; page < VOXEL_ATLAS_PAGES; ++page)
+    {
+        STAMP(chunk->terrainFirst[page + 1u]);
+        if (chunk->terrainFirst[page + 1u] != chunk->terrainFirst[page])
+        {
+            const C3D_Tex *tex = AtlasTex(chunk->atlas, page);
+
+            STAMP((uintptr_t)tex->data);
+            STAMP(tex->param);
+        }
+    }
+    if (chunk->count != chunk->buildingFirst || (chunk->staticCount != 0 && !chunk->draft))
+    {
+        const C3D_Tex *tex = BuildingPage(chunk->buildingPage);
+
+        STAMP(tex != NULL ? (uintptr_t)tex->data : 0u);
+        STAMP(tex != NULL ? tex->param : 0u);
+        if (tex != NULL && glowing)
+        {
+            const C3D_Tex *glow = GlowTex(FindPage(chunk->buildingPage));
+
+            STAMP(glow != NULL ? (uintptr_t)glow->data : 0u);
+        }
+        if (tex != NULL && statics && sHaveBuildings && !chunk->draft)
+            for (unsigned k = 0; k < chunk->staticCount; ++k)
+            {
+                const VoxelStaticDraw *s = &chunk->statics[k];
+                const StaticMesh *mesh = StaticMeshDrawn(s->pageModel, s->lit);
+
+                if (mesh == NULL) /* (asked for by the draw: DrawStatics) */
+                    return 0;
+                STAMP((uintptr_t)mesh->vertices);
+                STAMP(mesh->count);
+            }
+    }
+#undef STAMP
+    return stamp != 0 ? stamp : 1u;
+}
+
+/*
+ * The world's draws recorded once and run again, for the second eye and for the
+ * pictures after. Between the first and the last of them nothing is of the
+ * eye, and nothing of where the camera stands: the projection and the view go
+ * before them, the chunks' places are told from an anchor on the ground
+ * (sDrawAnchorX), and what of them is in the picture is told with
+ * VOXEL_KEPT_MARGIN tiles to spare. So their command list is kept (sKept),
+ * and while the same chunks stand in view the GPU is given it again after
+ * this eye's own state, instead of the CPU recording some 100 draws anew: 3-4
+ * ms of an Old 3DS's 16.7, in which nothing else of the world could be
+ * recorded and the GPU ran dry (perf.bin 2026-12-30).
  *
  * The list holds only what changed from draw to draw, so it must be run from
- * the state it was recorded from: Citro3D's context and uniforms are kept as
- * they stood before it and after it, put back for the right eye, and sent
- * whole (CtrVideo_GpuStateUnknown). settings.txt voxel_eye_list=0: each eye
- * records its own.
+ * the state it was recorded from: Citro3D's context as it stood then has to
+ * be the one of now, to the byte (sWorldOpen.start), as must every chunk it
+ * draws (KeptStamp). A chunk come into view since is drawn after it, a chunk
+ * gone from view goes on being drawn out of it. It is recorded again - for
+ * the next picture, after this one is handed over, in the time left
+ * (KeptAhead) - when chunks came or the margin is half spent; inside the
+ * picture only if something else changed. Citro3D's state is put back as the
+ * list leaves it and sent whole (CtrVideo_GpuStateUnknown).
+ *
+ * With the shadow map the static models are left out of it: where the sun
+ * finds each goes by the camera (ShadowUprightAt). settings.txt
+ * voxel_eye_list=0: every picture and eye records its own.
  */
 #define C3D_CONTEXT_BYTES 0x2D0u
 #define C3D_CONTEXT_STATE (C3DI_CONTEXT_FLAGS + 4u) /* past its queue, its buffer and its flags */
-void C3Di_UpdateContext(void); /* Citro3D's, before each draw of its own */
+/* ... and up to its fixed attributes, which the 2D leaves behind and no
+ * draw of the world reads: what tells two states apart */
+#define C3D_CONTEXT_COMPARED (0x20Cu - C3D_CONTEXT_STATE)
+#define C3DI_FLAG_DRAWN 2u /* something drawn since the last list's end */
 
 typedef struct
 {
@@ -17874,18 +18356,211 @@ typedef struct
     C3D_FVec uniforms[C3D_FVUNIF_COUNT];
 } WorldState;
 
+/* What a list was recorded under, besides Citro3D's state and the chunks. */
+typedef struct
+{
+    bool plain, shadow, dapples, glowing;
+    bool faded;             /* a page's windows are drawn another way (BuildingGlowEnv) */
+    uint8_t glow;           /* ... at this strength, as their stage takes it */
+    int anchorX, anchorZ;
+    uintptr_t tree;         /* the trees' atlas, and how it is read */
+    uint32_t treeParam;
+} WorldWith;
+
+/* The state the world's draws begin from, this eye's. */
 static struct
 {
-    bool open, kept;
-    uint32_t draw;      /* the left eye's (sDrawSerial) */
-    bool plain, shadow, dapples;
-    uint32_t *list;
-    uint32_t size;
-    unsigned before;    /* the queue's length as the list was opened */
-    WorldState start, end;
-    C3D_Tex *atlas, *glow;
-} sWorldList;
-static bool sEyeList = true;
+    bool open;
+    uint32_t frame;
+    unsigned before;    /* the queue's length as it was opened */
+    uint32_t flags;     /* Citro3D's own */
+    WorldWith with;
+    VoxelLight light;
+    WorldState start;
+} sWorldOpen;
+
+#define VOXEL_KEPT_BYTES 0x10000u
+#define VOXEL_KEPT_MARGIN 2.0f
+#define VOXEL_KEPT_ANCHOR 8 /* tiles the anchor may be from the camera's own */
+#define VOXEL_KEPT_REACH 64.0f /* tiles from the camera's target to what it sees */
+typedef struct
+{
+    bool valid;
+    bool once;              /* something of it is still to come: this frame's eyes only */
+    uint32_t made, given;   /* the frames it was recorded in, and last run by the GPU */
+    uint32_t *commands;     /* linear, VOXEL_KEPT_BYTES */
+    uint32_t bytes;
+    WorldWith with;
+    uint8_t start[C3D_CONTEXT_COMPARED], end[C3D_CONTEXT_COMPARED];
+    C3D_Tex *atlas, *glowTex;
+    VoxelPlane planes[4];   /* the frustum, with the margin */
+    unsigned count;
+    struct
+    {
+        const VoxelChunk *chunk;
+        int worldX, worldZ;
+        uint32_t stamp;
+    } draws[VOXEL_DRAW_MAX];
+} WorldKept;
+/* Two: the one the GPU runs is not written over (KeptFree). */
+static WorldKept sKept[2];
+static unsigned sKeptNow;
+static bool sKeptWanted;        /* to be recorded again after the frame */
+static uint32_t sKeptChecked;   /* the frame its chunks were last told to be the same in */
+static unsigned sKeptAdds;      /* ... with this many more in view */
+
+enum { KEPT_NONE, KEPT_WITH, KEPT_STATE, KEPT_VIEW, KEPT_CHUNK, KEPT_MANY, KEPT_WHYS };
+static struct
+{
+    unsigned draws, given, early, ready, cards, missed, added, ahead, room, why[KEPT_WHYS], stateAt;
+    uint32_t aheadTicks, readyTicks, bytes;
+} sKeptCounts;
+
+/* Citro3D as it stands, its queue and its buffer's place in the frame aside:
+ * put by while a list is recorded outside the frame's own. */
+typedef struct
+{
+    uint8_t context[C3D_CONTEXT_BYTES - C3DI_CONTEXT_FLAGS];
+    C3D_FVec uniforms[C3D_FVUNIF_COUNT];
+    bool dirty[2][C3D_FVUNIF_COUNT], intDirty[2][C3D_IVUNIF_COUNT], boolDirty[2];
+} CitroState;
+
+static void CitroTake(CitroState *state)
+{
+    memcpy(state->context, __C3D_Context + C3DI_CONTEXT_FLAGS, sizeof(state->context));
+    memcpy(state->uniforms, C3D_FVUnif[GPU_VERTEX_SHADER], sizeof(state->uniforms));
+    memcpy(state->dirty, C3D_FVUnifDirty, sizeof(state->dirty));
+    memcpy(state->intDirty, C3D_IVUnifDirty, sizeof(state->intDirty));
+    memcpy(state->boolDirty, C3D_BoolUnifsDirty, sizeof(state->boolDirty));
+}
+
+static void CitroPut(const CitroState *state)
+{
+    memcpy(__C3D_Context + C3DI_CONTEXT_FLAGS, state->context, sizeof(state->context));
+    memcpy(C3D_FVUnif[GPU_VERTEX_SHADER], state->uniforms, sizeof(state->uniforms));
+    memcpy(C3D_FVUnifDirty, state->dirty, sizeof(state->dirty));
+    memcpy(C3D_IVUnifDirty, state->intDirty, sizeof(state->intDirty));
+    memcpy(C3D_BoolUnifsDirty, state->boolDirty, sizeof(state->boolDirty));
+}
+
+/* The list in the buffer ended as Citro3D ends one (C3Di_SplitFrame): its
+ * bytes, or 0 without room - past the end GPUCMD leaves commands out. */
+static uint32_t ListEnd(void)
+{
+    uint32_t *flags = (uint32_t *)(void *)(__C3D_Context + C3DI_CONTEXT_FLAGS);
+    uint32_t *list = NULL, words = 0;
+
+    if (gpuCmdBufOffset == 0 || gpuCmdBufOffset + 128u >= gpuCmdBufSize)
+        return 0;
+    if (*flags & C3DI_FLAG_DRAWN)
+    {
+        *flags &= ~C3DI_FLAG_DRAWN;
+        GPUCMD_AddWrite(GPUREG_FRAMEBUFFER_FLUSH, 1);
+        GPUCMD_AddWrite(GPUREG_FRAMEBUFFER_INVALIDATE, 1);
+        GPUCMD_AddWrite(GPUREG_EARLYDEPTH_CLEAR, 1);
+    }
+    GPUCMD_Split((u32 **)&list, (u32 *)&words);
+    return words * 4u;
+}
+
+/*
+ * What goes before the kept list - the program, the eye, the light - made
+ * into a list of its own before the frame is even open (CtrVoxel_Ahead), and
+ * given to the GPU once it is. Two: the GPU may still be on the last one.
+ */
+#define VOXEL_HEADER_BYTES 0x8000u
+static struct
+{
+    uint32_t *commands[2]; /* linear */
+    unsigned at;
+    bool open;      /* being recorded: WorldListOpen ends it instead of a split */
+    bool valid;
+    uint32_t bytes;
+    uint32_t *buffer, size, offset; /* GPUCMD's own meanwhile */
+    CitroState was, done;
+} sHeader;
+
+static bool HeaderOpen(void)
+{
+    sHeader.valid = false;
+    if (sHeader.commands[sHeader.at] == NULL)
+        return false;
+    CitroTake(&sHeader.was);
+    GPUCMD_GetBuffer((u32 **)&sHeader.buffer, (u32 *)&sHeader.size, (u32 *)&sHeader.offset);
+    GPUCMD_SetBuffer((u32 *)sHeader.commands[sHeader.at], VOXEL_HEADER_BYTES / 4u, 0);
+    sHeader.bytes = 0;
+    /* (the program sent whatever Citro3D thinks the GPU has: something else
+     * may be drawn before this is given) */
+    *(uint32_t *)(void *)(__C3D_Context + C3DI_CONTEXT_FLAGS) |= C3DI_FLAGS_CODE;
+    sHeader.open = true;
+    return true;
+}
+
+static void HeaderClose(void)
+{
+    sHeader.open = false;
+    sHeader.valid = sWorldOpen.open && sHeader.bytes != 0;
+    sWorldOpen.open = false;
+    CitroTake(&sHeader.done);
+    CitroPut(&sHeader.was);
+    GPUCMD_SetBuffer((u32 *)sHeader.buffer, sHeader.size, sHeader.offset);
+}
+
+/* Into the frame's queue, and Citro3D and sWorldOpen as WorldListOpen would
+ * have left them there. */
+static bool HeaderGive(void)
+{
+    if (!sHeader.valid || !CtrVideo_QueueLast(NULL, NULL, NULL))
+        return false;
+    sHeader.valid = false;
+    C3D_FrameSplit(0);
+    CitroPut(&sHeader.done);
+    GX_ProcessCommandList((u32 *)sHeader.commands[sHeader.at], sHeader.bytes, 0);
+    sHeader.at ^= 1u;
+    CtrVideo_QueueLast(NULL, NULL, &sWorldOpen.before);
+    sWorldOpen.open = true;
+    sWorldOpen.frame = sFrame;
+    return true;
+}
+
+static void KeptInit(void)
+{
+    /* (without them every picture records its own draws: KeptFree) */
+    for (unsigned i = 0; i < 2; ++i)
+    {
+        if (sKept[i].commands == NULL)
+            sKept[i].commands = linearMemAlign(VOXEL_KEPT_BYTES, 0x80);
+        if (sHeader.commands[i] == NULL)
+            sHeader.commands[i] = linearMemAlign(VOXEL_HEADER_BYTES, 0x80);
+    }
+}
+
+static void KeptRelease(void)
+{
+    for (unsigned i = 0; i < 2; ++i)
+    {
+        linearFree(sKept[i].commands);
+        linearFree(sHeader.commands[i]);
+    }
+    memset(sKept, 0, sizeof(sKept));
+    memset(&sHeader, 0, sizeof(sHeader));
+    sWorldOpen.open = false;
+}
+
+static void KeptLog(unsigned frames)
+{
+    if (sKeptCounts.draws != 0)
+        CtrLog_Write(CTR_LOG_VIDEO, "VOXEL world list in %u frames: %u pictures, %u from the kept list (%u before the update, %u of them made ready in the wait - %.2f ms a frame - and the cards of %u; %u in vain; %u chunks added), "
+                     "%u recorded: none kept %u, other light %u, other state %u (last at %03x), out of view %u, "
+                     "a chunk changed %u, many new %u; ahead %u (%.2f ms each), no room %u, longest %lu bytes",
+                     frames, sKeptCounts.draws, sKeptCounts.given, sKeptCounts.early, sKeptCounts.ready, TicksMs(sKeptCounts.readyTicks) / frames, sKeptCounts.cards, sKeptCounts.missed, sKeptCounts.added,
+                     sKeptCounts.draws - sKeptCounts.given, sKeptCounts.why[KEPT_NONE], sKeptCounts.why[KEPT_WITH],
+                     sKeptCounts.why[KEPT_STATE], sKeptCounts.stateAt, sKeptCounts.why[KEPT_VIEW],
+                     sKeptCounts.why[KEPT_CHUNK], sKeptCounts.why[KEPT_MANY], sKeptCounts.ahead,
+                     sKeptCounts.ahead != 0 ? TicksMs(sKeptCounts.aheadTicks) / sKeptCounts.ahead : 0.0f,
+                     sKeptCounts.room, (unsigned long)sKeptCounts.bytes);
+    memset(&sKeptCounts, 0, sizeof(sKeptCounts));
+}
 
 /* All of the state sent with the next draw, but for the program's code: the
  * world's is the one bound, and in the GPU unless it is still to be sent. */
@@ -17904,73 +18579,396 @@ static void WorldStateTake(WorldState *state)
     memcpy(state->uniforms, C3D_FVUnif[GPU_VERTEX_SHADER], sizeof(state->uniforms));
 }
 
-static void WorldStatePut(const WorldState *state, const C3D_Mtx *projection)
+/* What a unit or the buffers' table was left with before the world is told
+ * apart by none of its draws: the same each time, or no two states would be
+ * alike. */
+static void WorldStateSettle(void)
 {
-    memcpy(__C3D_Context + C3D_CONTEXT_STATE, state->context, sizeof(state->context));
-    memcpy(C3D_FVUnif[GPU_VERTEX_SHADER], state->uniforms, sizeof(state->uniforms));
-    SetProjection(projection);
-    WorldStateUnknown();
+    C3D_BlendingColor(0);
+    C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA, GPU_ZERO, GPU_ONE);
+    C3D_ColorLogicOp(GPU_LOGICOP_COPY); /* (no blending: the world's) */
+    C3D_AlphaTest(true, GPU_GREATER, 0); /* (DrawTerrain's, before its first draw) */
+    if (sTreeAtlas.data != NULL)
+    {
+        C3D_TexBind(sShadowOn ? 1 : 0, &sTreeAtlas);
+        if (sShadowOn)
+            sShadowAtlasBound = &sTreeAtlas;
+    }
+    if (sChunkBlock != NULL)
+    {
+        sDrawBase = 0;
+        BindVertices((const VoxelGpuVertex *)sChunkBlock);
+    }
 }
 
-/* The left eye, before the first of the draws. */
-static void WorldListOpen(bool dapples)
+/* The target's colour read again from the next draw on, after the terrain's
+ * (WorldListOpen): Citro3D says so with every target it binds. */
+static void WorldColourRead(void)
 {
-    sWorldList.open = false;
-    if (!sEyeList || sKickVertices != 0 || !CtrVideo_QueueLast(NULL, NULL, NULL))
+    (void)C3D_GetFrameBuf(); /* (marks it to be sent) */
+}
+
+/* Before the first of the draws. The second eye begins from the first's
+ * state, which is its own but for what neither set. The terrain is opaque,
+ * so the list just before its own leaves the colour under it unread, for all
+ * of that list and no more: each ends by writing out the cache, and what
+ * comes after binds the target anew. */
+static void WorldListOpen(int eye, const VoxelLight *light, bool dapples, bool glowing)
+{
+    bool pair = eye == 1 && sWorldOpen.open && sWorldOpen.frame == sFrame && sWorldOpen.with.plain == sPlainBound
+             && sWorldOpen.with.shadow == sShadowOn && sWorldOpen.with.dapples == dapples;
+
+    sWorldOpen.open = false;
+    if (!sEyeList || sKickVertices != 0 || sMeasureCut != 0
+     || (!sHeader.open && !CtrVideo_QueueLast(NULL, NULL, NULL)))
         return;
     SetModelView(sDrawAnchorX, sDrawAnchorZ);
-    WorldStateTake(&sWorldList.start);
+    WorldStateSettle();
+    if (pair)
+        memcpy(__C3D_Context + C3D_CONTEXT_STATE, sWorldOpen.start.context, C3D_CONTEXT_COMPARED);
     WorldStateUnknown();
-    if (sShadowOn) /* the fills read the map too: done before the drop (TexBindWarm) */
+    if (sShadowOn && !sHeader.open) /* the fills read the map too: done before the drop (TexBindWarm) */
         C3D_FrameSplit(0);
     C3Di_UpdateContext();
-    C3D_FrameSplit(0);
-    CtrVideo_QueueLast(NULL, NULL, &sWorldList.before);
-    sWorldList.open = true;
-    sWorldList.draw = sDrawSerial;
-    sWorldList.plain = sPlainBound;
-    sWorldList.shadow = sShadowOn;
-    sWorldList.dapples = dapples;
+    if (CtrVideo_ColourUnread())
+        GPUCMD_AddWrite(GPUREG_COLORBUFFER_READ, 0);
+    if (sHeader.open)
+        sHeader.bytes = ListEnd();
+    else
+        C3D_FrameSplit(0);
+    WorldStateTake(&sWorldOpen.start);
+    sWorldOpen.flags = *(const uint32_t *)(const void *)(__C3D_Context + C3DI_CONTEXT_FLAGS);
+    CtrVideo_QueueLast(NULL, NULL, &sWorldOpen.before);
+    sWorldOpen.open = true;
+    sWorldOpen.frame = sFrame;
+    memset(&sWorldOpen.with, 0, sizeof(sWorldOpen.with));
+    sWorldOpen.with.plain = sPlainBound;
+    sWorldOpen.with.shadow = sShadowOn;
+    sWorldOpen.with.dapples = dapples;
+    sWorldOpen.with.glowing = glowing;
+    sWorldOpen.with.anchorX = sDrawAnchorX;
+    sWorldOpen.with.anchorZ = sDrawAnchorZ;
+    sWorldOpen.with.glow = glowing ? (uint8_t)(CtrDayNight_Get()->glow * 255.0f + 0.5f) : 0u;
+    sWorldOpen.with.tree = (uintptr_t)sTreeAtlas.data;
+    sWorldOpen.with.treeParam = sTreeAtlas.param;
+    sWorldOpen.with.faded = sWorldFade.amount > 0.0f;
+    sWorldOpen.light = *light;
 }
 
-/* ... and after the last: the list is the queue's one new command. */
+/* The buffer the next list may go to: not one the GPU has this frame. */
+static WorldKept *KeptFree(void)
+{
+    WorldKept *k = &sKept[1u - sKeptNow];
+
+    if (k->commands == NULL || (k->given == sFrame && k->bytes != 0))
+        return NULL;
+    k->valid = false;
+    return k;
+}
+
+/* The frustum for a list to be kept, and as it was after it. */
+static void KeptWiden(VoxelPlane before[4])
+{
+    memcpy(before, sFrustum, sizeof(sFrustum));
+    for (int i = 0; i < 4; ++i)
+        sFrustum[i].w += VOXEL_KEPT_MARGIN * sqrtf(sFrustum[i].x * sFrustum[i].x + sFrustum[i].y * sFrustum[i].y
+                                                  + sFrustum[i].z * sFrustum[i].z);
+}
+
+/* How much of the margin is left, 1 to 0: below it, something in the
+ * picture may be missing from the list. The planes are the camera's as it
+ * moves; turned as well, by what that moves them VOXEL_KEPT_REACH away. */
+static float KeptMargin(const WorldKept *k)
+{
+    float left = 1.0f;
+
+    for (int i = 0; i < 4; ++i)
+    {
+        const VoxelPlane *now = &sFrustum[i], *was = &k->planes[i];
+        float dx = now->x - was->x, dy = now->y - was->y, dz = now->z - was->z;
+        float length = sqrtf(now->x * now->x + now->y * now->y + now->z * now->z);
+        float out = dx * sCamera.targetX + dy * sCamera.targetY + dz * sCamera.targetZ + now->w - was->w
+                  + (fabsf(dx) + fabsf(dy) + fabsf(dz)) * VOXEL_KEPT_REACH;
+        float spare = -out / (VOXEL_KEPT_MARGIN * length);
+
+        if (!(spare >= left)) /* (a frustum of nothing leaves none) */
+            left = spare > 0.0f ? spare : 0.0f;
+    }
+    return left;
+}
+
+/* The list just recorded, `bytes` of it in k's buffer: what it holds. */
+static void KeptHold(WorldKept *k, uint32_t bytes)
+{
+    k->with = sWorldOpen.with;
+    k->bytes = bytes;
+    memcpy(k->start, sWorldOpen.start.context, sizeof(k->start));
+    memcpy(k->end, __C3D_Context + C3D_CONTEXT_STATE, sizeof(k->end));
+    k->atlas = sShadowAtlasBound;
+    k->glowTex = sGlowBound;
+    memcpy(k->planes, sFrustum, sizeof(k->planes));
+    k->count = sDrawCount;
+    k->once = !sFrustumValid;
+    for (unsigned i = 0; i < sDrawCount; ++i)
+    {
+        k->draws[i].chunk = sDraws[i].chunk;
+        k->draws[i].worldX = sDraws[i].worldX;
+        k->draws[i].worldZ = sDraws[i].worldZ;
+        k->draws[i].stamp = KeptStamp(sDraws[i].chunk, sDraws[i].worldX, sDraws[i].worldZ, k->with.glowing,
+                                      !k->with.shadow);
+        k->once = k->once || k->draws[i].stamp == 0;
+    }
+    k->made = sFrame;
+    k->given = sFrame - 1u;
+    k->valid = true;
+    sKeptNow = (unsigned)(k - sKept);
+    if (bytes > sKeptCounts.bytes)
+        sKeptCounts.bytes = bytes;
+}
+
+/* After the last of the draws, all of the picture's: the list is the queue's
+ * one new command, and a copy of it is kept. The frustum still widened. */
 static void WorldListClose(void)
 {
+    WorldKept *k;
+    uint32_t *list = NULL, size = 0;
     unsigned length = 0;
 
-    if (!sWorldList.open)
-        return;
-    sWorldList.open = false;
-    WorldStateTake(&sWorldList.end);
-    sWorldList.atlas = sShadowAtlasBound;
-    sWorldList.glow = sGlowBound;
+    k = KeptFree();
+    if (k != NULL)
+        KeptHold(k, 0);
     C3D_FrameSplit(0);
-    sWorldList.kept = CtrVideo_QueueLast(&sWorldList.list, &sWorldList.size, &length)
-                   && length == sWorldList.before + 1u && sWorldList.list != NULL;
+    WorldColourRead();
+    if (k == NULL)
+        return;
+    k->valid = CtrVideo_QueueLast(&list, &size, &length) && length == sWorldOpen.before + 1u && list != NULL;
+    if (k->valid && size > VOXEL_KEPT_BYTES)
+    {
+        ++sKeptCounts.room;
+        k->valid = false;
+    }
+    if (!k->valid)
+        return;
+    memcpy(k->commands, list, size);
+    k->bytes = size;
+    if (size > sKeptCounts.bytes)
+        sKeptCounts.bytes = size;
+    sKeptChecked = sFrame;
+    sKeptAdds = 0;
 }
 
-/* The right eye: the left one's draws run again. False: recorded as ever. */
-static bool WorldListAgain(const C3D_Mtx *projection, bool dapples)
+/* The kept list's chunks and the picture's (sDraws): which of the picture's
+ * it draws (sDrawCovered), or why it cannot be run. */
+static int KeptChunks(const WorldKept *k)
 {
-    bool ours = sWorldList.kept && sWorldList.draw + 1u == sDrawSerial && sWorldList.plain == sPlainBound
-             && sWorldList.shadow == sShadowOn && sWorldList.dapples == dapples;
+    static uint8_t at[VOXEL_CHUNK_SLOTS];
+    unsigned adds = 0, gone;
 
-    sWorldList.kept = false;
-    if (!ours)
+    _Static_assert(VOXEL_DRAW_MAX < 255u, "a draw's number fits a byte");
+    memset(at, 0, sizeof(at));
+    memset(sDrawCovered, 0, sDrawCount);
+    for (unsigned i = 0; i < k->count; ++i)
+    {
+        uint8_t *slot = &at[k->draws[i].chunk - sChunks];
+
+        if (*slot != 0)
+            return KEPT_CHUNK;
+        *slot = (uint8_t)(i + 1u);
+    }
+    gone = k->count;
+    for (unsigned i = 0; i < sDrawCount; ++i)
+    {
+        uint8_t *slot = &at[sDraws[i].chunk - sChunks];
+        unsigned was = *slot;
+
+        if (was == 0)
+        {
+            ++adds;
+            continue;
+        }
+        if (KeptStamp(sDraws[i].chunk, sDraws[i].worldX, sDraws[i].worldZ, k->with.glowing, !k->with.shadow)
+            != k->draws[was - 1u].stamp)
+            return KEPT_CHUNK;
+        *slot = 0;
+        --gone;
+        sDrawCovered[i] = 1;
+    }
+    if (adds * 2u > sDrawCount)
+        return KEPT_MANY;
+    /* those gone from view: still standing as they were */
+    for (unsigned i = 0; gone != 0 && i < k->count; ++i)
+    {
+        unsigned chunk = (unsigned)(k->draws[i].chunk - sChunks);
+
+        if (at[chunk] == 0)
+            continue;
+        if (KeptStamp(k->draws[i].chunk, k->draws[i].worldX, k->draws[i].worldZ, k->with.glowing,
+                      !k->with.shadow) != k->draws[i].stamp)
+            return KEPT_CHUNK;
+        /* the GPU reads it this frame: not given up in it (OldestChunk) */
+        sChunks[chunk].viewStamp = sFrame;
+    }
+    sKeptAdds = adds;
+    if (adds != 0 || gone > 3u)
+        sKeptWanted = true;
+    return -1;
+}
+
+/* This eye's world from the kept list, but for the chunks not in
+ * sDrawCovered (sKeptAdds of them), to be drawn after it. False: to be
+ * recorded whole. */
+static bool WorldListAgain(int eye)
+{
+    WorldKept *k = &sKept[sKeptNow];
+    int why = -1;
+    float margin = 1.0f;
+
+    ++sKeptCounts.draws;
+    if (!k->valid || (k->once && k->made != sFrame))
+        why = KEPT_NONE;
+    else if (memcmp(&k->with, &sWorldOpen.with, sizeof(k->with)) != 0)
+        why = KEPT_WITH;
+    else if (memcmp(k->start, sWorldOpen.start.context, sizeof(k->start)) != 0)
+    {
+        why = KEPT_STATE;
+        for (unsigned i = 0; i < sizeof(k->start); ++i)
+            if (k->start[i] != sWorldOpen.start.context[i])
+            {
+                sKeptCounts.stateAt = i + C3D_CONTEXT_STATE;
+                break;
+            }
+    }
+    else if (k->made != sFrame && (margin = KeptMargin(k)) <= 0.0f)
+        why = KEPT_VIEW;
+    /* (the pair's draws are one update's: told once) */
+    else if (eye != 1 || sKeptChecked != sFrame)
+        why = KeptChunks(k);
+    if (why >= 0)
+    {
+        ++sKeptCounts.why[why];
         return false;
-    /* what the right eye drew before them, its fills, stays ahead */
-    UploadModelView(&sDrawModelView);
-    WorldStatePut(&sWorldList.start, projection);
-    if (sShadowOn)
-        C3D_FrameSplit(0);
-    C3Di_UpdateContext();
-    C3D_FrameSplit(0);
-    GX_ProcessCommandList((u32 *)sWorldList.list, sWorldList.size, 0);
-    WorldStatePut(&sWorldList.end, projection);
-    sShadowAtlasBound = sWorldList.atlas;
-    sGlowBound = sWorldList.glow;
+    }
+    sKeptChecked = sFrame;
+    if (margin < 0.5f)
+        sKeptWanted = true;
+    GX_ProcessCommandList((u32 *)k->commands, k->bytes, 0);
+    k->given = sFrame;
+    ++sKeptCounts.given;
+    sKeptCounts.added += sKeptAdds;
+    if (sKeptAdds == 0)
+    {
+        memcpy(__C3D_Context + C3D_CONTEXT_STATE, k->end, sizeof(k->end));
+        sShadowAtlasBound = k->atlas;
+        sGlowBound = k->glowTex;
+    }
+    WorldStateUnknown();
     sDrawSet = 0;
     return true;
+}
+
+/* The rest of a picture whose terrain was handed over before the update
+ * (EarlyTerrain): the state as WorldListAgain leaves it, and in sKeptAdds how
+ * many of the chunks now in view the list has not (not in sDrawCovered). A
+ * chunk built anew since is in this picture as it was before; the pair's
+ * second is told so and records its own. */
+static void WorldListResume(void)
+{
+    const WorldKept *k = &sKept[sKeptNow];
+
+    if (KeptChunks(k) < 0)
+        sKeptChecked = sFrame;
+    else
+    {
+        sKeptChecked = sFrame - 1u;
+        sKeptAdds = 0;
+        for (unsigned i = 0; i < sDrawCount; ++i)
+        {
+            unsigned at = 0;
+
+            while (at < k->count && !(k->draws[at].chunk == sDraws[i].chunk && k->draws[at].worldX == sDraws[i].worldX
+                                      && k->draws[at].worldZ == sDraws[i].worldZ))
+                ++at;
+            sDrawCovered[i] = at < k->count;
+            sKeptAdds += at == k->count;
+        }
+    }
+    SetModelView(sDrawAnchorX, sDrawAnchorZ);
+    memcpy(__C3D_Context + C3D_CONTEXT_STATE, sWorldOpen.start.context, C3D_CONTEXT_COMPARED);
+    if (sKeptAdds == 0)
+    {
+        memcpy(__C3D_Context + C3D_CONTEXT_STATE, k->end, sizeof(k->end));
+        sShadowAtlasBound = k->atlas;
+        sGlowBound = k->glowTex;
+    }
+    WorldStateUnknown();
+    sDrawSet = 0;
+}
+
+/* The kept list recorded again, for the frames to come, once this one is
+ * handed over: with the chunks of this one's picture and the camera's margin
+ * whole. Into a buffer of its own, from the state this frame's world was
+ * drawn from, and Citro3D put back as it was. */
+static void KeptAhead(void)
+{
+    static CitroState was;
+    uint32_t *flags = (uint32_t *)(void *)(__C3D_Context + C3DI_CONTEXT_FLAGS);
+    VoxelPlane frustum[4];
+    WorldKept *k;
+    uint32_t started, *buffer, size, offset, bytes;
+    bool plain = sPlainBound, shadow = sShadowOn;
+    int anchorX = sDrawAnchorX, anchorZ = sDrawAnchorZ;
+    C3D_Tex *atlas = sShadowAtlasBound, *glow = sGlowBound;
+
+    if (!sKeptWanted)
+        return;
+    sKeptWanted = false;
+    if (!sWorldOpen.open || sWorldOpen.frame != sFrame || sDrawCount == 0 || !sFrustumValid
+     || (k = KeptFree()) == NULL)
+        return;
+    started = (uint32_t)svcGetSystemTick();
+    CitroTake(&was);
+    GPUCMD_GetBuffer(&buffer, &size, &offset);
+
+    memcpy(__C3D_Context + C3D_CONTEXT_STATE, sWorldOpen.start.context, sizeof(sWorldOpen.start.context));
+    *flags = sWorldOpen.flags;
+    memcpy(C3D_FVUnif[GPU_VERTEX_SHADER], sWorldOpen.start.uniforms, sizeof(was.uniforms));
+    memset(C3D_FVUnifDirty, 0, sizeof(was.dirty));
+    memset(C3D_IVUnifDirty, 0, sizeof(was.intDirty));
+    memset(C3D_BoolUnifsDirty, 0, sizeof(was.boolDirty));
+    GPUCMD_SetBuffer((u32 *)k->commands, VOXEL_KEPT_BYTES / 4u, 0);
+    sPlainBound = sWorldOpen.with.plain;
+    sShadowOn = sWorldOpen.with.shadow;
+    sGlowBound = NULL;
+    sShadowAtlasBound = sShadowOn && sTreeAtlas.data != NULL ? &sTreeAtlas : NULL;
+    sDrawSet = DRAW_SET_MODELVIEW | DRAW_SET_ORIGIN; /* (the start's: WorldListOpen) */
+
+    /* (the places from an anchor where the camera is by now) */
+    sWorldOpen.with.anchorX = sDrawAnchorX = (int)floorf(sCamera.targetX);
+    sWorldOpen.with.anchorZ = sDrawAnchorZ = (int)floorf(sCamera.targetZ);
+    KeptWiden(frustum);
+    DrawParts(false);
+    DrawTerrain(sWorldOpen.with.dapples ? &sWorldOpen.light : NULL, sWorldOpen.with.glowing, false,
+                !sShadowOn);
+    bytes = ListEnd();
+    if (bytes != 0)
+    {
+        KeptHold(k, bytes);
+        ++sKeptCounts.ahead;
+    }
+    else
+        ++sKeptCounts.room;
+    memcpy(sFrustum, frustum, sizeof(sFrustum));
+    sDrawAnchorX = anchorX;
+    sDrawAnchorZ = anchorZ;
+
+    GPUCMD_SetBuffer((u32 *)buffer, size, offset);
+    CitroPut(&was);
+    sPlainBound = plain;
+    sShadowOn = shadow;
+    sShadowAtlasBound = atlas;
+    sGlowBound = glow;
+    sDrawSet = 0;
+    sKeptCounts.aheadTicks += (uint32_t)svcGetSystemTick() - started;
 }
 
 /* The GPU was reset (video/stall.inc): what it held for a later frame is gone. */
@@ -17984,7 +18982,8 @@ void CtrVoxel_GpuWasReset(void)
     }
     sShadowReady = false;
     sShadowKept.valid = false;
-    sWorldList.open = sWorldList.kept = false;
+    sWorldOpen.open = false;
+    sKept[0].valid = sKept[1].valid = false;
     sVramLost = sReady && !sParked;
 }
 
@@ -17999,13 +18998,25 @@ const void *CtrVoxel_ShadowMemory(unsigned *bytes)
     return sShadowTarget != NULL ? sShadowTex.data : NULL;
 }
 
+/* The kept list after its state, for the early terrain. */
+static void EarlyGive(int eye, bool dapples)
+{
+    sEarly.drawn = sWorldOpen.open && WorldListAgain(eye);
+    WorldColourRead();
+    /* as the end of a Draw leaves them */
+    ReleaseGlowUnit();
+    if (dapples)
+        ReleaseDappleUnit();
+    C3D_TexEnvBufUpdate(C3D_Alpha, 0);
+    C3D_AlphaTest(false, GPU_ALWAYS, 0);
+    for (int i = 1; i < 6; ++i)
+        C3D_TexEnvInit(C3D_GetTexEnv(i));
+}
+
 static void DrawWorld(C3D_RenderTarget *target, int eye)
 {
     /* Its own CPU time and its passes' (DrawPartsFrame). */
     uint32_t drawStart = Port_ProfTick(), partStart, weatherBefore = sDrawTicks[DRAW_WEATHER];
-    /* the terrain given to the GPU in parts (sKickVertices) */
-    bool kickParts = false;
-    unsigned recorded = 0;
     /* the world's draws in a list of their own, closed */
     bool apart = false;
     C3D_Mtx projection, view;
@@ -18013,6 +19024,7 @@ static void DrawWorld(C3D_RenderTarget *target, int eye)
     C3D_TexEnv *env;
     const VoxelMapInstance *current = VoxelWorld_Instance(0);
     bool indoor = current != NULL && current->indoor;
+    bool glowing = !indoor && sGlowWanted;
     VoxelLight light = LightFor(indoor), unlit = LightFor(true);
     /* The sprites' cast shadows: ungraded, but gone into the map's edge haze
      * as what they fall on is (EdgeFadePlace, HazeTakesShadow). */
@@ -18023,7 +19035,7 @@ static void DrawWorld(C3D_RenderTarget *target, int eye)
 
     /* The frame's last drawing (the right eye's, or the only one): a drawing
      * with no update before it (a transition's) works its light out anew. */
-    if (eye != 0)
+    if (eye != 0 && !sEarly.drawing)
         sOutdoorLit = false;
 #if CTR_VOXEL_LIGHTING
     float fog = !indoor && sHaveFog ? VoxelWorld_FogDensity() : 0.0f;
@@ -18143,9 +19155,19 @@ static void DrawWorld(C3D_RenderTarget *target, int eye)
         }
     }
 #endif
+    if (sEarly.drawing && shadowMap)
+        return;
     CameraMatrices(&projection, &view, true, eye);
-    sDrawAnchorX = (int)floorf(sCamera.targetX);
-    sDrawAnchorZ = (int)floorf(sCamera.targetZ);
+    /* (the kept list's, while it is near: its chunks stand where they stood) */
+    {
+        const WorldKept *k = &sKept[sKeptNow];
+        int x = (int)floorf(sCamera.targetX), z = (int)floorf(sCamera.targetZ);
+        bool near = k->valid && abs(k->with.anchorX - x) <= VOXEL_KEPT_ANCHOR
+                 && abs(k->with.anchorZ - z) <= VOXEL_KEPT_ANCHOR;
+
+        sDrawAnchorX = near ? k->with.anchorX : x;
+        sDrawAnchorZ = near ? k->with.anchorZ : z;
+    }
     /* Each value written once in this Draw before any is left as it stands. */
     sDrawSet = 0;
 
@@ -18195,7 +19217,14 @@ static void DrawWorld(C3D_RenderTarget *target, int eye)
         }
         sDrawSet = 0;
     }
-    C3D_FrameDrawOn(target);
+    if (sHeader.open)
+    {
+        /* (C3D_FrameDrawOn is for an open frame) */
+        C3D_SetFrameBuf(&target->frameBuf);
+        C3D_SetViewport(0, 0, target->frameBuf.width, target->frameBuf.height);
+    }
+    else
+        C3D_FrameDrawOn(target);
     /* The picture is the surface's top-left 400x240 (FitToLogicalSurface) and
      * the viewport all 512x256 of it: without a scissor the world past the
      * picture's right and bottom edges was drawn into the margin, up to a
@@ -18242,8 +19271,11 @@ static void DrawWorld(C3D_RenderTarget *target, int eye)
     /* texture0 x graded colour (dappled), then the distance haze, then the fade. */
     PrepareFades();
     memcpy(sHazeRgb, light.hazeRgb, sizeof(sHazeRgb));
-    sEdgeBackdrop = 0;
-    if (light.edge * sEdgeFadeAmount > 0.0f)
+    /* (the early terrain's clear was the last picture's: this one's, as for
+     * any other, when the rest of it is drawn) */
+    if (!sEarly.drawing)
+        sEdgeBackdrop = 0;
+    if (!sEarly.drawing && light.edge * sEdgeFadeAmount > 0.0f)
     {
         float rgb[3];
 
@@ -18258,6 +19290,7 @@ static void DrawWorld(C3D_RenderTarget *target, int eye)
     if (dapples)
     {
         DappleFrame();
+        DappleUniforms();
         C3D_TexBind(1, &sDappleTex);
     }
 #endif
@@ -18280,127 +19313,78 @@ static void DrawWorld(C3D_RenderTarget *target, int eye)
      * Draw's, SetModelView) and is drawn from the chunks' shared buffer table
      * (BindChunkVertices).
      */
-    if (eye == 1 && WorldListAgain(&projection, dapples))
+    partStart = Port_ProfTick();
+    if (!sEarly.resume)
+        WorldListOpen(eye, &light, dapples, glowing);
+    sDrawTicks[DRAW_SETUP] += Port_ProfTick() - drawStart;
+    if (sEarly.drawing)
+    {
+        if (!sHeader.open)
+            EarlyGive(eye, dapples);
+        return;
+    }
+    if (sEarly.resume)
+    {
+        WorldListResume();
+        if (sKeptAdds != 0)
+        {
+            DrawParts(true);
+            DrawTerrain(dapples ? &light : NULL, glowing, true, !sShadowOn);
+        }
+    }
+    else if (sWorldOpen.open && WorldListAgain(eye))
     {
         apart = true;
-        partStart = Port_ProfTick();
-        goto worldDrawn;
+        if (sKeptAdds != 0)
+        {
+            DrawParts(true);
+            DrawTerrain(dapples ? &light : NULL, glowing, true, !sShadowOn);
+            apart = false;
+        }
     }
-    DrawParts();
+    else if (sWorldOpen.open)
+    {
+        VoxelPlane frustum[4];
+
+        KeptWiden(frustum);
+        DrawParts(false);
+        DrawTerrain(dapples ? &light : NULL, glowing, false, !sShadowOn);
+        WorldListClose();
+        memcpy(sFrustum, frustum, sizeof(sFrustum));
+        apart = true;
+    }
+    else
+    {
+        DrawParts(false);
+        DrawTerrain(dapples ? &light : NULL, glowing, false, !sShadowOn);
+    }
+    /* (with the shadow map the models are never in the list: sKept) */
+    if (sShadowOn && sHaveBuildings && !(sMeasureCut & CTR_VOXEL_CUT_BUILDINGS))
+    {
+        DrawStatics(&sDrawModelView, NULL, glowing, false, false);
+        apart = false;
+    }
     {
         static int every = -1;
 
         if (every < 0) every = CtrSettings_GetInt("voxel_view_audit", 0);
-        if (every > 0 && !sMeasureIndex && sFrame % (unsigned)every == (unsigned)every / 2u && eye <= 0) ViewAudit();
-    }
-    partStart = Port_ProfTick();
-    kickParts = sBillboardsOwed && sKickVertices != 0;
-    if (eye == 0)
-        WorldListOpen(dapples);
-    for (unsigned pass = 0; pass < VOXEL_ATLAS_PAGES + 2u; ++pass)
-    {
-        const C3D_Tex *boundTex = NULL;
-        bool glowing = pass == VOXEL_ATLAS_PAGES + 1u && !indoor && sGlowWanted;
-
-        C3D_AlphaTest(true, GPU_GREATER, 0);
-        if (sShadowOn)
-            ShadowReceive(true);
-        if (sMeasureCut & (pass < VOXEL_ATLAS_PAGES ? CTR_VOXEL_CUT_GROUND
-                           : pass == VOXEL_ATLAS_PAGES ? CTR_VOXEL_CUT_TREES : CTR_VOXEL_CUT_BUILDINGS))
-            continue;
-
-        for (unsigned i = 0; i < sDrawCount; ++i)
+        if (every > 0 && !sMeasureIndex && sFrame % (unsigned)every == (unsigned)every / 2u && eye <= 0)
         {
-            const VoxelChunk *chunk = sDraws[i].chunk;
-            unsigned first = pass < VOXEL_ATLAS_PAGES ? chunk->terrainFirst[pass]
-                           : pass == VOXEL_ATLAS_PAGES ? chunk->terrainCount : chunk->buildingFirst;
-            unsigned count = pass < VOXEL_ATLAS_PAGES ? chunk->terrainFirst[pass + 1u] - first
-                           : pass == VOXEL_ATLAS_PAGES ? chunk->buildingFirst - chunk->treeShadow - first
-                           : chunk->count - first;
-            C3D_Tex *tex;
-
-            if (count == 0)
-                continue;
-            tex = pass < VOXEL_ATLAS_PAGES ? AtlasTex(chunk->atlas, pass)
-                : pass == VOXEL_ATLAS_PAGES ? &sTreeAtlas : BuildingPage(chunk->buildingPage);
-            if (tex == NULL)
-                continue;
-            /* The GPU set to work on what is recorded so far (see
-             * sKickVertices), by the vertices listed (a part left out of
-             * the picture counts too: this is only a measure of the work). */
-            if (kickParts && recorded >= sKickVertices)
-            {
-                CtrVideo_VoxelTerrainRecorded();
-                recorded = 0;
-            }
-            recorded += count;
-
-            SetModelView(sDraws[i].worldX, sDraws[i].worldZ);
-#if CTR_VOXEL_LIGHTING
-            if (dapples)
-                DappleUniforms(sDraws[i].worldX, sDraws[i].worldZ, 0.0f);
-#endif
-            if (boundTex != tex)
-            {
-                boundTex = tex;
-                BindAtlas(tex);
-                if (glowing)
-                {
-                    BuildingPageSlot *page = FindPage(chunk->buildingPage);
-
-                    BuildingGlowEnv(GlowTex(page),
-                                    CtrDayNight_Get()->glow, dapples ? &light : NULL);
-                }
-            }
-            if (pass == VOXEL_ATLAS_PAGES && sShadowOn && chunk->treeCrowns != 0)
-            {
-                /* the crowns keep their own light under the map: their
-                 * shadows are on the ground, and a crown behind its own (or
-                 * a neighbour's) turned card would read as shaded */
-                DrawChunkRange(&sDraws[i], VOXEL_RANGE_TREES);
-                if (KindParts(sDraws[i].parts, VOXEL_KIND_TREES) != 0)
-                {
-                    ShadowReceive(false);
-                    DrawChunkRange(&sDraws[i], VOXEL_RANGE_CROWNS);
-                    ShadowReceive(true);
-                }
-                continue;
-            }
-            /* (a kind wholly in the picture is one draw: the trees' two
-             * ranges are one run of vertices) */
-            if (KindParts(sDraws[i].parts & ~sDraws[i].cut, pass < VOXEL_ATLAS_PAGES ? VOXEL_KIND_GROUND
-                          : pass == VOXEL_ATLAS_PAGES ? VOXEL_KIND_TREES : VOXEL_KIND_BUILDINGS) != VOXEL_PARTS_MASK)
-            {
-                if (pass == VOXEL_ATLAS_PAGES)
-                {
-                    DrawChunkRange(&sDraws[i], VOXEL_RANGE_TREES);
-                    DrawChunkRange(&sDraws[i], VOXEL_RANGE_CROWNS);
-                }
-                else
-                    DrawChunkRange(&sDraws[i], pass < VOXEL_ATLAS_PAGES ? pass : VOXEL_RANGE_BUILDINGS);
-                continue;
-            }
-            DrawChunkVertices(chunk, first, count);
+            DrawParts(false); /* (not told for what the kept list drew) */
+            ViewAudit();
         }
-        if (pass == VOXEL_ATLAS_PAGES + 1u && sHaveBuildings)
-            DrawStatics(&view, dapples ? &light : NULL, glowing, false);
     }
-    if (eye == 0)
-    {
-        WorldListClose();
-        apart = sWorldList.kept;
-    }
-worldDrawn:
     ReleaseGlowUnit();
     if (sBillboardsOwed)
     {
         /* The terrain is recorded: the GPU starts on it while the cards the
-         * rest of the world draws are made (UpdateBillboards); their texels
-         * are new to it. */
+         * rest of the world draws are made (UpdateBillboards). */
         sBillboardsOwed = false;
-        CtrVideo_VoxelTerrainRecorded();
+        /* (nothing to start it on, nor to wait for, with the terrain given
+         * before the update and the cards made before that) */
+        if (!sEarly.resume || !CardsStand())
+            CtrVideo_VoxelTerrainRecorded();
         UpdateBillboards(sBillboardsLampsTicks, sBillboardsMapGroup, sBillboardsMapNum);
-        CtrVideo_TexelsWritten();
     }
     else if (sShadowOn && !apart) /* the map read to the end before the drop (TexBindWarm) */
         C3D_FrameSplit(0);
@@ -18663,7 +19647,7 @@ worldDrawn:
         /* Sprites stand in the same light as the ground at their feet. */
         if (dapples)
         {
-            DappleUniforms(sDynamicX, sDynamicZ, 0.0f);
+            DappleUniforms();
             TerrainTexEnv(&light);
         }
 #endif
@@ -18811,8 +19795,217 @@ void CtrVoxel_Draw(C3D_RenderTarget *target, int eye)
 {
     uint32_t proc = ProcTexOff();
 
+    sEarly.resume = sEarly.agreed;
+    sEarly.drawn = sEarly.agreed = false;
     DrawWorld(target, eye);
+    sEarly.resume = false;
     ProcTexBack(proc);
+    if (eye != 0)
+        AnimateTilesLate();
+}
+
+void CtrVoxel_EarlyOn(C3D_RenderTarget *target)
+{
+    sEarly.target = target;
+}
+
+/* Whether the picture to come, its camera placed, can begin with the kept list. */
+static bool EarlyMay(void)
+{
+    const WorldKept *k = &sKept[sKeptNow];
+
+    /* (the fills go under the terrain; with them the picture is one of a view
+     * still being built) */
+    if (!sEarlyOn || (int32_t)(sFrame - sEarly.until) < 0 || sBattle.on || sFly.active
+     || sSwoop > 0.0f || sResumeWarmup || sFrame < sWarmupUntil || sFillCount != 0 || sDrawCount == 0 || !k->valid || k->once)
+        return false;
+#if CTR_VOXEL_LIGHTING
+    /* (the map is drawn first, from what the update finds) */
+    if (VoxelLighting_Quality() == VOXEL_SHADOWS_HIGH)
+        return false;
+#endif
+    UpdateFrustum();
+    return KeptMargin(k) > 0.0f;
+}
+
+static int EarlyEye(void)
+{
+    return sStereoSlider > 0.0f ? 0 : -1;
+}
+
+/* What it is drawn from, for CtrVoxel_EarlyFits. */
+static void EarlyTake(void)
+{
+    sEarly.eye = EarlyEye();
+    sEarly.frame = sFrame;
+    sEarly.camera = sCamera;
+    sEarly.slider = sStereoSlider;
+    sEarly.swoop = sSwoop;
+    sEarly.bright = sBrightBg;
+    sEarly.white = sBrightWhite;
+}
+
+/* The cards were made in the last wait, whatever became of them. */
+static bool sCardsMade;
+#define VOXEL_CARDS_SPARE_MS 0.5f
+
+/* What the state made ready in the wait was made from and the frame has read
+ * again since: the game's palettes and the day. */
+static struct
+{
+    C3D_RenderTarget *target;
+    VoxelFade fade;
+    CtrDayNightLight light;
+} sReadyFrom;
+
+static bool ReadyStands(const C3D_RenderTarget *target)
+{
+    bool light = memcmp(&sReadyFrom.light, CtrDayNight_Get(), sizeof(sReadyFrom.light)) == 0;
+
+    if (!light)
+        sOutdoorLit = false; /* (worked out in the wait) */
+    if (!sHeader.valid || !light || sReadyFrom.target != target || sEarly.frame != sFrame || sEarly.eye != EarlyEye()
+     || !CtrVoxel_EarlySame())
+        return false;
+    PrepareFades();
+    return memcmp(&sReadyFrom.fade, &sWorldFade, sizeof(sWorldFade)) == 0;
+}
+
+/* From the update, with the camera placed and nothing built, copied or put in
+ * the draw list yet: sDraws is the last picture's. */
+static void EarlyTerrain(void)
+{
+    C3D_RenderTarget *target = sEarly.target;
+    uint32_t proc;
+    bool ready;
+
+    sEarly.target = NULL;
+    sEarly.drawn = false;
+    if (target == NULL || !EarlyMay())
+    {
+        sHeader.valid = false;
+        return;
+    }
+    ready = ReadyStands(target);
+    proc = ProcTexOff();
+    if (ready && HeaderGive())
+        EarlyGive(sEarly.eye, sWorldOpen.with.dapples);
+    else
+    {
+        ready = false;
+        EarlyTake();
+        sEarly.drawing = true;
+        DrawWorld(target, sEarly.eye);
+        sEarly.drawing = false;
+    }
+    sHeader.valid = false;
+    ProcTexBack(proc);
+    sKeptCounts.ready += ready && sEarly.drawn;
+    /* The view is still to be visited: nothing is on screen this frame but
+     * what it finds (VisitRemember; KeptChunks marked those it lost). */
+    for (unsigned i = 0; i < VOXEL_CHUNK_SLOTS; ++i)
+        if (sChunks[i].viewStamp == sFrame)
+            sChunks[i].viewStamp = sFrame - 1u;
+    sKeptCounts.early += sEarly.drawn;
+    CtrVideo_VoxelEarlyDone();
+}
+
+static bool CtrVoxel_EarlySame(void)
+{
+    return sEarly.slider == sStereoSlider && sEarly.swoop == sSwoop && sEarly.bright == sBrightBg
+        && sEarly.white == sBrightWhite && memcmp(&sEarly.camera, &sCamera, sizeof(sCamera)) == 0;
+}
+
+/*
+ * Before the frame is opened, with the CPU about to wait for the GPU to end
+ * the last one (3-6 ms a frame of the pair on an Old 3DS): the world placed
+ * for the picture to come and the state its terrain begins from recorded, all
+ * of it the CPU's alone. The update then finds it done (sPlaced), and the GPU
+ * has the terrain as soon as it is free, not some 2 ms later. Nothing the GPU
+ * may still read is written or freed: where the placing would - another map,
+ * another sun, the check of the map - it is left to the update.
+ */
+void CtrVoxel_Ahead(C3D_RenderTarget *target, float waitMs)
+{
+    int mapGroup, mapNum;
+    uint32_t proc, started = (uint32_t)svcGetSystemTick();
+    bool cardsBefore = sCards.ready || sCardsMade;
+
+    sCardsMade = false;
+    sCards.ready = false;
+    sPlaced.pending = false;
+    sHeader.valid = false;
+    if (target == NULL || !sReady || sParked || sVramLost || !sEarlyOn || !sEarlyWait || sBattle.on || sFly.active
+     || sSwoop > 0.0f || sResumeWarmup || sFrame < sWarmupUntil || sBuildingsChanged
+     || CtrMap_Version() != sMapVersion || (sFrame + 1u) % VOXEL_MAP_CHECK_FRAMES == 0
+     || !VoxelWorld_InstancesAreCurrent())
+        return;
+    VoxelWorld_GetLocation(&mapGroup, &mapNum);
+    if (mapGroup != sMeshMapGroup || mapNum != sMeshMapNum)
+        return;
+#if CTR_VOXEL_LIGHTING
+    {
+        const CtrDayNightSun *sun = CtrDayNight_GetSun();
+
+        if (VoxelLighting_Quality() == VOXEL_SHADOWS_HIGH || CtrSettings_VoxelShadowsHigh()
+         || !VoxelLighting_SunIs(sun->dx, sun->dz, sun->strength, sun->key))
+            return;
+    }
+#endif
+    ++sFrame;
+    sOutdoorLit = false;
+    VoxelWorld_BeginBatch();
+    sPlaced.pending = UpdatePlace(true);
+    sPlaced.swoop = sSwoop;
+    if (!sPlaced.pending || sPlaced.mapChanged || sPlaced.cut || !EarlyMay())
+        return;
+    EarlyTake();
+    proc = ProcTexOff();
+    if (HeaderOpen())
+    {
+        sEarly.drawing = true;
+        DrawWorld(target, sEarly.eye);
+        sEarly.drawing = false;
+        HeaderClose();
+        sReadyFrom.target = target;
+        sReadyFrom.fade = sWorldFade;
+        memcpy(&sReadyFrom.light, CtrDayNight_Get(), sizeof(sReadyFrom.light));
+    }
+    ProcTexBack(proc);
+    sKeptCounts.readyTicks += (uint32_t)svcGetSystemTick() - started;
+    /* The cards too, if the last frame's wait had the room for them: without
+     * it the CPU is the late one, and they are better made while the GPU
+     * draws the terrain (sBillboardsOwed). */
+    if (sMeasureSpritesLate
+     && waitMs + (cardsBefore ? sCards.makeMs : 0.0f) > sCards.makeMs + VOXEL_CARDS_SPARE_MS)
+    {
+        sDynamicX = (int)floorf(sCamera.targetX);
+        sDynamicZ = (int)floorf(sCamera.targetZ);
+        BillboardsMake();
+        sCards.frame = sFrame;
+        sCards.camera = sCamera;
+        sCards.ready = sCardsMade = true;
+        ++sKeptCounts.cards;
+    }
+}
+
+bool CtrVoxel_EarlyFits(int eye)
+{
+    bool fits = !sEarly.drawn || (sEarly.frame == sFrame && sEarly.eye == eye && CtrVoxel_EarlySame());
+
+    sEarly.agreed = sEarly.drawn && fits;
+    return fits;
+}
+
+void CtrVoxel_EarlyForget(void)
+{
+    /* cleared over: the GPU drew a terrain more than the picture needed */
+    if (sEarly.drawn && sEarly.frame == sFrame)
+    {
+        sEarly.until = sFrame + VOXEL_EARLY_AGAIN;
+        ++sKeptCounts.missed;
+    }
+    sEarly.drawn = sEarly.agreed = false;
 }
 
 /*

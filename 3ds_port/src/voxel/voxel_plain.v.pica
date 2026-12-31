@@ -69,8 +69,8 @@
 
 	; r6 = the dapple pattern's coordinates
 	mov r6, zeros
-	dp4 r6.x, dappleU, r0
-	dp4 r6.y, dappleV, r0
+	dp4 r6.x, dappleU, r7
+	dp4 r6.y, dappleV, r7
 	mov outtc1, r6
 
 	; r3 = t

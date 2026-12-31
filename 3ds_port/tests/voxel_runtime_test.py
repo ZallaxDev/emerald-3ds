@@ -205,7 +205,7 @@ static float sTailMs;
 static unsigned postStarts;
 static float sLastBuildMs, sInFrameBuildMs;
 static bool sInFrameReal = true;
-typedef struct { float cpuMs, gpuMs, gpuStartMs; bool voxelFrame; float gpuDoneMs; } CtrVideoStats;
+typedef struct { float cpuMs, gpuMs, gpuStartMs; bool voxelFrame; float gpuDoneMs, settleMs; } CtrVideoStats;
 static uint32_t sAfterStarvedFrames;
 #define VOXEL_AFTER_STARVED_MS 1.0f
 static CtrVideoStats videoTiming;
@@ -229,6 +229,7 @@ static void RunAtlasJob(uint64_t a, float b, bool c) { (void)a; (void)b; (void)c
 static unsigned sColdPendingCount;
 static struct { float coldMs; } sKeyCounts;
 static void ColdLand(void) {}
+static void KeptAhead(void) {}
 /* What AfterSubmit ran, in order: 'o' the missing models' owed slice (no
  * budget), 'j' the chunks' jobs, 'm' more of the missing models and 's' the
  * stale ones, in what the jobs leave. */
@@ -274,26 +275,26 @@ static void WorkerFeed(void) {}
 int main(void) {
     /* The last present spent 5 ms fixed + 2 ms meshing and 6 ms on GPU:
      * meshing has 3 ms. A 2 ms scene visit is already in the fixed cost. */
-    videoTiming = (CtrVideoStats){7, 6, 7, true, 0}; sInFrameBuildMs = 2; testTick = 102;
+    videoTiming = (CtrVideoStats){7, 6, 7, true, 0, 0}; sInFrameBuildMs = 2; testTick = 102;
     BudgetVisit(false, true, false);
     assert(inFrameRemaining == 3.0f);
     /* Warm-up intentionally includes the scene visit in its 4 ms cap. */
     BudgetVisit(true, true, false); assert(inFrameRemaining == 2.0f);
     /* The GPU started early, at 6 ms of a 9 ms present: only what came before
      * it is charged (charged whole, the 9 ms left 14 - 7 - 7 = 0). */
-    videoTiming = (CtrVideoStats){9, 7, 6, true, 0}; sInFrameBuildMs = 2;
+    videoTiming = (CtrVideoStats){9, 7, 6, true, 0, 0}; sInFrameBuildMs = 2;
     BudgetVisit(false, true, false); assert(inFrameRemaining == 3.0f);
     /* When the GPU's work is known to have ended at 13.5 ms, 2 ms of them
      * this module's: 14 - 11.5, whatever the drawing time says. */
-    videoTiming = (CtrVideoStats){9, 5, 6, true, 13.5f}; sInFrameBuildMs = 2;
+    videoTiming = (CtrVideoStats){9, 5, 6, true, 13.5f, 0}; sInFrameBuildMs = 2;
     BudgetVisit(false, true, false); assert(inFrameRemaining == 2.5f);
     sInFrameReal = false; sInFrameBuildMs = 2;
     BudgetVisit(false, true, false); assert(inFrameRemaining == 4.0f);
     sInFrameReal = true;
     /* The first frame back from a 2D screen has no figures of its own. */
-    videoTiming = (CtrVideoStats){7, 6, 7, false, 0};
+    videoTiming = (CtrVideoStats){7, 6, 7, false, 0, 0};
     BudgetVisit(false, true, false); assert(inFrameRemaining == 0.0f);
-    videoTiming = (CtrVideoStats){10, 6, 10, true, 0}; sInFrameBuildMs = 0;
+    videoTiming = (CtrVideoStats){10, 6, 10, true, 0, 0}; sInFrameBuildMs = 0;
     BudgetVisit(false, true, false); assert(inFrameRemaining == 0.0f);
     BudgetVisit(false, true, true); assert(inFrameRemaining == VOXEL_STARVE_MS);
     testTick = 1; sHolesOnly = true;
@@ -413,6 +414,17 @@ int main(void) {
     CtrVoxel_NoteFrameWait(sAfterEndTick + 14); assert(sTailMs == 14.0f && sAfterEndTick == 0);
     sViewReady = true;
     CtrVoxel_AfterSubmit(1); assert(sStats.afterBudgetMs > 3.6f && sStats.afterBudgetMs < 3.8f);
+    /* A frame at the display's rate waits in it for the last swap's VBlank
+     * (SwapSettle), nearly to its end: that wait is time left, not spent. */
+    sTailMs = 0.0f; testTick = 17;
+    for (unsigned i = 0; i < 60; ++i) { sViewReady = true; CtrVoxel_AfterSubmit(1); }
+    assert(sStats.afterBudgetMs == 0.0f);
+    videoTiming.settleMs = 7.0f; sViewReady = true;
+    CtrVoxel_AfterSubmit(1); assert(sStats.afterBudgetMs > 6.0f);
+    /* (not in a frame the GPU ended late: its length is the GPU's) */
+    videoTiming.gpuDoneMs = 18.0f; sViewReady = true;
+    CtrVoxel_AfterSubmit(1); assert(sStats.afterBudgetMs < 1.1f);
+    videoTiming.gpuDoneMs = videoTiming.settleMs = 0.0f; testTick = 1; sAfterEndTick = testTick;
     CtrVoxel_NoteFrameWait(testTick + 5); assert(sTailMs == 5.0f);
     CtrVoxel_NoteFrameWait(testTick + 5); assert(sTailMs == 0.0f);
     sJob.active = false;
@@ -849,8 +861,11 @@ static float VoxelLighting_ModelShade(const VoxelVertex *a, const VoxelVertex *b
 static int VoxelLighting_Quality(void) { return 0; }
 /* Linear memory: heap blocks, none while `linearFull`. */
 static bool linearFull;
+/* What is free of it, `linearSpare` at the start and 128 KiB a block. */
+static uint32_t linearSpare = 8u << 20;
 static unsigned linearLive, linearFrees;
 static uintptr_t linearLastFreed;
+static uint32_t linearSpaceFree(void) { return linearSpare - linearLive * (128u << 10); }
 static void *linearAlloc(size_t size) {
     void *block = linearFull ? NULL : malloc(size);
     if (block) ++linearLive;
@@ -981,7 +996,20 @@ int main(void) {
     assert(!JobStaticsLend() && sJob.phase == JOB_DONE && !sStaticBuild.active);
     assert(StaticMeshCurrent(3, false) != NULL && StaticMeshCurrent(3, true) != NULL);
     StaticMeshesFree(); assert(linearLive == 0);
-    puts("PASS runtime statics: missing model owed a slice a frame, stale lit mesh drawn until its replacement takes its slot, late free after the GPU wait, current again under its own sun, held conversion placed at the next update, too-small predecessor kept and retried, a job's models converted by the worker with this thread's hands off");
+    /* Little of the memory left: a mesh placed takes the place of those unseen
+     * for VOXEL_STATIC_UNSEEN frames, the longest first and no more than it
+     * takes; never of one seen since. */
+    sFrame = 5000; linearSpare = VOXEL_STATIC_LINEAR_SPARE + (3u << 17);
+    for (unsigned i = 0; i < 4; ++i) {
+        sStaticMeshes[i].used = true; sStaticMeshes[i].pageModel = 10 + i; sStaticMeshes[i].vertices = linearAlloc(64);
+        sStaticMeshes[i].stamp = i == 2 ? 100 : i == 3 ? sFrame - VOXEL_STATIC_UNSEEN : 200 + i;
+    }
+    StaticMeshesTrim(4096);
+    assert(linearLive == 2 && !sStaticMeshes[2].used && !sStaticMeshes[0].used && sStaticMeshes[1].used);
+    linearSpare = 0x40000; StaticMeshesTrim(4096);
+    assert(linearLive == 1 && sStaticMeshes[3].used && !sStaticMeshes[1].used);
+    StaticMeshesFree(); assert(linearLive == 0);
+    puts("PASS runtime statics: missing model owed a slice a frame, stale lit mesh drawn until its replacement takes its slot, late free after the GPU wait, current again under its own sun, held conversion placed at the next update, too-small predecessor kept and retried, a job's models converted by the worker with this thread's hands off; the longest unseen dropped when linear memory runs low");
     return 0;
 }
 '''

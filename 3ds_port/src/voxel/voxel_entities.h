@@ -96,14 +96,16 @@ void VoxelEntities_SetSmooth(bool smooth);
 int VoxelEntities_PlayerVertexFirst(void);
 
 /*
- * Re-decodes the slots whose sprite changed and appends one billboard per
- * visible object event to the builder. `atlas` is VOXEL_SPRITE_PIXELS
- * uint16_t in PICA order. Optional `shadows` receives each outdoor object's
+ * Reads the slots whose sprite changed and appends one billboard per
+ * visible object event to the builder. Optional `shadows` receives each outdoor object's
  * cast shadow: one quad (VOXEL_CAST_SHADOW_VERTICES), alpha in `shade`.
  */
-void VoxelEntities_Emit(VoxelBuilder *builder, uint16_t *atlas,
-                        const VoxelCamera *camera, VoxelBuilder *shadows,
-                        VoxelBuilder *reflections);
+void VoxelEntities_Emit(VoxelBuilder *builder, const VoxelCamera *camera,
+                        VoxelBuilder *shadows, VoxelBuilder *reflections);
+/* The pictures of the slots Emit found changed, decoded into `atlas`:
+ * VOXEL_SPRITE_PIXELS uint16_t in PICA order. Before those cards are drawn,
+ * and once the GPU is done with the last ones. */
+bool VoxelEntities_Decode(uint16_t *atlas);
 /* Sprites in sight left out for want of a slot, counted per frame, in all
  * (the frame profiler's quality counts). */
 unsigned VoxelEntities_SpritesLeftOut(void);

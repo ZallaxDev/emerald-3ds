@@ -25,6 +25,7 @@ static C3D_Tex sAtlas, sSurface;
 /* The voxel bloom's quarter-size target (VoxelBloomPrepare); absent, no bloom. */
 static C3D_Tex sBloomTex;
 static C3D_RenderTarget *sBloom;
+static bool sBloomBlack; /* cleared since it was made (VoxelBloomPrepare) */
 static C3D_RenderTarget *sLogical, *sTop, *sTopRight;
 static bool sStereo;
 static Tile sTiles[CACHE_COUNT];

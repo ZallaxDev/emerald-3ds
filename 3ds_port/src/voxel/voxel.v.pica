@@ -115,8 +115,8 @@
 
 	; r6 = the dapple pattern's coordinates (+ the atlas', with the map)
 	mov r6, zeros
-	dp4 r6.x, dappleU, r0
-	dp4 r6.y, dappleV, r0
+	dp4 r6.x, dappleU, r7
+	dp4 r6.y, dappleV, r7
 	mul r9, shadowSel.yyyy, intex
 	add r6, r6, r9
 	mov outtc1, r6

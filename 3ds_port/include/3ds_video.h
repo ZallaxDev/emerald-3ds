@@ -56,6 +56,10 @@ typedef struct
      * start (0 = not known). gpuMs is not that: it only counts from FrameEnd,
      * and the GPU is set to work well before it. */
     float gpuDoneMs;
+    /* What the last frame waited, in it, for the swap before to be taken at
+     * its VBlank (SwapSettle): time left over, not counted in cpuMs, counted
+     * in gpuDoneMs. */
+    float settleMs;
     bool voxelFrame;
     /* For the frame profiler's records (3ds_prof.c), of the frame just made:
      * the time since the previous FrameBegin and when the CPU got back to it;

@@ -133,6 +133,9 @@ void CtrVideo_GpuOpsFlush(void);
  * at all and has not yet (GpuStartEarly). */
 void CtrVideo_VoxelTerrainPart(void);
 void CtrVideo_VoxelTerrainRecorded(void);
+/* The world's terrain drawn inside the update (CtrVoxel_EarlyOn): the
+ * compositor's state back for what the frame draws next. */
+void CtrVideo_VoxelEarlyDone(void);
 /* Nothing the GPU was told is counted on: Citro3D sends its whole state again
  * with its next draw (3ds_video.c). */
 void CtrVideo_GpuStateUnknown(void);
@@ -142,6 +145,8 @@ bool CtrVideo_QueueLast(uint32_t **list, uint32_t *size, unsigned *length);
 /* Texels were written by the CPU after that: the GPU's texture cache is
  * dropped before the next draw (TexelsWritten). */
 void CtrVideo_TexelsWritten(void);
+/* Whether opaque draws may leave the colour under them unread (video/colour_read.inc). */
+bool CtrVideo_ColourUnread(void);
 /* The frame's input: recorded, or replaced by the recording. */
 void CtrScenario_Input(CtrInputSample *sample);
 /* The game clock while a scenario runs, in seconds since 1970. */

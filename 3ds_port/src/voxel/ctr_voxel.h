@@ -49,9 +49,10 @@ float CtrVoxel_SwoopNeutral(void);
  * current screen target, from the logical surface, at blur `strength` 0..1;
  * what the compositor's four blended taps over the picture come to. False,
  * with nothing drawn, if it cannot (the caller composes the old way).
- * CtrVoxel_FusedBlurOn: the settings switch voxel_fused_blur (default 0). */
+ * CtrVoxel_FusedBlurOn: whether this eye's bands are (-1: the one picture);
+ * settings.txt voxel_fused_blur, 0 or 1 for all. */
 bool CtrVoxel_DioramaFused(C3D_Tex *surface, float strength, int topRows, int bottomRows);
-bool CtrVoxel_FusedBlurOn(void);
+bool CtrVoxel_FusedBlurOn(int eye);
 bool CtrVoxel_OpaqueCopyOn(void);
 /* settings.txt voxel_cut=N, a measure for the console: the parts of the
  * picture left out of this frame, to tell what each costs the GPU. Zero
@@ -135,6 +136,18 @@ bool CtrVoxel_CaveVeil(CtrVoxelCaveVeil *veil);
 /* The world per eye, or with SHADOW QUALITY on HIGH: the pictures the GPU is
  * the last to finish, on an Old 3DS. After CtrVoxel_SetStereo. */
 bool CtrVoxel_GpuBound(void);
+/* `target` is cleared and the GPU running: the coming Update may draw the
+ * first picture's terrain into it as soon as the camera is placed. Whether
+ * what it drew there still is Draw's for `eye` (true too if it drew nothing);
+ * if not, or if the target is cleared again, it is to be forgotten. */
+void CtrVoxel_EarlyOn(C3D_RenderTarget *target);
+/* Each frame before C3D_FrameBegin: what of the coming Update and of the first
+ * picture's state is the CPU's alone, done while it would wait for the GPU.
+ * `target` as EarlyOn's to come, NULL if the frame may not be the world's;
+ * `waitMs`, what the last frame waited. */
+void CtrVoxel_Ahead(C3D_RenderTarget *target, float waitMs);
+bool CtrVoxel_EarlyFits(int eye);
+void CtrVoxel_EarlyForget(void);
 /* The GPU was reset under the voxel world (video/stall.inc). */
 void CtrVoxel_GpuWasReset(void);
 /* What the world keeps in VRAM went with it: nothing of it is drawn until it

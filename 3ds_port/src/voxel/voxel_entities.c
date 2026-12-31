@@ -105,6 +105,16 @@ static u8 sSlotEffect[VOXEL_SPRITE_SLOTS];
 static int sPlayerVertexFirst = -1;
 /* The door frame the atlas's door slot holds is not known (FindDoors). */
 static bool sDoorStale = true;
+
+/*
+ * What the atlas is still to be given (VoxelEntities_Decode): the pictures of
+ * the slots in sOwed, a bit each, out of what each slot keeps of its own; and
+ * before them the atlas cleared. Apart from the cards, which may be made while
+ * the GPU still draws the last picture from it.
+ */
+static uint32_t sOwed;
+static bool sOwedClear;
+typedef char VoxelOwedFits[VOXEL_SPRITE_SLOTS <= 32u ? 1 : -1];
 /*
  * SPRITE FILTER (settings.txt voxel_sprite_filter, ctr_voxel.c): the atlas
  * sampled bilinearly, its slots decoded for it (DecodeSlotSmooth). Wanted is
@@ -308,6 +318,8 @@ static void AuditCompare(const char *what, unsigned slot, const float *kept, con
 void VoxelEntities_Reset(void)
 {
     ++sWorldHook;
+    sOwed = 0;
+    sOwedClear = false;
     sDoorStale = true;
     for (unsigned i = 0; i < VOXEL_SPRITE_SLOTS; ++i)
     {
@@ -787,6 +799,15 @@ static void DecodeSlotSmooth(VoxelSpriteSlot *slot, unsigned index, uint16_t *at
     slot->gutterY = (u8)gy;
 }
 
+/* A slot's picture owed: where in its cell it will be, for the cards. */
+static void SlotOwed(VoxelSpriteSlot *slot, unsigned index)
+{
+    sOwed |= 1u << index;
+    slot->smooth = sSmooth;
+    slot->gutterX = sSmooth ? (u8)SmoothGutter(slot->atlasWidth) : 0;
+    slot->gutterY = sSmooth ? (u8)SmoothGutter(slot->height) : 0;
+}
+
 /*
  * Writes the gathered tiles into the slot's 64x64 cell of the atlas. A
  * sprite's tiles are whole 8x8 blocks of the atlas, flipped or not, so each
@@ -1039,8 +1060,7 @@ void VoxelEntities_SetKeep(bool keep)
  * follows its colours. Anything else, or no token the renderer can answer
  * for, and the tiles are gathered and compared as before.
  */
-static void RefreshSlot(unsigned index, const struct Sprite *sprite, const struct ObjectEvent *obj,
-                        uint16_t *atlas)
+static void RefreshSlot(unsigned index, const struct Sprite *sprite, const struct ObjectEvent *obj)
 {
     VoxelSpriteSlot *slot = &sSlots[index];
     /* Static, not automatic: 4.5 KiB of stack frame is not worth the
@@ -1093,7 +1113,7 @@ static void RefreshSlot(unsigned index, const struct Sprite *sprite, const struc
             ++sCounts.keptPalette;
             slot->token = CtrVideo_VramToken();
             memcpy(slot->palette, palette, paletteBytes);
-            DecodeSlot(slot, index, atlas);
+            SlotOwed(slot, index);
             return;
         }
         ++sCounts.audits;
@@ -1150,7 +1170,7 @@ static void RefreshSlot(unsigned index, const struct Sprite *sprite, const struc
     slot->paletteBytes = paletteBytes;
     memcpy(slot->source, source, sourceBytes);
     memcpy(slot->palette, palette, paletteBytes);
-    DecodeSlot(slot, index, atlas);
+    SlotOwed(slot, index);
     sGatherTicks += Port_ProfTick() - start;
 }
 
@@ -2087,7 +2107,7 @@ static void FindDoorWall(VoxelDoor *door, const VoxelMapInstance *inst, unsigned
  * drawn from has them (voxel_atlas.c): index 0 is the backdrop, opaque, as
  * the GBA shows it under the door's tiles.
  */
-static void FindDoors(VoxelDoor doors[VOXEL_DOORS], uint16_t *atlas)
+static void FindDoors(VoxelDoor doors[VOXEL_DOORS])
 {
     static const u8 *lastTiles, *lastPalettes;
     static const uint16_t *lastPrimary, *lastSecondary;
@@ -2095,8 +2115,6 @@ static void FindDoors(VoxelDoor doors[VOXEL_DOORS], uint16_t *atlas)
     const VoxelMapInstance *inst;
     const uint16_t *primary, *secondary;
     const u8 *tiles, *palettes;
-    unsigned baseX = (VOXEL_DOOR_SLOT % VOXEL_SPRITE_COLUMNS) * VOXEL_SPRITE_SLOT_DIM;
-    unsigned baseY = (VOXEL_DOOR_SLOT / VOXEL_SPRITE_COLUMNS) * VOXEL_SPRITE_SLOT_DIM;
     s16 x, y;
     u8 width;
 
@@ -2131,6 +2149,30 @@ static void FindDoors(VoxelDoor doors[VOXEL_DOORS], uint16_t *atlas)
     /* SPRITE FILTER: one texel into the cell, bled, as a slot's picture
      * (DecodeSlotSmooth); the ring round it is all the cell's own. */
     sDoorGutter = sSmooth ? 1u : 0u;
+    sOwed |= 1u << VOXEL_DOOR_SLOT;
+}
+
+/* The door's frame into the atlas: asked for again, as what it is read from
+ * may have moved since FindDoors. */
+static void DecodeDoor(uint16_t *atlas)
+{
+    const VoxelMapInstance *inst;
+    const uint16_t *primary, *secondary;
+    const u8 *tiles, *palettes;
+    unsigned baseX = (VOXEL_DOOR_SLOT % VOXEL_SPRITE_COLUMNS) * VOXEL_SPRITE_SLOT_DIM;
+    unsigned baseY = (VOXEL_DOOR_SLOT / VOXEL_SPRITE_COLUMNS) * VOXEL_SPRITE_SLOT_DIM;
+    s16 x, y;
+    u8 width;
+
+    sDoorStale = true;
+    if (VoxelWorld_InstanceCount() == 0 || !PortDoor_Get(&x, &y, &width, &tiles, &palettes))
+        return;
+    inst = VoxelWorld_Instance(0);
+    primary = Voxel_ResolvePalettes(inst->primaryTileset);
+    secondary = Voxel_ResolvePalettes(inst->secondaryTileset);
+    if (primary == NULL || secondary == NULL)
+        return;
+    sDoorStale = false;
     if (sSmooth)
         SmoothCellClear(VOXEL_DOOR_ROWS + 8u);
     for (unsigned py = 0; py < VOXEL_DOOR_ROWS; ++py)
@@ -2944,7 +2986,30 @@ unsigned VoxelEntities_SpritesLeftOut(void)
     return sSpritesLeftOut;
 }
 
-void VoxelEntities_Emit(VoxelBuilder *builder, uint16_t *atlas, const VoxelCamera *camera,
+bool VoxelEntities_Decode(uint16_t *atlas)
+{
+    uint32_t start;
+
+    if (sOwed == 0 && !sOwedClear)
+        return false;
+    start = Port_ProfTick();
+    if (sOwedClear)
+        memset(atlas, 0, VOXEL_SPRITE_PIXELS * sizeof(uint16_t));
+    for (unsigned i = 0; i < VOXEL_SPRITE_SLOTS; ++i)
+        if (sOwed & (1u << i))
+        {
+            if (i == VOXEL_DOOR_SLOT)
+                DecodeDoor(atlas);
+            else
+                DecodeSlot(&sSlots[i], i, atlas);
+        }
+    sOwed = 0;
+    sOwedClear = false;
+    sGatherTicks += Port_ProfTick() - start;
+    return true;
+}
+
+void VoxelEntities_Emit(VoxelBuilder *builder, const VoxelCamera *camera,
                         VoxelBuilder *shadows, VoxelBuilder *reflections)
 {
     /* The billboards turn about the vertical axis to face the camera. With the
@@ -2978,7 +3043,8 @@ void VoxelEntities_Emit(VoxelBuilder *builder, uint16_t *atlas, const VoxelCamer
     if (sSmoothWanted != sSmooth)
     {
         sSmooth = sSmoothWanted;
-        memset(atlas, 0, VOXEL_SPRITE_PIXELS * sizeof(uint16_t));
+        sOwed = 0;
+        sOwedClear = true;
         for (unsigned i = 0; i < VOXEL_SPRITE_SLOTS; ++i)
         {
             sSlots[i].valid = false;
@@ -3131,7 +3197,7 @@ void VoxelEntities_Emit(VoxelBuilder *builder, uint16_t *atlas, const VoxelCamer
         if (fabsf(worldX - camera->targetX) > 24.0f
          || fabsf(worldZ - camera->targetZ) > 24.0f)
             continue;
-        RefreshSlot(i, sprite, obj, atlas);
+        RefreshSlot(i, sprite, obj);
         if (!sSlots[i].valid)
             continue;
         {
@@ -3336,7 +3402,7 @@ void VoxelEntities_Emit(VoxelBuilder *builder, uint16_t *atlas, const VoxelCamer
         sSlots[s].valid = false;
     }
 
-    FindDoors(doors, atlas);
+    FindDoors(doors);
     for (unsigned d = 0; d < VOXEL_DOORS; ++d)
         EmitDoor(builder, &doors[d]);
     for (unsigned i = 0; i < OBJECT_EVENTS_COUNT; ++i)
@@ -3389,7 +3455,7 @@ void VoxelEntities_Emit(VoxelBuilder *builder, uint16_t *atlas, const VoxelCamer
         int h, x, base;
         float swimRise;
 
-        RefreshSlot(effect->slot, sprite, NULL, atlas);
+        RefreshSlot(effect->slot, sprite, NULL);
         if (!sSlots[effect->slot].valid)
             continue;
         /* A creature's feet are on the ground, not at the bottom of its

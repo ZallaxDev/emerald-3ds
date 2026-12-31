@@ -1422,10 +1422,14 @@ static void DrawFps(C3D_RenderTarget *target)
         if (glyphs[i] == ~0u) continue;
         const char *bits = sFpsGlyphs[glyphs[i]];
         float x = 2 + FPS_PIXEL * 2 + i * FPS_ADVANCE, y = 2 + FPS_PIXEL * 2;
-        for (unsigned p = 0; p < 15; ++p)
-            if (bits[p] == '1')
+        /* A rectangle for each run of a row. */
+        for (unsigned p = 0, run; p < 15; p += run ? run : 1)
+        {
+            for (run = 0; p % 3 + run < 3 && bits[p + run] == '1'; ++run) {}
+            if (run)
                 C2D_DrawRectSolid(x + (p % 3) * FPS_PIXEL, y + (p / 3) * FPS_PIXEL, 0,
-                                  FPS_PIXEL, FPS_PIXEL, C2D_Color32(255, 255, 255, 255));
+                                  run * FPS_PIXEL, FPS_PIXEL, C2D_Color32(255, 255, 255, 255));
+        }
     }
     C2D_Flush();
 }

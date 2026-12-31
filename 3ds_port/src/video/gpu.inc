@@ -353,6 +353,21 @@ static void TexCacheDrop(void)
     sTexelsLate = false;
 }
 
+/*
+ * The drop at FrameBegin taken back if it is all the frame has recorded, and
+ * owed to the next draw instead (TexelsLateDrop): before the world's early
+ * clear it made a list of its own, over which an Old 3DS's GPU spent 0.7 ms
+ * at the head of every frame (port.log 2026-12-31).
+ */
+static bool TexCacheDropBack(void)
+{
+    if (gpuCmdBufOffset != 2u || gpuCmdBuf[1] != GPUCMD_HEADER(0, 0x4, GPUREG_TEXUNIT_CONFIG))
+        return false;
+    gpuCmdBufOffset = 0;
+    sTexelsLate = true;
+    return true;
+}
+
 /* A texture the CPU filled: flushed to memory, and its texels new to the GPU. */
 static void TexFilled(C3D_Tex *tex)
 {
@@ -527,7 +542,7 @@ static volatile uint8_t sGpuStage;
  * picture to the screen with what is laid over it, for each eye, then the
  * rest.
  */
-enum { OPS_FILL, OPS_COPY, OPS_LIST, OPS_KINDS, OPS_LISTS = 12 };
+enum { OPS_FILL, OPS_COPY, OPS_LIST, OPS_KINDS, OPS_LISTS = 20 };
 
 static struct
 {
@@ -669,7 +684,7 @@ bool CtrVideo_QueueLast(uint32_t **list, uint32_t *size, unsigned *length)
 {
     const gxCmdEntry_s *entry;
 
-    if (!sGpuEarly || !QueueLong() || sC3dAptHook == NULL || sFrameQueue->numEntries == 0) return false;
+    if (!QueueLong() || sC3dAptHook == NULL || sFrameQueue->numEntries == 0) return false;
     entry = &sFrameQueue->entries[sFrameQueue->numEntries - 1u];
     if (length != NULL) *length = sFrameQueue->numEntries;
     if (list != NULL) *list = (entry->data[0] & 0xFFu) == 1u ? (uint32_t *)(uintptr_t)entry->data[1] : NULL;

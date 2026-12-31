@@ -924,6 +924,7 @@ VERIFY_HOST_CHECKS += verify-voxel-runtime
 verify-voxel-runtime:
 	"$(PYTHON)" tests/voxel_runtime_test.py --cc "$(HOSTCC)"
 	"$(PYTHON)" tests/frame_pace_test.py --cc "$(HOSTCC)"
+	"$(PYTHON)" tests/voxel_atlas_turn_test.py --cc "$(HOSTCC)"
 
 .PHONY: verify-wide-windows
 VERIFY_HOST_CHECKS += verify-wide-windows
