@@ -488,6 +488,11 @@ VERIFY_HOST_CHECKS += verify-idle-anim-end
 verify-idle-anim-end:
 	HOSTCC="$(HOSTCC)" "$(PYTHON)" -B tests/idle_anim_end_test.py --tree $(ROOT)
 
+.PHONY: verify-storage-native
+VERIFY_HOST_CHECKS += verify-storage-native
+verify-storage-native:
+	"$(PYTHON)" tests/storage_native_test.py --cc "$(HOSTCC)"
+
 .PHONY: verify-field-view
 verify-field-view: build/field_view_test$(EXESUFFIX)
 	./build/field_view_test$(EXESUFFIX)

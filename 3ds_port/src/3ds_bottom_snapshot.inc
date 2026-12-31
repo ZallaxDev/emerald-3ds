@@ -1192,7 +1192,10 @@ static void Snapshot(ViewState *s, u8 mode, u8 pressed)
                || ((mode == MODE_PARTY_MENU || mode == MODE_BAG_MENU) && s->bagView == BAG_VIEW_SECTION));
     /* The Fly map: only MAP, which cancels it, as in a battle's menus. */
     s->mapFly = sMapFly && mode == MODE_FIELD && s->screen == SCR_MAP && s->dock;
-    s->dockLocked = s->dock && (s->inBattle || s->mapFly || BagReturnsToMenu(mode) || ChoosesForScript(mode));
+    /* A summary from the boxes goes back to them only: as in a battle, the
+     * dock has only its own button, which is back. */
+    s->dockLocked = s->dock && (s->inBattle || s->mapFly || BagReturnsToMenu(mode) || ChoosesForScript(mode)
+                                || (mode == MODE_SUMMARY && CtrSummary_FromBoxes()));
     StringCopy(s->name, gSaveBlock2Ptr->playerName);
     /* The header's Y and RUN, and the focus on the dock or the header; in a
      * battle neither is for now. */
@@ -1251,6 +1254,8 @@ static void Snapshot(ViewState *s, u8 mode, u8 pressed)
     }
 
     SnapshotNative(s);
+    if (s->mode == MODE_STORAGE)
+        SnapshotStorage(s);
     switch (s->mode)
     {
     case MODE_FIELD:
@@ -1354,6 +1359,8 @@ static u16 FacPicSpecies(u16 species, u32 personality);
 static bool8 Prefetch(const ViewState *s)
 {
     sIconBudget = TRUE;
+    if (s->native == NATIVE_STORAGE)
+        StoragePrefetch(s);
     for (int i = 0; i < PARTY_SIZE && sIconBudget; ++i)
         if (s->party[i].species)
             MonIcon(s->party[i].iconSpecies, s->party[i].deoxys);

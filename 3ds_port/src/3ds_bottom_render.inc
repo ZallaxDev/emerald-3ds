@@ -339,6 +339,14 @@ static void Render(const ViewState *s)
             DrawDexCaughtClassic(s);
         phase[2] = CtrPlatform_Ticks();
     }
+    else if (s->native == NATIVE_STORAGE)
+    {
+        /* The PC's boxes, drawn here over the whole screen. */
+        CopyCache(CACHE_MENU);
+        phase[1] = CtrPlatform_Ticks();
+        DrawStorage(s);
+        phase[2] = CtrPlatform_Ticks();
+    }
     else if (!s->dock)
     {
         /* The game's screen opened from a battle, a shop or the PC has the

@@ -19,13 +19,13 @@ typedef struct
 static const OptHelp sOptHelp[] = {
     /* GENERAL > MENUS */
     {"classic_menus", 0, CTR_TEXT(
-        "The party, bag, trainer card and Pokédex as the original game draws them, in a window on this screen. Off, this screen's own touch menus are used.",
-        "El equipo, la mochila, la ficha de entrenador y la Pokédex tal como los dibuja el juego original, en una ventana de esta pantalla. Desactivado, se usan los menús táctiles de esta pantalla.",
-        "L'équipe, le sac, la carte dresseur et le Pokédex tels que les dessine le jeu original, dans une fenêtre de cet écran. Désactivé, les menus tactiles de cet écran sont utilisés.",
-        "Squadra, borsa, scheda allenatore e Pokédex come li disegna il gioco originale, in una finestra di questo schermo. Disattivato, si usano i menu tattili di questo schermo.",
-        "Equipe, bolsa, cartão de treinador e Pokédex como o jogo original os desenha, numa janela desta tela. Desligado, são usados os menus de toque desta tela.",
-        "Team, Beutel, Trainerpass und Pokédex so, wie das Originalspiel sie zeichnet, in einem Fenster dieses Bildschirms. Aus: die eigenen Touch-Menüs dieses Bildschirms.",
-        "てもち バッグ トレーナーカード ずかんを もとの ゲームの がめんで この がめんに だします. オフなら タッチ せんようの メニューです.")},
+        "The party, bag, trainer card, Pokédex and PC boxes as the original game draws them, in a window on this screen. Off, this screen's own touch menus are used.",
+        "El equipo, la mochila, la ficha de entrenador, la Pokédex y las cajas del PC tal como los dibuja el juego original, en una ventana de esta pantalla. Desactivado, se usan los menús táctiles de esta pantalla.",
+        "L'équipe, le sac, la carte dresseur, le Pokédex et les boîtes du PC tels que les dessine le jeu original, dans une fenêtre de cet écran. Désactivé, les menus tactiles de cet écran sont utilisés.",
+        "Squadra, borsa, scheda allenatore, Pokédex e box del PC come li disegna il gioco originale, in una finestra di questo schermo. Disattivato, si usano i menu tattili di questo schermo.",
+        "Equipe, bolsa, cartão de treinador, Pokédex e caixas do PC como o jogo original os desenha, numa janela desta tela. Desligado, são usados os menus de toque desta tela.",
+        "Team, Beutel, Trainerpass, Pokédex und PC-Boxen so, wie das Originalspiel sie zeichnet, in einem Fenster dieses Bildschirms. Aus: die eigenen Touch-Menüs dieses Bildschirms.",
+        "てもち バッグ トレーナーカード ずかん パソコンの ボックスを もとの ゲームの がめんで この がめんに だします. オフなら タッチ せんようの メニューです.")},
     {"live_party", 0, CTR_TEXT(
         "The POKéMON screen shows your party without pausing the game, so you can keep walking. A Pokémon's actions open the original menu.",
         "La pantalla POKéMON muestra tu equipo sin pausar el juego, así que puedes seguir andando. Las acciones de un Pokémon abren el menú original.",

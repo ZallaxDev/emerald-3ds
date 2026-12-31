@@ -42,7 +42,8 @@ static bool8 ColumnShown(u8 mode)
     case MODE_CARD:
         return TRUE;
     case MODE_SUMMARY:
-        return !ChoosesForScript(mode);
+        /* From the PC boxes the picture fills this screen: no column on it. */
+        return !ChoosesForScript(mode) && !CtrSummary_FromBoxes();
     case MODE_PARTY_MENU:
         return gPartyMenu.menuType == PARTY_MENU_TYPE_FIELD;
     case MODE_BAG_MENU:

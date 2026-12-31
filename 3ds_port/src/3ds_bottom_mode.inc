@@ -443,8 +443,9 @@ static u8 CurrentMode(void)
      * classic menus' own screens, in the window. */
     if (CtrTrainerCard_FieldOpen() || CtrFrontierPass_FieldOpen())
         return MODE_CARD;
-    /* The summary from the field's or a battle's party menu, drawn here; a
-     * classic one has the whole screen, as from the boxes (MODE_STORAGE). */
+    /* The summary from the field's or a battle's party menu, or from the
+     * boxes, drawn here; a classic one has the whole screen (from the boxes,
+     * MODE_STORAGE). */
     if (!sClassicMenus && CtrSummary_InWindow())
         return MODE_SUMMARY;
     /* Before the boxes: the bag can be opened from them, whole screen too. */
