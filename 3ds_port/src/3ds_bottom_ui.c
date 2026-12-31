@@ -103,6 +103,7 @@
 #include "main.h"
 #include "money.h"
 #include "battle.h"
+#include "battle_setup.h"
 #include "battle_anim.h"
 #include "battle_controllers.h"
 #include "battle_interface.h"
@@ -178,6 +179,7 @@
 #include "3ds_clock_store.h"
 #include "3ds_input.h"
 #include "3ds_local.h"
+#include "3ds_live_nav.h"
 #include "3ds_nuzlocke_ui.h"
 #include "3ds_game_views.h"
 #include "3ds_log.h"
@@ -637,6 +639,12 @@ typedef struct
     u8 native;
     bool8 liveParty;        /* read-only field party; never forwards taps to a menu that is not running */
     bool8 liveBag;          /* read-only inventory view; no GBA bag task running */
+    struct {
+        u8 page, filter, rows, selectedRow, loading, pending, match, ribbons;
+        u16 total, scroll;
+        struct { u8 name[24], desc[18], value, ready; } row[LIVE_NAV_ROWS];
+        u8 name[24], location[32], stats[5], ranks[5], ribbonCount, contactReady;
+    } liveNav;
     struct CtrPartyView pv;
     struct CtrSummaryView sv;
     struct CtrBagView bv;
@@ -670,7 +678,7 @@ typedef struct
 
 /* NATIVE_BLANK: one of those whose view is not there yet: the section's
  * backdrop alone, never the game's picture. */
-enum { NATIVE_NONE, NATIVE_PARTY, NATIVE_SUMMARY, NATIVE_BAG, NATIVE_DEX, NATIVE_BLANK, NATIVE_STORAGE };
+enum { NATIVE_NONE, NATIVE_PARTY, NATIVE_SUMMARY, NATIVE_BAG, NATIVE_DEX, NATIVE_BLANK, NATIVE_STORAGE, NATIVE_LIVE_NAV };
 
 /* The PC's boxes drawn here (3ds_bottom_storage.inc, _storage_top.inc), for
  * the pieces before them. */
@@ -739,6 +747,13 @@ static u8 sLiveBagPocket;
 static u8 sLiveBagCursor[POCKETS_COUNT];
 static u8 sLiveBagScroll[POCKETS_COUNT];
 static bool8 sLiveBagPending;
+static CtrLiveNav sLiveNav;
+/* Actual native menu handoff, separate from the passive browser. */
+static u8 sLiveNavHandoff;
+static u16 sLiveNavHandoffFrames;
+static bool8 LiveNavSafe(u8 mode);
+static void SnapshotLiveNav(ViewState *s);
+static void DrawLiveNav(const ViewState *s);
 
 /* The game's menus drawn here (not the classic menus): pokedex.c skips its
  * fades, which nobody sees then. */
@@ -944,10 +959,12 @@ static u8 HitTest(int x, int y)
 #include "3ds_bottom_battlemenu.inc"
 #include "3ds_bottom_battleinfo.inc"
 #include "3ds_bottom_snapshot.inc"
+#include "3ds_bottom_live_nav.inc"
 #include "3ds_bottom_shell.inc"
 #include "3ds_bottom_field.inc"
 #include "3ds_bottom_options.inc"
 #include "3ds_bottom_game.inc"
+#include "3ds_bottom_live_nav_draw.inc"
 #include "3ds_bottom_naming.inc"
 #include "3ds_bottom_chat.inc"
 #include "3ds_bottom_pad.inc"
@@ -1302,6 +1319,7 @@ void CtrBottom_SoftReset(void)
     memset(sLiveBagCursor, 0, sizeof(sLiveBagCursor));
     memset(sLiveBagScroll, 0, sizeof(sLiveBagScroll));
     sLiveBagPending = FALSE;
+    LiveNavReset();
     sMapZoom = sMapFly = FALSE;
     sOptPage = CAT_GENERAL;
     sOptSub = 0;
@@ -1365,6 +1383,7 @@ void CtrBottom_Frame(void)
     if (sResumed)
     {
         sResumed = false;
+        LiveNavInterrupt();
         if (sTouch.bag)
         {
             CtrBag_Touch(BAG_TOUCH_CANCEL, 0, 0);
@@ -1393,6 +1412,8 @@ void CtrBottom_Frame(void)
     sClassicMenus = CtrExtras_Get("classic_menus") == 1;
     mode = CurrentMode();
     CompleteLivePartyHandoff(mode);
+    LiveNavGuard(mode);
+    CompleteLiveNavHandoff(mode);
     /* Away from the action menu its labels may give way: looked at again. */
     if (mode != MODE_BATTLE_ACTION)
         sQuickWarmBall = ITEM_NONE;

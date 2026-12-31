@@ -1,5 +1,47 @@
 /* Part of 3ds_bottom_ui.c: a game's screen opened from the dock, a tap carried out, the touch itself. */
 
+/* #299: allow passive browsing during movement, never during a script,
+ * palette fade, battle, locked field, pending game task or native session.
+ * FieldIdle is only required for action handoff, not for reading. */
+static bool8 LiveNavSafe(u8 mode)
+{
+    return mode == MODE_FIELD && !sClassicMenus && CtrExtras_Get("live_nav") == 1
+        && !gMain.inBattle && gMain.callback2 == CB2_Overworld && gSaveBlock1Ptr && gSaveBlock2Ptr
+        && (EnabledScreens() & (1 << SCR_POKENAV)) && !ScriptContext_IsEnabled()
+        && !ArePlayerFieldControlsLocked() && !gPaletteFade.active && !FieldMessageUp()
+        && !CtrStartMenu_Busy() && !CtrStartMenu_Pending()
+        && !sSession.active && sPlan.kind == PLAN_NONE;
+}
+
+static void LiveNavInterrupt(void)
+{
+    if (!sLiveNav.active && sLiveNavHandoff == LIVE_NAV_HOME) return;
+    if (sLiveNav.active)
+    {
+        if (sScreen == SCR_POKENAV) sScreen = SCR_MAP;
+        sTouch.active = sTouch.dragged = sTouch.bag = FALSE;
+        sTouch.pressed = HIT_NONE;
+        sNativeStale = TRUE;
+        sFocus = FOCUS_NONE;
+        sInside = INSIDE_NONE;
+        sSwallow = FALSE;
+    }
+    LiveNavReset();
+}
+
+static void LiveNavGuard(u8 mode)
+{
+    if (sLiveNav.active && (sScreen != SCR_POKENAV || !LiveNavSafe(mode)))
+        LiveNavInterrupt();
+}
+
+static void LiveNavEnter(void)
+{
+    LiveNavReset();
+    CtrLiveNav_Enter(&sLiveNav);
+    sScreen = SCR_POKENAV;
+}
+
 /*
  * The game's bag, party menu or Pokédex for BAG, POKéMON or POKéDEX, opened from the field as the
  * start menu opens it. Chosen while another screen was up - the Pokédex, the
@@ -48,6 +90,31 @@ static void OpenAsked(u8 mode)
             sLeaveWanted = FALSE;
         lastMode = mode;
         waited = 0;
+    }
+    if (mode == MODE_FIELD && sScreen == SCR_POKENAV && !sClassicMenus
+        && CtrExtras_Get("live_nav") == 1 && !sSession.active && sPlan.kind == PLAN_NONE)
+    {
+        if (!sLiveNav.active && LiveNavSafe(mode))
+            LiveNavEnter();
+        if (sLiveNav.active)
+        {
+            unsigned outcome = CtrLiveNav_Tick(&sLiveNav, LiveNavSafe(mode), TRUE, FieldIdle());
+            if (outcome == LIVE_NAV_CANCEL)
+            {
+                LiveNavReset();
+                sScreen = SCR_MAP;
+            }
+            else if (outcome == LIVE_NAV_OPEN && OpenGameScreen(SCR_POKENAV))
+            {
+                u8 page = sLiveNav.page;
+                LiveNavReset();
+                sLiveNavHandoff = page;
+                sLiveNavHandoffFrames = 0;
+            }
+            return;
+        }
+        // Never silently start a native PokéNav from an unsafe live tab.
+        if (!LiveNavSafe(mode)) { sScreen = SCR_MAP; return; }
     }
     /* A live browser is not a START menu. Only its explicit ACTIONS request
      * starts the original menu, after walking ends and while the field is safe. */
@@ -148,6 +215,76 @@ static void CompleteLivePartyHandoff(u8 mode)
      || (sPlan.kind == PLAN_START && sPlan.target != START_POKEMON)
      || ++sLivePartyHandoffFrames > 180)
         sLivePartyHandoff = PARTY_SIZE;
+}
+
+/* This is the only native cursor call made by LIVE POKéNAV, and only
+ * after the player's explicit ACTIONS request actually entered its own task.
+ * Snap onto the matching main-menu row; the user presses A to enter it. */
+static void CompleteLiveNavHandoff(u8 mode)
+{
+    if (sLiveNavHandoff == LIVE_NAV_HOME) return;
+    if (gMain.inBattle || sScreen != SCR_POKENAV || !sSession.active
+        || (mode != MODE_FIELD && mode != MODE_POKENAV)
+        || (sPlan.kind == PLAN_START && sPlan.target != START_POKENAV)
+        || ++sLiveNavHandoffFrames > LIVE_NAV_ACTION_TIMEOUT)
+    {
+        sLiveNavHandoff = LIVE_NAV_HOME;
+        return;
+    }
+    if (mode == MODE_POKENAV)
+    {
+        bool8 ready = FALSE;
+        u32 screen = CtrPokenav_Screen(&ready);
+        if (!ready) return;
+        if (screen == POKENAV_MAIN_MENU || screen == POKENAV_MAIN_MENU_CURSOR_ON_MAP
+            || screen == POKENAV_MAIN_MENU_CURSOR_ON_MATCH_CALL || screen == POKENAV_MAIN_MENU_CURSOR_ON_RIBBONS)
+        {
+            int cursor, count = CtrPokenavMenu_Options(&cursor);
+            int row = CtrLiveNav_MainRow(sLiveNavHandoff, LiveNavMatchUnlocked(),
+                                         LiveNavRibbonsUnlocked(), count);
+            if (row >= 0) CtrPokenavMenu_Select(row);
+        }
+        sLiveNavHandoff = LIVE_NAV_HOME;
+    }
+}
+
+static void LiveNavTap(u8 id)
+{
+    if (!sLiveNav.active || sScreen != SCR_POKENAV || !LiveNavSafe(MODE_FIELD)
+        || sShown.native != NATIVE_LIVE_NAV || sShown.liveNav.page != sLiveNav.page) return;
+    if (id == HIT_LNAV_ACTIONS)
+        CtrLiveNav_Request(&sLiveNav);
+    else if (id == HIT_LNAV_MAP && sLiveNav.page == LIVE_NAV_HOME)
+    {
+        // The dock's native Hoenn map already supports live browsing/zoom.
+        LiveNavReset();
+        sScreen = SCR_MAP;
+    }
+    else if (id == HIT_LNAV_CONDITION && sLiveNav.page == LIVE_NAV_HOME)
+        CtrLiveNav_OpenPage(&sLiveNav, LIVE_NAV_CONDITION);
+    else if (id == HIT_LNAV_CONTACTS && sLiveNav.page == LIVE_NAV_HOME && LiveNavMatchUnlocked())
+        CtrLiveNav_OpenPage(&sLiveNav, LIVE_NAV_CONTACTS);
+    else if (id == HIT_LNAV_RIBBONS && sLiveNav.page == LIVE_NAV_HOME && LiveNavRibbonsUnlocked())
+        CtrLiveNav_OpenPage(&sLiveNav, LIVE_NAV_RIBBONS);
+    else if (id == HIT_LNAV_BACK)
+        CtrLiveNav_OpenPage(&sLiveNav, LIVE_NAV_HOME);
+    else if (id == HIT_LNAV_FILTER && sLiveNav.page == LIVE_NAV_CONDITION)
+    {
+        sLiveNav.filter = (sLiveNav.filter + 1) % LIVE_NAV_FILTER_COUNT;
+        sLiveNav.selected = sLiveNav.scroll = 0;
+        sLiveNav.pending = FALSE;
+    }
+    else if (id == HIT_LNAV_UP || id == HIT_LNAV_DOWN)
+        CtrLiveNav_Move(&sLiveNav, sShown.liveNav.total, id == HIT_LNAV_UP ? -LIVE_NAV_ROWS : LIVE_NAV_ROWS);
+    else if (id >= HIT_ROW && id < HIT_ROW + sShown.liveNav.rows)
+    {
+        unsigned row = sShown.liveNav.scroll + id - HIT_ROW;
+        if (row >= sShown.liveNav.total) return;
+        sLiveNav.selected = row;
+        CtrLiveNav_Clamp(&sLiveNav, sShown.liveNav.total);
+    }
+    else return;
+    PlaySE(SE_SELECT);
 }
 
 /* Horizontal gestures and minor vertical jitter must never scroll the Bag. */
@@ -396,6 +533,18 @@ static void ActivateDock(u8 screen, u8 mode)
     }
     if (mode != MODE_FIELD)
         return;
+    if (screen == SCR_POKENAV && !sClassicMenus && CtrExtras_Get("live_nav") == 1)
+    {
+        if (sLiveNav.active) LiveNavInterrupt();
+        else if (LiveNavSafe(mode)) LiveNavEnter();
+        PlaySE(SE_SELECT);
+        return;
+    }
+    if (sLiveNav.active)
+    {
+        LiveNavReset();
+        sScreen = SCR_MAP;
+    }
     /* The optional read-only Pokémon view never starts a hidden menu.
      * Pressing its own dock icon again returns to MAP. */
     if (!sClassicMenus
@@ -560,7 +709,9 @@ static void Activate(u8 id, u8 mode)
     {
         if (!sNativeStale)
         {
-            if (sShown.liveParty)
+            if (sShown.native == NATIVE_LIVE_NAV)
+                LiveNavTap(id);
+            else if (sShown.liveParty)
                 LivePartyTap(id);
             else if (sShown.liveBag)
                 LiveBagTap(id);
@@ -703,6 +854,19 @@ static bool8 TouchToGamePicture(const CtrInput *in, u8 mode)
 /* A touch let go: who takes the tap, in this order. */
 static void TouchReleased(u8 mode)
 {
+    if (mode == MODE_FIELD && sLiveNav.active && sShown.native == NATIVE_LIVE_NAV
+        && sTouch.dragged && sTouch.startX >= AREA_X && sTouch.startX < AREA_X + LNAV_LIST_W
+        && sTouch.startY >= LNAV_LIST_Y && sTouch.startY < LNAV_LIST_Y + LNAV_LIST_H)
+    {
+        int dy = sTouch.startY - sTouch.lastY, dx = sTouch.startX - sTouch.lastX;
+        if (LiveNavSafe(mode) && sShown.liveNav.page == sLiveNav.page
+            && (dy > 8 || dy < -8) && abs(dy) > abs(dx))
+        {
+            int rows = dy / LNAV_ROW_H;
+            CtrLiveNav_Move(&sLiveNav, sShown.liveNav.total, rows ? rows : dy > 0 ? 1 : -1);
+        }
+        return;
+    }
     /* Swiping a passive bag's list scrolls its own snapshot, never
      * CtrBag_Touch (which requires a running original bag task). */
     if (mode == MODE_FIELD && sShown.liveBag && sTouch.dragged

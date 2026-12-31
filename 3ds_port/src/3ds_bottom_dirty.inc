@@ -317,6 +317,7 @@ static bool8 DirtyRect(const ViewState *now, const ViewState *shown, Rect *r)
         probe.sv = shown->sv;
         probe.bv = shown->bv;
         probe.dx = shown->dx;
+        probe.liveNav = shown->liveNav;
         memcpy(probe.party, shown->party, sizeof(probe.party));
     }
     if (memcmp(&probe, shown, sizeof(probe)) != 0)
@@ -354,6 +355,7 @@ static bool8 DirtyRect(const ViewState *now, const ViewState *shown, Rect *r)
                         || memcmp(&now->sv, &shown->sv, sizeof(now->sv)) != 0
                         || memcmp(&now->bv, &shown->bv, sizeof(now->bv)) != 0
                         || memcmp(&now->dx, &shown->dx, sizeof(now->dx)) != 0
+                        || memcmp(&now->liveNav, &shown->liveNav, sizeof(now->liveNav)) != 0
                         || memcmp(now->party, shown->party, sizeof(now->party)) != 0))
         AreaRect(r);
     if (now->clockShown != shown->clockShown || now->clockSpeed != shown->clockSpeed || now->clockValid != shown->clockValid
