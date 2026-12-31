@@ -52,8 +52,9 @@ def cmd_build(args) -> int:
     if need_executables:
         variant.check(need_executables=True)
     out_dir.mkdir(parents=True, exist_ok=True)
+    options = {"follower_fetcher": followers.default_fetcher(network=False)} if getattr(args, "offline", False) else {}
     info = build_pack(Path(args.rom), payload, out_dir / "emerald3ds.pak", _progress, args.keep_workdir,
-                      rom=rom, need_executables=need_executables, language=getattr(args, "language", None))
+                      rom=rom, need_executables=need_executables, language=getattr(args, "language", None), **options)
     print("Times (%s): %s" % (info["rom"], ", ".join("%s %.1f s" % t for t in info["timings"])))
     for exe in info["payload"].executables():
         if exe.exists():
@@ -74,8 +75,9 @@ def cmd_install(args) -> int:
     sd = Path(args.sd)
     with tempfile.TemporaryDirectory(prefix="emerald3ds-") as tmp:
         pak_path = Path(tmp) / "emerald3ds.pak"
+        options = {"follower_fetcher": followers.default_fetcher(network=False)} if getattr(args, "offline", False) else {}
         info = build_pack(Path(args.rom), payload, pak_path, _progress, need_executables=True,
-                          language=getattr(args, "language", None))
+                          language=getattr(args, "language", None), **options)
         files = {exe.name: exe for exe in info["payload"].executables()}
         files["emerald3ds.pak"] = pak_path
         dest = install(sd, files, lambda f: _progress(f, "Copying to the SD card"), warn=_warn)
@@ -129,11 +131,13 @@ def main(argv=None) -> int:
     b.add_argument("--rom", required=True)
     b.add_argument("--output", required=True)
     b.add_argument("--language", help=LANGUAGE_HELP)
+    b.add_argument("--offline", action="store_true", help="use only locally available optional follower sprites")
     b.add_argument("--keep-workdir", action="store_true", help=argparse.SUPPRESS)
     i = sub.add_parser("install", help="install straight onto an SD card")
     i.add_argument("--rom", required=True)
     i.add_argument("--sd", required=True)
     i.add_argument("--language", help=LANGUAGE_HELP)
+    i.add_argument("--offline", action="store_true", help="use only locally available optional follower sprites")
     v = sub.add_parser("verify", help="check a data pack against this release")
     v.add_argument("--pak", required=True)
     sub.add_parser("detect", help="list SD cards that look like a 3DS card")

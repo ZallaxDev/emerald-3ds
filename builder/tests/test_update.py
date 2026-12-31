@@ -1,0 +1,353 @@
+"""Desktop updater tests: all releases, executables and interruption faults are synthetic."""
+import hashlib
+import http.client
+import io
+import json
+import os
+import stat
+import struct
+import sys
+import tempfile
+import threading
+import unittest
+import zipfile
+from pathlib import Path
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from emerald3ds_builder import update as u
+
+
+class Response(io.BytesIO):
+    def __init__(self, data, status=200, headers=None, fail_after=None):
+        super().__init__(data)
+        self.status = status
+        self.headers = headers or {}
+        self.fail_after = fail_after
+
+    def read(self, size=-1):
+        if self.fail_after is not None:
+            partial = super().read(self.fail_after)
+            self.fail_after = None
+            raise http.client.IncompleteRead(partial)
+        return super().read(size)
+
+
+def description(data, tag="v0.9.0", system="Windows"):
+    return u.Asset(tag, system, len(data), hashlib.sha256(data).hexdigest())
+
+
+def release(asset, digest=True, extra=None):
+    a = {"name": asset.name, "browser_download_url": asset.url, "size": asset.size,
+         "digest": "sha256:" + asset.digest if digest else None, "state": "uploaded"}
+    return {"tag_name": asset.tag, "draft": False, "prerelease": False, "assets": [a, *(extra or [])]}
+
+
+def zip_bytes(system="Windows", extras=None, omit=None):
+    tag = "v0.9.0"
+    root = f"Emerald3DS-{tag}-{system}/"
+    suffix = ".exe" if system == "Windows" else ""
+    files = {
+        "Emerald3DS-Builder" + suffix: b"fake executable",
+        "emerald3ds-builder-cli" + suffix: b"fake cli",
+        "_internal/runtime": b"fake",
+        "payload/emerald3ds.recipe": b"fixture recipe",
+        "payload/Emerald3DS.3dsx": b"fixture image",
+        "payload/Emerald3DS.smdh": b"fixture icon",
+    }
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as z:
+        for path, data in files.items():
+            if path != omit:
+                info = zipfile.ZipInfo(root + path)
+                info.create_system = 3
+                info.external_attr = (stat.S_IFREG | 0o755) << 16
+                z.writestr(info, data)
+        if extras:
+            extras(z, root)
+    return out.getvalue()
+
+
+class UpdateTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.cache = Path(self.tmp.name)
+
+    def test_stable_versions_are_compared_numerically(self):
+        self.assertGreater(u.version("v0.10.0"), u.version("0.9.0"))
+        for tag in ("v0.9.0-beta", "v01.0.0", "latest", "../../0.9.0"):
+            with self.subTest(tag=tag), self.assertRaises(u.UpdateError):
+                u.version(tag)
+
+    def test_release_check_and_platform_selection(self):
+        a = description(b"zip", "v0.10.0")
+        data = release(a)
+        opener = lambda *_: Response(json.dumps(data).encode())
+        self.assertEqual(u.latest_asset("0.9.0", "Windows", opener), a)
+        self.assertIsNone(u.latest_asset("0.10.0", "Windows", opener))
+        data["prerelease"] = True
+        self.assertIsNone(u.latest_asset("0.9.0", "Windows", opener))
+        data["prerelease"] = False
+        with self.assertRaisesRegex(u.UpdateError, "no downloadable macOS"):
+            u.latest_asset("0.9.0", "macOS", opener)
+
+    def test_checksum_fallback_and_unexpected_url(self):
+        a = description(b"zip")
+        sums = f"https://github.com/{u.REPO}/releases/download/{a.tag}/SHA256SUMS.txt"
+        data = release(a, digest=False, extra=[{"name": "SHA256SUMS.txt", "browser_download_url": sums}])
+        def opener(url, _):
+            return Response(json.dumps(data).encode() if url == u.LATEST
+                            else f"{a.digest}  {a.name}\n".encode())
+        self.assertEqual(u.latest_asset("0.6.1", "Windows", opener), a)
+        data["assets"][0]["browser_download_url"] = "https://evil.example/file.zip"
+        with self.assertRaisesRegex(u.UpdateError, "location"):
+            u.latest_asset("0.6.1", "Windows", opener)
+
+    def test_drops_mid_download_and_resumes(self):
+        data = b"abcdef" * 100
+        a = description(data)
+        calls = []
+        def opener(url, headers):
+            calls.append(headers)
+            if len(calls) == 1:
+                return Response(data, fail_after=123)
+            self.assertEqual(headers["Range"], "bytes=123-")
+            return Response(data[123:], 206,
+                            {"Content-Range": f"bytes 123-{len(data)-1}/{len(data)}"})
+        with patch.object(u.time, "sleep"):
+            path = u.download(a, self.cache, lambda *_: None, opener=opener)
+        self.assertEqual(path.read_bytes(), data)
+        self.assertFalse(list(self.cache.glob("*.part")))
+        self.assertEqual(len(calls), 2)
+
+    def test_range_ignored_restarts_instead_of_appending(self):
+        data = b"complete"
+        a = description(data)
+        (self.cache / (a.key + ".part")).write_bytes(b"com")
+        def opener(url, headers):
+            self.assertEqual(headers["Range"], "bytes=3-")
+            return Response(data)
+        self.assertEqual(u.download(a, self.cache, lambda *_: None, opener=opener).read_bytes(), data)
+
+    def test_short_download_preserved_for_next_launch(self):
+        a = description(b"abcdef")
+        def broken(url, headers):
+            if not headers:
+                return Response(b"ab")
+            raise OSError("offline")
+        with patch.object(u.time, "sleep"):
+            with self.assertRaises(u.UpdateError):
+                u.download(a, self.cache, lambda *_: None, opener=broken)
+        part = self.cache / (a.key + ".part")
+        self.assertEqual(part.read_bytes(), b"ab")
+        def recovered(url, headers):
+            self.assertEqual(headers["Range"], "bytes=2-")
+            return Response(b"cdef", 206, {"Content-Range":"bytes 2-5/6"})
+        self.assertEqual(u.download(a, self.cache, lambda *_: None, opener=recovered).read_bytes(), b"abcdef")
+
+    def test_digest_mismatch_and_wrong_range_never_publish(self):
+        a = description(b"good")
+        with patch.object(u.time, "sleep"):
+            with self.assertRaises(u.UpdateError):
+                u.download(a, self.cache, lambda *_: None, opener=lambda *_: Response(b"evil"))
+        self.assertFalse(list(self.cache.glob("*.zip")))
+        self.assertFalse(list(self.cache.glob("*.part")))
+        (self.cache / (a.key + ".part")).write_bytes(b"go")
+        with patch.object(u.time, "sleep"):
+            with self.assertRaises(u.UpdateError):
+                u.download(a, self.cache, lambda *_: None, opener=lambda *_:
+                           Response(b"od", 206, {"Content-Range": "bytes 1-2/4"}))
+        self.assertFalse(list(self.cache.glob("*.zip")))
+
+    def test_cancelled_download_does_not_publish(self):
+        a = description(b"abcd")
+        cancel = threading.Event()
+        cancel.set()
+        with self.assertRaises(u.Cancelled):
+            u.download(a, self.cache, lambda *_: None, cancel, opener=lambda *_: self.fail("network"))
+        self.assertFalse(list(self.cache.glob("*.zip")))
+
+    def extract(self, data, system="Windows"):
+        a = description(data, system=system)
+        path = self.cache / "fixture.zip"
+        path.write_bytes(data)
+        stage = self.cache / "stage"
+        stage.mkdir()
+        root = u.extract_archive(path, stage, a)
+        return a, path, root
+
+    def test_full_extraction_reuse_and_extra_or_changed_files(self):
+        a, path, root = self.extract(zip_bytes())
+        self.assertTrue(u._same_extraction(path, root, a))
+        (root / "_internal/runtime").write_bytes(b"HACK")
+        self.assertFalse(u._same_extraction(path, root, a))
+        (root / "_internal/runtime").write_bytes(b"fake")
+        (root / "_internal/extra").write_bytes(b"x")
+        self.assertFalse(u._same_extraction(path, root, a))
+
+    def test_missing_builder_payload_is_rejected(self):
+        a, _, root = self.extract(zip_bytes(omit="payload/Emerald3DS.3dsx"))
+        with self.assertRaisesRegex(u.UpdateError, "Incomplete"):
+            u.executables(root, a)
+
+    def test_zip_traversal_and_case_collisions_rejected(self):
+        for bad in ("../outside", "payload/../../outside", "PAYLOAD/emerald3ds.recipe",
+                    "payload/CON.txt", "payload/x:stream", "payload/emerald3ds.recipe/child"):
+            with self.subTest(bad=bad), tempfile.TemporaryDirectory() as folder:
+                a = description(b"x")
+                archive = Path(folder) / "bad.zip"
+                archive.write_bytes(zip_bytes(extras=lambda z, root: z.writestr(root + bad, "bad")))
+                stage = Path(folder) / "stage"
+                stage.mkdir()
+                with self.assertRaises(u.UpdateError):
+                    u.extract_archive(archive, stage, a)
+                self.assertFalse((Path(folder) / "outside").exists())
+
+    @staticmethod
+    def link(z, root, target):
+        info = zipfile.ZipInfo(root + "_internal/link")
+        info.create_system = 3
+        info.external_attr = (stat.S_IFLNK | 0o777) << 16
+        z.writestr(info, target)
+
+    @unittest.skipIf(os.name == "nt", "macOS symlinks need Unix permissions")
+    def test_mac_links_preserved_and_checked(self):
+        a, path, root = self.extract(zip_bytes("macOS", lambda z, r: self.link(z, r, "runtime")), "macOS")
+        link = root / "_internal/link"
+        self.assertTrue(link.is_symlink())
+        self.assertEqual(link.read_bytes(), b"fake")
+        self.assertTrue(u._same_extraction(path, root, a))
+        self.assertTrue((root / "Emerald3DS-Builder").stat().st_mode & 0o111)
+
+    @unittest.skipIf(os.name == "nt", "macOS symlinks need Unix permissions")
+    def test_escaping_symlink_rejected(self):
+        with self.assertRaises(u.UpdateError):
+            self.extract(zip_bytes("macOS", lambda z, r: self.link(z, r, "../../outside")), "macOS")
+
+    def test_native_binary_architecture(self):
+        pe = bytearray(128)
+        pe[:2] = b"MZ"
+        struct.pack_into("<I", pe, 0x3c, 64)
+        pe[64:68] = b"PE\0\0"
+        struct.pack_into("<H", pe, 68, 0x8664)
+        exe = self.cache / "pe"
+        exe.write_bytes(pe)
+        self.assertEqual(u._archs(exe, "Windows"), {"x86_64"})
+        exe.write_bytes(struct.pack("<II", 0xfeedfacf, 0x0100000c))
+        self.assertEqual(u._archs(exe, "macOS"), {"arm64"})
+        exe.write_bytes(struct.pack(">II", 0xcafebabe, 2) +
+                        struct.pack(">IIIII", 0x01000007, 0, 0, 0, 0) +
+                        struct.pack(">IIIII", 0x0100000c, 0, 0, 0, 0))
+        self.assertEqual(u._archs(exe, "macOS"), {"x86_64", "arm64"})
+
+    def test_offline_first_launch_falls_back_and_cached_update_works(self):
+        def offline(*_):
+            raise OSError("offline")
+        status = lambda *_: None
+        self.assertIsNone(u.prepare("0.6.1", "Windows", status, cache=self.cache, opener=offline)[0])
+        data = zip_bytes()
+        a = description(data)
+        def opener(url, headers):
+            return Response(json.dumps(release(a)).encode() if url == u.LATEST else data)
+        with patch.object(u, "_probe", side_effect=lambda root, asset: root / "Emerald3DS-Builder.exe"):
+            first, tag, _ = u.prepare("0.6.1", "Windows", status, cache=self.cache, opener=opener)
+            self.assertTrue(first.is_file())
+            self.assertEqual(tag, a.tag)
+            cached, tag, _ = u.prepare("0.6.1", "Windows", status, cache=self.cache, opener=offline)
+            self.assertEqual(cached, first)
+            self.assertIsNone(u.prepare("0.9.0", "Windows", status, cache=self.cache, opener=offline)[0])
+
+    def test_failed_probe_keeps_current_bundle_and_does_not_publish(self):
+        data = zip_bytes()
+        a = description(data)
+        existing = self.cache / "original"
+        existing.write_bytes(b"working")
+        def opener(url, headers):
+            return Response(json.dumps(release(a)).encode() if url == u.LATEST else data)
+        with patch.object(u, "_probe", side_effect=u.UpdateError("cannot start")):
+            exe, _, _ = u.prepare("0.6.1", "Windows", lambda *_: None, cache=self.cache, opener=opener)
+        self.assertIsNone(exe)
+        self.assertEqual(existing.read_bytes(), b"working")
+        self.assertFalse((self.cache / "latest.json").exists())
+        self.assertEqual(list((self.cache / "installed").iterdir()), [])
+
+    def test_non_frozen_builders_and_explicit_payload_stay_pinned(self):
+        try:
+            from emerald3ds_builder import gui
+        except ImportError as exc:
+            self.skipTest(f"Tk unavailable: {exc}")
+        from unittest.mock import Mock
+        root = Mock()
+        with patch.object(gui.tk, "Tk", return_value=root), patch.object(gui, "App") as app, \
+                patch.object(gui, "StartupUpdate") as startup, patch.object(u, "enabled", return_value=False):
+            self.assertEqual(gui.main(), 0)
+            app.assert_called_once()
+            startup.assert_not_called()
+        with patch.object(gui.tk, "Tk", return_value=root), patch.object(gui, "App") as app, \
+                patch.object(gui, "StartupUpdate") as startup, patch.object(u, "enabled", return_value=True), \
+                patch.object(u, "handoff_marker", return_value=None):
+            self.assertEqual(gui.main(payload=Path("pinned")), 0)
+            app.assert_called_once()
+            startup.assert_not_called()
+
+    def test_startup_can_continue_after_offline_check_or_skip(self):
+        try:
+            from emerald3ds_builder import gui
+        except ImportError as exc:
+            self.skipTest(f"Tk unavailable: {exc}")
+        from unittest.mock import Mock
+        import queue
+        for manual in (False, True):
+            with self.subTest(manual=manual):
+                dialog = object.__new__(gui.StartupUpdate)
+                dialog.root = Mock()
+                dialog.payload = Mock()
+                dialog.events = queue.Queue()
+                dialog.cancel = threading.Event()
+                dialog.active, dialog.restarting = True, False
+                dialog.bar, dialog.frame = Mock(), Mock()
+                with patch.object(gui, "App") as app:
+                    if manual:
+                        dialog.continue_current()
+                        dialog.events.put(("ready", Path("not-launched"), "v0.9.0", ""))
+                    else:
+                        dialog.events.put(("ready", None, None, "Offline; using current builder"))
+                    dialog.poll()
+                    app.assert_called_once_with(dialog.root, dialog.payload, network=False)
+                    self.assertTrue(dialog.cancel.is_set())
+                    self.assertFalse(dialog.active)
+
+    def test_offline_followers_never_use_network_and_cli_accepts_flag(self):
+        from emerald3ds_builder import followers, cli
+        fetcher = followers.default_fetcher(network=False)
+        self.assertFalse(fetcher.network)
+        with patch.object(cli, "cmd_install", return_value=0) as install:
+            self.assertEqual(cli.main(["install", "--rom", "a.gba", "--sd", "sd", "--offline"]), 0)
+            self.assertTrue(install.call_args.args[0].offline)
+        with patch.object(cli, "cmd_build", return_value=0) as build:
+            self.assertEqual(cli.main(["build", "--rom", "a.gba", "--output", "out", "--offline"]), 0)
+            self.assertTrue(build.call_args.args[0].offline)
+
+    def test_handoff_success_and_failed_child(self):
+        from unittest.mock import Mock
+        exe = self.cache / "builder.exe"
+        child = Mock()
+        child.poll.return_value = None
+        def ready(*args, **kwargs):
+            env = kwargs["env"]
+            self.assertEqual(env["PYINSTALLER_RESET_ENVIRONMENT"], "1")
+            Path(env[u.HANDOFF]).write_text("v0.9.0")
+            return child
+        with patch.object(u.subprocess, "Popen", side_effect=ready):
+            self.assertTrue(u.handoff(exe, "v0.9.0", self.cache))
+        child.terminate.assert_not_called()
+        child.poll.return_value = 1
+        with patch.object(u.subprocess, "Popen", return_value=child):
+            self.assertFalse(u.handoff(exe, "v0.9.0", self.cache))
+        with patch.object(u.subprocess, "Popen", side_effect=OSError("cannot execute")):
+            self.assertFalse(u.handoff(exe, "v0.9.0", self.cache))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Desktop builder: check for a newer stable Windows/macOS package on startup, resume interrupted downloads and verify the complete archive before starting the updated builder. Offline installs and the current package remain usable.
+
 - Voxel: the outdoor world comes ready made in the data pack. The console used
   to build every piece of land as you came near it; now it reads it from the SD
   card, so less of the world is seen being made as you walk, ride or fly, above

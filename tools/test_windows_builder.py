@@ -9,6 +9,7 @@ import zipfile
 from build_release import GENERATORS, PORT, bundle_builder, local_closure, write_builder_zip
 from build_web_payload import make_synthetic
 from release_audit import main as audit
+from emerald3ds_builder import __version__, update
 
 
 def main() -> None:
@@ -17,7 +18,7 @@ def main() -> None:
     with tempfile.TemporaryDirectory(prefix="emerald3ds-windows-") as tmp:
         root = Path(tmp)
         fixture = make_synthetic(root / "fixture")
-        release = root / "Emerald3DS-v0.0.0-Windows"
+        release = root / f"Emerald3DS-v{__version__}-Windows"
         shutil.copytree(fixture["payload"], release / "payload")
         _, external = local_closure(PORT / "scripts", GENERATORS)
         bundle_builder(release, external, "Windows")
@@ -32,6 +33,17 @@ def main() -> None:
         cli = installed / "emerald3ds-builder-cli.exe"
         gui = installed / "Emerald3DS-Builder.exe"
         subprocess.run([cli, "--help"], cwd=root, check=True, timeout=60)
+        # Exercise the updater's real extraction and native version probe too.
+        # Keep the original platform extraction checks above.
+        asset = update.Asset("v" + __version__, "Windows", archive.stat().st_size,
+                             update._sha256(archive))
+        staged = root / "update-stage"
+        staged.mkdir()
+        updated = update.extract_archive(archive, staged, asset)
+        if not update._same_extraction(archive, updated, asset):
+            raise SystemExit("Updater extraction differs from the verified archive")
+        update._probe(updated, asset)
+
         # Verify that both frozen entry points load their own payload, Tcl
         # and Pillow, including the windowed executable's no-stdout path.
         probe = root / "check_builder.py"
@@ -41,6 +53,8 @@ def main() -> None:
             "from pathlib import Path\n"
             "from PIL import Image\n"
             "from emerald3ds_builder.build import default_payload\n"
+            "from emerald3ds_builder import update\n"
+            "assert update.enabled()\n"
             "assert tkinter.Tcl().eval('info patchlevel')\n"
             "assert Image.new('RGB', (1, 1)).tobytes() == bytes(3)\n"
             "assert (default_payload() / 'emerald3ds.recipe').is_file()\n"
