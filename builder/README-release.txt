@@ -66,7 +66,11 @@ The standalone Windows/macOS window checks the latest stable GitHub release
 before asking for the ROM. If a newer ZIP for your platform is published,
 it downloads the full package, verifies its size and SHA-256, extracts it
 safely and opens the new builder. Interrupted downloads resume when possible.
-The original folder is never overwritten. If offline, the server is down,
+After the new window opens and the old process exits, a dedicated writable
+release folder is replaced at the same path. A sibling .rollback-* folder
+retains the previous version. If replacement cannot be done safely (e.g. the
+folder contains other files or is locked), the verified cached builder runs
+without touching the original. If offline, the server is down,
 the package is missing/incompatible, or an update fails, the current builder
 still works. Optional online follower downloads are disabled when falling back;
 you can also toggle them on the install screen or use --offline for CLI

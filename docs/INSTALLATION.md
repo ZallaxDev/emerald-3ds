@@ -81,8 +81,15 @@ also refuses an incompatible pack when it starts.
 The standalone desktop GUI checks the latest stable release at launch and,
 when a matching Windows/macOS ZIP exists, downloads the complete package
 and verifies its SHA-256 and byte length before restarting into it. The new
-package lives in the user's local application-data folder; the original ZIP
-and extracted builder are not overwritten. An interrupted download can
+package first runs from the user's local application-data folder. After its
+window successfully opens and the old process exits, the updater replaces the
+original extracted release folder in place if it is a dedicated, writable
+release directory; existing launch shortcuts keep working. The previous folder
+is retained beside it with a `.rollback-…` suffix. If the directory was renamed,
+contains unrelated files, is locked or is read-only, the verified cached builder
+continues instead. The original ZIP is never modified. To restore manually, close
+the builder, move the current folder aside, and rename the rollback folder
+back to the original folder name. An interrupted download can
 resume on the next attempt or launch. If the check fails (including offline
 or missing/incompatible platform assets), select **Continue with this version**
 or let it fall back to the current builder. A previously verified cached release

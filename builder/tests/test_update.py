@@ -329,6 +329,115 @@ class UpdateTests(unittest.TestCase):
             self.assertEqual(cli.main(["build", "--rom", "a.gba", "--output", "out", "--offline"]), 0)
             self.assertTrue(build.call_args.args[0].offline)
 
+    def promotion_fixture(self, system="Windows"):
+        data = zip_bytes(system)
+        asset = description(data, system=system)
+        cache = self.cache / "cache"
+        slot = cache / "installed" / (asset.key + "-test")
+        slot.mkdir(parents=True)
+        archive = cache / (asset.key + ".zip")
+        archive.write_bytes(data)
+        source = u.extract_archive(archive, slot, asset)
+        u._remember(cache, asset)
+        suffix = ".exe" if system == "Windows" else ""
+        name = "Emerald3DS-Builder" + suffix
+        old = self.cache / f"Emerald3DS-v0.8.0-{system}"
+        old.mkdir()
+        (old / name).write_bytes(b"old gui")
+        (old / ("emerald3ds-builder-cli" + suffix)).write_bytes(b"old cli")
+        (old / "_internal").mkdir()
+        (old / "payload").mkdir()
+        (old / "payload" / "emerald3ds.recipe").write_bytes(b"old recipe")
+        request = {"executable": str(old / name), "pid": 1234,
+                   "identity": u._identity(old), "exe_identity": u._identity(old / name)}
+        return cache, source / name, old, request
+
+    def test_successful_promotion_preserves_original_path_and_rollback(self):
+        for system in ("Windows", "macOS"):
+            # Separate fixture root for each package platform.
+            with self.subTest(system=system), tempfile.TemporaryDirectory() as folder:
+                with patch.object(self, "cache", Path(folder).resolve()):
+                    cache, running, old, request = self.promotion_fixture(system)
+                    with patch.object(u, "_wait_for_exit", return_value=True):
+                        status = u.promote_original(request, running, "0.9.0", system, cache)
+                    self.assertIn("updated in place", status)
+                    self.assertEqual((old / running.name).read_bytes(), b"fake executable")
+                    backups = list(old.parent.glob(old.name + ".rollback-*"))
+                    self.assertEqual(len(backups), 1)
+                    self.assertEqual((backups[0] / running.name).read_bytes(), b"old gui")
+                    self.assertEqual((old / "payload" / "emerald3ds.recipe").read_bytes(), b"fixture recipe")
+
+    def test_gui_does_not_start_promotion_before_ready_acknowledgement(self):
+        from unittest.mock import Mock
+        try:
+            from emerald3ds_builder import gui
+        except ImportError:
+            self.skipTest("Tkinter unavailable")
+        root = Mock()
+        marker = self.cache / "ready"
+        request = {"pid": 123}
+        with patch.object(gui.tk, "Tk", return_value=root), patch.object(gui, "App"), \
+                patch.object(u, "enabled", return_value=True), \
+                patch.object(u, "handoff_marker", return_value=marker), \
+                patch.object(u, "take_replacement_request", return_value=request), \
+                patch.object(gui.threading, "Thread") as worker, \
+                patch.object(u, "signal_ready", side_effect=OSError("ack failed")):
+            gui.main()
+            worker.assert_not_called()
+            root.after_idle.call_args.args[0]()
+            worker.assert_not_called()
+            root.destroy.assert_called_once()
+        root.reset_mock()
+        with patch.object(gui.tk, "Tk", return_value=root), patch.object(gui, "App"), \
+                patch.object(u, "enabled", return_value=True), \
+                patch.object(u, "handoff_marker", return_value=marker), \
+                patch.object(u, "take_replacement_request", return_value=request), \
+                patch.object(gui.threading, "Thread") as worker, \
+                patch.object(u, "signal_ready") as signal:
+            gui.main()
+            worker.assert_not_called()
+            root.after_idle.call_args.args[0]()
+            signal.assert_called_once()
+            worker.return_value.start.assert_called_once()
+            self.assertFalse(worker.call_args.kwargs["daemon"])
+
+    def test_promotion_keeps_original_if_parent_still_running(self):
+        cache, running, old, request = self.promotion_fixture()
+        with patch.object(u, "_wait_for_exit", return_value=False):
+            self.assertIn("unchanged", u.promote_original(request, running, "0.9.0", "Windows", cache))
+        self.assertEqual((old / running.name).read_bytes(), b"old gui")
+
+    def test_promotion_does_not_move_user_files_or_unrecognized_directory(self):
+        cache, running, old, request = self.promotion_fixture()
+        (old / "my-ROM.gba").write_bytes(b"mine")
+        with patch.object(u, "_wait_for_exit", return_value=True):
+            self.assertIn("unchanged", u.promote_original(request, running, "0.9.0", "Windows", cache))
+        self.assertEqual((old / "my-ROM.gba").read_bytes(), b"mine")
+        self.assertEqual((old / running.name).read_bytes(), b"old gui")
+
+    def test_promotion_rejects_changed_target_and_tampered_source(self):
+        cache, running, old, request = self.promotion_fixture()
+        invalid = dict(request, identity=[-1, -1])
+        with patch.object(u, "_wait_for_exit", return_value=True):
+            self.assertIn("unchanged", u.promote_original(invalid, running, "0.9.0", "Windows", cache))
+            running.write_bytes(b"tampered")
+            self.assertIn("unchanged", u.promote_original(request, running, "0.9.0", "Windows", cache))
+        self.assertEqual((old / running.name).read_bytes(), b"old gui")
+
+    def test_promotion_rolls_back_if_second_rename_fails(self):
+        cache, running, old, request = self.promotion_fixture()
+        real_rename = os.rename
+
+        def rename(src, dst):
+            if Path(dst) == old and Path(src).name == "Emerald3DS-v0.9.0-Windows":
+                raise PermissionError("locked")
+            return real_rename(src, dst)
+
+        with patch.object(u, "_wait_for_exit", return_value=True), patch.object(u.os, "rename", side_effect=rename):
+            self.assertIn("unchanged", u.promote_original(request, running, "0.9.0", "Windows", cache))
+        self.assertEqual((old / running.name).read_bytes(), b"old gui")
+        self.assertFalse(list(old.parent.glob(old.name + ".rollback-*")))
+
     def test_handoff_success_and_failed_child(self):
         from unittest.mock import Mock
         exe = self.cache / "builder.exe"

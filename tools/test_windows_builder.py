@@ -16,7 +16,7 @@ def main() -> None:
     if sys.platform != "win32":
         raise SystemExit("Run this smoke test on Windows")
     with tempfile.TemporaryDirectory(prefix="emerald3ds-windows-") as tmp:
-        root = Path(tmp)
+        root = Path(tmp).resolve()
         fixture = make_synthetic(root / "fixture")
         release = root / f"Emerald3DS-v{__version__}-Windows"
         shutil.copytree(fixture["payload"], release / "payload")
@@ -37,12 +37,32 @@ def main() -> None:
         # Keep the original platform extraction checks above.
         asset = update.Asset("v" + __version__, "Windows", archive.stat().st_size,
                              update._sha256(archive))
-        staged = root / "update-stage"
-        staged.mkdir()
+        cache = root / "update-cache"
+        staged = cache / "installed" / (asset.key + "-smoke")
+        staged.mkdir(parents=True)
         updated = update.extract_archive(archive, staged, asset)
         if not update._same_extraction(archive, updated, asset):
             raise SystemExit("Updater extraction differs from the verified archive")
         update._probe(updated, asset)
+
+        # Verify same-path promotion using a real frozen package. The original
+        # process is represented by a completed native child; GUI readiness
+        # itself is exercised separately by the updater's handoff tests.
+        shutil.copy2(archive, cache / (asset.key + ".zip"))
+        update._remember(cache, asset)
+        finished = subprocess.Popen([sys.executable, "-c", "pass"])
+        finished.wait(timeout=15)
+        original_gui = installed / "Emerald3DS-Builder.exe"
+        request = {"executable": str(original_gui), "pid": finished.pid,
+                    "identity": update._identity(installed),
+                    "exe_identity": update._identity(original_gui)}
+        status = update.promote_original(request, updated / original_gui.name,
+                                         __version__, "Windows", cache)
+        if "updated in place" not in status:
+            raise SystemExit("Native in-place promotion failed: " + status)
+        if len(list(installed.parent.glob(installed.name + ".rollback-*"))) != 1:
+            raise SystemExit("Native rollback copy missing")
+        update._probe(installed, asset)
 
         # Verify that both frozen entry points load their own payload, Tcl
         # and Pillow, including the windowed executable's no-stdout path.

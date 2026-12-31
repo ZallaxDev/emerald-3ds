@@ -75,7 +75,9 @@ version.
 4. **Test before publishing**, with the real ROM:
    - Desktop ZIPs: clean target machines, build, install, boot, and verify a
      prior updater-enabled builder can move to the new package. Also test
-     launching offline and interrupting the download before retrying.
+     launching offline and interrupting the download before retrying. Confirm
+     the original executable path opens the new version after successful
+     GUI handoff, and a failed or locked replacement preserves the old folder.
    - Web builder: open the website's `/build?payload=local` (local
      `npm run dev` or any deployed copy of the site), choose
      `dist/Emerald3DS-WebPayload.zip` and the ROM, build, copy the ZIP to the SD

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import os
 import queue
+import sys
 import tempfile
 import threading
 import tkinter as tk
@@ -307,12 +308,34 @@ def main(payload: Path | None = None) -> int:
     bundled = Payload(payload or default_payload())
     marker = update.handoff_marker() if update.enabled() else None
     if marker is not None:
-        App(root, bundled, network=os.environ.pop(update.OFFLINE_HANDOFF, "") != "1")
+        app = App(root, bundled, network=os.environ.pop(update.OFFLINE_HANDOFF, "") != "1")
+        request = update.take_replacement_request()
         # A restarted process acknowledges only after the GUI exists and the
         # event loop is ready. It must not recursively check for updates.
         def ready():
             try:
                 update.signal_ready(marker, __version__)
+                if request is not None:
+                    outcomes = queue.Queue()
+                    def promote():
+                        try:
+                            message = update.promote_original(
+                                request, Path(sys.executable), __version__,
+                                update.native_platform(), update.cache_root())
+                        except Exception:
+                            message = "Updated builder is running from the cache; see the original folder for rollback."
+                        outcomes.put(message)
+                    # Do not interrupt a directory transaction when the GUI closes.
+                    threading.Thread(target=promote, daemon=False).start()
+                    def show_outcome():
+                        try:
+                            message = outcomes.get_nowait()
+                        except queue.Empty:
+                            root.after(200, show_outcome)
+                            return
+                        if not app.busy:
+                            app.step.configure(text=message, wraplength=440)
+                    root.after(200, show_outcome)
             except OSError:
                 root.destroy()
         root.after_idle(ready)

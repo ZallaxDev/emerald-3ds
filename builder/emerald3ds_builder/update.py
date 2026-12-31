@@ -1,8 +1,9 @@
 """Best-effort desktop builder updates, independent of the ROM and SD card.
 
 A release is one complete, checksum-verified native ZIP. Updates are staged
-side by side in per-user application data; neither the running PyInstaller
-bundle nor an installed game is ever modified. Only the GUI opts in.
+side by side in per-user application data. After a successful GUI handoff,
+a dedicated extracted release folder can be replaced, preserving a rollback
+copy. Neither a running bundle nor an installed game is modified.
 """
 from __future__ import annotations
 
@@ -41,6 +42,7 @@ ATTEMPTS = 3
 READY_TIMEOUT = 20
 HANDOFF = "EMERALD3DS_UPDATE_HANDOFF"
 OFFLINE_HANDOFF = "EMERALD3DS_UPDATE_OFFLINE"
+REPLACE_HANDOFF = "EMERALD3DS_UPDATE_REPLACE"
 VERSION_RE = re.compile(r"v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)\Z")
 DIGEST_RE = re.compile(r"[0-9a-f]{64}\Z")
 HOSTS = {"api.github.com", "github.com", "objects.githubusercontent.com",
@@ -444,6 +446,7 @@ def _environment() -> dict:
     env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
     env.pop(HANDOFF, None)
     env.pop(OFFLINE_HANDOFF, None)
+    env.pop(REPLACE_HANDOFF, None)
     return env
 
 
@@ -630,6 +633,9 @@ def handoff(executable: Path, tag: str, cache=None, *, offline: bool = False) ->
         marker = Path(folder) / "ready"
         env = _environment()
         env[HANDOFF] = str(marker)
+        request = replacement_request(cache)
+        if request is not None:
+            env[REPLACE_HANDOFF] = json.dumps(request)
         if offline:
             env[OFFLINE_HANDOFF] = "1"
         child = None
@@ -674,3 +680,144 @@ def handoff_marker() -> Path | None:
 def signal_ready(marker: Path, current: str):
     with marker.open("x", encoding="utf-8") as f:
         f.write("v" + current.removeprefix("v"))
+
+
+# In-place promotion is deliberately restricted to a dedicated extracted
+# release directory. Never rename Desktop, Downloads, an arbitrary directory,
+# a symlink, a mounted volume, or a cache slot. Keep the old package intact.
+def _release_directory(executable: Path, system: str, cache: Path) -> Path | None:
+    suffix = ".exe" if system == "Windows" else ""
+    root = executable.parent
+    if (executable.name != "Emerald3DS-Builder" + suffix
+            or not re.fullmatch(r"Emerald3DS-v[0-9]+\.[0-9]+\.[0-9]+-" + system, root.name)
+            or root.is_symlink() or executable.is_symlink()
+            or root.resolve() != root.absolute()
+            or root.resolve().is_relative_to(cache.resolve()) or root.is_mount()):
+        return None
+    permitted = {executable.name, "emerald3ds-builder-cli" + suffix, "_internal",
+                 "payload", "README.txt", "LICENSES", ".DS_Store", "desktop.ini"}
+    if not set(p.name for p in root.iterdir()) <= permitted:
+        return None
+    if not (executable.is_file()
+            and (root / ("emerald3ds-builder-cli" + suffix)).is_file()
+            and (root / "_internal").is_dir()
+            and (root / "payload" / "emerald3ds.recipe").is_file()):
+        return None
+    return root
+
+
+def _identity(path: Path) -> list[int]:
+    info = path.stat()
+    return [info.st_dev, info.st_ino]
+
+
+def replacement_request(cache: Path):
+    if not enabled():
+        return None
+    try:
+        exe = Path(sys.executable)
+        root = _release_directory(exe, native_platform(), cache)
+        if root is not None:
+            return {"executable": str(exe), "pid": os.getpid(),
+                    "identity": _identity(root), "exe_identity": _identity(exe)}
+    except OSError:
+        pass
+    return None
+
+
+def take_replacement_request():
+    raw = os.environ.pop(REPLACE_HANDOFF, "")
+    try:
+        return json.loads(raw) if raw else None
+    except ValueError:
+        return None
+
+
+def _wait_for_exit(pid: int, timeout: float = 45) -> bool:
+    """Wait outside the old process, especially for Windows loaded DLLs."""
+    if type(pid) is not int or pid <= 0 or pid == os.getpid():
+        return False
+    if sys.platform == "win32":
+        import ctypes
+        from ctypes import wintypes
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+        kernel.OpenProcess.restype = wintypes.HANDLE
+        kernel.WaitForSingleObject.argtypes = (wintypes.HANDLE, wintypes.DWORD)
+        kernel.WaitForSingleObject.restype = wintypes.DWORD
+        kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
+        handle = kernel.OpenProcess(0x00100000, False, pid)  # SYNCHRONIZE
+        if not handle:
+            return ctypes.get_last_error() == 87  # no such process
+        try:
+            return kernel.WaitForSingleObject(handle, int(timeout * 1000)) == 0
+        finally:
+            kernel.CloseHandle(handle)
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        except OSError:
+            return False
+        time.sleep(.1)
+    return False
+
+
+def promote_original(request, running: Path, current: str, system: str, cache: Path) -> str:
+    """Called only by the new GUI after its ready acknowledgement.
+
+    A verified cache copy remains usable regardless of the outcome. Stage the
+    complete new folder on the original volume, then swap only with the old
+    process gone. A sibling rollback copy is retained even on successful swaps.
+    """
+    fallback = "Updated builder is running from the cache; original folder unchanged."
+    try:
+        if not isinstance(request, dict):
+            return fallback
+        exe = Path(request["executable"])
+        root = _release_directory(exe, system, cache)
+        if root is None or not _wait_for_exit(request["pid"]):
+            return fallback
+        with _lock(cache):
+            # A second updater may already have replaced this folder.
+            def unchanged():
+                return (_release_directory(exe, system, cache) == root
+                        and _identity(root) == request["identity"]
+                        and _identity(exe) == request["exe_identity"])
+            if not unchanged():
+                return fallback
+            asset = _cached_asset(cache, "0.0.0", system)
+            if asset is None or version(asset.tag) != version(current):
+                return fallback
+            archive = cache / (asset.key + ".zip")
+            source = running.parent
+            if (running.name != exe.name or source.name != asset.folder
+                    or not source.resolve().is_relative_to((cache / "installed").resolve())
+                    or not _valid_archive(archive, asset)
+                    or not _same_extraction(archive, source, asset)):
+                return fallback
+            # Staging beside the target avoids cross-volume rename failures.
+            stage = Path(tempfile.mkdtemp(prefix=".emerald3ds-update-", dir=root.parent))
+            backup = root.with_name(root.name + ".rollback-" + uuid.uuid4().hex[:12])
+            try:
+                replacement = extract_archive(archive, stage, asset)
+                if not _same_extraction(archive, replacement, asset) or not unchanged():
+                    return fallback
+                # Preserve all old files, including locally modified payloads,
+                # by renaming, never recursively deleting, the original.
+                os.rename(root, backup)
+                try:
+                    os.rename(replacement, root)
+                except OSError:
+                    try:
+                        os.rename(backup, root)
+                    except OSError:
+                        return f"Updated builder is running. Original retained at {backup}."
+                    return fallback
+                return "Builder updated in place. Previous version retained beside it for rollback."
+            finally:
+                shutil.rmtree(stage, ignore_errors=True)
+    except (OSError, ValueError, TypeError, KeyError, UpdateError, RuntimeError, zipfile.BadZipFile):
+        return fallback
