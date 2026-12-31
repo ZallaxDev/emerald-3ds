@@ -34,7 +34,7 @@ jobs:
             tools/ci-packaging-requirements.txt
             upstream.lock
           # Packaging compatibility is independent of the release generator pins.
-          python-version: "3.15.2"
+          python-version: "3.15.3"
       - name: Install packaging dependencies
         run: |
           python -m pip install "Pillow==13.0.0" -r tools/ci-packaging-requirements.txt
