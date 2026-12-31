@@ -96,7 +96,7 @@ interface on the bottom screen replaces the START menu. Enable the optional
 | **Event legendaries** | Jirachi, Deoxys, Celebi, Mew, Latias and Latios, Lugia and Ho-Oh can be met in the game itself, through new quests and the event tickets. |
 | **Game modes** | Optional Nuzlocke tracker and a randomizer for wild Pokémon, starters and trainers, by one reproducible seed. |
 | **Local wireless play** *(experimental)* | Union Room, trades, battles, Berry Blender, minigames and link contests between 3DS systems nearby. |
-| **Enhancements** | All optional: physical/special split, IVs and EVs on the summary, infinite TMs, running indoors, Repel prompt, visible (and aggressive) wild Pokémon, a remote PC, battle speed, enhanced flying, faster speeds and more. |
+| **Enhancements** | All optional: physical/special split, status immunity, IVs and EVs on the summary, infinite TMs, running indoors, Repel prompt, visible (and aggressive) wild Pokémon, a remote PC, battle speed, enhanced flying, faster speeds and more. |
 | **Built from your own cartridge** | The builder generates the game data locally from your own dump. No ROM content is distributed. |
 
 ### A new perspective on Hoenn

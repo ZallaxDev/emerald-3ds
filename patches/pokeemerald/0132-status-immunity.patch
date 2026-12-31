@@ -1,0 +1,149 @@
+Optional status immunity for battles (#367). Applies after 0131-pc-boxes-native-layout.patch.
+
+diff --git a/asm/macros/battle_ai_script.inc b/asm/macros/battle_ai_script.inc
+index 56a3635..18fe35b 100644
+--- a/asm/macros/battle_ai_script.inc
++++ b/asm/macros/battle_ai_script.inc
+@@ -569,6 +569,12 @@
+ 	.int \ptr
+ 	.endm
+ 
++	@ After get_ability AI_TARGET, branch if the optional paralysis rule blocks it.
++	.macro if_target_immune_to_paralysis ptr:req
++	.byte 0x65
++	.int \ptr
++	.endm
++
+ /* useful script macros*/
+ 	.macro get_curr_move_type
+ 	get_type AI_TYPE_MOVE
+diff --git a/data/battle_ai_scripts.s b/data/battle_ai_scripts.s
+index 3cd7561..e9bca60 100644
+--- a/data/battle_ai_scripts.s
++++ b/data/battle_ai_scripts.s
+@@ -398,6 +398,7 @@ AI_CBM_Paralyze:
+ 	if_type_effectiveness AI_EFFECTIVENESS_x0, Score_Minus10
+ 	get_ability AI_TARGET
+ 	if_equal ABILITY_LIMBER, Score_Minus10
++	if_target_immune_to_paralysis Score_Minus10
+ 	if_status AI_TARGET, STATUS1_ANY, Score_Minus10
+ 	if_side_affecting AI_TARGET, SIDE_STATUS_SAFEGUARD, Score_Minus10
+ 	end
+diff --git a/src/battle_ai_script_commands.c b/src/battle_ai_script_commands.c
+index 298ee03..6ce1a0d 100644
+--- a/src/battle_ai_script_commands.c
++++ b/src/battle_ai_script_commands.c
+@@ -1,4 +1,7 @@
+ #include "global.h"
++#ifdef PLATFORM_3DS
++#include "3ds_status_immunity.h"
++#endif
+ #include "battle.h"
+ #include "battle_anim.h"
+ #include "battle_ai_script_commands.h"
+@@ -151,6 +154,7 @@ static void Cmd_if_flash_fired(void);
+ static void Cmd_if_holds_item(void);
+ static void Cmd_get_move_category_from_result(void);
+ static void Cmd_if_target_may_use_category(void);
++static void Cmd_if_target_immune_to_paralysis(void);
+ 
+ // ewram
+ EWRAM_DATA const u8 *gAIScriptPtr = NULL;
+@@ -262,6 +266,7 @@ static const BattleAICmdFunc sBattleAICmdTable[] =
+     Cmd_if_holds_item,                              // 0x62
+     Cmd_get_move_category_from_result,              // 0x63
+     Cmd_if_target_may_use_category,                 // 0x64
++    Cmd_if_target_immune_to_paralysis,              // 0x65
+ };
+ 
+ // For the purposes of determining the most powerful move in a moveset, these
+@@ -2349,3 +2354,19 @@ static bool8 AIStackPop(void)
+         return FALSE;
+     }
+ }
++
++// The result of get_ability is the AI's known/guessed ability, not hidden
++// information. Reuse it to avoid consuming an extra RNG value.
++static void Cmd_if_target_immune_to_paralysis(void)
++{
++#ifdef PLATFORM_3DS
++    if (CtrStatusImmunity_Paralysis(gBattleTypeFlags,
++            gBattleMons[gBattlerTarget].types[0], gBattleMons[gBattlerTarget].types[1],
++            AI_THINKING_STRUCT->funcResult) != CTR_PARALYSIS_NONE)
++    {
++        gAIScriptPtr = T1_READ_PTR(gAIScriptPtr + 1);
++        return;
++    }
++#endif
++    gAIScriptPtr += 5;
++}
+diff --git a/src/battle_script_commands.c b/src/battle_script_commands.c
+index ba1abf4..e35bf6d 100644
+--- a/src/battle_script_commands.c
++++ b/src/battle_script_commands.c
+@@ -1,6 +1,7 @@
+ #include "global.h"
+ #ifdef PLATFORM_3DS
+ #include "3ds_extras.h" // optional settings (OPTIONS pages)
++#include "3ds_status_immunity.h"
+ // 3ds_bottom_ui.c: the battle scene held, dimmed, on the top screen from the
+ // fade into the summary that picks the move to forget.
+ void CtrBattleMenu_HoldScene(void);
+@@ -2244,6 +2245,46 @@ u8 GetBattlerTurnOrderNum(u8 battler)
+     return;                                     \
+ }
+ 
++#ifdef PLATFORM_3DS
++static bool8 TryPreventModernParalysis(bool8 primary)
++{
++    enum CtrParalysisImmunity immunity = CtrStatusImmunity_Paralysis(
++        gBattleTypeFlags, gBattleMons[gEffectBattler].types[0],
++        gBattleMons[gEffectBattler].types[1], gBattleMons[gEffectBattler].ability);
++
++    if (immunity == CTR_PARALYSIS_NONE)
++        return FALSE;
++
++    // Only a direct status move should report that the move itself failed.
++    // Secondary effects and contact/Synchronize effects must not invalidate
++    // damage or carry their ability-effect marker into the next move.
++    if (primary && !(gHitMarker & HITMARKER_STATUS_ABILITY_EFFECT))
++    {
++        if (immunity == CTR_PARALYSIS_ABILITY)
++        {
++            gLastUsedAbility = ABILITY_LIGHTNING_ROD;
++            RecordAbilityBattle(gEffectBattler, ABILITY_LIGHTNING_ROD);
++            BattleScriptPush(gBattlescriptCurrInstr + 1);
++            gBattlescriptCurrInstr = BattleScript_PRLZPrevention;
++            gBattleCommunication[MULTISTRING_CHOOSER] = B_MSG_ABILITY_PREVENTS_MOVE_STATUS;
++        }
++        else
++        {
++            gMoveResultFlags |= MOVE_RESULT_DOESNT_AFFECT_FOE;
++            gBattlescriptCurrInstr++;
++        }
++    }
++    else
++    {
++        gBattlescriptCurrInstr++;
++    }
++
++    gHitMarker &= ~HITMARKER_STATUS_ABILITY_EFFECT;
++    gBattleCommunication[MOVE_EFFECT_BYTE] = 0;
++    return TRUE;
++}
++#endif
++
+ void SetMoveEffect(bool8 primary, u8 certain)
+ {
+     bool32 statusChanged = FALSE;
+@@ -2406,6 +2447,10 @@ void SetMoveEffect(bool8 primary, u8 certain)
+             statusChanged = TRUE;
+             break;
+         case STATUS1_PARALYSIS:
++#ifdef PLATFORM_3DS
++            if (TryPreventModernParalysis(primary))
++                return;
++#endif
+             if (gBattleMons[gEffectBattler].ability == ABILITY_LIMBER)
+             {
+                 if (primary == TRUE || certain == MOVE_EFFECT_CERTAIN)

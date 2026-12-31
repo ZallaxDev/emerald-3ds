@@ -127,6 +127,7 @@ static const OptRowDef sRowsMoves[] = {
     EXTRA_ROW("relearn_more"),
     EXTRA_ROW("forget_hms"),
     EXTRA_ROW("move_effect"),
+    EXTRA_ROW("status_immunity"),
 };
 static const OptRowDef sRowsClock[] = {
     EXTRA_ROW("day_night"),

@@ -106,6 +106,32 @@ python -m unittest discover -s builder/tests
 Modelling buildings, rooms or terrain for the voxel world has its own method
 and checks: [VOXEL_GUIDE.md](VOXEL_GUIDE.md).
 
+## Optional status immunity
+
+OPTIONS > GAME > RULES > STATUS IMMUNITY defaults to OFF. When enabled,
+Electric types (including dual types) and Pokémon with Lightning Rod cannot
+receive paralysis from moves, their secondary effects, contact abilities or
+Synchronize. Poison/Steel, Fire, Ice and existing immunity abilities already
+have their original protections. Lightning Rod retains its original move
+redirection behavior; it does not gain an Electric damage immunity or stat boost.
+Existing ailments are not automatically cured. Link battles, Battle Frontier
+battles and recorded replays retain original rules to avoid mismatched settings
+or replay desynchronization. The setting is stored in settings.txt.
+
+After bootstrapping the pinned tree, run the host regression test:
+
+```sh
+python3 3ds_port/tests/status_immunity_test.py --tree build/upstream
+```
+
+For hardware/emulator smoke testing, toggle the option in the field, restart
+to confirm it is saved, and try a direct paralysis move and a damaging move
+that can paralyze against Electric, non-Electric Lightning Rod and neutral
+targets on both sides. Check that damage still occurs with an immune secondary
+effect, dual types work, and OFF reproduces original behavior. Check a Static
+or Synchronize encounter and a link battle with different settings on each
+system.
+
 ## Keeping the upstream patches small
 
 Game-side changes belong in `3ds_port/` whenever a hook can carry them; a
