@@ -1,0 +1,20 @@
+Emerald 3DS: keep the Rayquaza battle transition tilemap clear of widened field maps (#374).
+
+diff --git a/src/battle_transition.c b/src/battle_transition.c
+--- a/src/battle_transition.c
++++ b/src/battle_transition.c
+@@ -3481,7 +3481,14 @@
+     InitTransitionData();
+     ScanlineEffect_Clear();
+ 
++#ifdef PORT_BRIDGE
++    // The widened field tilemaps occupy screenblocks 25-30. The GBA's
++    // Rayquaza map at 26-27 overwrites BG1/BG2; use the two free blocks
++    // below them, above the transition's 0x8000-0x9FFF character data.
++    SetGpuReg(REG_OFFSET_BG0CNT, BGCNT_CHARBASE(2) | BGCNT_SCREENBASE(23) | BGCNT_TXT256x512);
++#else
+     SetGpuReg(REG_OFFSET_BG0CNT, BGCNT_CHARBASE(2) | BGCNT_SCREENBASE(26) | BGCNT_TXT256x512);
++#endif
+     GetBg0TilesDst(&tilemap, &tileset);
+     CpuFill16(0, tilemap, BG_SCREEN_SIZE);
+     CpuCopy16(sRayquaza_Tileset, tileset, 0x2000);
