@@ -18,6 +18,14 @@ bool CtrGame_LocalTimeSeconds(unsigned *seconds)
     *seconds = sLocal;
     return sClockValid;
 }
+/* What the game's clock is off the console's by, until a sync. */
+static int sLocalWrong;
+bool CtrGame_SetLocalTimeToConsole(void)
+{
+    sLocal = (sLocal + 86400u - (unsigned)sLocalWrong) % 86400u;
+    sLocalWrong = 0;
+    return sClockValid;
+}
 int CtrSettings_GetInt(const char *key, int fallback)
 {
     if (strcmp(key, "day_night") == 0) return sEnabled;
@@ -664,6 +672,12 @@ static void SyncRuntimeTests(void)
     assert(CtrDayNight_SyncToConsole() && sSpeed == 0);
     assert(CtrDayNight_Snapshot(&snapshot) && !snapshot.shifted);
     assert(snapshot.timeMs == 7u * 3600000u && snapshot.berryBonusMs == 147000u);
+    assert(CtrDayNight_Time(&seconds, &rate) && seconds == 7u * 3600u && rate == 1);
+
+    /* A game set two hours ahead in the bedroom: the sync takes them off. */
+    sLocal = 9u * 3600u;
+    sLocalWrong = 2 * 3600;
+    assert(CtrDayNight_SyncToConsole());
     assert(CtrDayNight_Time(&seconds, &rate) && seconds == 7u * 3600u && rate == 1);
 
     /* With every clock option off the bonus alone keeps the clock running

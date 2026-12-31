@@ -152,7 +152,19 @@ static void DrawStageBg(unsigned bg)
 
     PictureRows(bg, &top, &bottom);
     /* The intro's wide scenes: filled as the scene says (StageFill). */
-    if (fill == STAGE_FILL_TILE)
+    if (fill == STAGE_FILL_NONE)
+    {
+        DrawStageCell(bg, 0, 240, top, bottom, -1, -1, top, bottom);
+        return;
+    }
+    if (fill == STAGE_FILL_ROWS)
+    {
+        DrawStageCell(bg, 0, 240, -512, 512, -1, -1, top, bottom);
+        DrawEdgeRegion(bg, -512, 0, -512, 512, top, bottom);
+        DrawEdgeRegion(bg, 240, 512, -512, 512, top, bottom);
+        return;
+    }
+    if (fill == STAGE_FILL_TILE || fill == STAGE_FILL_MAP)
     {
         DrawStageCell(bg, VIEW_LEFT, VIEW_RIGHT, -512, 512, -1, -1, top, bottom);
         return;

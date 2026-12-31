@@ -39,6 +39,9 @@ enum
     STAGE_FILL_WRAP,  /* wraps across; above and below, the picture's rows mirrored */
     STAGE_FILL_TILE,  /* a pattern: its own map carried on every way */
     STAGE_FILL_EDGES, /* a plain picture: its edge tiles carried on */
+    STAGE_FILL_MAP,   /* as TILE, but mirrored above the map's own top */
+    STAGE_FILL_ROWS,  /* the map's rows above and below, its edge columns at the sides */
+    STAGE_FILL_NONE,  /* text: nothing outside the picture */
     STAGE_FILL_BANKS, /* Rayquaza's cloud banks, each moved to its edge of the screen */
 };
 
@@ -55,6 +58,11 @@ static unsigned StageFill(unsigned bg)
     case CTR_INTRO_LEGEND: return STAGE_FILL_TILE;
     case CTR_INTRO_CLOUDS: return bg == 2 ? STAGE_FILL_EDGES : STAGE_FILL_WRAP;
     case CTR_INTRO_RAYQUAZA: return bg == 0 ? STAGE_FILL_BANKS : STAGE_FILL_EDGES;
+    /* Judged by its movement, the sea and its clouds, a pixel every two
+     * seconds, were a still picture among scenery that scrolls, and faded to
+     * black over the sky; and the last name on a full page ran on below. */
+    case CTR_INTRO_CREDITS: return bg == 0 ? STAGE_FILL_NONE : STAGE_FILL_MAP;
+    case CTR_INTRO_CREDITS_MONS: return bg == 0 ? STAGE_FILL_NONE : STAGE_FILL_ROWS;
     }
     return STAGE_FILL_AUTO;
 }

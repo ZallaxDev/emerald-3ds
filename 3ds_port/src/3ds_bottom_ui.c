@@ -827,6 +827,14 @@ static u8 sFocus = FOCUS_NONE, sInside, sOptFocus;
 /* Leaving the focus, the buttons stay the bottom screen's until let go:
  * the B or A that left it must not reach the game. */
 static bool8 sSwallow;
+static u16 sSwallowKeys;        /* those of them not let go yet */
+
+/* The buttons held now are the bottom screen's until each is let go. */
+static void SwallowKeys(void)
+{
+    sSwallow = TRUE;
+    sSwallowKeys = 0xFFFF;
+}
 static u32 sFrames;
 
 static bool8 RectsMeet(int ax0, int ay0, int ax1, int ay1, int bx0, int by0, int bx1, int by1);
@@ -1320,6 +1328,13 @@ void CtrBottom_SoftReset(void)
 }
 
 #include "3ds_bottom_warm.inc"
+
+/* A dock button pressed by the test steps (3ds_cycle_test.c); in no other
+ * build is it linked. */
+void CtrBottom_TestDock(u8 screen)
+{
+    ActivateDock(screen, CurrentMode());
+}
 
 /* Set by the APT hook (3ds_platform.c), taken by the next frame. */
 static volatile bool sResumed;

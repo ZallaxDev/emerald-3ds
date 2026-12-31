@@ -46,13 +46,16 @@ void CtrPlatform_NoteBottom(float ms);
 void CtrPlatform_ReportMemory(const char *stage);
 /*
  * The application heap's room: what newlib's arena holds free and what it may
- * still grow by. And a cache that gives its memory back when an allocation
+ * still grow by. And the caches that give their memory back when an allocation
  * would fail: malloc, calloc, realloc and memalign go through the linker's
- * --wrap (Makefile), and a failed one calls `yield` (from whichever thread
- * asked) and tries once more if it freed anything. One cache at a time.
+ * --wrap (Makefile), and a failed one calls each `yield` in turn (from
+ * whichever thread asked; the game's files only from the game's), trying
+ * again as long as it frees anything. newlib's own allocations, a FILE's
+ * among them, do not come this way.
  */
+enum { CTR_HEAP_VOXEL, CTR_HEAP_ASSETS, CTR_HEAP_YIELDS };
 size_t CtrPlatform_HeapRoom(void);
-void CtrPlatform_SetHeapYield(bool (*yield)(void));
+void CtrPlatform_SetHeapYield(unsigned cache, bool (*yield)(void));
 /*
  * Threads and locks for the port's own workers, usable from game translation
  * units. A CtrLock is a libctru LightLock. A thread is started detached, one
@@ -245,6 +248,9 @@ void CtrGame_VBlank(void);
 bool CtrGame_IsOverworld(void);
 bool CtrGame_IsOutdoor(void);
 bool CtrGame_LocalTimeSeconds(unsigned *seconds);
+/* The game's own clock (set in the bedroom, or in another console's save) put
+ * on the console's hour. FALSE: neither could be read, nothing changed. */
+bool CtrGame_SetLocalTimeToConsole(void);
 /* A field effect is storing into VRAM directly (not through a copy). */
 bool CtrGame_FieldRawVram(void);
 bool CtrGame_FieldPoison(void);

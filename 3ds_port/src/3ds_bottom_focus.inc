@@ -25,7 +25,16 @@ uint16_t CtrBottom_FilterKeys(uint16_t held)
      * forbids the reset (a link save). */
     if ((held & CTR_SOFT_RESET_KEYS) == CTR_SOFT_RESET_KEYS && !gSoftResetDisabled)
         return sFocus != FOCUS_NONE || sInside != INSIDE_NONE || sSwallow || sFmCancel ? CTR_SOFT_RESET_KEYS : held;
-    return sFocus != FOCUS_NONE || sInside != INSIDE_NONE || sSwallow || sMapFly || sFmCancel ? 0 : held;
+    if (sFocus != FOCUS_NONE || sInside != INSIDE_NONE || sMapFly || sFmCancel)
+        return 0;
+    if (!sSwallow)
+        return held;
+    /* Each key until it is let go, and only those: with one that never reads
+     * as released (a Circle Pad that drifts, a stuck button) the game had no
+     * buttons at all from then on, and a battle's first message waited for
+     * its A for good. */
+    sSwallowKeys &= held;
+    return held & ~sSwallowKeys;
 }
 
 /* Whether the dock is on screen: not in battle, not under the boxes or the
@@ -112,7 +121,7 @@ static void LeaveFocus(void)
 {
     sFocus = FOCUS_NONE;
     sInside = INSIDE_NONE;
-    sSwallow = TRUE;
+    SwallowKeys();
 }
 
 /* A on a dock or header button: what a tap on it does, and where the focus
@@ -207,20 +216,20 @@ static bool8 FieldMenuCancelKeys(u8 mode, u16 down)
             return FALSE;
         sFmCancel = TRUE;
         sFmCancelSerial = v->serial;
-        sSwallow = TRUE;        /* that DOWN is not also a move of the game's cursor */
+        SwallowKeys();        /* that DOWN is not also a move of the game's cursor */
         PlaySE(SE_SELECT);
         return TRUE;
     }
     if (down & (A_BUTTON | B_BUTTON))
     {
         sFmCancel = FALSE;
-        sSwallow = TRUE;
+        SwallowKeys();
         FieldMenuTap(HIT_FM_CANCEL);
     }
     else if (down & (DPAD_UP | DPAD_DOWN | DPAD_LEFT | DPAD_RIGHT))
     {
         sFmCancel = FALSE;
-        sSwallow = TRUE;
+        SwallowKeys();
         PlaySE(SE_SELECT);
     }
     return TRUE;

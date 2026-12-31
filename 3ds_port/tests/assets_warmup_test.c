@@ -78,6 +78,7 @@ void CtrCond_Broadcast(CtrCond *cond) { assert(cond == &sPublished); }
 void CtrLock_Lock(CtrLock *lock) { pthread_mutex_lock(lock == &sLock ? &sCacheLock : &sEditLock); }
 void CtrLock_Unlock(CtrLock *lock) { pthread_mutex_unlock(lock == &sLock ? &sCacheLock : &sEditLock); }
 uint64_t CtrPlatform_Ticks(void) { return 0; }
+void CtrPlatform_SetHeapYield(unsigned cache, bool (*yield)(void)) { (void)cache; (void)yield; }
 float CtrPlatform_TickMs(uint64_t ticks) { return (float)ticks; }
 void Port_TransformAsset(const char *path, unsigned char *data, unsigned size)
 {
@@ -180,8 +181,18 @@ int main(void)
     WaitFor(&sHostThread.finished);
     assert(CtrAssets_StopWarmup() && sStarts == 3 && sJoins == 3 && sReads == 2);
 
-    free(payloads[0].data);
+    /* The heap out: only what has not been asked for lately goes, and it can
+     * be read again. */
+    sStamp = 10000;
+    payloads[0].stamp = sStamp - CTR_ASSET_CACHE_GRACE_FRAMES;
+    payloads[1].stamp = sStamp - CTR_ASSET_CACHE_GRACE_FRAMES + 1;
+    assert(Yield());
+    assert(payloads[0].data == NULL && states[0] == PAYLOAD_EMPTY);
+    assert(payloads[1].data != NULL && states[1] == PAYLOAD_READY);
+    assert(sStats.bytes == payloads[1].size);
+    assert(!Yield());
+
     free(payloads[1].data);
-    puts("PASS asset warm-up: start failure, stop during read, join retry and restart");
+    puts("PASS asset warm-up: start failure, stop during read, join retry and restart, payloads given back to the heap");
     return 0;
 }

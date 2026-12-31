@@ -635,8 +635,8 @@ u16 Port_WriteFlash(u32 offset, const void *data, u32 size)
     if (CtrFlash_WriteRange(sSavePath, FLASH_BASE, sizeof(FLASH_BASE), SAVE_TRAILER_MAX,
                             offset, data, size))
         return 0;
-    CtrLog_Write(CTR_LOG_ERROR, "save write failed: offset=%lu size=%lu errno=%d",
-                 (unsigned long)offset, (unsigned long)size, errno);
+    CtrLog_Write(CTR_LOG_ERROR, "save write failed: offset=%lu size=%lu errno=%d FS=%08x",
+                 (unsigned long)offset, (unsigned long)size, errno, CtrSave_LastError());
     return 1;
 }
 

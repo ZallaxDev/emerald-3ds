@@ -154,6 +154,8 @@
   TRICK HOUSE's answers, the BATTLE DOME phone calls, the diploma, the time
   board and the chat's page names. The TRAINER HILL's four kinds of tag match,
   which the Japanese game never had, read 「みほんやく」.
+- Japanese: in the bottom screen's summary, the PP of a move's row are whole
+  ("PP 15/15" lost its first P).
 - Spanish: the EXP. Points message of the rest of the team and the screens
   about a missing or damaged data pack are no longer in English.
 - Japanese: Wallace's question in the Cave of Origin offers the three places
@@ -244,6 +246,37 @@
   release is made with 3.15.3; the checks of each pull request reuse their
   toolchain and run in parallel. By @mkrieger95 (pull requests #370, #371 and
   #372).
+- The abandoned ship no longer crashes the game as the cracked floor of its
+  storage room gives way and drops the player into the flooded hold. Reported
+  on Discord.
+- SYNC CLOCK (OPTIONS) also corrects the game's own clock, the one set in the
+  bedroom at the start: it takes the console's hour, wherever it was, and the
+  berries keep the time they had left. It only undid the accelerated clock
+  before, so a game set two hours ahead stayed so. And the bedroom's clock now
+  starts at the console's time instead of at 10:00. Reported on Discord.
+- A direction held by a drifting Circle Pad, or a stuck button, as the bottom
+  screen's focus is left no longer keeps every other button from the game until
+  it is let go, which could leave a battle waiting at its first message.
+  Reported on Discord.
+- The credits fill the top screen. Black stripes and a dark box no longer cover
+  the sky over the sea, the last name of a full page is not repeated below it,
+  the Pokémon's meadow has no streaks above it, and the riders wait past the
+  screen's edge instead of in sight. Reported on Discord.
+- Secret bases: putting the decorations away as you move out no longer writes
+  over an unrelated spot of the game's memory.
+- Beating the Champion: if the game cannot save in the Hall of Fame, it now
+  tries again after the credits, so the victory is not lost over a passing
+  failure of the card. Saving, there and anywhere else, no longer needs free
+  memory, which could run out on an Old 3DS after a long time in the 3D world
+  and made every save fail. If it still fails, the "Game play cannot be
+  continued" screen shows a code that starts with SD: a photo of it tells us
+  why. Reported on Discord (empty Hall of Fame, failed save, back before the
+  Champion).
+- Bottom screen: the Pokédex's picture no longer stays on the top screen when
+  another section is opened (the party, the bag...) with the console short of
+  memory. What was there before comes back, also after the PC boxes' card.
+- Link battles: a rare freeze at the start, when the sound changed its clock
+  just as the game was waiting for it, can no longer happen.
 
 ## 0.6.1 — 2026-12-19
 

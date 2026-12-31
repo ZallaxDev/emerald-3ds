@@ -76,6 +76,7 @@ static u32 sStamp;
 /* The payload table's lock, each payload's state (PAYLOAD_*, see the payload
  * cache below) and the condition a reader signals once a payload it held is
  * published, failed or given back. */
+static bool Yield(void);
 static CtrLock sLock;
 static CtrCond sPublished;
 static u8 *sState;
@@ -219,6 +220,7 @@ static bool LoadAssetMap(void)
     sStats.indexBytes = indexBytes + ptrBytes + sPathBlobSize
                       + sEntryCount * ((u32)sizeof(*sPayloads) + 1);
     sLoaded = true;
+    CtrPlatform_SetHeapYield(CTR_HEAP_ASSETS, Yield);
     PORT_LOG("[FS] assets: %lu entries, %lu ptr rows, %lu KiB resident index\n",
             (unsigned long)sEntryCount, (unsigned long)sPtrEntryCount,
             (unsigned long)(sStats.indexBytes >> 10));
@@ -1042,6 +1044,38 @@ void CtrAssets_Collect(void)
         ++sStats.evictions;
     }
     CtrLock_Unlock(&sLock);
+}
+
+/*
+ * From the heap allocator, with nothing left for something else: the payloads
+ * unused the longest go, some at a time, and are read again when asked for.
+ * As the collector, never one asked for lately - by the frame number, so
+ * only those a safe point could have taken as well. Never asked with sLock
+ * held: nothing is allocated under it.
+ */
+#define YIELD_BYTES (512u * 1024u)
+
+static bool Yield(void)
+{
+    static const u32 ages[] = {3600u, 600u, CTR_ASSET_CACHE_GRACE_FRAMES};
+    u32 freed = 0;
+
+    CtrLock_Lock(&sLock);
+    for (u32 a = 0; a < sizeof(ages) / sizeof(ages[0]) && freed < YIELD_BYTES; ++a)
+        for (u32 i = 0; i < sEntryCount && freed < YIELD_BYTES; ++i)
+        {
+            if (sPayloads[i].data == NULL || sStamp - sPayloads[i].stamp < ages[a])
+                continue;
+            sStats.bytes -= sPayloads[i].size;
+            freed += sPayloads[i].size != 0 ? sPayloads[i].size : 1;
+            free(sPayloads[i].data);
+            sPayloads[i].data = NULL;
+            sPayloads[i].size = 0;
+            sState[i] = PAYLOAD_EMPTY;
+            ++sStats.evictions;
+        }
+    CtrLock_Unlock(&sLock);
+    return freed != 0;
 }
 
 /* ── Public bridge API ──────────────────────────────────────────────────── */

@@ -1,0 +1,29 @@
+The bedroom's clock starts at the console's time instead of 10:00.
+Applies after 0136-script-variable-bounds.patch.
+
+diff --git a/src/wallclock.c b/src/wallclock.c
+index ab1add25a..84caa2b85 100644
+--- a/src/wallclock.c
++++ b/src/wallclock.c
+@@ -699,6 +699,21 @@ void CB2_StartWallClock(void)
+     gTasks[taskId].tMoveSpeed = 0;
+     gTasks[taskId].tMinuteHandAngle = 0;
+     gTasks[taskId].tHourHandAngle = 300;
++#ifdef PLATFORM_3DS
++    // The console knows the time: the hands start there, not at 10:00, and
++    // whoever only confirms them does not play hours off for good.
++    if (!(RtcGetErrorStatus() & RTC_ERR_FLAG_MASK))
++    {
++        struct SiiRtcInfo rtc = {.month = MONTH_JAN, .day = 1};
++
++        RtcGetInfo(&rtc);
++        gTasks[taskId].tHours = ConvertBcdToBinary(rtc.hour);
++        gTasks[taskId].tMinutes = ConvertBcdToBinary(rtc.minute);
++        gTasks[taskId].tPeriod = gTasks[taskId].tHours < 12 ? PERIOD_AM : PERIOD_PM;
++        gTasks[taskId].tMinuteHandAngle = gTasks[taskId].tMinutes * 6;
++        gTasks[taskId].tHourHandAngle = (gTasks[taskId].tHours % 12) * 30 + (gTasks[taskId].tMinutes / 10) * 5;
++    }
++#endif
+ 
+     spriteId = CreateSprite(&sSpriteTemplate_MinuteHand, 120, 80, 1);
+     gSprites[spriteId].sTaskId = taskId;

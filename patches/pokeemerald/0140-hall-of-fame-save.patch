@@ -1,0 +1,150 @@
+The Hall of Fame's save, if it failed, tried again at the end of the credits; the
+SD card's error on the screen of a failed save.
+Applies after 0139-special-flag-bounds.patch.
+
+diff --git a/src/credits.c b/src/credits.c
+index 86d19f9fe..0de6de1f4 100644
+--- a/src/credits.c
++++ b/src/credits.c
+@@ -106,6 +106,9 @@ static void Task_CreditsTheEnd4(u8);
+ static void Task_CreditsTheEnd5(u8);
+ static void Task_CreditsTheEnd6(u8);
+ static void Task_CreditsSoftReset(u8);
++#ifdef PLATFORM_3DS
++bool8 CtrHallOfFame_SaveAgain(void);
++#endif
+ static void ResetGpuAndVram(void);
+ static void Task_UpdatePage(u8);
+ static u8 CheckChangeScene(u8, u8);
+@@ -729,6 +732,14 @@ static void Task_CreditsTheEnd6(u8 taskId)
+ 
+ static void Task_CreditsSoftReset(u8 taskId)
+ {
++#ifdef PLATFORM_3DS
++    // The Hall of Fame's save, if it failed (hall_of_fame.c).
++    if (!gPaletteFade.active && !CtrHallOfFame_SaveAgain())
++    {
++        DestroyTask(taskId);
++        return;
++    }
++#endif
+     if (!gPaletteFade.active)
+         SoftReset(RESET_ALL);
+ }
+diff --git a/src/hall_of_fame.c b/src/hall_of_fame.c
+index a39dc8226..52e20b91a 100644
+--- a/src/hall_of_fame.c
++++ b/src/hall_of_fame.c
+@@ -486,7 +486,18 @@ static void Task_Hof_InitMonData(u8 taskId)
+         gTasks[taskId].func = Task_Hof_InitTeamSaveData;
+ }
+ 
++#ifdef PLATFORM_3DS
++// The team whose save failed (Task_Hof_TrySaveData), for the end of the
++// credits to try again (CtrHallOfFame_SaveAgain), and the visits counted
++// before it: every try of the game's own counts one more.
++static EWRAM_DATA struct HallofFameTeam sCtrUnsavedTeam = {0};
++static EWRAM_DATA bool8 sCtrUnsaved = FALSE;
++static EWRAM_DATA u32 sCtrVisits = 0;
++
++static void AddTeamToSaveData(const struct HallofFameTeam *team)
++#else
+ static void Task_Hof_InitTeamSaveData(u8 taskId)
++#endif
+ {
+     u16 i;
+     struct HallofFameTeam *lastSavedTeam = (struct HallofFameTeam *)(gDecompressionBuffer);
+@@ -517,7 +528,33 @@ static void Task_Hof_InitTeamSaveData(u8 taskId)
+         }
+         lastSavedTeam--;
+     }
++#ifdef PLATFORM_3DS
++    *lastSavedTeam = *team;
++}
++
++// The credits are over and the game about to start again from its save: with
++// the Hall of Fame's still not written, once more, or the whole League would
++// be lost. FALSE with the screen of a failed save up instead, which goes to
++// the title by itself.
++bool8 CtrHallOfFame_SaveAgain(void)
++{
++    if (!sCtrUnsaved)
++        return TRUE;
++    sCtrUnsaved = FALSE;
++    if (gDamagedSaveSectors == 0) // written after all, from that screen
++        return TRUE;
++    SetGameStat(GAME_STAT_ENTERED_HOF, sCtrVisits);
++    AddTeamToSaveData(&sCtrUnsavedTeam);
++    gGameContinueCallback = NULL;
++    return TrySavingData(SAVE_HALL_OF_FAME) == SAVE_STATUS_OK;
++}
++
++static void Task_Hof_InitTeamSaveData(u8 taskId)
++{
++    AddTeamToSaveData(sHofMonPtr);
++#else
+     *lastSavedTeam = *sHofMonPtr;
++#endif
+ 
+     DrawDialogueFrame(0, FALSE);
+     AddTextPrinterParameterized2(0, FONT_NORMAL, gText_SavingDontTurnOffPower, 0, NULL, TEXT_COLOR_DARK_GRAY, TEXT_COLOR_WHITE, TEXT_COLOR_LIGHT_GRAY);
+@@ -528,11 +565,19 @@ static void Task_Hof_InitTeamSaveData(u8 taskId)
+ static void Task_Hof_TrySaveData(u8 taskId)
+ {
+     gGameContinueCallback = CB2_DoHallOfFameScreenDontSaveData;
++#ifdef PLATFORM_3DS
++    sCtrVisits = GetGameStat(GAME_STAT_ENTERED_HOF);
++    sCtrUnsaved = FALSE;
++#endif
+     if (TrySavingData(SAVE_HALL_OF_FAME) == SAVE_STATUS_ERROR && gDamagedSaveSectors != 0)
+     {
+         UnsetBgTilemapBuffer(1);
+         UnsetBgTilemapBuffer(3);
+         FreeAllWindowBuffers();
++#ifdef PLATFORM_3DS
++        sCtrUnsavedTeam = *sHofMonPtr;
++        sCtrUnsaved = TRUE;
++#endif
+ 
+         TRY_FREE_AND_SET_NULL(sHofGfxPtr);
+         TRY_FREE_AND_SET_NULL(sHofMonPtr);
+diff --git a/src/save_failed_screen.c b/src/save_failed_screen.c
+index 4908469ab..0df1fa075 100644
+--- a/src/save_failed_screen.c
++++ b/src/save_failed_screen.c
+@@ -149,6 +149,10 @@ static bool8 VerifySectorWipe(u16 sector);
+ static bool8 WipeSectors(u32);
+ 
+ // Although this is a general text printer, it's only used in this file.
++#ifdef PLATFORM_3DS
++unsigned CtrSave_LastError(void); // 3ds_port/src/3ds_save_io.c
++#endif
++
+ static void SaveFailedScreenTextPrint(const u8 *text, u8 x, u8 y)
+ {
+     u8 color[3];
+@@ -302,6 +306,24 @@ static void CB2_GameplayCannotBeContinued(void)
+     {
+         FillWindowPixelBuffer(sWindowIds[TEXT_WIN_ID], PIXEL_FILL(1));
+         SaveFailedScreenTextPrint(gText_GamePlayCannotBeContinued, 1, 0);
++#ifdef PLATFORM_3DS
++        // The SD card's error under it, so that a photo tells why.
++        {
++            static const u8 sd[] = _("SD ");
++            u8 code[ARRAY_COUNT(sd) + 8];
++            u8 *end = StringCopy(code, sd);
++            u32 error = CtrSave_LastError();
++            s32 shift;
++
++            for (shift = 28; shift >= 0; shift -= 4)
++            {
++                u32 digit = (error >> shift) & 0xF;
++                *end++ = digit < 10 ? CHAR_0 + digit : CHAR_A + digit - 10;
++            }
++            *end = EOS;
++            SaveFailedScreenTextPrint(code, 1, 4);
++        }
++#endif
+         SetVBlankCallback(VBlankCB);
+         SetMainCallback2(CB2_FadeAndReturnToTitleScreen);
+     }

@@ -921,8 +921,15 @@ static void DrawSummaryMoveRows(const ViewState *s, int x, int y, int w, int h)
         oy = PlateEx(x + 4, by, w - 8, rh, moving || pressed ? sEmerald : MoveColour(v, move), state, 0, 30, 3, 0);
         if (move)
         {
-            TextIn(gMoveNames[move], x + 4, oy, w - 70, rh, &sSmall, 'l', STYLE_WHITE, 8);
-            TextIn(PpText(v, i), x + w - 70, oy, 62, rh, &sSmall, 'r', STYLE_WHITE, 6);
+            /* The PP's column, wider for a font with no narrow cut
+             * (Japanese: "PP 15/15" is 64 pixels). */
+            const u8 *pp = PpText(v, i);
+            int ppW = StrWidth(FitFont(&sSmall, pp, 62 - 2 * 6), pp) + 2 * 6;
+
+            if (ppW < 62)
+                ppW = 62;
+            TextIn(gMoveNames[move], x + 4, oy, w - 8 - ppW, rh, &sSmall, 'l', STYLE_WHITE, 8);
+            TextIn(pp, x + w - 8 - ppW, oy, ppW, rh, &sSmall, 'r', STYLE_WHITE, 6);
         }
         else
             TextIn(gText_OneDash, x + 4, oy, w - 8, rh, &sSmall, 'l', STYLE_WHITE, 8);

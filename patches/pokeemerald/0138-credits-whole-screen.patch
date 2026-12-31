@@ -1,0 +1,188 @@
+The credits' scenes fill the 3DS's top screen as the intro's do: the port is told
+which is up, and the riders come and go past its real edges.
+Applies after 0137-bedroom-clock-console-time.patch.
+
+diff --git a/src/credits.c b/src/credits.c
+index fac56036c..86d19f9fe 100644
+--- a/src/credits.c
++++ b/src/credits.c
+@@ -22,6 +22,9 @@
+ #include "pokedex.h"
+ #include "event_data.h"
+ #include "random.h"
++#ifdef PLATFORM_3DS
++#include "ctr_intro_scene.h"
++#endif
+ 
+ #define COLOR_DARK_GREEN RGB(7, 11, 6)
+ #define COLOR_LIGHT_GREEN RGB(13, 20, 12)
+@@ -175,6 +178,27 @@ static const u8 sTheEnd_LetterMap_D[] =
+ 
+ #include "data/credits.h"
+ 
++#ifdef PLATFORM_3DS
++// The credits' scenes fill the 3DS's top screen (ctr_intro_scene.h): the
++// riders wait, come in and leave past its real edges.
++#define WIDE_MARGIN CTR_INTRO_MARGIN
++static u8 sWideScene;
++
++void CB2_StartCreditsSequence(void);
++static void CB2_Credits(void);
++
++int CtrCredits_Scene(void)
++{
++    return gMain.callback2 == CB2_Credits || gMain.callback2 == CB2_StartCreditsSequence ? sWideScene : CTR_INTRO_NONE;
++}
++#define SetWideScene(scene) (sWideScene = (scene))
++#else
++#define WIDE_MARGIN 0
++#define SetWideScene(scene)
++#endif
++#define RIDER_LEFT  (-32 - WIDE_MARGIN)
++#define RIDER_RIGHT (DISPLAY_WIDTH + 32 + WIDE_MARGIN)
++
+ static const struct BgTemplate sBackgroundTemplates[] =
+ {
+     {
+@@ -553,6 +577,7 @@ static void Task_LoadShowMons(u8 taskId)
+         u16 i;
+         u16 *temp;
+ 
++        SetWideScene(CTR_INTRO_CREDITS_MONS);
+         ResetSpriteData();
+         ResetAllPicSprites();
+         FreeAllSpritePalettes();
+@@ -632,6 +657,7 @@ static void Task_CreditsTheEnd2(u8 taskId)
+ 
+ static void Task_CreditsTheEnd3(u8 taskId)
+ {
++    SetWideScene(CTR_INTRO_NONE);
+     ResetGpuAndVram();
+     ResetPaletteFade();
+     LoadTheEndScreen(0, 0x3800, BG_PLTT_ID(0));
+@@ -1129,8 +1155,8 @@ static void SetBikeScene(u8 scene, u8 taskId)
+     case SCENE_OCEAN_MORNING:
+         gSprites[gTasks[taskId].tPlayerSpriteId].invisible = FALSE;
+         gSprites[gTasks[taskId].tRivalSpriteId].invisible = FALSE;
+-        gSprites[gTasks[taskId].tPlayerSpriteId].x = DISPLAY_WIDTH + 32;
+-        gSprites[gTasks[taskId].tRivalSpriteId].x = DISPLAY_WIDTH + 32;
++        gSprites[gTasks[taskId].tPlayerSpriteId].x = RIDER_RIGHT;
++        gSprites[gTasks[taskId].tRivalSpriteId].x = RIDER_RIGHT;
+         gSprites[gTasks[taskId].tPlayerSpriteId].y = 46;
+         gSprites[gTasks[taskId].tRivalSpriteId].y = 46;
+         gSprites[gTasks[taskId].tPlayerSpriteId].data[0] = 0;
+@@ -1141,7 +1167,7 @@ static void SetBikeScene(u8 scene, u8 taskId)
+         gSprites[gTasks[taskId].tPlayerSpriteId].invisible = FALSE;
+         gSprites[gTasks[taskId].tRivalSpriteId].invisible = FALSE;
+         gSprites[gTasks[taskId].tPlayerSpriteId].x = 120;
+-        gSprites[gTasks[taskId].tRivalSpriteId].x = DISPLAY_WIDTH + 32;
++        gSprites[gTasks[taskId].tRivalSpriteId].x = RIDER_RIGHT;
+         gSprites[gTasks[taskId].tPlayerSpriteId].y = 46;
+         gSprites[gTasks[taskId].tRivalSpriteId].y = 46;
+         gSprites[gTasks[taskId].tPlayerSpriteId].data[0] = 0;
+@@ -1152,7 +1178,7 @@ static void SetBikeScene(u8 scene, u8 taskId)
+         gSprites[gTasks[taskId].tPlayerSpriteId].invisible = FALSE;
+         gSprites[gTasks[taskId].tRivalSpriteId].invisible = FALSE;
+         gSprites[gTasks[taskId].tPlayerSpriteId].x = 120;
+-        gSprites[gTasks[taskId].tRivalSpriteId].x = DISPLAY_WIDTH + 32;
++        gSprites[gTasks[taskId].tRivalSpriteId].x = RIDER_RIGHT;
+         gSprites[gTasks[taskId].tPlayerSpriteId].y = 46;
+         gSprites[gTasks[taskId].tRivalSpriteId].y = 46;
+         gSprites[gTasks[taskId].tPlayerSpriteId].data[0] = 0;
+@@ -1163,7 +1189,7 @@ static void SetBikeScene(u8 scene, u8 taskId)
+         gSprites[gTasks[taskId].tPlayerSpriteId].invisible = FALSE;
+         gSprites[gTasks[taskId].tRivalSpriteId].invisible = FALSE;
+         gSprites[gTasks[taskId].tPlayerSpriteId].x = 120;
+-        gSprites[gTasks[taskId].tRivalSpriteId].x = -32;
++        gSprites[gTasks[taskId].tRivalSpriteId].x = RIDER_LEFT;
+         gSprites[gTasks[taskId].tPlayerSpriteId].y = 46;
+         gSprites[gTasks[taskId].tRivalSpriteId].y = 46;
+         gSprites[gTasks[taskId].tPlayerSpriteId].data[0] = 0;
+@@ -1213,6 +1239,7 @@ static bool8 LoadBikeScene(u8 scene, u8 taskId)
+     {
+     default:
+     case 0:
++        SetWideScene(CTR_INTRO_CREDITS);
+         SetGpuReg(REG_OFFSET_DISPCNT, 0);
+         SetGpuReg(REG_OFFSET_BG3HOFS, 8);
+         SetGpuReg(REG_OFFSET_BG3VOFS, 0);
+@@ -1245,7 +1272,7 @@ static bool8 LoadBikeScene(u8 scene, u8 taskId)
+             gSprites[spriteId].callback = SpriteCB_Player;
+             gSprites[spriteId].anims = sAnims_Player;
+ 
+-            spriteId = CreateIntroMaySprite(DISPLAY_WIDTH + 32, 46);
++            spriteId = CreateIntroMaySprite(RIDER_RIGHT, 46);
+             gTasks[taskId].tRivalSpriteId = spriteId;
+             gSprites[spriteId].callback = SpriteCB_Rival;
+             gSprites[spriteId].anims = sAnims_Rival;
+@@ -1262,7 +1289,7 @@ static bool8 LoadBikeScene(u8 scene, u8 taskId)
+             gSprites[spriteId].callback = SpriteCB_Player;
+             gSprites[spriteId].anims = sAnims_Player;
+ 
+-            spriteId = CreateIntroBrendanSprite(DISPLAY_WIDTH + 32, 46);
++            spriteId = CreateIntroBrendanSprite(RIDER_RIGHT, 46);
+             gTasks[taskId].tRivalSpriteId = spriteId;
+             gSprites[spriteId].callback = SpriteCB_Rival;
+             gSprites[spriteId].anims = sAnims_Rival;
+@@ -1399,7 +1426,7 @@ static void SpriteCB_Player(struct Sprite *sprite)
+         break;
+     case 1:
+         StartSpriteAnimIfDifferent(sprite, 1);
+-        if (sprite->x > -32)
++        if (sprite->x > RIDER_LEFT)
+             sprite->x--;
+         break;
+     case 2:
+@@ -1412,10 +1439,13 @@ static void SpriteCB_Player(struct Sprite *sprite)
+         StartSpriteAnimIfDifferent(sprite, 0);
+         if (sprite->x > DISPLAY_WIDTH / 2)
+             sprite->x--;
++        // The margin at twice the pace, to be on the GBA's screen in time
++        if (sprite->x > DISPLAY_WIDTH + 32)
++            sprite->x--;
+         break;
+     case 5:
+         StartSpriteAnimIfDifferent(sprite, 0);
+-        if (sprite->x > -32)
++        if (sprite->x > RIDER_LEFT)
+             sprite->x--;
+         break;
+     }
+@@ -1440,19 +1470,21 @@ static void SpriteCB_Rival(struct Sprite *sprite)
+             StartSpriteAnimIfDifferent(sprite, 1);
+         else
+             StartSpriteAnimIfDifferent(sprite, 2);
+-        if (sprite->x > -32)
++        if (sprite->x > RIDER_LEFT)
++            sprite->x -= 2;
++        if (sprite->x > DISPLAY_WIDTH + 32)
+             sprite->x -= 2;
+         sprite->y2 = -gIntroCredits_MovingSceneryVOffset;
+         break;
+     case 2:
+         sprite->data[7]++;
+         StartSpriteAnimIfDifferent(sprite, 0);
+-        if ((sprite->data[7] & 3) == 0)
++        if ((sprite->data[7] & 3) == 0 || sprite->x < -32)
+             sprite->x++;
+         break;
+     case 3:
+         StartSpriteAnimIfDifferent(sprite, 0);
+-        if (sprite->x > -32)
++        if (sprite->x > RIDER_LEFT)
+             sprite->x--;
+         break;
+     }
+diff --git a/src/intro.c b/src/intro.c
+index db11a8305..8a7ebff2f 100644
+--- a/src/intro.c
++++ b/src/intro.c
+@@ -157,7 +157,7 @@ static void MainCB2_Intro(void);
+ 
+ int CtrIntro_Scene(void)
+ {
+-    return gMain.callback2 == MainCB2_Intro || gMain.callback2 == MainCB2_EndIntro ? sWideScene : CTR_INTRO_NONE;
++    return gMain.callback2 == MainCB2_Intro || gMain.callback2 == MainCB2_EndIntro ? sWideScene : CtrCredits_Scene();
+ }
+ 
+ const short *CtrIntro_Subject(void)

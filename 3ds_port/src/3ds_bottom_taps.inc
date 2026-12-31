@@ -270,7 +270,7 @@ static void EndFlyMap(void)
     sMapZoom = FALSE;
     sPickMapsec = MAPSEC_NONE;
     /* The A or B that ended it is not the game's. */
-    sSwallow = TRUE;
+    SwallowKeys();
 }
 
 /* CANCEL: back to the party or the bag it came from, as the game's Fly map

@@ -839,6 +839,56 @@ bool CtrGame_LocalTimeSeconds(unsigned *seconds)
     return true;
 }
 
+static void ShiftTime(struct Time *time, s32 seconds)
+{
+    s32 total = time->hours * 3600 + time->minutes * 60 + time->seconds + seconds;
+
+    for (; total < 0; total += 86400)
+        --time->days;
+    for (; total >= 86400; total -= 86400)
+        ++time->days;
+    time->hours = total / 3600;
+    time->minutes = total / 60 % 60;
+    time->seconds = total % 60;
+}
+
+/*
+ * SYNC CLOCK's half in the save: localTimeOffset is what was set on the
+ * bedroom's clock, once for the whole game, so a wrong hour there (or the
+ * offset of the cartridge or emulator a save comes from) stayed wrong. To the
+ * nearest of the console's hours, forwards or back; the berries' last update
+ * moves with it, so what they have grown and still have to grow is the same.
+ */
+bool CtrGame_SetLocalTimeToConsole(void)
+{
+    struct SiiRtcInfo rtc = { .month = MONTH_JAN, .day = 1 };
+    struct Time local;
+    s32 shift;
+
+    if (gSaveBlock2Ptr == NULL || (RtcGetErrorStatus() & RTC_ERR_FLAG_MASK))
+        return false;
+    /* Not set yet: the bedroom's clock does it. */
+    if (!FlagGet(FLAG_SYS_CLOCK_SET))
+        return true;
+    RtcGetInfo(&rtc);
+    RtcCalcTimeDifference(&rtc, &local, &gSaveBlock2Ptr->localTimeOffset);
+    shift = (s32)(ConvertBcdToBinary(rtc.hour) * 3600 + ConvertBcdToBinary(rtc.minute) * 60
+                  + ConvertBcdToBinary(rtc.second))
+          - (local.hours * 3600 + local.minutes * 60 + local.seconds);
+    if (shift > 43200)
+        shift -= 86400;
+    else if (shift < -43200)
+        shift += 86400;
+    /* Not before the game's first day. */
+    if (local.days == 0 && local.hours * 3600 + local.minutes * 60 + local.seconds + shift < 0)
+        shift += 86400;
+    ShiftTime(&local, shift);
+    ShiftTime(&gSaveBlock2Ptr->lastBerryTreeUpdate, shift);
+    RtcCalcTimeDifference(&rtc, &gSaveBlock2Ptr->localTimeOffset, &local);
+    gLocalTime = local;
+    return true;
+}
+
 /* The poison step's effect is running (see DrawPoisonVeil in 3ds_video.c). */
 bool CtrGame_FieldPoison(void)
 {

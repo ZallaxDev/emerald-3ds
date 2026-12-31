@@ -1542,79 +1542,130 @@ static void DrawLookDown(C3D_RenderTarget *target)
 static bool sHoldTop;
 
 /*
- * The Pokédex draws its device over the held frame, and a screen chosen from
- * it opens with the top still held (CtrBottom_LeaveTo): the world's frame is
- * kept aside as the device comes up and put back as it goes, the top still
- * held. Each eye's colour buffer, copied whole, in linear memory meanwhile.
+ * A screen on the bottom one may put a picture of its own up here: the
+ * Pokédex its device, the PC's boxes and the summary opened from them their
+ * card. It belongs to that screen, and goes with it whatever comes next -
+ * the field, or another screen opened straight from it with the top still
+ * held (CtrBottom_LeaveTo), which draws nothing here. So the frame that was
+ * up is kept aside as the picture comes, and put back by the first frame that
+ * neither shows the picture nor draws the top anew (HeldTopOwed), held or
+ * not; with no memory to keep it, the top goes to a plain dark instead.
+ *
+ * It is kept in 16 bits a pixel in the heap, each eye's 192 KB, through a
+ * small buffer the GPU copies from and to: whole in linear memory it took
+ * 384 KB, and an Old 3DS with the voxel world in has some 330 KB there.
+ *
+ * foreign: the top's buffers have such a picture.
  */
+#define HELD_PIXELS (240u * 400u)
+#define HELD_SLICE (HELD_PIXELS / 16u)
+
 static struct
 {
-    void *eye[2];
-    bool kept, dexShown, failed, dark;
+    uint16_t *eye[2];
+    bool kept, foreign, failed, dark;
 } sHeldTop;
+
+static bool HeldTopOwed(void) { return sHeldTop.foreign; }
 
 static void HeldTopForget(void)
 {
     for (int i = 0; i < 2; ++i)
     {
-        if (sHeldTop.eye[i]) linearFree(sHeldTop.eye[i]);
+        free(sHeldTop.eye[i]);
         sHeldTop.eye[i] = NULL;
     }
-    sHeldTop.kept = sHeldTop.dexShown = false;
+    sHeldTop.kept = sHeldTop.foreign = false;
 }
 
-static u32 TargetBytes(const C3D_RenderTarget *target)
+/* An eye's colour buffer to `kept` or back, a slice at a time. Outside a
+ * frame: each copy waits for the GPU to be done with everything before it. */
+static void HeldTopCopy(C3D_RenderTarget *eye, uint16_t *kept, u32 *slice, bool back)
 {
-    const C3D_FrameBuf *fb = &target->frameBuf;
+    u32 *buffer = (u32 *)eye->frameBuf.colorBuf;
 
-    return (u32)fb->width * fb->height * (fb->colorFmt == GPU_RB_RGBA8 ? 4 : fb->colorFmt == GPU_RB_RGB8 ? 3 : 2);
+    for (unsigned at = 0; at < HELD_PIXELS; at += HELD_SLICE)
+    {
+        if (!back)
+        {
+            C3D_SyncTextureCopy(buffer + at, 0, slice, 0, HELD_SLICE * 4u, GX_TRANSFER_RAW_COPY(1));
+            GSPGPU_InvalidateDataCache(slice, HELD_SLICE * 4u);
+            for (unsigned i = 0; i < HELD_SLICE; ++i)
+                kept[at + i] = (slice[i] >> 27) << 11 | (slice[i] >> 18 & 63u) << 5 | (slice[i] >> 11 & 31u);
+        }
+        else
+        {
+            for (unsigned i = 0; i < HELD_SLICE; ++i)
+            {
+                u32 r = kept[at + i] >> 11, g = kept[at + i] >> 5 & 63u, b = kept[at + i] & 31u;
+
+                slice[i] = (r << 3 | r >> 2) << 24 | (g << 2 | g >> 4) << 16 | (b << 3 | b >> 2) << 8 | 0xFFu;
+            }
+            GSPGPU_FlushDataCache(slice, HELD_SLICE * 4u);
+            C3D_SyncTextureCopy(slice, 0, buffer + at, 0, HELD_SLICE * 4u, GX_TRANSFER_RAW_COPY(1));
+        }
+    }
 }
 
-/* Outside a frame, the last one having left the top screen alone (held). */
+/* Outside a frame, before the first one with the picture. */
 static void HeldTopKeep(void)
 {
     C3D_RenderTarget *eyes[2] = { sTop, sStereo ? sTopRight : NULL };
+    u32 *slice;
 
-    if (!sTop) return;
-    for (int i = 0; i < 2; ++i)
+    if (!sTop || (u32)sTop->frameBuf.width * sTop->frameBuf.height != HELD_PIXELS
+        || sTop->frameBuf.colorFmt != GPU_RB_RGBA8) return;
+    slice = linearAlloc(HELD_SLICE * 4u);
+    for (int i = 0; i < 2 && slice; ++i)
     {
-        u32 size;
-
         if (!eyes[i]) continue;
-        size = TargetBytes(eyes[i]);
-        sHeldTop.eye[i] = linearAlloc(size);
-        if (!sHeldTop.eye[i])
-        {
-            if (!sHeldTop.failed)
-                CtrLog_Write(CTR_LOG_ERROR, "video: no linear memory to keep the held top screen (free=%lu); "
-                             "the Pokédex's device stays on it", (unsigned long)linearSpaceFree());
-            sHeldTop.failed = true;
-            HeldTopForget();
-            return;
-        }
-        C3D_SyncTextureCopy((u32 *)eyes[i]->frameBuf.colorBuf, 0, (u32 *)sHeldTop.eye[i], 0, size,
-                            GX_TRANSFER_RAW_COPY(1));
+        sHeldTop.eye[i] = malloc(HELD_PIXELS * sizeof(uint16_t));
+        /* Without the left there is no picture; without the right it comes
+         * back flat. */
+        if (!sHeldTop.eye[i]) break;
+        HeldTopCopy(eyes[i], sHeldTop.eye[i], slice, false);
     }
-    sHeldTop.kept = true;
+    if (slice) linearFree(slice);
+    sHeldTop.kept = sHeldTop.eye[0] != NULL;
     sHeldTop.dark = sTopDark;
+    if (!sHeldTop.kept && !sHeldTop.failed)
+    {
+        CtrLog_Write(CTR_LOG_ERROR, "video: no memory to keep the held top screen (linear free=%lu)",
+                     (unsigned long)linearSpaceFree());
+        sHeldTop.failed = true;
+    }
 }
 
-/* In a frame: the kept frame back in the top's buffers, which go out at its end. */
+/* Outside a frame, the one coming to show it (HeldTopPutBack): the kept
+ * frame back in the top's buffers. */
+static void HeldTopRestore(void)
+{
+    C3D_RenderTarget *eyes[2] = { sTop, sTopRight };
+    u32 *slice = sHeldTop.kept ? linearAlloc(HELD_SLICE * 4u) : NULL;
+
+    if (!slice) sHeldTop.kept = false;
+    for (int i = 0; i < 2 && slice; ++i)
+        if (sHeldTop.eye[i] && eyes[i]) HeldTopCopy(eyes[i], sHeldTop.eye[i], slice, true);
+    if (slice) linearFree(slice);
+}
+
+/* In that frame: the top's buffers go out at its end; a plain dark with none
+ * kept. */
 static void HeldTopPutBack(void)
 {
     C3D_RenderTarget *eyes[2] = { sTop, sTopRight };
+    bool stereo = sHeldTop.kept && sHeldTop.eye[1] != NULL && sTopRight;
 
     for (int i = 0; i < 2; ++i)
-        if (sHeldTop.eye[i] && eyes[i])
-        {
-            C3D_SyncTextureCopy((u32 *)sHeldTop.eye[i], 0, (u32 *)eyes[i]->frameBuf.colorBuf, 0,
-                                TargetBytes(eyes[i]), GX_TRANSFER_RAW_COPY(1));
-            C3D_FrameDrawOn(eyes[i]);
-        }
-    sTopDark = sHeldTop.dark;
-    bool stereo = sHeldTop.eye[1] != NULL && sTopRight;
+    {
+        if (!eyes[i] || (sHeldTop.kept && !sHeldTop.eye[i])) continue;
+        if (!sHeldTop.kept) C2D_TargetClear(eyes[i], C2D_Color32(24, 24, 32, 255));
+        C3D_FrameDrawOn(eyes[i]);
+    }
+    sTopDark = sHeldTop.kept && sHeldTop.dark;
     if (stereo != sStereo) { gfxSet3D(stereo); sStereo = stereo; }
-    CtrLog_Write(CTR_LOG_VIDEO, "top screen: the held frame back from under the Pokédex");
+    CtrLog_Write(CTR_LOG_VIDEO, "top screen: %s back from under a bottom screen's picture",
+                 sHeldTop.kept ? "the held frame" : "a plain dark");
     HeldTopForget();
 }
 
@@ -1624,7 +1675,6 @@ void CtrVideo_HoldTop(bool hold)
         CtrLog_Write(CTR_LOG_VIDEO, "top screen %s at frame %lu", hold ? "held" : "released",
                      (unsigned long)sStats.frames);
     sHoldTop = hold;
-    if (!hold) HeldTopForget();
 }
 
 bool CtrVideo_TopHeld(void) { return sHoldTop; }

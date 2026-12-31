@@ -41,6 +41,7 @@ uint64_t CtrPlatform_Milliseconds(void) { return sNow; }
 int64_t CtrPlatform_WallSeconds(void) { return 1700000000; }
 bool CtrGame_IsOutdoor(void) { return true; }
 bool CtrGame_LocalTimeSeconds(unsigned *seconds) { *seconds = sLocal; return true; }
+bool CtrGame_SetLocalTimeToConsole(void) { return true; }
 int CtrSettings_GetInt(const char *key, int fallback) {
     if (!strcmp(key, "clock_speed")) return sSpeed;
     if (!strcmp(key, "show_clock")) return 1;

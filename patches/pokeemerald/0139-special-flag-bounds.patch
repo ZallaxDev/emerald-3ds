@@ -1,0 +1,41 @@
+No flag past the last special one (the secret base sets "flag" VAR_0x8005 as it
+puts the decorations away) and no script for someone with no template.
+Applies after 0138-credits-whole-screen.patch.
+
+diff --git a/src/event_data.c b/src/event_data.c
+index e7e096ef2..bda90126f 100644
+--- a/src/event_data.c
++++ b/src/event_data.c
+@@ -206,6 +206,13 @@ u8 *GetFlagPointer(u16 id)
+         return NULL;
+     else if (id < SPECIAL_FLAGS_START)
+         return &gSaveBlock1Ptr->flags[id / 8];
++#ifdef PLATFORM_3DS
++    // The secret base's script sets "flag" VAR_0x8005 as it puts the
++    // decorations away (the number of the variable, not what it holds): a bit
++    // 2 KB past the special flags, in whatever is there. No flag at all.
++    else if (id > SPECIAL_FLAGS_END)
++        return NULL;
++#endif
+     else
+         return &sSpecialFlags[(id - SPECIAL_FLAGS_START) / 8];
+ }
+diff --git a/src/event_object_movement.c b/src/event_object_movement.c
+index 130b9c3e1..938d6f4f1 100644
+--- a/src/event_object_movement.c
++++ b/src/event_object_movement.c
+@@ -2770,7 +2770,14 @@ void SetObjectEventDirection(struct ObjectEvent *objectEvent, u8 direction)
+ 
+ static const u8 *GetObjectEventScriptPointerByLocalIdAndMap(u8 localId, u8 mapNum, u8 mapGroup)
+ {
++#ifdef PLATFORM_3DS
++    // Someone with no template (as in the flag's, below) has no script.
++    const struct ObjectEventTemplate *obj = GetObjectEventTemplateByLocalIdAndMap(localId, mapNum, mapGroup);
++
++    return obj != NULL ? obj->script : NULL;
++#else
+     return GetObjectEventTemplateByLocalIdAndMap(localId, mapNum, mapGroup)->script;
++#endif
+ }
+ 
+ const u8 *GetObjectEventScriptPointerByObjectEventId(u8 objectEventId)

@@ -420,6 +420,27 @@ def link_contest(p):
     return p.mash(p.on_map('MAP_LILYCOVE_CITY_CONTEST_LOBBY'), 40000).until(p.FIELD, 1800).wait(300)
 
 
+def in_vain(service_too):
+    """At a counter with nobody to play with: it must say so or let the player
+    give up (B), and leave them free to walk."""
+    def scenario(p):
+        p.boot()
+        if service_too(p):
+            p.direct_corner(1, 0)
+        else:  # once the other one waits
+            p.warp('MAP_LILYCOVE_CITY_POKEMON_CENTER_2F', 10, 4).wait(1200).press(UP).press(A)
+        p.mark('waiting').wait(1500).mark('giving up').mash('a 1500', 1501, B)
+        p.add(f'h {LEFT} 600 {at(0, 9)}').mark('free')
+    return scenario
+
+
+# The second player with another build of the game, later than the first or
+# with them; and with an emulator that joined no room.
+other_build, other_build_at_once, no_room = in_vain(lambda p: p.i == 0), in_vain(lambda p: True), in_vain(lambda p: True)
+other_build.__name__, other_build_at_once.__name__, no_room.__name__ = 'other_build', 'other_build_at_once', 'no_room'
+other_build.other_build = other_build_at_once.other_build = no_room.no_room = 1
+
+
 def dropped(base, mark, who, seconds):
     """That player's console off so long after the mark: the other one says
     so and goes on, through the title screen if need be."""
@@ -445,7 +466,8 @@ for f in DROPS:
 
 
 SCENARIOS = {f.__name__: f for f in (trade_center, single, double, multi, record_corner, berry_crush, jump, dodrio,
-                                     berry_blender, union_room, union_trade, union_chat, union_walk, link_contest, *DROPS)}
+                                     berry_blender, union_room, union_trade, union_chat, union_walk, link_contest,
+                                     other_build, other_build_at_once, no_room, *DROPS)}
 
 
 # ---- The emulators ---------------------------------------------------------
@@ -561,7 +583,7 @@ class Emulator:
             'Multiplayer\\ip': '127.0.0.1',
             'Multiplayer\\port': str(ROOM_PORT), 'is_new_3ds': 'false' if self.options.old else 'true',
             'resolution_factor': '1', 'frame_limit': str(self.options.speed), 'check_for_update_on_start': 'false',
-            'confirmClose': 'false', 'pauseWhenInBackground': 'false', 'volume': '0'}
+            'async_shader_compilation': 'false', 'confirmClose': 'false', 'pauseWhenInBackground': 'false', 'volume': '0'}
         text, out, done = open(ini).read().splitlines(), [], set()
         for line in text:
             key = line.split('=')[0]
@@ -684,6 +706,12 @@ def run(name, options):
     os.makedirs(out)
     game = f'{DIR}/game.3dsx'
     shutil.copy(PORT + '/emerald3ds.3dsx', game)
+    other = f'{DIR}/other.3dsx'
+    if hasattr(SCENARIOS[name], 'other_build'):
+        build, data = open(PORT + '/romfs/engine/build_id.bin', 'rb').read(), open(game, 'rb').read()
+        assert data.count(build) == 1
+        open(other, 'wb').write(data.replace(build, bytes(255 - b for b in build)))
+    outside = getattr(SCENARIOS[name], 'no_room', None)
     room, players = Room(), []
     bad, begun = [], time.time()
     names = {v: k for k, vs in symbols.all.items() for v in vs}
@@ -695,14 +723,14 @@ def run(name, options):
             text = symbols.fill('\n'.join(script.lines) + '\n')
             open(f'{out}/script{i}.txt', 'w').write('\n'.join(script.lines) + '\n')
             player = Emulator(i, options)
-            player.prepare(text, game)
+            player.prepare(text, other if i == getattr(SCENARIOS[name], 'other_build', None) else game)
             player.start()
             players.append(player)
         for p in players:
-            if not join(p):
+            if p.i != outside and not join(p):
                 bad.append(f'player {p.i} found no way to join the room')
         for _ in range(20):
-            if open(f'{DIR}/room.out').read().count('has joined') >= len(players):
+            if open(f'{DIR}/room.out').read().count('has joined') >= len(players) - (outside is not None):
                 break
             time.sleep(.5)
         else:

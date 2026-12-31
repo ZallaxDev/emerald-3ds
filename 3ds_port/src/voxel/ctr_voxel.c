@@ -3388,7 +3388,7 @@ bool CtrVoxel_Init(void)
 
     /* The cold meshes give the heap back to any allocation that would fail. */
     ColdDrop(true);
-    CtrPlatform_SetHeapYield(ColdYield);
+    CtrPlatform_SetHeapYield(CTR_HEAP_VOXEL, ColdYield);
     step = "chunk build scratch";
     sScratch = malloc(VOXEL_CHUNK_SCRATCH * sizeof(VoxelVertex));
     if (sScratch == NULL)
@@ -3537,7 +3537,7 @@ void CtrVoxel_Shutdown(void)
     StreamStop();
     AtlasJobCancel();
     ReleaseAllChunks();
-    CtrPlatform_SetHeapYield(NULL);
+    CtrPlatform_SetHeapYield(CTR_HEAP_VOXEL, NULL);
     ColdDrop(true);
     VoxelRegions_Shutdown();
     VoxelSign_Shutdown();

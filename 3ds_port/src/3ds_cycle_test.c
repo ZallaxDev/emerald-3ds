@@ -106,6 +106,249 @@ void CtrCycle_Input(CtrInputSample *sample)
         sample->buttons |= 1;
 }
 
+#elif defined(CTR_FIELD_TEST)
+
+/*
+ * A list of things to do in the field, for forcing a report from a player in
+ * an emulator (-DCTR_FIELD_TEST=1): A through the title, then the lines of
+ * sdmc:/3ds/emerald3ds/field.txt in order, each once the field is up and the
+ * player free to move:
+ *
+ *   warp GROUP NUM X Y       that map, on that square
+ *   hold KEYS FRAMES         the GBA's keys (16 right 32 left 64 up 128 down),
+ *                            pressed whatever is on the screen
+ *   mash KEYS FRAMES         the same keys, 2 frames of every 20
+ *   wait FRAMES
+ *   flag N / unflag N        a flag of the save
+ *   var N VALUE
+ *   mon SLOT SPECIES LEVEL MOVE MOVE
+ *   set KEY=VALUE            a setting (settings.txt's names), not saved
+ *   clear                    the end of the League: the Hall of Fame, the
+ *                            credits and their save, as its script does
+ *   save                     a normal save, its status logged
+ *   hofpc                    the Hall of Fame on a PC
+ *   battle N                 that trainer's battle (TRAINER_x), won: a hit takes
+ *                            each foe, the player's own stays full
+ *   eat KIB                  the heap taken until that much is left of it
+ *   left LINEAR VRAM         the GPU's memory taken until those KiB are left
+ *   dock SCREEN FRAMES       a button of the bottom screen's dock (SCR_x), over
+ *                            whatever is up, then nothing pressed for so long
+ *   key KEYS FRAMES          those keys for 4 frames, the same way
+ *   boxes                    the PC's menu of the boxes
+ *   sync                     SYNC CLOCK, the game's clock logged
+ *   quit
+ *
+ * Outside the field (a battle, the credits, the title) and while a script has
+ * the player, A is pressed every 40 frames.
+ * Each step is logged ("FIELD test") with where the player is.
+ */
+#include "event_data.h"
+#include "field_screen_effect.h"
+#include "3ds_daynight.h"
+#include "rtc.h"
+#include "field_player_avatar.h"
+#include "fieldmap.h"
+int GameClear(void);
+void *linearAlloc(size_t size);
+void *vramAlloc(size_t size);
+u32 linearSpaceFree(void);
+u32 vramSpaceFree(void);
+void AccessHallOfFamePC(void);
+void *__real_malloc(size_t size);
+void CtrBottom_TestDock(u8 screen);
+static bool8 sDocked, sPending, sWin;
+static u32 sTap;
+void ShowPokemonStorageSystemPC(void);
+#include "battle_setup.h"
+#include "trainer_see.h"
+#include "save.h"
+#include "script.h"
+
+static char sLine[80];
+static FILE *sSteps;
+static u32 sFrame, sFieldFrames, sLeft;
+static u16 sKeys, sHeld;
+static bool8 sMash, sDone, sNew;
+
+static void FieldStep(void)
+{
+    int a, b, c, d, e;
+    u32 value;
+
+    CtrLog_Write(CTR_LOG_GAME, "FIELD test: frame %lu map %d.%d at %d,%d hof %lu: %s", (unsigned long)sFrame,
+                 gSaveBlock1Ptr->location.mapGroup, gSaveBlock1Ptr->location.mapNum, gSaveBlock1Ptr->pos.x,
+                 gSaveBlock1Ptr->pos.y, (unsigned long)GetGameStat(GAME_STAT_ENTERED_HOF), sLine);
+    CtrPlatform_ReportMemory("FIELD test");
+    if (sscanf(sLine, "warp %d %d %d %d", &a, &b, &c, &d) == 4)
+    {
+        SetWarpDestination(a, b, WARP_ID_NONE, c, d);
+        DoWarp();
+        ResetInitialPlayerAvatarState();
+        sLeft = 60;
+    }
+    else if (sscanf(sLine, "hold %d %d", &a, &b) == 2 || sscanf(sLine, "mash %d %d", &a, &b) == 2)
+    {
+        sKeys = a;
+        sLeft = b;
+        sMash = sLine[0] == 'm';
+    }
+    else if (sscanf(sLine, "wait %d", &a) == 1) sLeft = a;
+    else if (sscanf(sLine, "flag %i", &a) == 1) FlagSet(a);
+    else if (sscanf(sLine, "unflag %i", &a) == 1) FlagClear(a);
+    else if (sscanf(sLine, "var %i %d", &a, &b) == 2) VarSet(a, b);
+    else if (sscanf(sLine, "mon %d %d %d %d %d", &a, &b, &c, &d, &e) == 5)
+    {
+        CreateMon(&gPlayerParty[a], b, c, 31, TRUE, 0, OT_ID_PLAYER_ID, 0);
+        SetMonMoveSlot(&gPlayerParty[a], d, 0);
+        SetMonMoveSlot(&gPlayerParty[a], e, 1);
+        CalculatePlayerPartyCount();
+    }
+    else if (strncmp(sLine, "set ", 4) == 0) CtrSettings_ApplyLine(sLine + 4);
+    else if (strncmp(sLine, "clear", 5) == 0)
+    {
+        LockPlayerFieldControls();
+        GameClear();
+        sLeft = 60;
+    }
+    else if (strncmp(sLine, "save", 4) == 0)
+    {
+        value = TrySavingData(SAVE_NORMAL);
+        CtrLog_Write(CTR_LOG_GAME, "FIELD test: save status %lu, damaged %lx", (unsigned long)value,
+                     (unsigned long)gDamagedSaveSectors);
+    }
+    else if (strncmp(sLine, "boxes", 5) == 0)
+    {
+        LockPlayerFieldControls();
+        ShowPokemonStorageSystemPC();
+        sDocked = TRUE; /* the next step over its menu */
+        sLeft = 60;
+    }
+    else if (strncmp(sLine, "hofpc", 5) == 0)
+    {
+        AccessHallOfFamePC();
+        sLeft = 60;
+    }
+    else if (sscanf(sLine, "battle %d", &a) == 1)
+    {
+        gNoOfApproachingTrainers = 1;
+        gTrainerBattleOpponent_A = a;
+        gSaveBlock2Ptr->optionsBattleStyle = OPTIONS_BATTLE_STYLE_SET; /* no question between two foes */
+        BattleSetup_StartTrainerBattle();
+        sWin = TRUE;
+        sLeft = 60;
+    }
+    else if (sscanf(sLine, "eat %d", &a) == 1)
+    {
+        /* (not malloc: it would ask the voxel world's cache to give way) */
+        for (unsigned size = 1u << 20; size >= 8; size >>= 1)
+            while ((a == 0 || CtrPlatform_HeapRoom() > (unsigned)a * 1024u + size) && __real_malloc(size) != NULL) {}
+        CtrPlatform_ReportMemory("FIELD test, eaten");
+    }
+    else if (sscanf(sLine, "left %d %d", &a, &b) == 2)
+    {
+        while (linearSpaceFree() > (unsigned)a * 1024u + 8192u && linearAlloc(8192)) {}
+        while (vramSpaceFree() > (unsigned)b * 1024u + 8192u && vramAlloc(8192)) {}
+        CtrPlatform_ReportMemory("FIELD test, taken");
+    }
+    else if (strncmp(sLine, "sync", 4) == 0)
+    {
+        struct Time was;
+
+        RtcCalcLocalTime();
+        was = gLocalTime;
+        value = CtrDayNight_SyncToConsole();
+        RtcCalcLocalTime();
+        CtrLog_Write(CTR_LOG_GAME, "FIELD test: sync %lu, day %d %02d:%02d -> day %d %02d:%02d", (unsigned long)value,
+                     was.days, was.hours, was.minutes, gLocalTime.days, gLocalTime.hours, gLocalTime.minutes);
+    }
+    else if (strncmp(sLine, "quit", 4) == 0)
+    {
+        sDone = TRUE;
+        CtrLog_Write(CTR_LOG_GAME, "FIELD test done");
+        CtrPlatform_RequestExit();
+    }
+}
+
+/* A step that waits for no field. */
+static bool8 AnyScreen(void)
+{
+    return strncmp(sLine, "dock ", 5) == 0 || strncmp(sLine, "key ", 4) == 0;
+}
+
+void CtrCycle_Frame(void)
+{
+    ++sFrame;
+    sHeld = 0;
+    if (sDone) return;
+    if (gMain.inBattle && sWin)
+    {
+        if (gBattleMons[1].hp > 1) gBattleMons[1].hp = 1;
+        if (gBattleMons[0].hp) gBattleMons[0].hp = gBattleMons[0].maxHP;
+        gBattleMons[0].pp[0] = 10;
+    }
+    if (sLeft != 0)
+    {
+        --sLeft;
+        if (sTap ? sLeft + 4 >= sTap : !sMash || sLeft % 20 < 2) sHeld = sKeys;
+        return;
+    }
+    sKeys = 0;
+    sMash = FALSE;
+    sTap = 0;
+    /* The dock's steps need no field: one after another, over any screen. */
+    if (sDocked || AnyScreen())
+    {
+        int screen, frames;
+
+        if (sDocked)
+        {
+            CtrLog_Write(CTR_LOG_GAME, "FIELD shot: %s", sLine);
+            if (sSteps == NULL || fgets(sLine, sizeof(sLine), sSteps) == NULL) sLine[0] = 0;
+            sLine[strcspn(sLine, "\r\n")] = 0;
+        }
+        sDocked = sscanf(sLine, "dock %d %d", &screen, &frames) == 2;
+        if (sscanf(sLine, "key %d %d", &screen, &frames) == 2)
+        {
+            CtrLog_Write(CTR_LOG_GAME, "FIELD dock: key %d", screen);
+            sDocked = TRUE;
+            sKeys = screen;
+            sLeft = sTap = frames;
+        }
+        else if (sDocked)
+        {
+            CtrLog_Write(CTR_LOG_GAME, "FIELD dock: %d", screen);
+            CtrBottom_TestDock(screen);
+            sLeft = frames;
+        }
+        else
+            sPending = TRUE;
+        return;
+    }
+    if (gMain.callback2 != CB2_Overworld || gMain.inBattle)
+    {
+        if (sFrame % 40 < 2) sHeld = 1;
+        return;
+    }
+    if (ArePlayerFieldControlsLocked() && sFrame % 40 < 2) sHeld = 1;
+    if (++sFieldFrames < 90 || ArePlayerFieldControlsLocked()) return;
+    if (!sNew)
+    {
+        sNew = TRUE;
+        CtrSettings_Freeze();
+        sSteps = fopen("sdmc:/3ds/emerald3ds/field.txt", "r");
+    }
+    if (!sPending && (sSteps == NULL || fgets(sLine, sizeof(sLine), sSteps) == NULL)) return;
+    sPending = FALSE;
+    sLine[strcspn(sLine, "\r\n")] = 0;
+    if (AnyScreen()) return; /* above, next frame */
+    FieldStep();
+}
+
+void CtrCycle_Input(CtrInputSample *sample)
+{
+    sample->buttons |= sHeld;
+}
+
 #elif defined(CTR_BATTLE_TEST)
 
 /*

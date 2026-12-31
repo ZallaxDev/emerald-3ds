@@ -366,6 +366,14 @@ void CtrAudio_SetClock(bool on)
         sClock = on;
         if (!on)
             LightEvent_Clear(&sKick);
+        /* A frame the game asked for and the worker had not taken yet: on
+         * the DSP's clock nobody does, and the first wait back on the
+         * game's (a link battle's start) would be for good. */
+        else if (sMixDone != sMixAsked)
+        {
+            sMixDone = sMixAsked;
+            LightEvent_Signal(&sIdle);
+        }
         RecursiveLock_Unlock(&sSoundLock);
     }
     else

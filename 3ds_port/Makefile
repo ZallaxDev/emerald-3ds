@@ -589,6 +589,19 @@ VERIFY_HOST_CHECKS += verify-npc-names
 verify-npc-names:
 	HOSTCC="$(HOSTCC)" "$(PYTHON)" -B tests/npc_names_test.py --tree "$(ROOT)"
 
+VERIFY_HOST_CHECKS += verify-local-clock verify-script-vars verify-swallow-keys verify-connected-people verify-save-direct
+.PHONY: verify-local-clock verify-script-vars verify-swallow-keys verify-connected-people verify-save-direct
+verify-save-direct:
+	"$(PYTHON)" -B tests/save_direct_test.py --cc "$(HOSTCC)"
+verify-connected-people:
+	"$(PYTHON)" -B tests/connected_people_test.py --tree "$(ROOT)" --cc "$(HOSTCC)"
+verify-swallow-keys:
+	"$(PYTHON)" -B tests/swallow_keys_test.py --cc "$(HOSTCC)"
+verify-local-clock:
+	"$(PYTHON)" -B tests/local_clock_test.py --tree "$(ROOT)" --cc "$(HOSTCC)"
+verify-script-vars:
+	"$(PYTHON)" -B tests/script_vars_test.py --tree "$(ROOT)" --cc "$(HOSTCC)"
+
 VERIFY_HOST_CHECKS += verify-battle-info
 .PHONY: verify-battle-info
 verify-battle-info:

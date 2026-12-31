@@ -45,14 +45,20 @@ accelerated rate. The original daily events continue to use the real RTC.
 Once acceleration has been used, the shifted phase is otherwise kept
 indefinitely. SYNC CLOCK (Spanish SINCR. RELOJ, French SYNCHRO HORLOGE,
 Italian SINCR. OROLOGIO; second ENHANCEMENTS screen) discards that phase.
-It reads Emerald's effective local clock, then credits the time since the last
-update at the speed in use. It clears the shift and sets CLOCK SPEED to 1X.
+It credits the time since the last update at the speed in use, puts Emerald's
+own local clock on the console's hour, clears the shift and sets CLOCK SPEED to
+1X. Emerald's clock is the one set in the bedroom at the start of the game (or
+in the cartridge or emulator a save comes from), and the game never asks for it
+again: a wrong hour there is what this corrects. It goes to the nearest of the
+console's hours, forwards or back.
 Lighting, the sun, the clock display and timed encounters follow the local
 clock immediately, including across midnight or when it is earlier than the
 accelerated time. Pending bonus berry minutes and fractions are kept and still
 reach the trees. Time spent suspended is not credited at the old rate.
-The RTC, the game's local-time offset, the daily-event calendar and
-`lastBerryTreeUpdate` are not changed. The success sound means the clock was
+The RTC is not changed. The save's `localTimeOffset` is, and
+`lastBerryTreeUpdate` moves with it, so what the berries have grown and still
+have to grow is the same. When the correction crosses midnight backwards, the
+next daily events wait for the following midnight. The success sound means the clock was
 synced; the failure sound means the local time could not be read, and nothing
 changed.
 
@@ -420,6 +426,9 @@ sides, the route ahead at the top), and compare frame pacing with
   afterwards, unshifted snapshot/restore and no credit for suspended time.
   The same scenarios also run with the production settings setter, including
   its old-rate clock update before the new speed is stored.
+- `make -C 3ds_port verify-local-clock`: the game's own clock put on the
+  console's hour from any other, the berries' time kept, and the bedroom's
+  clock starting at the console's time.
 - `make -C 3ds_port verify-night-windows`: authored glass masks, unchanged
   source art, real VXB7/VXB8 readers, streamed slices, missing-mask fallback,
   bounds checks and opaque-only generated masks, with ASan/UBSan.

@@ -559,8 +559,9 @@ void CtrDayNight_Reset(void)
     sSun = (CtrDayNightSun){0.85f, 0.55f, 1.0f, 0};
 }
 
-/* The game's daily events, lastBerryTreeUpdate and the RTC are not touched:
- * only the port's accelerated phase goes. The berry bonus owed so far stays,
+/* The port's accelerated phase goes and the game's own clock takes the
+ * console's hour (CtrGame_SetLocalTimeToConsole); the RTC is not touched.
+ * The berry bonus owed so far stays,
  * including the time since the last update at the speed that was selected. */
 bool CtrDayNight_SyncToConsole(void)
 {
@@ -575,6 +576,8 @@ bool CtrDayNight_SyncToConsole(void)
         sClock.ready = false;
     if (sClock.ready)
         CtrDayNight_Advance(&sClock, now, local, speed);
+    if (!CtrGame_SetLocalTimeToConsole() || !CtrGame_LocalTimeSeconds(&local))
+        return false;
     /* The setter updates the clock at the old rate. Clear its shifted phase
      * afterwards, or that update would immediately undo the sync. */
     CtrSettings_SetInt("clock_speed", 0);

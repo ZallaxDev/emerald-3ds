@@ -70,6 +70,36 @@ static bool DrawStageBgTex(unsigned bg)
     }
     /* The intro's wide scenes (StageFill): a wrapping layer is this one's
      * wrap; the other fillings are walked (DrawStageBg). */
+    if (StageFill(bg) == STAGE_FILL_NONE)
+    {
+        ViewBase();
+        DrawLayerRect(bg, 0, 240, 0, 160, 0, 0, 1, 1, false, 0, 160);
+        return true;
+    }
+    if (StageFill(bg) == STAGE_FILL_MAP || StageFill(bg) == STAGE_FILL_ROWS)
+    {
+        bool rows = StageFill(bg) == STAGE_FILL_ROWS;
+        int x0 = rows ? 0 : VIEW_LEFT, x1 = rows ? 240 : VIEW_RIGHT;
+        /* Where the map starts: above it, its first rows mirrored, not its
+         * last ones, which are ground. */
+        int first = -(int)(Reg(0x12 + bg * 4) & 511);
+
+        if (first < VIEW_TOP) first = VIEW_TOP;
+        ViewBase();
+        for (unsigned part = 0; part < 2; ++part)
+        {
+            int y0 = part ? first : VIEW_TOP, y1 = part ? VIEW_BOTTOM : first, dy = part ? 1 : -1;
+            float sy = part ? first : 2 * first - VIEW_TOP;
+
+            DrawLayerRect(bg, x0, x1, y0, y1, x0, sy, 1, dy, false, 0, 160);
+            for (int x = 0; rows && x > VIEW_LEFT; x -= 8)
+            {
+                DrawLayerRect(bg, x - 8, x, y0, y1, 0, sy, 1, dy, false, 0, 160);
+                DrawLayerRect(bg, 240 - x, 248 - x, y0, y1, 232, sy, 1, dy, false, 0, 160);
+            }
+        }
+        return true;
+    }
     if (StageFill(bg) > STAGE_FILL_WRAP) return false;
     PictureRows(bg, &top, &bottom);
     wraps = sScrolls[bg] || StageFill(bg) == STAGE_FILL_WRAP;

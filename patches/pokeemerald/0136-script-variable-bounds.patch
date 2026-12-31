@@ -1,0 +1,22 @@
+No variable past the last special one: a warp command given only a warp id asks
+for its unused coordinates (0xFFFF), a stray read on the GBA, a crash on the 3DS.
+Applies after 0135-summary-effect-window.patch.
+
+diff --git a/src/event_data.c b/src/event_data.c
+index e3ee3dedb..e7e096ef2 100644
+--- a/src/event_data.c
++++ b/src/event_data.c
+@@ -167,6 +167,13 @@ u16 *GetVarPointer(u16 id)
+         return NULL;
+     else if (id < SPECIAL_VARS_START)
+         return &gSaveBlock1Ptr->vars[id - VARS_START];
++#ifdef PLATFORM_3DS
++    // Past the last one there is no variable: a warp command given only a
++    // warp id reads its unused coordinates (-1) through VarGet. The GBA then
++    // reads whatever lies at a stray address; the 3DS stops with a data abort.
++    else if (id > SPECIAL_VARS_END)
++        return NULL;
++#endif
+     else
+         return gSpecialVars[id - SPECIAL_VARS_START];
+ }

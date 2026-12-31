@@ -161,21 +161,34 @@ size_t CtrPlatform_HeapRoom(void)
     return (size_t)info.fordblks + grow;
 }
 
-/* The heap's yielding cache (the voxel world's cold meshes): asked only after
- * the allocator itself said no, so it costs a pointer test on the way out. */
-static bool (*volatile sHeapYield)(void);
+/* The heap's yielding caches, in the order they give way (the voxel world's
+ * cold meshes, then the game's files read): asked only after the allocator
+ * itself said no, so they cost a test on the way out. */
+static bool (*volatile sHeapYield[CTR_HEAP_YIELDS])(void);
 
-void CtrPlatform_SetHeapYield(bool (*yield)(void))
+void CtrPlatform_SetHeapYield(unsigned cache, bool (*yield)(void))
 {
-    sHeapYield = yield;
+    sHeapYield[cache] = yield;
 }
 
-static bool HeapYield(size_t size)
-{
-    bool (*yield)(void) = sHeapYield;
+#define HEAP_ASSETS_MAX (256u * 1024u)
 
+static bool HeapYield(unsigned cache, size_t size)
+{
+    bool (*yield)(void) = sHeapYield[cache];
+
+    /* The game's files only for the game's thread, which reads them again,
+     * and not for a big block, which is always a cache's own. */
+    if (cache == CTR_HEAP_ASSETS && (threadGetCurrent() != NULL || size > HEAP_ASSETS_MAX))
+        return false;
     return size != 0 && yield != NULL && yield();
 }
+
+/* `again` once more after each cache that gave something, until it is there. */
+#define YIELD_FOR(ptr, size, again) \
+    for (unsigned cache = 0; (ptr) == NULL && cache < CTR_HEAP_YIELDS; ++cache) \
+        while ((ptr) == NULL && HeapYield(cache, size)) \
+            (ptr) = (again)
 
 void *__real_malloc(size_t size);
 void *__real_calloc(size_t count, size_t size);
@@ -186,14 +199,16 @@ void *__wrap_malloc(size_t size)
 {
     void *ptr = __real_malloc(size);
 
-    return ptr != NULL || !HeapYield(size) ? ptr : __real_malloc(size);
+    YIELD_FOR(ptr, size, __real_malloc(size));
+    return ptr;
 }
 
 void *__wrap_calloc(size_t count, size_t size)
 {
     void *ptr = __real_calloc(count, size);
 
-    return ptr != NULL || !HeapYield(count * size) ? ptr : __real_calloc(count, size);
+    YIELD_FOR(ptr, count * size, __real_calloc(count, size));
+    return ptr;
 }
 
 void *__wrap_realloc(void *old, size_t size)
@@ -201,14 +216,16 @@ void *__wrap_realloc(void *old, size_t size)
     void *ptr = __real_realloc(old, size);
 
     /* (a failed realloc leaves the old block as it was) */
-    return ptr != NULL || !HeapYield(size) ? ptr : __real_realloc(old, size);
+    YIELD_FOR(ptr, size, __real_realloc(old, size));
+    return ptr;
 }
 
 void *__wrap_memalign(size_t alignment, size_t size)
 {
     void *ptr = __real_memalign(alignment, size);
 
-    return ptr != NULL || !HeapYield(size) ? ptr : __real_memalign(alignment, size);
+    YIELD_FOR(ptr, size, __real_memalign(alignment, size));
+    return ptr;
 }
 
 _Static_assert(sizeof(CtrLock) == sizeof(LightLock), "CtrLock is a LightLock");
