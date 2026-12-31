@@ -172,6 +172,7 @@ import voxel_building as vb  # noqa: E402
 import voxel_cache
 import voxel_cells as vc  # noqa: E402
 from voxel_image import image_pixels, rgb_palette  # noqa: E402
+from voxel_profile import profile, configuration  # noqa: E402
 import voxel_props  # noqa: E402
 import voxel_cable  # noqa: E402
 import voxel_relief_fixes  # noqa: E402
@@ -1562,12 +1563,14 @@ def world_levels():
     candidates = [g for g in DRAWN if g not in DRAWN_EXCLUDED]
     # the groups placed by voxel_terraces.py's count of their levels
     import voxel_terraces
+    chosen = set(voxel_terraces.chosen_layouts())
     terraced = {g for g in candidates if g in COUNTED_GROUPS
-                and set(DRAWN[g]) & set(voxel_terraces.chosen_layouts())}
+                and set(DRAWN[g]) & chosen}
     local = {}
-    for g in candidates:
-        prep = drawn_prepare(g)
-        local[g] = _blocks(prep, voxel_terraces.region_ties(g, prep) if g in terraced else None)
+    with profile("relief world group preparation"):
+        for g in candidates:
+            prep = drawn_prepare(g)
+            local[g] = _blocks(prep, voxel_terraces.region_ties(g, prep) if g in terraced else None)
 
     def solve(groups):
         owner = {}
@@ -1661,14 +1664,15 @@ def world_levels():
         return sum(v for k, v in got.items() if abs(k - mode) > MASSIF) / float(sum(got.values()))
 
     groups = list(candidates)
-    while True:
-        regions, base, broken = solve(groups)
-        for g in groups:
-            _QUALITY[g] = spread(g, regions)
-        bad = [g for g in groups if _QUALITY[g] > GROUND_SPREAD]
-        if not bad:
-            break
-        groups = [g for g in groups if g not in bad]
+    with profile("relief world seam solve"):
+        while True:
+            regions, base, broken = solve(groups)
+            for g in groups:
+                _QUALITY[g] = spread(g, regions)
+            bad = [g for g in groups if _QUALITY[g] > GROUND_SPREAD]
+            if not bad:
+                break
+            groups = [g for g in groups if g not in bad]
     for g in candidates:
         if g not in groups:
             print("level  %-28s ground spread %.1f%%: laid level" % (g, 100 * _QUALITY[g]))
@@ -2072,15 +2076,12 @@ def _wrapped(region, kind, side, south, W, H):
     band turned west or east: its high edge and its low one), and of rims
     with the same top both sides."""
     out = {}
-    for x in range(W):
-        y = 0
-        while y < H:
-            if kind[y][x] != FACE:
-                y += 1
-                continue
-            y0 = y
-            while y < H and kind[y][x] == FACE:
-                y += 1
+    # Native byte-pattern walks yield precisely the old contiguous spans.
+    # Keep the original order: vertical faces, vertical rims, horizontal faces.
+    columns = [bytes(col) for col in zip(*kind)]
+    for x, column in enumerate(columns):
+        for match in _ROW_FACES.finditer(column):
+            y0, y = match.span()
             if (y0 and y < H and y - y0 >= WRAP_DROP and region[y][x] >= 0
                     and region[y0 - 1][x] == region[y][x]
                     and sum((x // 16, j // 16) in south for j in range(y0, y)) * 2 > y - y0):
@@ -2089,15 +2090,9 @@ def _wrapped(region, kind, side, south, W, H):
                 out.setdefault(region[y][x], []).append(((x, y0 - 1), (x, y)))
     # a rim with top on both sides of it, down a column: the edge of the
     # terrace in front drawn over the one behind, which it stands above
-    for x in range(W):
-        y = 0
-        while y < H:
-            if kind[y][x] != RIM:
-                y += 1
-                continue
-            y0 = y
-            while y < H and kind[y][x] == RIM:
-                y += 1
+    for x, column in enumerate(columns):
+        for match in _ROW_RIMS.finditer(column):
+            y0, y = match.span()
             # (top a few pixels deep each side: not the pocket inside a scallop)
             r = region[y][x] if y < H else -1
             if (r >= 0 and y0 >= WRAP_DEEP and y + WRAP_DEEP <= H
@@ -2105,15 +2100,8 @@ def _wrapped(region, kind, side, south, W, H):
                     and all(kind[y + k][x] == TOP and region[y + k][x] == r for k in range(WRAP_DEEP))):
                 out.setdefault(r, []).append(((x, y), (x, y0 - 1)))
     for y in range(H):
-        row = kind[y]
-        x = 0
-        while x < W:
-            if row[x] != FACE:
-                x += 1
-                continue
-            x0 = x
-            while x < W and row[x] == FACE:
-                x += 1
+        for match in _ROW_FACES.finditer(bytes(kind[y])):
+            x0, x = match.span()
             if (x0 and x < W and x - x0 >= WRAP_DROP and region[y][x] >= 0
                     and region[y][x0 - 1] == region[y][x]
                     and side[y // 16][x0 // 16] and side[y // 16][(x - 1) // 16]):
@@ -2139,22 +2127,43 @@ def _clusters(pairs, near=2):
 
 
 def _rim_gaps(kind, W, H, reach=4):
-    """Pixels of top or ground between two pixels of rim close by in their
-    row or column: the gaps of a scalloped rim, the edge of the terrace in
-    front drawn over the one behind. A cut between two terraces runs along it."""
+    """Eligible top/ground pixels between rim pixels along four directions.
+
+    Pack each row as a little-endian integer with one byte per pixel.
+    Shifts perform the bounded horizontal/diagonal searches across a whole
+    row in compiled integer operations. Intersect the two directional
+    searches and the eligible-pixel mask; zero padding outside the canvas
+    preserves the original boundary rule.
+    """
+    if W <= 0 or H <= 0 or reach <= 0:
+        return set()
+    rim = [int.from_bytes(bytes(v == RIM for v in row[:W]), "little") for row in kind[:H]]
     out = set()
     for y in range(H):
-        row = kind[y]
-        for x in range(W):
-            if row[x] not in (TOP, GROUND):
-                continue
-            for (dx, dy) in ((1, 0), (0, 1), (1, 1), (1, -1)):
-                if (any(0 <= x - k * dx < W and 0 <= y - k * dy < H and kind[y - k * dy][x - k * dx] == RIM
-                        for k in range(1, reach + 1))
-                        and any(0 <= x + k * dx < W and 0 <= y + k * dy < H
-                                and kind[y + k * dy][x + k * dx] == RIM for k in range(1, reach + 1))):
-                    out.add((x, y))
-                    break
+        eligible = int.from_bytes(bytes(v in (TOP, GROUND) for v in kind[y][:W]), "little")
+        if not eligible:
+            continue
+        left = right = above = below = up_left = down_right = down_left = up_right = 0
+        row = rim[y]
+        for k in range(1, reach + 1):
+            shift = 8 * k
+            left |= row << shift
+            right |= row >> shift
+            if y >= k:
+                upper = rim[y - k]
+                above |= upper
+                up_left |= upper << shift
+                up_right |= upper >> shift
+            if y + k < H:
+                lower = rim[y + k]
+                below |= lower
+                down_left |= lower << shift
+                down_right |= lower >> shift
+        found = eligible & ((left & right) | (above & below)
+                            | (up_left & down_right) | (down_left & up_right))
+        if found:
+            # Same row-major insertion order as the original pixel scan.
+            out.update((x, y) for x, value in enumerate(found.to_bytes(W, "little")) if value)
     return out
 
 
@@ -2357,6 +2366,7 @@ def drawn_region_widths(region, count):
 
 _FACE_RUN = re.escape(bytes([FACE])) + b"+"
 _ROW_FACES = re.compile(_FACE_RUN)
+_ROW_RIMS = re.compile(re.escape(bytes([RIM])) + b"+")
 _COLUMN_DROPS = re.compile(_FACE_RUN + b"|" + re.escape(bytes([RIM])) + b"+")
 
 
@@ -3353,11 +3363,15 @@ def raise_pits(h):
     raised = 0
     done = [[False] * LW for _ in range(LH)]
     for j0 in range(1, LH - 1):
+        above, middle, below = h[j0 - 1], h[j0], h[j0 + 1]
         for i0 in range(1, LW - 1):
             if done[j0][i0]:
                 continue
-            # the rim's level: the highest of the points round this one
-            rim = max(h[j0 + b][i0 + a] for a in (-1, 0, 1) for b in (-1, 0, 1))
+            # Same nine samples in the same column-major order. Avoid
+            # constructing a generator and recalculating each row index.
+            rim = max(above[i0 - 1], middle[i0 - 1], below[i0 - 1],
+                      above[i0], middle[i0], below[i0],
+                      above[i0 + 1], middle[i0 + 1], below[i0 + 1])
             if h[j0][i0] >= rim - 0.5:
                 continue
             body, stack, ok = [(i0, j0)], [(i0, j0)], True
@@ -3459,8 +3473,22 @@ def awash(layout, mass, kind):
 
 
 def cell_grid(h, x, y):
-    return [[h[y * PER_CELL + j][x * PER_CELL + i] for i in range(PER_CELL + 1)]
-            for j in range(PER_CELL + 1)]
+    side = PER_CELL + 1
+    x0, y0 = x * PER_CELL, y * PER_CELL
+    if x0 < 0 or y0 < 0:
+        # Preserve the previous indexing semantics for negative coordinates.
+        return [[h[y0 + j][x0 + i] for i in range(side)] for j in range(side)]
+    # Native row slices avoid calculating each of the 25 indexes in Python.
+    rows = h[y0:y0 + side]
+    if len(rows) != side:
+        raise IndexError("cell grid outside lattice")
+    result = []
+    for row in rows:
+        values = row[x0:x0 + side]
+        if len(values) != side:
+            raise IndexError("cell grid outside lattice")
+        result.append(values if isinstance(values, list) else list(values))
+    return result
 
 
 def relief_cells(layout, h):
@@ -4698,7 +4726,148 @@ def cell_shapes(lid, roles_layout, h, cut):
     return grids, fills, walls
 
 
-def export(layout_ids, path):
+def _export_layout(lid, index, world, variants, cuts, tables):
+    """The original per-layout export, with an explicitly supplied accumulator."""
+    roles_layout, h, ledges = layout_heights(lid)
+    drawn = drawn_group(lid) is not None
+    # the cut tiles first: they level the lattice under their rock
+    cut = cut_cells(lid, roles_layout, h) if drawn else []
+    cells = relief_cells(roles_layout, h)
+    # a drawn map's heights in steps of HEIGHT_UNIT (a mountain is taller
+    # than a byte of pixels); one only now drawn (alias_of) whose heights
+    # fit keeps every pixel, its ledges' berms exactly as they were
+    unit = HEIGHT_UNIT if drawn else 1
+    if drawn and alias_of(lid) and all(-120 <= v <= 120 for row in h for v in row if v is not None):
+        unit = 1
+    if drawn:
+        art = layout_art(lid)
+        have = {(x, y) for (x, y, _) in cells}
+        flatp = {}
+        for (x, y, m, mask, foot, ground) in cut:
+            if ground is not None and _plain_background(art, m, mask, ground):
+                flatp[(x, y)] = 1
+            # the console's own tile there (alias_of), cut as its twin is
+            m = art.own_metatile(x, y) if hasattr(art, "own_metatile") else m
+            ground = None if ground is None else own_id(lid, ground)
+            key = (art.primary if m < 512 else art.secondary, m, tuple(mask))
+            if key not in variants:
+                variants[key] = (len(variants), index[lid])
+            k = variants[key][0]
+            # on the stored lattice's own steps, which the engine
+            # compares it with
+            cuts.append((index[lid], x, y, k, unit * int(round(foot / unit)),
+                         0xFFFF if ground is None else ground))
+            if (x, y) not in have:      # a level cell must be written to be drawn so
+                cells.append((x, y, cell_grid(h, x, y)))
+                have.add((x, y))
+        # every cell's own shape (cell_shapes): its grid, the ground
+        # behind run on under it (variant 0xFFFF), its cliff walls
+        grids, fills, walls = cell_shapes(lid, roles_layout, h, cut)
+        goes_on = set()
+        for (x, y, foot, ground, *flag) in fills:
+            cuts.append((index[lid], x, y, 0xFFFF, unit * int(round(foot / unit)),
+                         0xFFFF if ground is None else own_id(lid, ground)))
+            if flag and flag[0] == GOES_ON:
+                goes_on.add((x, y))
+        got = {(x, y): k for k, (lay, x, y, *rest) in enumerate(cuts) if lay == index[lid]}
+        for (x, y), face in walls.items():
+            if (x, y) not in got:
+                cuts.append((index[lid], x, y, 0xFFFF, 0, 0xFFFF))
+                got[(x, y)] = len(cuts) - 1
+        for (x, y), k in got.items():
+            wall = walls.get((x, y), (0xFFFF, 0xFF))
+            if wall[0] not in (0xFFFF, NO_FACE):
+                wall = (own_id(lid, wall[0]),) + tuple(wall[1:])
+            cuts[k] = cuts[k][:6] + wall + (
+                flatp.get((x, y), 0) | (GOES_ON if (x, y) in goes_on else 0),)
+        for (x, y) in list(got) + list(grids):
+            if (x, y) not in have:
+                cells.append((x, y, cell_grid(h, x, y)))
+                have.add((x, y))
+        cells = [(x, y, grids.get((x, y), g)) for (x, y, g) in cells]
+        cells.sort(key=lambda c: (c[1], c[0]))
+    if drawn:
+        have = {(x, y) for (x, y, _) in cells}
+        cells += [(x, y, cell_grid(h, x, y)) for y in range(roles_layout.h)
+                  for x in range(roles_layout.w)
+                  if (x, y) not in have and (
+                      (roles_layout.blocked(x, y)
+                       and roles_layout.role_at(x, y) in RELIEF_ROLES)
+                      or any(abs(v) > 0.25 for row in cell_grid(_SHIFT[lid], x, y)
+                             for v in row))]
+        cells.sort(key=lambda c: (c[1], c[0]))
+    lift = _BASE.get(lid, 0) if drawn else world.get(lid, 0)
+    if not cells and not lift:
+        return
+    cells = [(x, y, [[v / unit for v in row] for row in g]) for (x, y, g) in cells]
+    tables.append((index[lid], cells, roles_layout.w,
+                   roles_layout.h | (0x8000 if drawn else 0) | (0x4000 if unit == 2 else 0), lift))
+    print("relief %-34s %4d cells lifted, %3d ledge cells, map at %+d px"
+          % (lid, len(cells), ledges, lift))
+
+
+_RELIEF_EXPORT_STATE = None
+
+
+def _export_layout_group(entries):
+    """Solve a whole drawn group in one local worker; return per-layout records."""
+    import io
+    from contextlib import redirect_stdout
+    index, world = _RELIEF_EXPORT_STATE
+    results = []
+    for position, lid in entries:
+        variants, cuts, tables = {}, [], []
+        log = io.StringIO()
+        with redirect_stdout(log):
+            _export_layout(lid, index, world, variants, cuts, tables)
+        results.append((position, variants, cuts, tables, log.getvalue()))
+    return results
+
+
+def _merge_layout_export(result, variants, cuts, tables):
+    """Allocate shared cut variant IDs in the original global layout order."""
+    _, local_variants, local_cuts, local_tables, log = result
+    remap = {}
+    for key, (local_id, layout) in local_variants.items():
+        if key not in variants:
+            variants[key] = (len(variants), layout)
+        remap[local_id] = variants[key][0]
+    for cut in local_cuts:
+        if cut[3] != 0xFFFF:
+            cut = cut[:3] + (remap[cut[3]],) + cut[4:]
+        cuts.append(cut)
+    tables.extend(local_tables)
+    print(log, end="")
+
+
+def _parallel_layout_exports(layout_ids, index, world, variants, cuts, tables, jobs):
+    """Fork after the serial world seam solution, preserving group ownership.
+
+    Each drawn group stays in one process so its local lattices/caches are
+    reused. Return only in-process results; all global cut IDs and records
+    are assembled in the parent in exactly the serial layout order.
+    """
+    from concurrent.futures import ProcessPoolExecutor
+    from multiprocessing import get_context
+    groups = {}
+    for position, lid in enumerate(layout_ids):
+        group = drawn_group(lid)
+        key = ("drawn", group) if group is not None else ("flat", position % jobs)
+        groups.setdefault(key, []).append((position, lid))
+    configuration(f"relief_layout_groups={len(groups)} workers={jobs}")
+    global _RELIEF_EXPORT_STATE
+    _RELIEF_EXPORT_STATE = (index, world)
+    try:
+        with ProcessPoolExecutor(max_workers=jobs, mp_context=get_context("fork")) as pool:
+            results = [record for batch in pool.map(_export_layout_group, groups.values())
+                       for record in batch]
+        for record in sorted(results, key=lambda r: r[0]):
+            _merge_layout_export(record, variants, cuts, tables)
+    finally:
+        _RELIEF_EXPORT_STATE = None
+
+
+def export(layout_ids, path, *, jobs=1):
     """"VXL4", u16 layouts, u16 per-cell lattice side (5), then per layout
     u16 layout id, u16 cells, u16 width, u16 height, u32 offset, s16 base; cells
     are u8 x, u8 y and 25 signed bytes of height, row major, over the base: the
@@ -4720,83 +4889,12 @@ def export(layout_ids, path):
     layout_ids = list(layout_ids) + sorted(
         l for l, b in world.items() if b and l not in layout_ids and drawn_group(l) is None)
     variants, cuts = {}, []     # (pair, metatile, mask) -> index; (layout, x, y, index, foot)
-    for lid in layout_ids:
-        roles_layout, h, ledges = layout_heights(lid)
-        drawn = drawn_group(lid) is not None
-        # the cut tiles first: they level the lattice under their rock
-        cut = cut_cells(lid, roles_layout, h) if drawn else []
-        cells = relief_cells(roles_layout, h)
-        # a drawn map's heights in steps of HEIGHT_UNIT (a mountain is taller
-        # than a byte of pixels); one only now drawn (alias_of) whose heights
-        # fit keeps every pixel, its ledges' berms exactly as they were
-        unit = HEIGHT_UNIT if drawn else 1
-        if drawn and alias_of(lid) and all(-120 <= v <= 120 for row in h for v in row if v is not None):
-            unit = 1
-        if drawn:
-            art = layout_art(lid)
-            have = {(x, y) for (x, y, _) in cells}
-            flatp = {}
-            for (x, y, m, mask, foot, ground) in cut:
-                if ground is not None and _plain_background(art, m, mask, ground):
-                    flatp[(x, y)] = 1
-                # the console's own tile there (alias_of), cut as its twin is
-                m = art.own_metatile(x, y) if hasattr(art, "own_metatile") else m
-                ground = None if ground is None else own_id(lid, ground)
-                key = (art.primary if m < 512 else art.secondary, m, tuple(mask))
-                if key not in variants:
-                    variants[key] = (len(variants), index[lid])
-                k = variants[key][0]
-                # on the stored lattice's own steps, which the engine
-                # compares it with
-                cuts.append((index[lid], x, y, k, unit * int(round(foot / unit)),
-                             0xFFFF if ground is None else ground))
-                if (x, y) not in have:      # a level cell must be written to be drawn so
-                    cells.append((x, y, cell_grid(h, x, y)))
-                    have.add((x, y))
-            # every cell's own shape (cell_shapes): its grid, the ground
-            # behind run on under it (variant 0xFFFF), its cliff walls
-            grids, fills, walls = cell_shapes(lid, roles_layout, h, cut)
-            goes_on = set()
-            for (x, y, foot, ground, *flag) in fills:
-                cuts.append((index[lid], x, y, 0xFFFF, unit * int(round(foot / unit)),
-                             0xFFFF if ground is None else own_id(lid, ground)))
-                if flag and flag[0] == GOES_ON:
-                    goes_on.add((x, y))
-            got = {(x, y): k for k, (lay, x, y, *rest) in enumerate(cuts) if lay == index[lid]}
-            for (x, y), face in walls.items():
-                if (x, y) not in got:
-                    cuts.append((index[lid], x, y, 0xFFFF, 0, 0xFFFF))
-                    got[(x, y)] = len(cuts) - 1
-            for (x, y), k in got.items():
-                wall = walls.get((x, y), (0xFFFF, 0xFF))
-                if wall[0] not in (0xFFFF, NO_FACE):
-                    wall = (own_id(lid, wall[0]),) + tuple(wall[1:])
-                cuts[k] = cuts[k][:6] + wall + (
-                    flatp.get((x, y), 0) | (GOES_ON if (x, y) in goes_on else 0),)
-            for (x, y) in list(got) + list(grids):
-                if (x, y) not in have:
-                    cells.append((x, y, cell_grid(h, x, y)))
-                    have.add((x, y))
-            cells = [(x, y, grids.get((x, y), g)) for (x, y, g) in cells]
-            cells.sort(key=lambda c: (c[1], c[0]))
-        if drawn:
-            have = {(x, y) for (x, y, _) in cells}
-            cells += [(x, y, cell_grid(h, x, y)) for y in range(roles_layout.h)
-                      for x in range(roles_layout.w)
-                      if (x, y) not in have and (
-                          (roles_layout.blocked(x, y)
-                           and roles_layout.role_at(x, y) in RELIEF_ROLES)
-                          or any(abs(v) > 0.25 for row in cell_grid(_SHIFT[lid], x, y)
-                                 for v in row))]
-            cells.sort(key=lambda c: (c[1], c[0]))
-        lift = _BASE.get(lid, 0) if drawn else world.get(lid, 0)
-        if not cells and not lift:
-            continue
-        cells = [(x, y, [[v / unit for v in row] for row in g]) for (x, y, g) in cells]
-        tables.append((index[lid], cells, roles_layout.w,
-                       roles_layout.h | (0x8000 if drawn else 0) | (0x4000 if unit == 2 else 0), lift))
-        print("relief %-34s %4d cells lifted, %3d ledge cells, map at %+d px"
-              % (lid, len(cells), ledges, lift))
+    with profile("relief layout export"):
+        if jobs > 1 and sys.platform.startswith("linux") and len(set(layout_ids)) == len(layout_ids):
+            _parallel_layout_exports(layout_ids, index, world, variants, cuts, tables, jobs)
+        else:
+            for lid in layout_ids:
+                _export_layout(lid, index, world, variants, cuts, tables)
     side = PER_CELL + 1
     head = MAGIC + struct.pack("<HH", len(tables), side)
     offset = len(head) + 14 * len(tables)
@@ -5106,12 +5204,15 @@ def main():
     output.add_argument("--base-output", help="write only the terrain solve, before building-aware terraces")
     ap.add_argument("--base-input", help="finish the terrain solve from --base-output; requires --output")
     ap.add_argument("--terrace-jobs", type=int, default=1, help="workers for the final terrace solve")
+    ap.add_argument("--base-jobs", type=int, default=1, help="Linux workers for independent layout groups after the world solve")
     ap.add_argument("--at", default=None, help="x,z of the preview target")
     ap.add_argument("--proof", default=None,
                     help="directory: each drawn group's terraces over its drawing")
     args = ap.parse_args()
     if args.terrace_jobs < 1:
         ap.error("--terrace-jobs must be positive")
+    if args.base_jobs < 1:
+        ap.error("--base-jobs must be positive")
     if args.base_input and (not args.output or args.layouts or args.preview or args.proof):
         ap.error("--base-input requires --output and uses the layouts already in that input")
     if args.base_input:
@@ -5137,12 +5238,14 @@ def main():
         for name in DRAWN:
             print("proof:", proof(name, os.path.join(args.proof, "terraces_%s.png" % name)))
     if args.base_output:
-        export(lids, args.base_output)
+        with profile("relief base solve"):
+            export(lids, args.base_output, jobs=args.base_jobs)
     if args.output:
         if args.base_input:
             shutil.copyfile(args.base_input, args.output)
         else:
-            export(lids, args.output)
+            with profile("relief base solve"):
+                export(lids, args.output, jobs=args.base_jobs)
         # the export as the terraces read it (their reference: the world
         # placement they keep), for the voxel editor to solve its groups
         # against the same relief the build does
@@ -5151,19 +5254,24 @@ def main():
         # the mountains of the maps chosen so far, counted tile by tile
         # (voxel_terraces.py) over the solve, in the world it placed
         import voxel_terraces
-        voxel_terraces.apply_file(args.output, jobs=args.terrace_jobs)
+        with profile("relief terraces"):
+            voxel_terraces.apply_file(args.output, jobs=args.terrace_jobs)
         # the level a step seam gives up, as a slope across the open sea
-        apply_sea_ramps(args.output)
+        with profile("relief sea ramps"):
+            apply_sea_ramps(args.output)
         # no cut tile's ground in a pit under the ground beside it
-        apply_cut_feet(args.output)
+        with profile("relief cut feet"):
+            apply_cut_feet(args.output)
         # the hand corrections (assets/voxel/relief_fixes.json) over the drawing's
         if not os.environ.get("VOXEL_RELIEF_NO_FIXES"):
-            voxel_relief_fixes.apply_file(args.output)
+            with profile("relief hand fixes"):
+                voxel_relief_fixes.apply_file(args.output)
         # last, from the final lattices: the doors and cave mouths that stand
         # upright in the leant world ("UPRT") and the stairs drawn as treads
         # and risers ("STEP"); nothing above rewrites the file after this, or
         # it would drop the tables
-        apply_tail_tables(args.output)
+        with profile("relief tail tables"):
+            apply_tail_tables(args.output)
 
 
 if __name__ == "__main__":

@@ -28,7 +28,8 @@ import os
 import struct
 import sys
 import types
-from functools import cache
+from functools import cache, lru_cache
+from itertools import compress
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import voxel_building as vb  # noqa: E402
@@ -38,7 +39,8 @@ import voxel_bridge  # noqa: E402
 import voxel_fence  # noqa: E402
 import gen_voxel_sign_masks  # noqa: E402
 import voxel_fortree  # noqa: E402
-from voxel_image import image_pixels, opaque_bottom  # noqa: E402
+from voxel_image import image_pixels, opaque_bottom, unowned_mask, clear_masked_pixels  # noqa: E402
+from voxel_profile import profile, configuration  # noqa: E402
 import voxel_props  # noqa: E402
 import voxel_cable  # noqa: E402
 import voxel_relief_fixes  # noqa: E402
@@ -690,7 +692,7 @@ def _inside(shape, x, y):
     return False
 
 
-def fill_hidden(pc, k, owner, fpx, walls):
+def fill_hidden(pc, k, owner, fpx, walls, *, inside=None):
     """What the pieces listed before piece k (`fill` given) hide of it, as
     {(x, y): colour}: `owner` the room's pixels' pieces, `walls` the pieces
     with a `fill`. A period (a wall's panels): the pixel that many columns
@@ -702,25 +704,26 @@ def fill_hidden(pc, k, owner, fpx, walls):
     period = pc["fill"]
     H, W = len(owner), len(owner[0])
     fill = {}
-    for y in range(H):
-        for x in range(W):
-            o = owner[y][x]
-            if o is None or o >= k or not _inside(pc["shape"], x, y):
-                continue
-            if period == "column":
-                src = next(((x, yy) for d in range(1, H) for yy in (y - d, y + d)
-                            if 0 <= yy < H and owner[yy][x] == k), None)
-                if src:
-                    fill[(x, y)] = fpx[src]
-                continue
-            for d in range(period, W, period):
-                # from any wall's own pixel, this piece's or the other
-                # half's: a row's every panel may be hidden
-                src = next(((xx, y) for xx in (x - d, x + d)
-                            if 0 <= xx < W and owner[y][xx] in walls), None)
-                if src:
-                    fill[(x, y)] = fpx[src]
-                    break
+    if inside is None:
+        inside = _inside_grid(pc["shape"], W, H)
+    for x, y in _grid_points(inside):
+        o = owner[y][x]
+        if o is None or o >= k:
+            continue
+        if period == "column":
+            src = next(((x, yy) for d in range(1, H) for yy in (y - d, y + d)
+                        if 0 <= yy < H and owner[yy][x] == k), None)
+            if src:
+                fill[(x, y)] = fpx[src]
+            continue
+        for d in range(period, W, period):
+            # from any wall's own pixel, this piece's or the other
+            # half's: a row's every panel may be hidden
+            src = next(((xx, y) for xx in (x - d, x + d)
+                        if 0 <= xx < W and owner[y][xx] in walls), None)
+            if src:
+                fill[(x, y)] = fpx[src]
+                break
     return fill
 
 
@@ -733,6 +736,21 @@ def _inside_grid(shape, W, H):
     """[[_inside(shape, x, y) for x in range(W)] for y in range(H)], asked only
     within the shape's bounds (a pixel beyond them by more than one is out)."""
     out = [[False] * W for _ in range(H)]
+    # Rectangular furniture is common. The previous point test accepts a
+    # pixel iff its centre is in the half-open rectangle. Fill the same
+    # integer interval with one native list slice per row; keep the exact
+    # polygon/ellipse path for all other shapes.
+    if isinstance(shape, (tuple, list)) and all(
+            len(part) == 4 and not isinstance(part[0], (tuple, list)) for part in shape):
+        for ax, ay, bx, by in shape:
+            x0, x1 = max(0, math.ceil(ax - .5)), min(W, math.ceil(bx - .5))
+            y0, y1 = max(0, math.ceil(ay - .5)), min(H, math.ceil(by - .5))
+            if x0 >= x1 or y0 >= y1:
+                continue
+            span = [True] * (x1 - x0)
+            for y in range(y0, y1):
+                out[y][x0:x1] = span
+        return out
     xs, ys = [], []
     for part in shape:
         if part[0] == "ellipse":
@@ -789,7 +807,7 @@ def same_room(a, b):
         (p & 0x3FF) == (q & 0x3FF) for p, q in zip(a.blocks, b.blocks))
 
 
-def reuse_pieces(layout):
+def reuse_pieces(layout, *, keys=None):
     """[(piece, x, y, pixels, exact)]: the furniture already modelled that
     `layout` repeats, at the cell its rectangle starts, and the room's pixels
     it draws. A piece repeats where every cell of its rectangle is the same
@@ -797,7 +815,8 @@ def reuse_pieces(layout):
     own pixels are drawn again, pixel for pixel, whatever floor is round them:
     the gyms' statue stands in every gym. A pixel is drawn once: of two
     pieces drawn alike (two stools), the first placed takes it."""
-    keys = cell_keys(layout)
+    if keys is None:
+        keys = cell_keys(layout)
     positions = collections.defaultdict(list)
     for y, row in enumerate(keys):
         for x, key in enumerate(row):
@@ -815,12 +834,17 @@ def reuse_pieces(layout):
             candidates.append(p)
     # the same tiles first: two pieces drawn alike may stand at different
     # depths, and where the tiles are the same, so is the piece
+    # Index each queried pixel offset once per destination room. Most
+    # loose furniture cannot match even a single anchor RGB sample;
+    # avoid rescanning every distinct metatile for every known piece.
+    anchor_index = {}
     for exact in (True, False):
         for p in candidates:
             if not exact and not p["loose"]:
                 continue
             w, h = p["size"]
-            starts = positions.get(p["keys"][0][0], ()) if exact else _loose_starts(p, positions)
+            starts = (_exact_starts(p, positions) if exact
+                      else _loose_starts(p, positions, anchor_index))
             for x, y in starts:
                 if not (0 <= x <= layout.w - w and 0 <= y <= layout.h - h):
                     continue
@@ -846,12 +870,31 @@ def _cell_drawn(key, want):
     return all(key[o:o + 3] == c for (o, c) in want)
 
 
-def _loose_starts(p, positions):
+def _exact_starts(p, positions):
+    """Choose the rarer of two exact tiles; preserve row-major origins."""
+    ai, aj = p["anchor"]
+    first = positions.get(p["keys"][0][0], ())
+    anchor = positions.get(p["keys"][aj][ai], ())
+    return (((x - ai, y - aj) for x, y in anchor)
+            if len(anchor) < len(first) else first)
+
+
+def _loose_starts(p, positions, anchor_index=None):
     """The cells where the piece's anchor matches, in room scan order."""
     ai, aj = p["anchor"]
     want = p["cells"][(ai, aj)]
-    starts = [(x - ai, y - aj) for key, cells in positions.items() if _cell_drawn(key, want)
-              for x, y in cells]
+    keys = positions
+    if anchor_index is not None and want:
+        # RGB alone is only a prefilter: still verify every sampled pixel.
+        offset, colour = want[0]
+        if offset not in anchor_index:
+            by_colour = collections.defaultdict(list)
+            for key in positions:
+                by_colour[key[offset:offset + 3]].append(key)
+            anchor_index[offset] = by_colour
+        keys = anchor_index[offset].get(colour, ())
+    starts = [(x - ai, y - aj) for key in keys if _cell_drawn(key, want)
+              for x, y in positions[key]]
     # Tiles are grouped by their drawing. Restore row order so overlapping
     # placements still give the first position the same claim on pixels.
     return sorted(starts, key=lambda cell: (cell[1], cell[0]))
@@ -861,7 +904,7 @@ def _drawn_at(p, keys, x, y):
     return all(_cell_drawn(keys[y + j][x + i], want) for (i, j), want in p["cells"].items())
 
 
-def register_piece(piece_spec, layout, art, hidden=(), loose=False, own=None):
+def register_piece(piece_spec, layout, art, hidden=(), loose=False, own=None, *, keys=None):
     """Remember a room's piece for the rooms that repeat it. Walls and
     corners too: their rectangle runs as far as they do, so only a room with
     the same wall, cell for cell, repeats them. A piece drawn nowhere (a
@@ -872,7 +915,8 @@ def register_piece(piece_spec, layout, art, hidden=(), loose=False, own=None):
     marks round it - the room's, not the thing's, and another room's floor
     has its own."""
     x0, y0, w, h = piece_spec["rect"]
-    keys = cell_keys(layout)
+    if keys is None:
+        keys = cell_keys(layout)
     apx = art.load()
     pixels = {(u, v) for v in range(h * 16) for u in range(w * 16)
               if apx[u, v][3] >= 128 and (u, v) not in hidden
@@ -891,7 +935,7 @@ def register_piece(piece_spec, layout, art, hidden=(), loose=False, own=None):
                     "loose": loose and (len(pixels) >= LOOSE_PIXELS or piece_spec.get("found"))})
 
 
-def place_reused(layout, ground, pit=(), modelled=()):
+def place_reused(layout, ground, pit=(), modelled=(), *, keys=None):
     """Stand the known furniture in `layout`; returns the pixels it draws and
     the cells it covers. `ground` None: a room nobody modelled, whose every
     other pixel the placements lay flat as ground patches. `pit`: the room's
@@ -902,7 +946,7 @@ def place_reused(layout, ground, pit=(), modelled=()):
     that room has would bring its own floor with it."""
     pixels, cells = set(), set()
     painted = {cell & 0x3FF for cell in layout.blocks}
-    for p, x, y, pts, exact in reuse_pieces(layout):
+    for p, x, y, pts, exact in reuse_pieces(layout, keys=keys):
         if any(x0 <= u < x1 and y0 <= v < y1 for (u, v) in pts for (x0, y0, x1, y1) in pit):
             print("  reuse: %s not stood in %s at %d,%d: in its pit, the floor below"
                   % (p["spec"]["name"], layout.id, x, y))
@@ -978,6 +1022,7 @@ DIAGNOSTICS = None
 SHELL_PIECES = ("wall", "side", "stairwell", "corner", "edge", "block", "partition", "divider")
 
 
+@lru_cache(maxsize=4096)
 def _hex_lum(c):
     return 0.299 * int(c[0:2], 16) + 0.587 * int(c[2:4], 16) + 0.114 * int(c[4:6], 16)
 
@@ -995,11 +1040,13 @@ def _flood(seeds, allowed):
     return out
 
 
-def room_facts(spec, layout, pieces, drawn, owner, shade, fpx, legs_of=()):
+def room_facts(spec, layout, pieces, drawn, owner, shade, fpx, legs_of=(), *, colour_rows=None):
     """Per piece of a room, what it shares with the others: the kind of
     piece, what it stands on, what it takes of it, what of the room's floor
     and walls it carries."""
-    hexes = lambda x, y: "%02x%02x%02x" % fpx[x, y][:3]  # noqa: E731
+    def hexes(x, y):
+        return (colour_rows[y][x] if colour_rows is not None
+                else "%02x%02x%02x" % fpx[x, y][:3])
     floorish = set(shade)
     for m in spec["interior"]["ground"]:
         floorish.update("%02x%02x%02x" % c[:3] for c in image_pixels(layout.cell_image(m)))
@@ -1059,8 +1106,9 @@ def room_facts(spec, layout, pieces, drawn, owner, shade, fpx, legs_of=()):
             # machine with a few red pixels round it keeps its red)
             theirs = collections.Counter(hexes(x, y) for (x, y) in drawn[s][0])
             ours = collections.Counter(hexes(x, y) for (x, y) in mine)
+            support_colours = commonest(theirs)
             palette = {c for c, n in theirs.items()
-                       if c in commonest(theirs) and n > ours[c] and _hex_lum(c) >= 90}
+                       if c in support_colours and n > ours[c] and _hex_lum(c) >= 90}
             # but not its own outline's colours, dark beside the stuff it is
             # made of: a computer's grey line that its desk's edge shares
             stuff = max(sum(_hex_lum(hexes(x, y)) for (x, y) in mine) / len(mine),
@@ -1198,6 +1246,27 @@ def _combine_shapes(masks, W, H, combine=ImageChops.lighter):
     return [pixels[offset:offset + W] for offset in range(0, len(pixels), W)]
 
 
+def _grid_points(grid):
+    """Truthy pixels in row-major order, skipping clear packed-mask spans.
+
+    Room masks become binary byte rows after tile filtering. For sparse
+    shapes, use bytes.find's C loop rather than scanning each clear pixel.
+    Keep a general sequence path for the synthetic/standalone callers.
+    """
+    for y, row in enumerate(grid):
+        zeroes = row.count(0) if isinstance(row, bytes) else -1
+        if zeroes == len(row):
+            continue
+        if zeroes * 8 >= len(row) * 7 and zeroes + row.count(1) == len(row):
+            x = row.find(b"\x01")
+            while x >= 0:
+                yield x, y
+                x = row.find(b"\x01", x + 1)
+        else:
+            for x in compress(range(len(row)), row):
+                yield x, y
+
+
 def auto_leave(pieces, grids, ground, hexes, supports, W, H, *, masks=None):
     """The colours each piece leaves where they run on into its shape from
     round it, beyond its own `leave`: the room round it - the colours that
@@ -1221,7 +1290,7 @@ def auto_leave(pieces, grids, ground, hexes, supports, W, H, *, masks=None):
         if k in shell or pc.get("fill") or pc.get("facet"):
             out.append(set())
             continue
-        inside = {(x, y) for y in range(H) for x in range(W) if grids[k][y][x]}
+        inside = {(x, y) for x, y in _grid_points(grids[k])}
         ours = collections.Counter(hexes[y][x] for (x, y) in inside)
         # the room but what is drawn in this piece's own shape (a plant
         # drawn over the wall it stands against)
@@ -1252,13 +1321,18 @@ def support_left(k, s, grids, hexes, W, H, sibs=()):
     outside the piece. Never half the piece. The support's top is what of
     its shape the things standing on it (`sibs`, besides this one) do not
     hold: pots in a row on a stand are not the stand's colours."""
-    inside = {(x, y) for y in range(H) for x in range(W) if grids[k][y][x]}
+    inside = {(x, y) for x, y in _grid_points(grids[k])}
     edge = {(x, y) for (x, y) in inside
             if any(n not in inside for n in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)))}
     ours = collections.Counter(hexes[y][x] for (x, y) in inside)
-    top = [[grids[s][y][x] and not grids[k][y][x] and not any(grids[j][y][x] for j in sibs)
-            for x in range(W)] for y in range(H)]
-    theirs = collections.Counter(hexes[y][x] for y in range(H) for x in range(W) if top[y][x])
+    # Count only the support's existing pixels, in the original row
+    # order (Counter tie ordering is significant to commonest).
+    top = [bytearray(W) for _ in range(H)]
+    theirs = collections.Counter()
+    for x, y in _grid_points(grids[s]):
+        if not grids[k][y][x] and not any(grids[j][y][x] for j in sibs):
+            top[y][x] = 1
+            theirs[hexes[y][x]] += 1
     main = commonest(theirs)
     alike = {(x, y) for (x, y) in inside if hexes[y][x] in main
              and theirs[hexes[y][x]] > ours[hexes[y][x]] and _hex_lum(hexes[y][x]) >= 90}
@@ -2059,7 +2133,6 @@ def prepare_interior(layout, room, pieces):
     for y in range(layout.h):
         for x in range(layout.w):
             full.paste(layout.cell_image(layout.metatile(x, y)), (x * 16, y * 16))
-    fpx = full.load()
     floors = [layout.cell_image(m) for m in room["ground"]]
     # Floor is a pixel the floor metatile has there too - and, inside a
     # piece's shape, one that the open floor reaches through such pixels: a
@@ -2073,11 +2146,10 @@ def prepare_interior(layout, room, pieces):
         if pc.get("tiles"):
             lo, hi = pc["tiles"]
             g = grids[k]
-            for y in range(H):
-                for x in range(W):
-                    if g[y][x]:
-                        tile, pixel, _ = layout.upper_source(x, y)
-                        g[y][x] = lo <= tile <= hi and layout.tile_pixel(tile, pixel) != 0
+            for x, y in _grid_points(g):
+                tile, pixel, _ = layout.upper_source(x, y)
+                g[y][x] = lo <= tile <= hi and layout.tile_pixel(tile, pixel) != 0
+    grids = [[bytes(row) for row in grid] for grid in grids]
     masks = [_pack_shape(grid, W, H) for grid in grids]
     shaped = _combine_shapes(masks, W, H)
     ground = [[match[y][x] and not shaped[y][x] for x in range(W)] for y in range(H)]
@@ -2116,7 +2188,9 @@ def prepare_interior(layout, room, pieces):
     def pixel_hex(rgb):
         return "%02x%02x%02x" % rgb
 
-    hexes = [[pixel_hex(fpx[x, y][:3]) for x in range(W)] for y in range(H)]
+    pixel_hexes = [pixel_hex(rgb) for rgb in image_pixels(full.convert("RGB"))]
+    hexes = [pixel_hexes[y * W:(y + 1) * W] for y in range(H)]
+    del pixel_hexes
     supports = find_supports(pieces, grids, W, H)
     # how many things' shapes hold each pixel (a room's walls hold them all)
     things = [k for k, pc in enumerate(pieces)
@@ -2127,7 +2201,6 @@ def prepare_interior(layout, room, pieces):
         # Pillow's 8-bit addition saturates at 255.
         shapes_at = [[sum(grids[k][y][x] for k in things) for x in range(W)] for y in range(H)]
     leaves = auto_leave(pieces, grids, ground, hexes, supports, W, H, masks=masks)
-    grids = [[bytes(row) for row in grid] for grid in grids]
     return (full, grids, list(map(bytes, ground)), list(map(bytes, opened)), shade, walls_at, floor_hexes,
             hexes, supports, shapes_at, leaves)
 
@@ -2154,6 +2227,24 @@ def prepare_interiors(indices, pool, jobs):
         yield current.result()
     while pending:
         yield pending.popleft().result()
+
+
+def _leave_connected(inside, hexes, colours, W, H):
+    """Matching pixels inside a shape whose colour run reaches outside.
+
+    A room-wide connected component intersects the exterior iff each of
+    its interior subcomponents can reach a matching exterior neighbour.
+    Seed those boundary pixels and flood only inside the piece. This
+    avoids scanning unrelated areas of the room for every leave palette.
+    """
+    if not colours:
+        return set()
+    allowed = {(x, y) for x, y in _grid_points(inside) if hexes[y][x] in colours}
+    edge = {(x, y) for x, y in allowed
+            if any(0 <= nx < W and 0 <= ny < H and not inside[ny][nx]
+                   and hexes[ny][nx] in colours
+                   for nx, ny in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)))}
+    return _flood(edge, allowed)
 
 
 def interior_specs(spec, prepared=None):
@@ -2243,37 +2334,17 @@ def interior_specs(spec, prepared=None):
         return vart
     # the furniture an earlier room has modelled, standing here as it is:
     # its pixels are no piece's of this room's
+    # The room's drawing does not change during piece expansion. Build the
+    # tile-key matrix once, not once for each registered piece.
+    keys = cell_keys(layout)
     reused, reused_cells = place_reused(layout, room["ground"][0], room.get("pit", ()),
-                                        room.get("modelled", ()))
+                                        room.get("modelled", ()), keys=keys)
     for (x, y) in reused:
         owner[y][x] = -1
-    parts_of = {}
-
-    def leave_parts(colours):
-        """The room's runs of pixels in these colours (4-connected): the
-        same for every piece that leaves the same colours."""
-        if colours not in parts_of:
-            seen, parts = set(), []
-            for y in range(H):
-                for x in range(W):
-                    if (x, y) in seen or hexes[y][x] not in colours:
-                        continue
-                    seen.add((x, y))
-                    part, todo = [], [(x, y)]
-                    while todo:
-                        px, py = todo.pop()
-                        part.append((px, py))
-                        for nx, ny in ((px + 1, py), (px - 1, py), (px, py + 1), (px, py - 1)):
-                            if (0 <= nx < W and 0 <= ny < H and (nx, ny) not in seen
-                                    and hexes[ny][nx] in colours):
-                                seen.add((nx, ny))
-                                todo.append((nx, ny))
-                    parts.append(part)
-            parts_of[colours] = parts
-        return parts_of[colours]
     for k, pc in enumerate(pieces):
-        # (a piece of some tiles alone: its shape cut to them, as above)
-        inside = grids[k] if pc.get("tiles") else _inside_grid(pc["shape"], W, H)
+        # The prepared shape is already exact, including the tile filter
+        # where present. Do not calculate the same polygon/ellipse twice.
+        inside = grids[k]
         # what the piece leaves: its `leave` colours where they run on out of
         # its shape - the wall round a machine's corners, not the machine's
         # own orange lamps inside its outline - and, but for a wall, the
@@ -2290,8 +2361,8 @@ def interior_specs(spec, prepared=None):
             # the room round it, from its own edge in: a plant's card
             # between a bookcase and a desk has the wall's band in it, which
             # meets no band outside
-            room_px = {(x, y) for y in range(H) for x in range(W)
-                       if inside[y][x] and hexes[y][x] in leaves[k]}
+            room_px = {(x, y) for x, y in _grid_points(inside)
+                       if hexes[y][x] in leaves[k]}
             edge = {(x, y) for (x, y) in room_px
                     if any(not (0 <= nx < W and 0 <= ny < H and inside[ny][nx])
                            for nx, ny in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)))}
@@ -2299,30 +2370,22 @@ def interior_specs(spec, prepared=None):
         if pc.get("through"):
             # the room seen through it, wherever its colours are: the
             # baseboard between a tap's spokes, the floor in a bed's frame
-            left |= {(x, y) for y in range(H) for x in range(W)
-                     if inside[y][x] and hexes[y][x] in pc.get("leave", ())}
+            left |= {(x, y) for x, y in _grid_points(inside)
+                     if hexes[y][x] in pc.get("leave", ())}
         if leave:
             # each run of those colours that reaches out of the shape
-            for part in leave_parts(frozenset(leave)):
-                if any(not inside[y][x] for (x, y) in part):
-                    left.update((x, y) for (x, y) in part if inside[y][x])
+            left.update(_leave_connected(inside, hexes, leave, W, H))
         cand = set()
-        for y in range(H):
-            if not any(inside[y]):
-                continue    # (a pixel outside the shape is never the piece's)
-            for x in range(W):
-                if not inside[y][x]:
-                    continue
-                # a wall (a filled piece, a corner) is solid in its whole shape: its
-                # baseboard may be drawn in the floor's own colours
-                # `claim`: where an outline happens to be drawn in the floor's
-                # own colour at the floor's own place - a bed's corner on a
-                # nail head - and so was taken for floor
-                if (owner[y][x] is None and (not ground[y][x] or pc.get("fill") or pc.get("facet")
-                                             or _inside(pc.get("claim", ()), x, y))
-                        and inside[y][x]
-                        and (x, y) not in left):
-                    cand.add((x, y))
+        for x, y in _grid_points(inside):
+            # a wall (a filled piece, a corner) is solid in its whole shape: its
+            # baseboard may be drawn in the floor's own colours
+            # `claim`: where an outline happens to be drawn in the floor's
+            # own colour at the floor's own place - a bed's corner on a
+            # nail head - and so was taken for floor
+            if (owner[y][x] is None and (not ground[y][x] or pc.get("fill") or pc.get("facet")
+                                         or _inside(pc.get("claim", ()), x, y))
+                    and (x, y) not in left):
+                cand.add((x, y))
         if not (pc.get("fill") or pc.get("facet") or pc.get("walls") or pc.get("card")
                 or pc["name"].split("_")[0] in SHELL_PIECES):
             # furniture is what its outline closes: what of its support is
@@ -2332,8 +2395,8 @@ def interior_specs(spec, prepared=None):
                 # its support's own pixels in its support's colours (those
                 # where nothing else stands on it)
                 s_ = supports[k]
-                stuff_of = {hexes[y][x] for y in range(H) for x in range(W)
-                            if grids[s_][y][x] and shapes_at[y][x] == 1}
+                stuff_of = {hexes[y][x] for x, y in _grid_points(grids[s_])
+                            if shapes_at[y][x] == 1}
                 under = {(x, y) for (x, y) in cand
                          if grids[s_][y][x] and hexes[y][x] in stuff_of}
             cand = outline_trim(cand, hexes, under, taken)
@@ -2432,12 +2495,13 @@ def interior_specs(spec, prepared=None):
                 if src:
                     fill[(x, y)] = fpx[src]
         if period:
-            fill.update(fill_hidden(pc, k, owner, fpx, walls))
+            fill.update(fill_hidden(pc, k, owner, fpx, walls,
+                                    inside=None if pc.get("tiles") else grids[k]))
         if not mine and not pc.get("walls"):
             # all of it drawn by a piece another room modelled, standing here
             # as it is (reuse_pieces): May's book is Brendan's, once both
             # leave their desks' colours
-            if any(owner[y][x] == -1 for y in range(H) for x in range(W) if grids[k][y][x]):
+            if any(owner[y][x] == -1 for x, y in _grid_points(grids[k])):
                 print("  %s: piece %s stands here as another room's" % (spec["name"], pc["name"]))
                 skipped.add(k)
             else:
@@ -2502,7 +2566,8 @@ def interior_specs(spec, prepared=None):
             if ((x, y) not in decal_of and (x, y) not in reused_cells
                     and (layout.blocks[y * layout.w + x] >> 10) & 3):
                 print("  %s: blocked cell %d,%d is in no piece" % (spec["name"], x, y))
-    facts = room_facts(spec, layout, pieces, drawn, owner, shade, fpx, legs_of)
+    facts = room_facts(spec, layout, pieces, drawn, owner, shade, fpx, legs_of,
+                      colour_rows=hexes)
     out = []
     for k, pc in enumerate(pieces):
         if k in skipped:
@@ -2899,7 +2964,8 @@ def interior_specs(spec, prepared=None):
             register_piece(out[-1], layout, drawing,
                            {(x - x0 * 16, y - y0 * 16) for (x, y) in fill},
                            loose=not (pc.get("fill") or pc.get("facet") or pc.get("walls")),
-                           own={(x - x0 * 16, y - y0 * 16) for (x, y) in mine})
+                           own={(x - x0 * 16, y - y0 * 16) for (x, y) in mine},
+                           keys=keys)
     return out
 
 
@@ -3085,151 +3151,258 @@ def expand_model_specs(layouts, prepared_rooms=None):
     return expanded
 
 
-def build_models(only=None, *, jobs=1):
+def _build_model_spec(spec, layouts):
+    """Construct one model (and its optional bare twin) using the serial rules."""
     models = []
-    layouts = {}
-    if jobs == 1:
-        expanded = expand_model_specs(layouts)
+    lid = spec["layout"]
+    if lid not in layouts:
+        layouts[lid] = vb.LayoutArt(lid)
+    # a room piece of a puzzle's other state is read off that drawing
+    layout = spec.get("layout_art") or layouts[lid]
+    x, y, w, h = spec["rect"]
+    owned = spec.get("owned")
+    live = None
+    if "art" in spec:
+        art = spec["art"]  # composed by its expander (a room's piece)
     else:
-        # The browser builder uses the serial path without multiprocessing.
-        from concurrent.futures import ProcessPoolExecutor
-        from multiprocessing import get_context
-
-        indices = [i for i, spec in enumerate(specs.SPECS) if "interior" in spec]
-        with ProcessPoolExecutor(max_workers=jobs, mp_context=get_context("spawn")) as pool:
-            expanded = expand_model_specs(layouts, prepare_interiors(indices, pool, jobs))
-    reuse_everywhere()
-    for spec in expanded:
-        if only and not spec["name"].startswith(only):
-            continue
-        lid = spec["layout"]
-        if lid not in layouts:
-            layouts[lid] = vb.LayoutArt(lid)
-        # a room piece of a puzzle's other state is read off that drawing
-        layout = spec.get("layout_art") or layouts[lid]
-        x, y, w, h = spec["rect"]
-        owned = spec.get("owned")
-        live = None
-        if "art" in spec:
-            art = spec["art"]  # composed by its expander (a room's piece)
-        else:
-            art = layout.building_art(x, y, w, h, layout.ground_tiles(spec["ground"]), cells=owned,
-                                      ground_px=layout.ground_pixels(spec["ground"])
-                                      if owned or spec.get("ground_px") else None,
-                                      upper=spec.get("relief", {}).get("upper", False),
-                                      swap=spec.get("relief", {}).get("clean"))
-            relief = spec.get("relief", {})
-            if relief.get("close") or relief.get("under"):
-                drawn = layout.building_art(x, y, w, h, layout.ground_tiles(spec["ground"]),
-                                            cells=owned, swap=relief.get("clean"))
-                if relief.get("under"):
-                    fill_behind(layout, spec, art, drawn)
-                if relief.get("joins"):
-                    join_corners(layout, spec, art)
-                if relief.get("close"):
-                    close_gaps(art, drawn, relief["close"])
-            if relief.get("outline"):
-                trim_outline(art, relief["outline"])
+        art = layout.building_art(x, y, w, h, layout.ground_tiles(spec["ground"]), cells=owned,
+                                  ground_px=layout.ground_pixels(spec["ground"])
+                                  if owned or spec.get("ground_px") else None,
+                                  upper=spec.get("relief", {}).get("upper", False),
+                                  swap=spec.get("relief", {}).get("clean"))
+        relief = spec.get("relief", {})
+        if relief.get("close") or relief.get("under"):
+            drawn = layout.building_art(x, y, w, h, layout.ground_tiles(spec["ground"]),
+                                        cells=owned, swap=relief.get("clean"))
+            if relief.get("under"):
+                fill_behind(layout, spec, art, drawn)
+            if relief.get("joins"):
+                join_corners(layout, spec, art)
+            if relief.get("close"):
+                close_gaps(art, drawn, relief["close"])
+        if relief.get("outline"):
+            trim_outline(art, relief["outline"])
+    if "ground_rgb" in spec:
+        # colours the object never has: the ground painted in its own
+        # cells wherever it is (a curb's paving and lawn beside it, which
+        # the ground metatiles do not draw at the same place)
+        clear_rgb(art, spec["ground_rgb"])
+    if "keep" in spec:
+        # only these rectangles of the drawing are the model's: what
+        # stands under a stall is not
+        apx = art.load()
+        for v in range(h * 16):
+            for u in range(w * 16):
+                if not any(a <= u < c and b <= v < d for (a, b, c, d) in spec["keep"]):
+                    apx[u, v] = (0, 0, 0, 0)
+    if "relief" in spec and spec["relief"].get("posts"):
+        # a fence of posts or logs: each one stands where its top is
+        # drawn (voxel_fence.py), judged against the block's own drawing
+        art, parts, spec["drawing"] = voxel_fence.build(layout, spec, spec["relief"]["posts"],
+                                                        kept_by_others(lid))
+        spec["exact"] = [(0, 0, w * 16, h * 16)]
+    elif "relief" in spec:
+        height = spec["relief"]["height"]
+        relief = spec["relief"]
+        side = pick_side(art, height, longest=relief.get("side_longest", False))
+        art, open_s, open_n = seam_art(layout, spec, art, height,
+                                       layout.ground_tiles(spec["ground"]),
+                                       layout.ground_pixels(spec["ground"]))
         if "ground_rgb" in spec:
-            # colours the object never has: the ground painted in its own
-            # cells wherever it is (a curb's paving and lawn beside it, which
-            # the ground metatiles do not draw at the same place)
-            clear_rgb(art, spec["ground_rgb"])
-        if "keep" in spec:
-            # only these rectangles of the drawing are the model's: what
-            # stands under a stall is not
-            apx = art.load()
-            for v in range(h * 16):
-                for u in range(w * 16):
-                    if not any(a <= u < c and b <= v < d for (a, b, c, d) in spec["keep"]):
-                        apx[u, v] = (0, 0, 0, 0)
-        if "relief" in spec and spec["relief"].get("posts"):
-            # a fence of posts or logs: each one stands where its top is
-            # drawn (voxel_fence.py), judged against the block's own drawing
-            art, parts, spec["drawing"] = voxel_fence.build(layout, spec, spec["relief"]["posts"],
-                                                            kept_by_others(lid))
-            spec["exact"] = [(0, 0, w * 16, h * 16)]
-        elif "relief" in spec:
-            height = spec["relief"]["height"]
-            relief = spec["relief"]
-            side = pick_side(art, height, longest=relief.get("side_longest", False))
-            art, open_s, open_n = seam_art(layout, spec, art, height,
-                                           layout.ground_tiles(spec["ground"]),
-                                           layout.ground_pixels(spec["ground"]))
-            if "ground_rgb" in spec:
-                clear_rgb(art, spec["ground_rgb"])     # and the run's next rows
-            art, flank = flank_band(layout, art, relief, height)
-            parts = [vb.Relief("relief", art, height, side,
-                               hull=relief.get("hull", 0), bridge=relief.get("bridge", 0),
-                               seam=(h * 16, open_s, open_n), flank_tile=flank,
-                               seam_x=(spec.get("west", ()), spec.get("east", ())))]
-            spec["exact"] = [(0, 0, w * 16, h * 16)]
-        elif "parts_art" in spec:
-            # parts read off the drawing itself (a battle tent's dome), at
-            # the spec's level of detail ("lod": HeightSolid step, cell, tol)
-            vb.HEIGHTSOLID_LOD = spec.get("lod")
-            try:
-                parts = spec["parts_art"](art)
-            finally:
-                vb.HEIGHTSOLID_LOD = None
-            if isinstance(parts, tuple):
-                # with a texture of its own, and maybe texels that follow
-                # the game's tile animation
-                parts, art, *live = parts
-                live = live[0] if live else None
-        else:
-            parts = spec["parts"]()
-        model = vb.Model(spec["name"], art, parts, (w, h), spec["ground"][0])
-        if spec.get("clip_art"):
-            model.spec = spec
-            clip_to_art(model)
-        if spec.get("live_map"):
-            live = spec["live_map"]
-        model.live = live_texels(spec, layout, art, live) if live else []
-        model.owned = owned if owned is not None else {(i, j) for i in range(w) for j in range(h)}
+            clear_rgb(art, spec["ground_rgb"])     # and the run's next rows
+        art, flank = flank_band(layout, art, relief, height)
+        parts = [vb.Relief("relief", art, height, side,
+                           hull=relief.get("hull", 0), bridge=relief.get("bridge", 0),
+                           seam=(h * 16, open_s, open_n), flank_tile=flank,
+                           seam_x=(spec.get("west", ()), spec.get("east", ())))]
+        spec["exact"] = [(0, 0, w * 16, h * 16)]
+    elif "parts_art" in spec:
+        # parts read off the drawing itself (a battle tent's dome), at
+        # the spec's level of detail ("lod": HeightSolid step, cell, tol)
+        vb.HEIGHTSOLID_LOD = spec.get("lod")
+        try:
+            parts = spec["parts_art"](art)
+        finally:
+            vb.HEIGHTSOLID_LOD = None
+        if isinstance(parts, tuple):
+            # with a texture of its own, and maybe texels that follow
+            # the game's tile animation
+            parts, art, *live = parts
+            live = live[0] if live else None
+    else:
+        parts = spec["parts"]()
+    model = vb.Model(spec["name"], art, parts, (w, h), spec["ground"][0])
+    if spec.get("clip_art"):
         model.spec = spec
-        model.layout = layout
-        if spec.get("relief_bare"):
-            # the cells of its rectangle it stands over nothing of - a house
-            # drawn against the terrace behind it, its roof's rows over the
-            # face - are not its own: the relief goes on there (claimed, the
-            # face was laid flat at the cell's middle, a notch in the cliff
-            # either side of the house)
-            tops = cell_heights(model)
-            model.bare = {(i, j) for (i, j) in model.owned if tops[j * w + i] <= 0}
-            if spec["relief_bare"] is not True:
-                # only these cells of its rectangle (the sea behind the Space
-                # Center's towers, levels under the plateau it stands on): the
-                # rest it stands over nothing of is its own ground all the same
-                model.bare &= set(spec["relief_bare"])
-            # still its own, so that the console draws the relief there
-            # without the house: the cell's drawing less the quarters of its
-            # upper layer the house is drawn on (bare_quarters), the rock
-            # face of its lower layer going on behind it
-            spec["quads"] = {**spec.get("quads", {}), **bare_quarters(model)}
-        models.append(model)
-        if spec.get("bare_at"):
-            # the piece as it stands on another room's floor: without its
-            # own room's floor marks (reuse_pieces)
-            bare = dict(spec, name=spec["name"] + "_bare", bare=True,
-                        reused_at=[(l, bx, by, None) for (l, bx, by) in spec["bare_at"]])
-            # and with nothing of its own room in its art: what is not its
-            # own (a statue's pedestal corners, the floor at its foot) is
-            # clear, so the room's paint laid under it shows (ground_patch)
-            own = set(spec["own"])
-            bare_art = art.copy()
-            bpx = bare_art.load()
-            for v in range(h * 16):
-                for u in range(w * 16):
-                    if (u, v) not in own:
-                        bpx[u, v] = (0, 0, 0, 0)
-            twin = vb.Model(bare["name"], bare_art, [pt for pt in parts if not (
-                isinstance(pt, vb.Decal) and pt.name.endswith("_floor"))],
-                (w, h), spec["ground"][0])
-            twin.owned, twin.spec, twin.layout = model.owned, bare, layout
-            twin.own = set(spec["own"])
-            models.append(twin)
+        clip_to_art(model)
+    if spec.get("live_map"):
+        live = spec["live_map"]
+    model.live = live_texels(spec, layout, art, live) if live else []
+    model.owned = owned if owned is not None else {(i, j) for i in range(w) for j in range(h)}
+    model.spec = spec
+    model.layout = layout
+    if spec.get("relief_bare"):
+        # the cells of its rectangle it stands over nothing of - a house
+        # drawn against the terrace behind it, its roof's rows over the
+        # face - are not its own: the relief goes on there (claimed, the
+        # face was laid flat at the cell's middle, a notch in the cliff
+        # either side of the house)
+        tops = cell_heights(model)
+        model.bare = {(i, j) for (i, j) in model.owned if tops[j * w + i] <= 0}
+        if spec["relief_bare"] is not True:
+            # only these cells of its rectangle (the sea behind the Space
+            # Center's towers, levels under the plateau it stands on): the
+            # rest it stands over nothing of is its own ground all the same
+            model.bare &= set(spec["relief_bare"])
+        # still its own, so that the console draws the relief there
+        # without the house: the cell's drawing less the quarters of its
+        # upper layer the house is drawn on (bare_quarters), the rock
+        # face of its lower layer going on behind it
+        spec["quads"] = {**spec.get("quads", {}), **bare_quarters(model)}
+    models.append(model)
+    if spec.get("bare_at"):
+        # the piece as it stands on another room's floor: without its
+        # own room's floor marks (reuse_pieces)
+        bare = dict(spec, name=spec["name"] + "_bare", bare=True,
+                    reused_at=[(l, bx, by, None) for (l, bx, by) in spec["bare_at"]])
+        # and with nothing of its own room in its art: what is not its
+        # own (a statue's pedestal corners, the floor at its foot) is
+        # clear, so the room's paint laid under it shows (ground_patch)
+        own = set(spec["own"])
+        bare_art = clear_masked_pixels(art, unowned_mask(w * 16, h * 16, own))
+        twin = vb.Model(bare["name"], bare_art, [pt for pt in parts if not (
+            isinstance(pt, vb.Decal) and pt.name.endswith("_floor"))],
+            (w, h), spec["ground"][0])
+        twin.owned, twin.spec, twin.layout = model.owned, bare, layout
+        twin.own = set(spec["own"])
+        models.append(twin)
     return models
+
+
+def _parallel_model_spec(spec):
+    """Only independent, already-prepared room pieces with no spec mutation."""
+    return ("interior" in spec and "art" in spec and "parts" in spec
+            and not any(k in spec for k in ("relief", "relief_bare", "parts_art",
+                                             "clip_art", "live_map", "ground_rgb", "keep")))
+
+
+def _independent_model_indices(expanded, selected):
+    # Some variant specs reuse the same concrete parts. Their emits may
+    # have per-part state, so any shared object stays on the serial path.
+    counts = collections.Counter()
+    parts = {}
+    for i, spec in enumerate(expanded):
+        if "interior" in spec and "parts" in spec:
+            items = spec["parts"]()
+            parts[i] = items
+            counts.update(map(id, items))
+    return [i for i in selected if _parallel_model_spec(expanded[i])
+            and all(counts[id(part)] == 1 for part in parts[i])]
+
+
+_MODEL_BUILD_STATE = None
+
+
+def _build_model_in_worker(index):
+    """Fork-local prepared geometry; never pickle spec closures or layouts."""
+    import pickle
+    expanded, layouts = _MODEL_BUILD_STATE
+    models = _build_model_spec(expanded[index], layouts)
+    states = [{key: val for key, val in vars(model).items()
+               if key not in ("spec", "layout")} for model in models]
+    try:
+        # The complete model state includes prisms (not just the triangles).
+        # Parts containing non-picklable closures use the original serial path.
+        return pickle.dumps(states, protocol=pickle.HIGHEST_PROTOCOL)
+    except (pickle.PicklingError, AttributeError, TypeError):
+        return None
+
+
+def _restore_worker_models(payload, spec, layouts):
+    import pickle
+    lid = spec["layout"]
+    if lid not in layouts:
+        layouts[lid] = vb.LayoutArt(lid)
+    layout = spec.get("layout_art") or layouts[lid]
+    models = []
+    for ordinal, state in enumerate(pickle.loads(payload)):
+        model = vb.Model.__new__(vb.Model)
+        vars(model).update(state)
+        model.layout = layout
+        model.spec = spec if ordinal == 0 else dict(
+            spec, name=spec["name"] + "_bare", bare=True,
+            reused_at=[(l, bx, by, None) for (l, bx, by) in spec["bare_at"]])
+        models.append(model)
+    return models
+
+
+def _build_models_parallel(expanded, selected, layouts, jobs):
+    """Bounded fork workers; assemble models in the original spec order."""
+    from concurrent.futures import ProcessPoolExecutor
+    from multiprocessing import get_context
+    eligible = _independent_model_indices(expanded, selected)
+    if not eligible:
+        return [m for i in selected for m in _build_model_spec(expanded[i], layouts)]
+    chosen = set(eligible)
+    todo = iter(eligible)
+    pending = collections.deque()
+    models = []
+    fallback = 0
+    global _MODEL_BUILD_STATE
+    _MODEL_BUILD_STATE = (expanded, layouts)
+    try:
+        with ProcessPoolExecutor(max_workers=jobs, mp_context=get_context("fork")) as pool:
+            def submit_next():
+                index = next(todo, None)
+                if index is not None:
+                    pending.append((index, pool.submit(_build_model_in_worker, index)))
+
+            for _ in range(jobs * 2):
+                submit_next()
+            for i in selected:
+                spec = expanded[i]
+                if i not in chosen:
+                    models.extend(_build_model_spec(spec, layouts))
+                    continue
+                index, future = pending.popleft()
+                if index != i:
+                    raise RuntimeError("out-of-order model task")
+                submit_next()
+                payload = future.result()
+                if payload is None:
+                    fallback += 1
+                    models.extend(_build_model_spec(spec, layouts))
+                else:
+                    models.extend(_restore_worker_models(payload, spec, layouts))
+        summary = ("models parallel=%d serial_fallback=%d ordinary_serial=%d"
+                   % (len(eligible) - fallback, fallback, len(selected) - len(eligible)))
+        configuration(summary)
+        print("voxel model workers: " + summary)
+        return models
+    finally:
+        _MODEL_BUILD_STATE = None
+
+
+def build_models(only=None, *, jobs=1, model_jobs=1):
+    layouts = {}
+    with profile("buildings spec expansion"):
+        if jobs == 1:
+            expanded = expand_model_specs(layouts)
+        else:
+            # The browser builder uses the serial path without multiprocessing.
+            from concurrent.futures import ProcessPoolExecutor
+            from multiprocessing import get_context
+
+            indices = [i for i, spec in enumerate(specs.SPECS) if "interior" in spec]
+            with ProcessPoolExecutor(max_workers=jobs, mp_context=get_context("spawn")) as pool:
+                expanded = expand_model_specs(layouts, prepare_interiors(indices, pool, jobs))
+    with profile("buildings furniture reuse"):
+        reuse_everywhere()
+    selected = [i for i, spec in enumerate(expanded) if not only or spec["name"].startswith(only)]
+    with profile("buildings mesh construction"):
+        if model_jobs > 1 and sys.platform.startswith("linux"):
+            return _build_models_parallel(expanded, selected, layouts, model_jobs)
+        return [m for i in selected for m in _build_model_spec(expanded[i], layouts)]
 
 
 CAMERAS = [
@@ -5064,22 +5237,18 @@ def verify(models, out, complete=True, *, all_diagnostics=True, placement_cache=
     failed = False
     for model in models:
         judged = model
+        mask = None
         if getattr(model, "own", None) is not None:
-            # a bare piece: its own pixels, without its room's floor marks
-            art = model.art.copy()
-            apx = art.load()
-            for v in range(model.cells[1] * 16):
-                for u in range(model.cells[0] * 16):
-                    if (u, v) not in model.own:
-                        apx[u, v] = (0, 0, 0, 0)
+            # a bare piece: its own pixels, without its room's floor marks.
+            # Build the same ownership mask once for both proof images.
+            mask = unowned_mask(model.cells[0] * 16, model.cells[1] * 16, model.own)
+            art = clear_masked_pixels(model.art, mask)
             judged = types.SimpleNamespace(art=art, mesh=model.mesh, name=model.name)
         reference = model.spec.get("drawing")
         if callable(reference):
             reference = reference(model)
-        if reference is not None and getattr(model, "own", None) is not None:
-            reference = _without(reference, {(u, v) for v in range(model.cells[1] * 16)
-                                             for u in range(model.cells[0] * 16)
-                                             if (u, v) not in model.own})
+        if reference is not None and mask is not None:
+            reference = clear_masked_pixels(reference, mask)
         bad = vb.density_check(model)
         tolerance = model.spec.get("tolerance", 0)
         wrong, missing, extra = vb.ortho_check(
@@ -5307,27 +5476,34 @@ def main():
                     help="save all verification images or just failures")
     ap.add_argument("--town", default=None, help="render a whole layout, e.g. LAYOUT_OLDALE_TOWN")
     ap.add_argument("--jobs", type=int, default=1, help="number of rooms to prepare concurrently")
+    ap.add_argument("--model-jobs", type=int, default=1, help="Linux workers for independent prepared room models")
     args = ap.parse_args()
     if args.jobs < 1:
         ap.error("--jobs must be positive")
+    if args.model_jobs < 1:
+        ap.error("--model-jobs must be positive")
     out = args.preview or os.path.join(PORT, "build", "buildings")
     checks = args.verify or not (args.output or args.town)
     if checks or args.preview or args.town:
         os.makedirs(out, exist_ok=True)
         global DIAGNOSTICS
         DIAGNOSTICS = out
-    models = build_models(args.only, jobs=args.jobs)
+    with profile("buildings model preparation"):
+        models = build_models(args.only, jobs=args.jobs, model_jobs=args.model_jobs)
     if args.preview:
         for model in models:
             preview(model, out, args.cams.split(",") if args.cams else None)
     placement_cache = {} if checks and args.output else None
-    if checks and not verify(models, out, complete=not args.only,
-                             all_diagnostics=args.diagnostics == "all",
-                             placement_cache=placement_cache):
-        raise SystemExit("a model does not reproduce its drawing, or a room fails its "
-                         "interior lint (see above, and %s)" % os.path.join(out, "interior_lint.txt"))
+    if checks:
+        with profile("buildings pixel and room proofs"):
+            if not verify(models, out, complete=not args.only,
+                          all_diagnostics=args.diagnostics == "all",
+                          placement_cache=placement_cache):
+                raise SystemExit("a model does not reproduce its drawing, or a room fails its "
+                                 "interior lint (see above, and %s)" % os.path.join(out, "interior_lint.txt"))
     if args.output:
-        export(models, args.output, placement_cache=placement_cache)
+        with profile("buildings export"):
+            export(models, args.output, placement_cache=placement_cache)
     if args.town:
         for path in town_preview(models, args.town, out):
             print("town preview:", path)

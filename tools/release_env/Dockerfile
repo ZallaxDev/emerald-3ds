@@ -8,9 +8,11 @@ FROM ${PYTHON_IMAGE} AS python
 
 FROM ${DEVKITARM_IMAGE}
 ARG PILLOW
+ARG CI_CCACHE=0
 RUN apt-get update && apt-get install -y --no-install-recommends \
         g++ git libpng-dev pkg-config xz-utils \
         libbz2-1.0 libffi8 liblzma5 libncursesw6 libreadline8 libsqlite3-0 libssl3 zlib1g \
+    && if [ "$CI_CCACHE" = 1 ]; then apt-get install -y --no-install-recommends ccache; fi \
     && rm -rf /var/lib/apt/lists/*
 # the Python image's interpreter, over the same Debian release
 COPY --from=python /usr/local /usr/local

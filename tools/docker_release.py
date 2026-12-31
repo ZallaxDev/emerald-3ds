@@ -66,21 +66,46 @@ def checkout(path: Path, repo: str, commit: str) -> None:
         run(["git", "checkout", "-q", "--force", "--detach", commit], cwd=path)
 
 
-def image(lock: dict) -> str:
-    """The release image, built once per upstream.lock and Dockerfile."""
+def image_spec(lock: dict) -> tuple[str, dict[str, str]]:
+    """Return the same immutable image configuration for release and CI."""
     py = lock["python"]
-    digest = hashlib.sha256((ENV / "Dockerfile").read_bytes()
-                            + repr((py["image"], py["pillow"], lock["devkitarm"]["image"])).encode()).hexdigest()
-    tag = "emerald3ds-release:" + digest[:16]
+    python_digest = py.get("image_digests", {}).get(py["image"], "")
+    devkit_image = lock["devkitarm"]["image"]
+    if not re.fullmatch(r"sha256:[0-9a-f]{64}", python_digest):
+        raise ValueError("Missing/invalid Python image digest for " + py["image"])
+    if not re.fullmatch(r"[^@]+@sha256:[0-9a-f]{64}", devkit_image):
+        raise ValueError("devkitARM must be pinned by digest")
+    args = {
+        "PYTHON_IMAGE": py["image"] + "@" + python_digest,
+        "DEVKITARM_IMAGE": devkit_image,
+        "PILLOW": py["pillow"],
+    }
+    digest = hashlib.sha256((ENV / "Dockerfile").read_bytes() + repr(args).encode())
+    # Local releases can use pre-downloaded wheels. Never reuse an image
+    # built with different wheel contents merely because the pins match.
+    for wheel in sorted((ENV / "wheels").glob("*.whl")):
+        digest.update(wheel.name.encode() + b"\0")
+        with wheel.open("rb") as stream:
+            digest.update(hashlib.file_digest(stream, "sha256").digest())
+    return "emerald3ds-release:" + digest.hexdigest()[:16], args
+
+
+def image(lock: dict) -> str:
+    """The release image, built once per immutable image configuration."""
+    tag, args = image_spec(lock)
     if subprocess.run(["docker", "image", "inspect", tag], capture_output=True).returncode != 0:
-        run(["docker", "build", "-t", tag, "--build-arg", "PYTHON_IMAGE=" + py["image"],
-             "--build-arg", "DEVKITARM_IMAGE=" + lock["devkitarm"]["image"],
-             "--build-arg", "PILLOW=" + py["pillow"], ENV])
+        build_args = [item for key, val in args.items() for item in ("--build-arg", key + "=" + val)]
+        # The host's network on Linux: the bridge's containers have no DNS where
+        # the host resolves through a local stub (systemd-resolved, a VPN).
+        network = ["--network", "host"] if sys.platform.startswith("linux") else []
+        run(["docker", "build", *network, "-t", tag, *build_args, ENV])
     return tag
 
 
-def docker_run(tag: str, script: str, mounts: list[tuple[Path, str, bool]]) -> None:
+def docker_run(tag: str, script: str, mounts: list[tuple[Path, str, bool]], memory: str | None = None) -> None:
     cmd = ["docker", "run", "--rm", "--network", "none", "-e", "HOME=/tmp"]
+    if memory:
+        cmd += ["--memory", memory]
     if hasattr(os, "getuid"):
         cmd += ["--user", "%d:%d" % (os.getuid(), os.getgid())]
     for src, dst, ro in mounts:
@@ -99,6 +124,7 @@ def main() -> None:
     ap.add_argument("--keep-tree", action="store_true",
                     help="reuse build/release-tree as it is (default: made anew, nothing generated left)")
     ap.add_argument("-j", "--jobs", type=int, default=os.cpu_count() or 4)
+    ap.add_argument("--memory", help="the containers' limit, as docker takes it (e.g. 6g; default: none)")
     args, passthrough = ap.parse_known_args()
     lock = tomllib.loads((ROOT / "upstream.lock").read_text(encoding="utf-8"))
     version = re.search(r"^APP_VERSION := (\S+)$", (ROOT / "3ds_port" / "Makefile").read_text(encoding="utf-8"),
@@ -115,7 +141,7 @@ def main() -> None:
     if not (elf.exists() and gba.exists() and hashlib.sha1(gba.read_bytes()).hexdigest() == lock["rom"]["sha1"]):
         docker_run(tag, "cd /gba/agbcc && ./build.sh && ./install.sh /gba/pokeemerald && "
                         "cd /gba/pokeemerald && make -j%d tools && make -j%d" % (args.jobs, args.jobs),
-                   [(GBA, "/gba", False)])
+                   [(GBA, "/gba", False)], args.memory)
     if hashlib.sha1(gba.read_bytes()).hexdigest() != lock["rom"]["sha1"]:
         sys.exit("docker_release: the pinned pokeemerald did not rebuild the supported ROM")
 
@@ -137,7 +163,7 @@ def main() -> None:
                   "/gba/pokeemerald/pokeemerald.elf", "--make", "'%s'" % make, "--skip-exe"] + options
                  + ["'%s'" % a for a in passthrough]),
     ])
-    docker_run(tag, script, mounts)
+    docker_run(tag, script, mounts, args.memory)
     (ROOT / "dist").mkdir(exist_ok=True)
     for path in sorted((TREE / "dist").iterdir()):
         if path.is_file():

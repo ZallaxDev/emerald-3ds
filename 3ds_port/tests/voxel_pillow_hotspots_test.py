@@ -6,6 +6,8 @@ function, including threshold boundaries, RGB/RGBA inputs and stair patterns.
 """
 import ast
 import random
+import os
+import tempfile
 import sys
 from pathlib import Path
 
@@ -13,7 +15,8 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
-from voxel_image import image_pixels, opaque_bottom, rgb_palette  # noqa: E402
+from voxel_image import image_pixels, opaque_bottom, rgb_palette, unowned_mask, clear_masked_pixels  # noqa: E402
+from voxel_profile import profile  # noqa: E402
 
 
 def old_bottom(art):
@@ -91,6 +94,47 @@ def main():
             assert rgb_palette(img) == old_palette(img), (mode, i)
             if mode == "RGB":
                 assert riser(img) == old_riser(img), i
+    # Compare the ownership proof mask to the original per-pixel loops.
+    # Include arbitrary RGB values beneath transparent alpha and a larger
+    # reference drawing; outside the judged rectangle must remain unchanged.
+    for w, h in ((1, 1), (16, 16), (37, 19), (64, 64)):
+        all_pixels = {(x, y) for y in range(h) for x in range(w)}
+        for fraction in (0, .03, .25, .75, 1):
+            owned = {p for p in all_pixels if rng.random() < fraction}
+            owned.update({(-1, 0), (w, h)})
+            mask = unowned_mask(w, h, owned)
+            for size in ((w, h), (w + 3, h + 2)):
+                image = Image.frombytes("RGBA", size, rng.randbytes(size[0] * size[1] * 4))
+                expected = image.copy()
+                pixels = expected.load()
+                for y in range(h):
+                    for x in range(w):
+                        if (x, y) not in owned:
+                            pixels[x, y] = (0, 0, 0, 0)
+                assert clear_masked_pixels(image, mask).tobytes() == expected.tobytes()
+    # The optional CI subphase record must not alter success/failure.
+    with tempfile.TemporaryDirectory() as temp:
+        path = Path(temp) / "profile.tsv"
+        old = os.environ.get("CI_PROFILE_PATH")
+        try:
+            os.environ["CI_PROFILE_PATH"] = str(path)
+            with profile("synthetic success"):
+                pass
+            try:
+                with profile("synthetic failure"):
+                    raise RuntimeError("proof failed")
+            except RuntimeError as exc:
+                assert str(exc) == "proof failed"
+            else:
+                raise AssertionError("profiling swallowed failure")
+            records = [row.split("\t") for row in path.read_text().splitlines()]
+            assert [row[2] for row in records] == ["0", "1"]
+            assert all(int(row[1]) >= 0 for row in records)
+        finally:
+            if old is None:
+                os.environ.pop("CI_PROFILE_PATH", None)
+            else:
+                os.environ["CI_PROFILE_PATH"] = old
     # Sharp, repeated stair stripes (including wraparound) detect changes
     # to row indexing, luminance order, or the mask's bit orientation.
     for start in range(8):

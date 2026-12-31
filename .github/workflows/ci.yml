@@ -3,6 +3,27 @@ name: CI
 on:
   push:
   pull_request:
+  workflow_dispatch:
+    inputs:
+      geometry_workers:
+        description: Geometry worker limit (for controlled performance comparisons)
+        type: choice
+        default: auto
+        options:
+          - auto
+          - '1'
+          - '2'
+          - '3'
+          - '4'
+          - '6'
+          - '8'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   release-versions:
@@ -10,20 +31,25 @@ jobs:
     outputs:
       python: ${{ steps.versions.outputs.python }}
       pillow: ${{ steps.versions.outputs.pillow }}
+      python_image: ${{ steps.versions.outputs.python_image }}
+      devkit_image: ${{ steps.versions.outputs.devkit_image }}
+      image_key: ${{ steps.versions.outputs.image_key }}
+      engine: ${{ steps.changes.outputs.engine }}
     steps:
       - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 2
+      - id: changes
+        name: Decide whether the engine must build
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          engine=$(python3 tools/ci_engine.py needs-build --event "$EVENT" --base "$BASE" --head HEAD)
+          echo "engine=$engine" >> "$GITHUB_OUTPUT"
       - id: versions
         name: Read the Python and Pillow release pins
-        shell: python
-        run: |
-          import os
-          import tomllib
-          from pathlib import Path
-
-          python = tomllib.loads(Path("upstream.lock").read_text(encoding="utf-8"))["python"]
-          version = python["image"].removeprefix("python:").split("-", 1)[0]
-          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-              print(f"python={version}", f"pillow={python['pillow']}", sep="\n", file=output)
+        run: python3 tools/ci_engine.py release-versions >> "$GITHUB_OUTPUT"
 
   audit-and-python:
     needs: release-versions
@@ -128,6 +154,10 @@ jobs:
         run: python 3ds_port/tests/bottom_map_test.py
       - name: Voxel Pillow bulk pixel and alpha equivalence
         run: python 3ds_port/tests/voxel_pillow_hotspots_test.py
+      - name: Exact room expansion and furniture matching
+        run: python 3ds_port/tests/voxel_room_expansion_test.py
+      - name: Deterministic parallel model and terrain assembly
+        run: python 3ds_port/tests/voxel_parallel_geometry_test.py
       - name: Voxel image composition, raster and comparison equivalence
         run: python 3ds_port/tests/voxel_image_semantics_test.py
       - name: Live Bag snapshot bounds and selection
@@ -140,74 +170,265 @@ jobs:
               3ds_port/tests/settings_shutdown_test.c -pthread -o settings_shutdown_test
           ./settings_shutdown_test
 
-  build-3ds:
+  engine:
+    name: engine (3D ${{ matrix.stereo == '1' && 'On' || 'Off' }})
+    needs: release-versions
+    if: needs.release-versions.outputs.engine == 'true'
     runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        stereo: ["1", "0"]
+    env:
+      RELEASE_IMAGE: emerald3ds-release:${{ needs.release-versions.outputs.image_key }}-ci
+      STEREO_BATTLE: ${{ matrix.stereo }}
     steps:
       - uses: actions/checkout@v7.0.1
-      - name: Build the pinned release environment
-        id: release-image
+      - uses: docker/setup-buildx-action@v4.4.1
+      - name: Build the pinned release environment (with CI compiler cache)
+        uses: docker/build-push-action@v7.4.0
+        with:
+          context: tools/release_env
+          load: true
+          tags: ${{ env.RELEASE_IMAGE }}
+          build-args: |
+            PYTHON_IMAGE=${{ needs.release-versions.outputs.python_image }}
+            DEVKITARM_IMAGE=${{ needs.release-versions.outputs.devkit_image }}
+            PILLOW=${{ needs.release-versions.outputs.pillow }}
+            CI_CCACHE=1
+          cache-from: type=gha,scope=emerald3ds-toolchain-${{ needs.release-versions.outputs.image_key }}
+          # Both jobs can restore the same cache; only one publishes it.
+          cache-to: ${{ matrix.stereo == '1' && format('type=gha,mode=max,ignore-error=true,scope=emerald3ds-toolchain-{0}', needs.release-versions.outputs.image_key) || '' }}
+      - id: host-toolchain
+        name: Fingerprint the host toolchain
         run: |
-          python3 - <<'PYTHON'
-          import os
-          import tomllib
-          from pathlib import Path
-          from tools.docker_release import image
-
-          lock = tomllib.loads(Path("upstream.lock").read_text(encoding="utf-8"))
-          tag = image(lock)
-          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-              print(f"tag={tag}", file=output)
-          PYTHON
+          set -o pipefail
+          fingerprint=$(docker run --rm "$RELEASE_IMAGE" bash -ec 'dpkg-query -W; gcc --version; g++ --version; ld --version' | sha256sum | cut -d ' ' -f1)
+          echo "fingerprint=$fingerprint" >> "$GITHUB_OUTPUT"
+      - name: Restore pinned upstream host-tool compilation cache
+        id: host-tools-cache
+        uses: actions/cache/restore@v6.1.0
+        with:
+          path: ${{ runner.temp }}/emerald3ds-host-tools
+          key: emerald3ds-host-tools-v1-${{ runner.os }}-${{ runner.arch }}-${{ needs.release-versions.outputs.image_key }}-${{ steps.host-toolchain.outputs.fingerprint }}-${{ hashFiles('upstream.lock', 'patches/pokeemerald/**', 'tools/**', '.github/workflows/ci.yml') }}
+      - name: Restore compiler cache
+        uses: actions/cache@v6.1.0
+        with:
+          path: ${{ runner.temp }}/emerald3ds-ccache
+          key: emerald3ds-ccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ needs.release-versions.outputs.image_key }}-${{ matrix.stereo }}-${{ github.sha }}
+          restore-keys: |
+            emerald3ds-ccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ needs.release-versions.outputs.image_key }}-${{ matrix.stereo }}-
       - name: Build and verify the engine in the release environment
         env:
-          RELEASE_IMAGE: ${{ steps.release-image.outputs.tag }}
+          CACHE_DIR: ${{ runner.temp }}/emerald3ds-ccache
+          HOST_TOOLS_CACHE: ${{ runner.temp }}/emerald3ds-host-tools
+          GEOMETRY_WORKERS: ${{ inputs.geometry_workers || 'auto' }}
         run: |
+          mkdir -p "$CACHE_DIR" "$HOST_TOOLS_CACHE"
           docker run --rm -i --user "$(id -u):$(id -g)" -e HOME=/tmp \
-            -v "$GITHUB_WORKSPACE:/work" -w /work "$RELEASE_IMAGE" bash -e <<'BUILD'
-          echo "::group::Bootstrap and prepare upstream sources"
+            -e STEREO_BATTLE -e PYTHONHASHSEED=0 -e CI_PROFILE_PATH=/work/ci-profile.tsv \
+            -e CI_COMPILER_PROFILE_PATH=/work/ci-compiler-profile.tsv -e GEOMETRY_WORKERS \
+            -e CCACHE_DIR=/ccache -e CCACHE_MAXSIZE=256M \
+            -e CCACHE_COMPILERCHECK=content -e CCACHE_NODIRECT=1 \
+            -e CCACHE_CONFIGPATH=/tmp/emerald-ccache.conf \
+            -v "$CACHE_DIR:/ccache" -v "$HOST_TOOLS_CACHE:/host-tools-cache" \
+            -v "$GITHUB_WORKSPACE:/work" -w /work "$RELEASE_IMAGE" bash -eo pipefail <<'BUILD'
+          touch /tmp/emerald-ccache.conf
+          ccache --zero-stats
+          install -m 755 tools/ci_ccache_gcc.sh /tmp/emerald-ccache-gcc
+          export EMERALD3DS_CC=/tmp/emerald-ccache-gcc
+          install -m 755 tools/ci_profile_python.sh /tmp/emerald-profile-python
+          : > "$CI_PROFILE_PATH"
+          : > "$CI_COMPILER_PROFILE_PATH"
+          resources=$(python3 tools/ci_engine.py build-resources --geometry-workers "$GEOMETRY_WORKERS")
+          read -r make_jobs voxel_jobs <<< "$resources"
+          # The base layout and model mesh pools can overlap. Reserve
+          # half the geometry worker budget for each; the world solve and
+          # furniture reuse still run in deterministic order.
+          independent_jobs=$(( voxel_jobs > 1 ? voxel_jobs / 2 : 1 ))
+          echo "Runner budget: make=$make_jobs, geometry=$voxel_jobs, independent=$independent_jobs"
+          printf 'configuration: make=%s geometry=%s independent=%s\t0\t0\n' "$make_jobs" "$voxel_jobs" "$independent_jobs" >> "$CI_PROFILE_PATH"
+          phase_start() {
+            phase="$1"
+            phase_time=$(date +%s%N)
+            echo "::group::$phase"
+          }
+          phase_end() {
+            printf 'phase: %s\t%s\t0\n' "$phase" "$(( ($(date +%s%N)-phase_time)/1000000 ))" >> "$CI_PROFILE_PATH"
+            echo "::endgroup::"
+          }
+
+          phase_start "Bootstrap and prepare upstream sources"
           python3 -m py_compile tools/port_common/gen_asset_table.py
           python3 builder/tests/test_asset_table_compatibility.py
           python3 tools/bootstrap.py
-          make -C build/upstream -j4 tools
-          make -C build/upstream -j4 generated
-          echo "::endgroup::"
+          phase_end
+          phase_start "Upstream host tools"
+          python3 tools/ci_host_tools.py restore /host-tools-cache build/upstream
+          make -C build/upstream -j"$make_jobs" tools
+          python3 tools/ci_host_tools.py save /host-tools-cache build/upstream
+          phase_end
+          phase_start "Generate upstream includes"
+          make -C build/upstream -j"$make_jobs" generated
+          phase_end
 
-          echo "::group::3DS build, verification and engine-only release"
-          # verify builds all first, and release waits for verification.
-          VOXEL_TERRACE_JOBS=4 VOXEL_BUILDING_JOBS=4 VOXEL_SCENE_JOBS=4 \
-            make -C build/upstream/3ds_port -j4 --output-sync=target verify release PYTHON=python3 PORT_LANG=en
-          # The default is the release's: 3D POKéMON with the bundled depth packs.
-          grep -q CTR_STEREO_BATTLE build/upstream/3ds_port/build/config
-          test "$(stat -c %s build/upstream/3ds_port/romfs/stereo/mons.bin)" -gt 100000
-          test "$(stat -c %s build/upstream/3ds_port/romfs/stereo/backs.bin)" -gt 50000
-          echo "::endgroup::"
+          phase_start "3DS build, verification and engine-only release"
+          VOXEL_TERRACE_JOBS="$voxel_jobs" VOXEL_BUILDING_JOBS="$voxel_jobs" VOXEL_SCENE_JOBS="$voxel_jobs" \
+          VOXEL_BASE_JOBS="$independent_jobs" VOXEL_MODEL_JOBS="$independent_jobs" \
+            make -C build/upstream/3ds_port -j"$make_jobs" --output-sync=target verify release \
+              PYTHON=/tmp/emerald-profile-python PORT_LANG=en STEREO_BATTLE="$STEREO_BATTLE"
+          port=build/upstream/3ds_port
+          if [ "$STEREO_BATTLE" = 1 ]; then
+            grep -q CTR_STEREO_BATTLE "$port/build/config"
+            test "$(stat -c %s "$port/romfs/stereo/mons.bin")" -gt 100000
+            test "$(stat -c %s "$port/romfs/stereo/backs.bin")" -gt 50000
+          else
+            if grep -q CTR_STEREO_BATTLE "$port/build/config"; then exit 1; fi
+            test ! -f "$port/romfs/stereo/mons.bin"
+            test ! -f "$port/romfs/stereo/backs.bin"
+          fi
+          phase_end
 
-          echo "::group::Production encounter, berry clock and status immunity tests"
+          phase_start "Production encounter, berry clock and status immunity tests"
           python3 3ds_port/tests/encounter_tables_test.py --tree build/upstream
           python3 3ds_port/tests/berry_clock_test.py --tree build/upstream
           python3 3ds_port/tests/status_immunity_test.py --tree build/upstream
-          echo "::endgroup::"
+          phase_end
 
-          echo "::group::Publication audit"
+          phase_start "Publication audit and checksums"
           mkdir -p ship
-          cp build/upstream/3ds_port/dist/Emerald3DS.3dsx build/upstream/3ds_port/dist/Emerald3DS.smdh ship/
+          cp "$port/dist/Emerald3DS.3dsx" "$port/dist/Emerald3DS.smdh" ship/
           # In payload/, where the release ships them (release_audit_allow.toml [large]).
           python3 -c "import zipfile,pathlib; z=zipfile.ZipFile('ship.zip','w'); [z.write(p, 'payload/' + p.name) for p in pathlib.Path('ship').iterdir()]"
           python3 tools/release_audit.py --zip ship.zip --strict
-          echo "::endgroup::"
+          (cd ship && sha256sum Emerald3DS.3dsx Emerald3DS.smdh > SHA256SUMS && sha256sum -c SHA256SUMS)
+          # Only hashes of spatial assets leave the runner, not the asset bytes.
+          python3 tools/ci_engine.py spatial-manifest "$port" > spatial-sha256.txt
+          phase_end
 
-          echo "::group::3DS build without the 3D POKéMON option (no stereo code or packs)"
-          # Rebuild with the feature *excluded* in the same pinned toolchain,
-          # catching disabled-path linkage, lingering compile options and
-          # stale depth packs.
-          VOXEL_TERRACE_JOBS=4 VOXEL_BUILDING_JOBS=4 VOXEL_SCENE_JOBS=4 \
-            make -C build/upstream/3ds_port -j4 --output-sync=target verify release PYTHON=python3 PORT_LANG=en STEREO_BATTLE=0
-          ! grep -q CTR_STEREO_BATTLE build/upstream/3ds_port/build/config
-          test ! -f build/upstream/3ds_port/romfs/stereo/mons.bin
-          test ! -f build/upstream/3ds_port/romfs/stereo/backs.bin
-          echo "::endgroup::"
+          if [ "$STEREO_BATTLE" = 1 ]; then
+            phase_start "Incremental stereo disable: config and stale-pack regression"
+            # The independent OFF job checks a full clean build. Also retain a
+            # targeted ON->OFF test for stale configuration/object/pack handling.
+            cp "$port/build/config" /tmp/stereo-on-config
+            before=$(stat -c %Y "$port/build/3ds_data.o")
+            sleep 1
+            make -C "$port" build/config stereo-prune build/3ds_data.o \
+              PYTHON=python3 PORT_LANG=en STEREO_BATTLE=0
+            if cmp -s /tmp/stereo-on-config "$port/build/config"; then exit 1; fi
+            if grep -q CTR_STEREO_BATTLE "$port/build/config"; then exit 1; fi
+            test "$(stat -c %Y "$port/build/3ds_data.o")" -gt "$before"
+            test ! -f "$port/romfs/stereo/mons.bin"
+            test ! -f "$port/romfs/stereo/backs.bin"
+            phase_end
+          fi
+          ccache --show-stats | tee ci-ccache-stats.txt
           BUILD
+      - name: Summarize engine phase and generator timings
+        if: always()
+        run: |
+          if [ -f ci-profile.tsv ]; then
+            {
+              echo '### Engine phase timings (milliseconds)'
+              echo '| Phase / generator | Wall time (ms) | Exit status |'
+              echo '|---|---:|---:|'
+              sort -t $'\t' -k2,2nr ci-profile.tsv | awk -F '\t' 'NR <= 30 {printf "| %s | %s | %s |\n", $1, $2, $3}'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Save verified host-tool cache
+        if: matrix.stereo == '1' && steps.host-tools-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6.1.0
+        with:
+          path: ${{ runner.temp }}/emerald3ds-host-tools
+          key: ${{ steps.host-tools-cache.outputs.cache-primary-key }}
       - uses: actions/upload-artifact@v7.0.2
+        if: matrix.stereo == '1'
         with:
           name: emerald3ds-engine
           path: ship/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: spatial-checksums-${{ matrix.stereo }}
+          # Only SHA-256 hashes and timing/cache statistics; no game data.
+          path: |
+            spatial-sha256.txt
+            ci-profile.tsv
+            ci-compiler-profile.tsv
+            ci-ccache-stats.txt
+          if-no-files-found: error
+
+  # Keep the original check name stable for branch protection. On a docs-only
+  # PR it reports success only when the change detector succeeded; on every
+  # other run both engine jobs and the shared asset comparison must succeed.
+  build-3ds:
+    needs: [release-versions, engine]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require both engine configurations when applicable
+        env:
+          VERSIONS: ${{ needs.release-versions.result }}
+          REQUIRED: ${{ needs.release-versions.outputs.engine }}
+          ENGINE: ${{ needs.engine.result }}
+        run: |
+          test "$VERSIONS" = success
+          if [ "$REQUIRED" = false ]; then
+            test "$ENGINE" = skipped
+            echo 'Documentation-only PR; engine compilation not needed.' >> "$GITHUB_STEP_SUMMARY"
+          else
+            test "$REQUIRED" = true
+            test "$ENGINE" = success
+          fi
+      - uses: actions/download-artifact@v8.0.2
+        if: needs.release-versions.outputs.engine == 'true'
+        with:
+          pattern: spatial-checksums-*
+          path: spatial-checksums
+      - name: Compare shared spatial artifacts from independent builds
+        if: needs.release-versions.outputs.engine == 'true'
+        run: |
+          diff -u spatial-checksums/spatial-checksums-1/spatial-sha256.txt \
+            spatial-checksums/spatial-checksums-0/spatial-sha256.txt
+          echo 'Stereo ON and OFF produced identical shared spatial assets.' >> "$GITHUB_STEP_SUMMARY"
+          cat spatial-checksums/spatial-checksums-1/spatial-sha256.txt >> "$GITHUB_STEP_SUMMARY"
+      - name: Report generator and compiler performance from both engines
+        if: needs.release-versions.outputs.engine == 'true'
+        run: |
+          {
+            for mode in 1 0; do
+              case "$mode" in 1) label=On ;; 0) label=Off ;; esac
+              dir="spatial-checksums/spatial-checksums-$mode"
+              echo "### Engine (3D $label) timings"
+              if [ -s "$dir/ci-profile.tsv" ]; then
+                grep '^configuration:' "$dir/ci-profile.tsv" || true
+                echo '| Phase / generator | Wall time (ms) | Exit status |'
+                echo '|---|---:|---:|'
+                sort -t $'\t' -k2,2nr "$dir/ci-profile.tsv" | awk -F '\t' 'NR <= 30 {printf "| %s | %s | %s |\n", $1, $2, $3}'
+              else
+                echo 'Warning: no phase timings available.'
+              fi
+              if [ -s "$dir/ci-compiler-profile.tsv" ]; then
+                echo '| Compiler category | Invocations | Aggregate time (ms; overlaps under parallel make) |'
+                echo '|---|---:|---:|'
+                awk -F '\t' '{n[$1]++; ms[$1]+=$2} END {for (k in n) printf "| %s | %d | %d |\n", k, n[k], ms[k]}' "$dir/ci-compiler-profile.tsv" | sort
+              fi
+              if [ -s "$dir/ci-ccache-stats.txt" ]; then
+                echo 'Compiler cache statistics:'
+                echo '```'
+                cat "$dir/ci-ccache-stats.txt"
+                echo '```'
+              fi
+            done
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/download-artifact@v8.0.2
+        if: needs.release-versions.outputs.engine == 'true'
+        with:
+          name: emerald3ds-engine
+          path: engine-artifact
+      - name: Verify uploaded engine artifact integrity
+        if: needs.release-versions.outputs.engine == 'true'
+        working-directory: engine-artifact
+        run: sha256sum -c SHA256SUMS

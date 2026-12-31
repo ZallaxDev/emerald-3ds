@@ -221,7 +221,8 @@ python tools/docker_release.py --rom baserom.gba \
 
 - a fresh tree (`build/release-tree`, `tools/bootstrap.py`);
 - the image `tools/release_env/Dockerfile`, from `upstream.lock`: devkitARM by
-  digest (`[devkitarm]`), Python and Pillow by version (`[python]`);
+  digest (`[devkitarm]`), Python by tag **and** the immutable index digest
+  (`[python.image_digests]`), Pillow by version (`[python]`);
 - the original game's ELF built in it (`build/gba-elf`: the pinned
   pokeemerald, unpatched, with the pinned agbcc, `[agbcc]`), checked to
   rebuild the supported ROM byte for byte;

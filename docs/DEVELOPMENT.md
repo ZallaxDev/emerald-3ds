@@ -101,6 +101,26 @@ signposts, relief) and audits the link. The builder's tests:
 python -m unittest discover -s builder/tests
 ```
 
+## Continuous integration
+
+The fast audit and host tests run for every push and PR. The expensive 3DS
+engine work can be skipped only for a PR changing the explicitly allowlisted
+top-level Markdown files or Markdown under `docs/`; uncertain comparisons
+and all pushes build both independent stereo configurations. The stable
+`build-3ds` check verifies both jobs when required, compares SHA-256 manifests
+for shared spatial outputs, and verifies the uploaded engine artifact.
+The stereo-on job also exercises the incremental disable/prune path.
+
+BuildKit caches the immutable toolchain image. A bounded, configuration-scoped
+ccache is used for direct port C compilation only (not the upstream
+preprocessor pipeline, generated data, linking, or a ROM); no generated
+ROMFS bytes are exported as artifacts. The link ID and stereo-specific ABI
+are deliberately excluded from cross-configuration comparisons. The
+Windows and macOS packaging workflows use synthetic payloads, not game ROMs.
+CI cache statistics are printed so the actual speedup can be measured;
+cold parallel builds may use more runner minutes.
+
+
 ## Voxel work
 
 Modelling buildings, rooms or terrain for the voxel world has its own method

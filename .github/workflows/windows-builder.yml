@@ -1,0 +1,56 @@
+name: Windows builder packaging
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/windows-builder.yml"
+      - "builder/**"
+      - "3ds_port/scripts/**"
+      - "tools/build_release.py"
+      - "tools/ci-packaging-requirements.txt"
+      - "tools/build_web_payload.py"
+      - "tools/release_audit*.py"
+      - "tools/release_audit_allow.toml"
+      - "tools/test_windows_builder.py"
+      - "upstream.lock"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  package:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - id: versions
+        name: Read release Python and Pillow pins
+        shell: python
+        run: |
+          import os
+          import tomllib
+          from pathlib import Path
+          lock = tomllib.loads(Path("upstream.lock").read_text(encoding="utf-8"))["python"]
+          version = lock["image"].removeprefix("python:").split("-", 1)[0]
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              print(f"python={version}", f"pillow={lock['pillow']}", sep="\n", file=output)
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: ${{ steps.versions.outputs.python }}
+          cache: pip
+          cache-dependency-path: |
+            tools/ci-packaging-requirements.txt
+            upstream.lock
+      - name: Install packaging dependencies
+        env:
+          PILLOW: ${{ steps.versions.outputs.pillow }}
+        run: |
+          python -m pip install "Pillow==$env:PILLOW" -r tools/ci-packaging-requirements.txt
+          python -m pip check
+      - name: Audit and run the extracted Windows builders
+        run: python tools/test_windows_builder.py

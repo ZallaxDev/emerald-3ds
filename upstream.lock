@@ -26,6 +26,14 @@ pillow = "13.0.0"
 [devkitarm]
 image = "devkitpro/devkitarm@sha256:116afba8df8453961de2936ffab20dd441edf4d682856c1ec8b0e53d7ed0bbf5"
 
+
+# Immutable multi-architecture Docker Hub indexes. Keep the readable tag
+# above and look it up here, so changing the patch release cannot silently
+# select a different image. Both pins support the independent 3.15.3 bump.
+[python.image_digests]
+"python:3.15.2-slim-bookworm" = "sha256:498829c717b1e59fc42f0e7865eafe4e04ca0f70a3769d4ae70ba218df54507c"
+"python:3.15.3-slim-bookworm" = "sha256:d774b04182cb28e408cc2857045ca7de23fcd4e813e901ea7c7038c0f43c8017"
+
 # The original game's ELF (its symbols are the recipe's map of the ROM): the
 # pinned pokeemerald, unpatched, built with this agbcc; it must rebuild the
 # supported ROM byte for byte.

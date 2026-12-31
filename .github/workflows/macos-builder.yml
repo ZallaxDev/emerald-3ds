@@ -5,12 +5,18 @@ on:
     paths:
       - ".github/workflows/macos-builder.yml"
       - "builder/**"
+      - "3ds_port/scripts/**"
       - "tools/build_release.py"
+      - "tools/ci-packaging-requirements.txt"
       - "tools/build_web_payload.py"
       - "tools/release_audit*.py"
       - "tools/release_audit_allow.toml"
       - "tools/test_macos_builder.py"
       - "upstream.lock"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -18,14 +24,20 @@ permissions:
 jobs:
   package:
     runs-on: macos-15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: actions/setup-python@v7.1.0
         with:
+          cache: pip
+          cache-dependency-path: |
+            tools/ci-packaging-requirements.txt
+            upstream.lock
           # Packaging compatibility is independent of the release generator pins.
           python-version: "3.15.2"
       - name: Install packaging dependencies
         run: |
-          python -m pip install "Pillow==13.0.0" PyInstaller
+          python -m pip install "Pillow==13.0.0" -r tools/ci-packaging-requirements.txt
+          python -m pip check
       - name: Audit and run the extracted macOS builders
         run: python tools/test_macos_builder.py
