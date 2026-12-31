@@ -347,6 +347,7 @@ const CtrExtra gCtrExtras[] =
     {CTR_EXTRAS_ENHANCEMENTS, CTR_TEXT("BERRY LIST", "LISTA DE BAYAS", "LISTE DES BAIES", "LISTA BACCHE", "LISTA DE FRUTAS", "BEERENLISTE", "きのみ リスト"), "berry_list", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},
     {CTR_EXTRAS_ENHANCEMENTS, CTR_TEXT("NO CHAT CALLS", "SIN LLAMADAS", "SANS APPELS", "NIENTE CHIAMATE", "SEM LIGAÇÕES", "KEINE ANRUFE", "でんわ なし"), "no_match_calls", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},
     /* What the battle menus tell on top of the game's (3ds_bottom_battleinfo.inc). */
+    {CTR_EXTRAS_ENHANCEMENTS, CTR_TEXT("GEN5 SPRITES", "SPRITES GEN5", "SPRITES GEN5", "SPRITE GEN5", "SPRITES GEN5", "GEN5-SPRITES", "だい5せだい"), "gen5_sprites", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},
     {CTR_EXTRAS_ENHANCEMENTS, CTR_TEXT("MOVE EFFECT", "EFICACIA", "EFFICACITÉ", "EFFICACIA", "EFICÁCIA", "EFFEKTIVITÄT", "わざの こうか"), "move_effect", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},
     {CTR_EXTRAS_ENHANCEMENTS, CTR_TEXT("STAT CHANGES", "CAMBIOS CARACT.", "CHANG. STATS", "MODIF. STAT.", "MUDANÇAS ATRIB.", "STATUSÄNDER.", "のうりょく へんか"), "stat_changes", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},
     {CTR_EXTRAS_ENHANCEMENTS, CTR_TEXT("WEATHER, TURNS", "CLIMA Y TURNOS", "MÉTÉO, TOURS", "METEO E TURNI", "CLIMA E TURNOS", "WETTER, RUNDEN", "てんきと ターン"), "battle_turns", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},

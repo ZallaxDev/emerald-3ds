@@ -31,6 +31,7 @@
 #include "3ds_stereo_gate.h"
 #endif
 #include "3ds_obj_list.h"
+#include "3ds_gen5_render.h"
 #include "../compat/port_prof.h"
 #include "../compat/ctr_gba_battle.h"
 
@@ -221,6 +222,7 @@ bool CtrVideo_Init(void)
      * (SceneKept). */
     if (SceneKept() && SceneMake())
         SceneReady();
+    CtrGen5_Reserve();
     sFpsStart = CtrPlatform_Milliseconds();
     CtrLog_Write(CTR_LOG_VIDEO, "GPU: RGBA5551 atlas, 8 MiB linear heap, native 400x240 viewport");
     return true;
@@ -294,6 +296,7 @@ void CtrVideo_Present(void)
     FrameTrust();
     FrameObjList();
     FramePrepare();
+    if (!sBattle && !sTransition && CtrGame_IsOverworld()) CtrGen5_Reserve();
     FrameAhead(&f);
     /* Wait for previous GPU work before editing the atlas. C3D owns VBlank
      * pacing and swap: no gfxSwapBuffers/gspWaitForVBlank in this path. */
@@ -306,9 +309,18 @@ void CtrVideo_Present(void)
         CtrLog_Mark("game");
         return;
     }
+    if (sGpuWasReset) CtrGen5_InvalidateUploads();
     GpuResetMend();
     CtrLog_Mark("present: frame begun, palette");
     FrameBegun(&f);
+    if (CtrGen5_Frame(sBattle && !sTransition, sMemory.oam, sMemory.palette, CtrPlatform_FrameCount()))
+    {
+        // Animated external textures are not represented in the GBA tile
+        // cache keys. Invalidate any retained scene/slot when they change.
+        sSceneCached = sSceneEmpty = sBlendLayerCached = sMonoKeeperHeld = false;
+        ++sSlotSurface;
+        TexCacheDrop();
+    }
     FrameDump();
     FrameDrops();
     FrameCounters();
@@ -418,6 +430,7 @@ void CtrVideo_Shutdown(void)
     if (sTop) C3D_RenderTargetDelete(sTop);
     if (sTopRight) C3D_RenderTargetDelete(sTopRight);
     BandsRelease();
+    CtrGen5_Shutdown();
     sBandsFailed = false;
     if (sC2d) C2D_Fini();
     if (sBloom) C3D_RenderTargetDelete(sBloom);

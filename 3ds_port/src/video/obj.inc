@@ -452,6 +452,53 @@ static void DrawObjectEntry(int i, unsigned priority, bool effects, bool *fogDra
         else *latticeDrawn = true;
         return;
     }
+    // The optional external picture occupies the original sprite's 64x64
+    // box (at twice its texel resolution), in the same priority and clip.
+    // A failed/unsafe replacement simply falls through to native OAM.
+    if (sBattle && !sTransitionCompose && sObjWinPass == OBJWIN_NONE
+        && !fog && !lattice && !particle && !color256 && mode == 0
+        && width == 64 && height == 64)
+    {
+        C3D_Tex *external = CtrGen5_Texture((unsigned)i);
+        if (external)
+        {
+            if (x < sClipX1 && x + (int)boxW > sClipX0
+                && y < sClipY1 && y + (int)boxH > sClipY0)
+            {
+                bool flipX = !affine && (attr1 & 0x1000), flipY = !affine && (attr1 & 0x2000);
+                const Tex3DS_SubTexture spriteTex = {128, 128, flipX ? 1.0f : 0.0f,
+                    flipY ? 0.0f : 1.0f, flipX ? 0.0f : 1.0f, flipY ? 1.0f : 0.0f};
+                ++sStats.sprites;
+                SpriteBatchFlush();
+                Blend(4, effects, false);
+                ViewBase();
+                if (affine)
+                {
+                    // The same inverse OAM matrix as DrawObjectAt, including
+                    // the original double-size box and 3D layer displacement.
+                    unsigned index = ((attr1 >> 9) & 31) * 16;
+                    float a = (int16_t)sMemory.oam[index + 3] / 256.0f;
+                    float b = (int16_t)sMemory.oam[index + 7] / 256.0f;
+                    float c = (int16_t)sMemory.oam[index + 11] / 256.0f;
+                    float d = (int16_t)sMemory.oam[index + 15] / 256.0f;
+                    float det = a * d - b * c;
+                    if (fabsf(det) < 0.00001f) return;
+                    C3D_Mtx matrix;
+                    Mtx_Identity(&matrix);
+                    matrix.r[0] = FVec4_New(d / det, -b / det, 0,
+                        x + CTR_VIEW_X + sLayerShift + boxW / 2.0f - (d * width - b * height) / (2 * det));
+                    matrix.r[1] = FVec4_New(-c / det, a / det, 0,
+                        y + CTR_VIEW_Y + boxH / 2.0f - (a * height - c * width) / (2 * det));
+                    ViewAffine(&matrix);
+                }
+                C2D_DrawImageAt((C2D_Image){external, &spriteTex},
+                                affine ? 0 : x + CTR_VIEW_X + sLayerShift,
+                                affine ? 0 : y + CTR_VIEW_Y, 0, &sTint, 0.5f, 0.5f);
+                C2D_Flush();
+            }
+            return;
+        }
+    }
 #ifdef CTR_STEREO_BATTLE
     /* The only alternate drawing path: a validated battle sprite, while
      * composing a real stereo eye. Weather and all other OAM entries retain
