@@ -14,11 +14,21 @@
 
 static void CtrNaming_CaptureTitle(const u8 *title)
 {
-    u8 i;
+    u8 i = 0;
 
-    // As printed: still with its placeholders, which the view expands.
-    for (i = 0; i < CTR_VIEW_TEXT - 1 && title[i] != EOS; i++)
-        sCtrTitle[i] = title[i];
+    // As printed: the game's printer passes over a placeholder left in the text
+    // (gText_PkmnsNickname's, put after the species' name). Expanded by the view,
+    // it was whatever gStringVar1 held by then.
+    while (i < CTR_VIEW_TEXT - 1 && *title != EOS)
+    {
+        if (*title == PLACEHOLDER_BEGIN)
+        {
+            if (*++title != EOS)
+                title++;
+            continue;
+        }
+        sCtrTitle[i++] = *title++;
+    }
     sCtrTitle[i] = EOS;
 }
 

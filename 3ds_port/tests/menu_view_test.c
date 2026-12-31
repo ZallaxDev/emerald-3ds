@@ -52,6 +52,7 @@ static void *GetBgTilemapBuffer(u8 bg) { return bg == 0 ? sTilemap : NULL; }
 static u16 GetBgAttribute(u8 bg, u8 attribute) { (void)bg; (void)attribute; return 0x100; }
 static void CopyBgTilemapBufferToVram(u8 bg) { (void)bg; sCopies++; }
 void __real_DoScheduledBgTilemapCopiesToVram(void) { sScheduled++; }
+void CtrPickup_Field(void) {}
 static struct { u32 vblankCounter1; } gMain;
 static bool8 sCtrYesNoOpen;
 static u8 sYesNoWindowId;
@@ -117,6 +118,9 @@ static bool8 sShownBelow = TRUE;
 static int sTakenOff;
 static u8 sTakenWindow = WINDOW_NONE;
 bool8 CtrMenu_ShownBelow(void) { return sShownBelow; }
+/* The lists' own (list_view_test.c). */
+void CtrList_NotePrint(const u8 *str) { (void)str; }
+void CtrList_KeepOffTop(void) {}
 static void CtrMenu_TakeOffTop(u8 windowId)
 {
     if (windowId >= WINDOWS_MAX || gWindows[windowId].tileData == NULL)

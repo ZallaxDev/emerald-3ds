@@ -12,25 +12,14 @@ static bool8 FieldIdle(void)
         && gPlayerAvatar.tileTransitionState == T_NOT_MOVING && !gPaletteFade.active && !CtrStartMenu_Busy();
 }
 
-/* These interiors commit the party to a challenge. Keep the normal lobbies
- * and Pokémon Centers available, including after a challenge has ended. */
-static bool8 RemotePcChallengeMap(void)
+/* A battle facility's own rooms, past its lobby: the party is the
+ * challenge's there. */
+static bool8 ChallengeRoom(void)
 {
     u16 map = (u8)gSaveBlock1Ptr->location.mapGroup << 8 | (u8)gSaveBlock1Ptr->location.mapNum;
 
     switch (map)
     {
-    case MAP_EVER_GRANDE_CITY_SIDNEYS_ROOM:
-    case MAP_EVER_GRANDE_CITY_PHOEBES_ROOM:
-    case MAP_EVER_GRANDE_CITY_GLACIAS_ROOM:
-    case MAP_EVER_GRANDE_CITY_DRAKES_ROOM:
-    case MAP_EVER_GRANDE_CITY_CHAMPIONS_ROOM:
-    case MAP_EVER_GRANDE_CITY_HALL1:
-    case MAP_EVER_GRANDE_CITY_HALL2:
-    case MAP_EVER_GRANDE_CITY_HALL3:
-    case MAP_EVER_GRANDE_CITY_HALL4:
-    case MAP_EVER_GRANDE_CITY_HALL5:
-    case MAP_EVER_GRANDE_CITY_HALL_OF_FAME:
     case MAP_BATTLE_FRONTIER_BATTLE_TOWER_ELEVATOR:
     case MAP_BATTLE_FRONTIER_BATTLE_TOWER_CORRIDOR:
     case MAP_BATTLE_FRONTIER_BATTLE_TOWER_BATTLE_ROOM:
@@ -59,10 +48,175 @@ static bool8 RemotePcChallengeMap(void)
     }
 }
 
+/* These interiors commit the party to a challenge. Keep the normal lobbies
+ * and Pokémon Centers available, including after a challenge has ended. */
+static bool8 RemotePcChallengeMap(void)
+{
+    u16 map = (u8)gSaveBlock1Ptr->location.mapGroup << 8 | (u8)gSaveBlock1Ptr->location.mapNum;
+
+    switch (map)
+    {
+    case MAP_EVER_GRANDE_CITY_SIDNEYS_ROOM:
+    case MAP_EVER_GRANDE_CITY_PHOEBES_ROOM:
+    case MAP_EVER_GRANDE_CITY_GLACIAS_ROOM:
+    case MAP_EVER_GRANDE_CITY_DRAKES_ROOM:
+    case MAP_EVER_GRANDE_CITY_CHAMPIONS_ROOM:
+    case MAP_EVER_GRANDE_CITY_HALL1:
+    case MAP_EVER_GRANDE_CITY_HALL2:
+    case MAP_EVER_GRANDE_CITY_HALL3:
+    case MAP_EVER_GRANDE_CITY_HALL4:
+    case MAP_EVER_GRANDE_CITY_HALL5:
+    case MAP_EVER_GRANDE_CITY_HALL_OF_FAME:
+        return TRUE;
+    default:
+        return ChallengeRoom();
+    }
+}
+
 static bool8 RemotePcAvailable(void)
 {
     return CtrExtras_Get("remote_pc") && FlagGet(FLAG_SYS_POKEMON_GET)
         && FieldIdle() && CtrStartMenu_Available() && !RemotePcChallengeMap() && !GetSafariZoneFlag();
+}
+
+/* party_menu.c: whether a mon's menu offers the Move Relearner's list
+ * (RELEARN MOVES). Not in a facility's challenge, whose party is given back
+ * as it was or shared, nor where another player has been told of the party. */
+static bool8 PartyIsPlayers(void)
+{
+    return !ChallengeRoom() && !InBattlePike()
+        && CurrentBattlePyramidLocation() == PYRAMID_LOCATION_NONE && !InMultiPartnerRoom()
+        && !InUnionRoom() && !gReceivedRemoteLinkPlayers;
+}
+
+bool8 CtrMoves_RelearnHere(void)
+{
+    return CtrExtras_Get("relearn_moves") && PartyIsPlayers();
+}
+
+/* The same for the nickname (RENAME). */
+bool8 CtrParty_RenameHere(void)
+{
+    return CtrExtras_Get("rename_mon") && PartyIsPlayers();
+}
+
+const u8 *CtrParty_RenameLabel(void)
+{
+    static u8 label[16];
+
+    CtrLocale_ToGame(label, sizeof(label), CTR_TEXT("RENAME", "MOTE", "SURNOM", "NOME", "APELIDO", "SPITZNAME", "ニックネーム"));
+    return label;
+}
+
+/* MOVE HELD ITEMS' entry of the ITEM menu, whose window is six letters wide. */
+const u8 *CtrParty_MoveItemLabel(void)
+{
+    static u8 label[16];
+
+    CtrLocale_ToGame(label, sizeof(label), CTR_TEXT("MOVE", "MOVER", "BOUGER", "SPOSTA", "TROCAR", "TAUSCH", "うごかす"));
+    return label;
+}
+
+/* A sentence of ours with names of the game's in it, already in its letters:
+ * '1' and '2' stand for them, '\n' for a new line. */
+static void TextWithNames(u8 *dst, size_t size, const char *from, const u8 *one, const u8 *two)
+{
+    char part[64];
+    size_t n = 0;
+
+    while (*from && n + 1 < size)
+    {
+        size_t length = strcspn(from, "12\n");
+
+        if (length)
+        {
+            if (length >= sizeof(part))
+                length = sizeof(part) - 1;
+            memcpy(part, from, length);
+            part[length] = '\0';
+            n += CtrLocale_ToGame(dst + n, size - n, part);
+            from += length;
+            continue;
+        }
+        if (*from == '\n')
+            dst[n++] = CHAR_NEWLINE;
+        else
+            for (const u8 *name = *from == '1' ? one : two; *name != EOS && n + 1 < size; ++name)
+                dst[n++] = *name;
+        ++from;
+    }
+    dst[n] = EOS;
+}
+
+/* 3ds_pickup_notice.c. */
+void CtrPickup_Text(u8 *dst, size_t size, const u8 *name, const u8 *item)
+{
+    TextWithNames(dst, size, CTR_TEXT("1 found 2!", "¡1 encontró 2!", "1 a trouvé 2!", "1 ha trovato 2!",
+                                      "1 achou 2!", "1: 2 gefunden!", "1は 2を ひろった!"), name, item);
+}
+
+/* pokemon_storage_system.c, KEEP FREED ITEM with the Bag full. */
+const u8 *CtrRelease_ToPCText(const u8 *item)
+{
+    static u8 text[64];
+
+    TextWithNames(text, sizeof(text), CTR_TEXT("1 went to the PC.", "1 va al PC.", "1 va dans le PC.", "1 va nel PC.",
+                                               "1 foi para o PC.", "1 ist nun im PC.", "1を パソコンに おくった!"), item, item);
+    return text;
+}
+
+/* battle_script_commands.c, SWAP ON CATCH: what the battle's message box
+ * says; '\n' starts its second line. */
+const u8 *CtrCatch_Text(u8 which)
+{
+    static const char *const texts[] = {
+        CTR_TEXT("Swap a POKéMON of your party\nfor the one you caught?", "¿Cambiar un POKéMON del equipo\npor el capturado?",
+                 "Échanger un POKéMON de l'équipe\ncontre le nouveau?", "Scambiare un POKéMON in squadra\ncon quello catturato?",
+                 "Trocar um POKéMON da equipe\npelo que você capturou?", "Ein POKéMON des Teams gegen\ndas gefangene tauschen?",
+                 "てもちの ポケモンと\nいれかえますか?"),
+        CTR_TEXT("Which one goes to the PC?", "¿Cuál va al PC?", "Lequel va dans le PC?", "Quale va nel PC?",
+                 "Qual deles vai para o PC?", "Welches kommt auf den PC?", "どの ポケモンを\nパソコンに おくりますか?"),
+        CTR_TEXT("It is holding MAIL.\nChoose another one.", "Lleva una CARTA.\nElige otro.", "Il tient une LETTRE.\nChoisissez-en un autre.",
+                 "Ha un MESSAGGIO.\nScegline un altro.", "Ele está segurando uma CARTA.\nEscolha outro.",
+                 "Es trägt einen BRIEF.\nWähle ein anderes.", "メールを もっています.\nほかの ポケモンを えらんでください."),
+        CTR_TEXT("No other knows SURF or DIVE.\nChoose another one.", "Solo él sabe SURF o BUCEO.\nElige otro.",
+                 "Lui seul sait SURF ou PLONGÉE.\nChoisissez-en un autre.", "Solo lui sa SURF o SUB.\nScegline un altro.",
+                 "Só ele sabe SURFAR ou MERGULHO.\nEscolha outro.", "Nur es kann SURFER oder TAUCHER.\nWähle ein anderes.",
+                 "ほかに なみのりや ダイビングを\nおぼえた ポケモンが いません."),
+        CTR_TEXT(" was sent\nto the PC.", " fue enviado\nal PC.", " est envoyé\ndans le PC.", " è andato\nnel PC.",
+                 " foi enviado\npara o PC.", " wurde auf\nden PC übertragen.", "は\nパソコンに おくられた!"),
+        CTR_TEXT(" Lv.", " Nv.", " N.", " L.", " Nv.", " Lv.", " Lv"),
+    };
+    static u8 text[96];
+    char line[128];
+    const char *from = texts[which], *bar = strchr(from, '\n');
+    size_t n, first = bar ? (size_t)(bar - from) : strlen(from);
+
+    memcpy(line, from, first);
+    line[first] = '\0';
+    n = CtrLocale_ToGame(text, sizeof(text), line);
+    if (bar && n + 2 < sizeof(text))
+    {
+        text[n++] = CHAR_NEWLINE;
+        CtrLocale_ToGame(text + n, sizeof(text) - n, bar + 1);
+    }
+    return text;
+}
+
+/* Where that list goes back to: the field when the party menu is in this
+ * screen's window, with the top held. Held again after the list, the top
+ * would keep the list's last frame, faded to black. */
+bool8 CtrMoves_RelearnToField(void)
+{
+    return CtrVideo_TopHeld();
+}
+
+const u8 *CtrMoves_RelearnLabel(void)
+{
+    static u8 label[16];
+
+    CtrLocale_ToGame(label, sizeof(label), CTR_TEXT("RELEARN", "RECORDAR", "RAPPELER", "RICORDA", "RELEMBRAR", "ERINNERN", "おもいだす"));
+    return label;
 }
 
 /* A field message box is up (field_message_box.c), as when a person talks. */

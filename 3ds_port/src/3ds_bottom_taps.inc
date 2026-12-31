@@ -187,7 +187,14 @@ static void MapExtrasTap(u8 id)
 {
     if (id == HIT_MAP_INFO && sShown.encOn && sShown.screen == SCR_MAP)
     {
-        sEncView = !sShown.encView;
+        /* The map, the wild list, the berries', those that are on. */
+        if (sShown.encView && !sShown.berryView && sShown.berryOn)
+            sBerryView = TRUE;
+        else
+        {
+            sEncView = !sShown.encView;
+            sBerryView = FALSE;
+        }
         sEncPage = 0;
         sPickMapsec = MAPSEC_NONE;
         /* In the Safari Zone: the area the player is in, or back to the panel. */

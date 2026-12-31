@@ -78,6 +78,8 @@ static void WarmView(ViewState *v, u8 battler)
     if (v->quickBall != ITEM_NONE)
         v->quickBallCount = CountTotalItemQuantityInBag(v->quickBall);
     WarmMoves(&v->moves4, battler);
+    /* The bands' words are made ahead with the plates. */
+    SnapshotMoveEffects(v, battler);
     SnapshotPartyBalls(v);
     /* The target plates as the mon on the left will be shown them: the one on
      * the right sees its own plate grey instead, and those two are made when
@@ -107,7 +109,10 @@ static void WarmBattleMenus(void)
     vr = v;
     vr.battler = WarmRightBattler();
     if (vr.battler < MAX_BATTLERS_COUNT)
+    {
         WarmMoves(&vr.moves4, vr.battler);
+        SnapshotMoveEffects(&vr, vr.battler);
+    }
     key = Mix(key, vr.battler);
     for (int i = 0; i < MAX_MON_MOVES && vr.battler < MAX_BATTLERS_COUNT; ++i)
     {
@@ -117,11 +122,13 @@ static void WarmBattleMenus(void)
     }
     key = Mix(key, v.isDouble);
     key = Mix(key, v.safari);
+    key = Mix(key, v.effectRoom);
     key = Mix(key, v.quickBall);
     key = Mix(key, v.quickBallCount);
     key = Mix(key, v.safariBalls);
     for (int i = 0; i < MAX_MON_MOVES; ++i)
     {
+        key = Mix(key, v.moveEffect[i][0] | (v.moveEffect[i][1] << 8) | (v.twoFoes << 16));
         key = Mix(key, v.moves4.moves[i]);
         key = Mix(key, v.moves4.currentPp[i]);
         key = Mix(key, v.moves4.maxPp[i]);

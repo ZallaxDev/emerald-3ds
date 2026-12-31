@@ -19,6 +19,7 @@ enum
     BTA_BACKDROP = 0,
     BTA_FIGHT_WIDE = 16, BTA_FIGHT_FULL = 19, BTA_BALL = 22, BTA_BOTTOM = 25, BTA_MOVE = 28, BTA_CANCEL = 31,
     BTA_TARGET = 34,
+    BTA_MOVE_TALL = 37,   /* not in the file: MakeTallPlates */
     BTA_CLIP_FIGHT_WIDE = 40, BTA_CLIP_FIGHT_FULL = 41,
     BTA_ICON_BAG = 48, BTA_ICON_RUN, BTA_ICON_NEAR, BTA_ICON_BLOCK,
     BTA_PARTY_OK = 56, BTA_PARTY_STATUS, BTA_PARTY_FAINT, BTA_PARTY_EMPTY,
@@ -117,6 +118,61 @@ static void LoadBattleArt(void)
     }
     /* The backdrop is in the canvas' layout already: it is a cache. */
     sCache[CACHE_BATTLE] = (u16 *)sBta.e[BTA_BACKDROP].c;
+}
+
+/* How much taller BTA_MOVE_TALL is than BTA_MOVE, and the rows of BTA_MOVE,
+ * from the plate's top, that are stretched for it: its plain middle, clear of
+ * the name's band, the corners and the foot. */
+#define BTA_TALL_GROW 8
+#define BTA_TALL_ROW0 30
+#define BTA_TALL_ROWS 30
+
+/* MOVE EFFECT's plates, made from the move plate the first time they are
+ * wanted, so that they cost nothing with it off. FALSE: no memory, or no art. */
+static bool8 MakeTallPlates(void)
+{
+    static bool8 failed;
+
+    if (sBta.e[BTA_MOVE_TALL + BTA_PRESSED].alpha)
+        return TRUE;
+    if (failed || !sBta.file)
+        return FALSE;
+    for (int state = BTA_NORMAL; state <= BTA_PRESSED; ++state)
+    {
+        const BtaElem *from = &sBta.e[BTA_MOVE + state];
+        BtaElem e = *from;
+        u32 area;
+        u8 *p;
+
+        e.h += BTA_TALL_GROW;
+        area = (u32)e.w * e.h;
+        p = from->alpha && from->a ? malloc(area * (from->r ? 5 : 4)) : NULL;
+        if (!p)
+        {
+            failed = TRUE;
+            return FALSE;
+        }
+        e.alpha = p;
+        e.a = p + area;
+        e.c = p + area * 2;
+        e.r = from->r ? p + area * 4 : NULL;
+        for (int j = 0; j < e.h; ++j)
+        {
+            int row = j + e.y - BTA_TALL_ROW0, src = j;
+
+            if (row >= BTA_TALL_ROWS + BTA_TALL_GROW)
+                src = j - BTA_TALL_GROW;
+            else if (row >= 0)
+                src = row * BTA_TALL_ROWS / (BTA_TALL_ROWS + BTA_TALL_GROW) + BTA_TALL_ROW0 - e.y;
+            memcpy(p + j * e.w, from->alpha + src * e.w, e.w);
+            memcpy(p + area + j * e.w, from->a + src * e.w, e.w);
+            memcpy(p + area * 2 + j * e.w * 2, from->c + src * e.w * 2, e.w * 2);
+            if (from->r)
+                memcpy(p + area * 4 + j * e.w, from->r + src * e.w, e.w);
+        }
+        sBta.e[BTA_MOVE_TALL + state] = e;
+    }
+    return TRUE;
 }
 
 typedef struct { u8 r, g, b; } Rgb;

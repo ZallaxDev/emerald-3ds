@@ -71,6 +71,7 @@ struct BagPocket gBagPockets[POCKETS_COUNT];
 struct SaveBlock1 { u16 registeredItem; };
 static struct SaveBlock1 saveBlock;
 static struct SaveBlock1 *gSaveBlock1Ptr = &saveBlock;
+static bool8 CtrRegistered_Has(u16 item) { return gSaveBlock1Ptr->registeredItem == item; }
 struct CtrBagView {
     u8 state, pocket, bagFrame, female, pocketSwitch, numRows, cursor;
     signed char swapRow;
