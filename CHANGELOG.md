@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- STATUS IMMUNITY (OPTIONS > WORLD > MOVES, off by default): Electric types and
+  Pokémon with Lightning Rod cannot be paralysed, as in later games. Link
+  battles, the Battle Frontier and replays keep the original rule. By
+  @mkrieger95 (pull request #369).
 - MOVE EFFECT (OPTIONS > WORLD > MOVES, off by default): in battle each
   move's plate tells how it does against the foe, in the words the games have
   used since the seventh generation (SUPER EFFECTIVE, EFFECTIVE, NOT VERY
@@ -67,12 +71,19 @@
   now say how many of an item there are, who sent a letter, which Pokémon the
   day care has and at what level, which decorations are in use and which item
   of the PC is being moved; and the day care's list answers a tap. The POKéBLOCK
-  CASE's list keeps the level apart from the name.
+  CASE's list keeps the level apart from the name. These lists and the options
+  above, from MOVE EFFECT on, are by @carlosmozart (pull request #363).
+- The nickname keyboard's title reads "MAGIKARP's nickname?" again after a
+  catch: a leftover of the game's text put stray letters in the middle of it.
 - The Portuguese nickname screen's title no longer shows the last name the game
   used in place of the Pokémon's.
 - Portuguese: the contest results' title is all in Portuguese, the POKéBLOCK
   CASE's title fits its window, and the texts that go on with a name or a
   number (a letter's signature, an enhanced condition) keep their space.
+- Portuguese: the level reads Nv, trainer titles are written in full, in the
+  feminine and in the plural, moves, items and abilities have more natural
+  names, and more of the game's art is translated. By @carlosmozart (pull
+  request #365).
 - Japanese: battle texts put やせいの and あいての in front of the Pokémon's
   name, and the EXP. Points text shows its number again. Money is written
   with 円 after the amount, in windows wide enough for six digits, and the
@@ -124,7 +135,7 @@
   between the box and the party (or onto an arrow to carry it to another
   box), or tap where to put what is in hand. The game still does every move,
   with its own messages and rules; the buttons work as before. CLASSIC MENUS
-  keeps the original screen.
+  keeps the original screen. By @luksgrin (pull request #352).
 - Luma3DS's Rosalina menu no longer freezes a New 3DS when it closes: the
   voxel world's builder runs on the console's third core. On an Old 3DS it
   stays on the system core, where it keeps up with the bike, and closing

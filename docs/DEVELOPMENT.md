@@ -7,7 +7,8 @@
   `picasso` shader assembler.
 - A native host C/C++ compiler for the decomp tools and the host tests
   (on Windows, MSYS2 MinGW64's gcc/g++ on `PATH`).
-- Python 3.15+ with Pillow. Use the Python and Pillow versions in `upstream.lock` for reproducible release builds. The browser builder retains its separate Pyodide runtime.
+- Python 3.12+ with Pillow (3.11 solves the terrain differently, see
+  [VOXEL_PRECOMPILE.md](VOXEL_PRECOMPILE.md)). Use the Python and Pillow versions in `upstream.lock` for reproducible release builds. The browser builder retains its separate Pyodide runtime.
 - git.
 
 ## Getting a tree
@@ -128,7 +129,7 @@ and checks: [VOXEL_GUIDE.md](VOXEL_GUIDE.md).
 
 ## Optional status immunity
 
-OPTIONS > GAME > RULES > STATUS IMMUNITY defaults to OFF. When enabled,
+OPTIONS > WORLD > MOVES > STATUS IMMUNITY defaults to OFF. When enabled,
 Electric types (including dual types) and Pokémon with Lightning Rod cannot
 receive paralysis from moves, their secondary effects, contact abilities or
 Synchronize. Poison/Steel, Fire, Ice and existing immunity abilities already
