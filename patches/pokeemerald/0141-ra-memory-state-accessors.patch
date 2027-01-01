@@ -1,0 +1,62 @@
+Expose read-only original game state to the optional RA preview. No gameplay changes.
+
+diff --git a/src/play_time.c b/src/play_time.c
+--- a/src/play_time.c
++++ b/src/play_time.c
+@@ -9,6 +9,13 @@
+ };
+ 
+ static u8 sPlayTimeCounterState;
++
++#ifdef PLATFORM_3DS
++u8 CtrRaPlayTimeCounterState(void)
++{
++    return sPlayTimeCounterState;
++}
++#endif
+ 
+ void PlayTimeCounter_Reset(void)
+ {
+diff --git a/include/play_time.h b/include/play_time.h
+--- a/include/play_time.h
++++ b/include/play_time.h
+@@ -6,6 +6,9 @@
+ void PlayTimeCounter_Stop(void);
+ void PlayTimeCounter_Update(void);
+ void PlayTimeCounter_SetToMax(void);
++#ifdef PLATFORM_3DS
++u8 CtrRaPlayTimeCounterState(void);
++#endif
+ 
+ #endif // GUARD_PLAY_TIME_H
+ 
+diff --git a/src/fldeff_cut.c b/src/fldeff_cut.c
+--- a/src/fldeff_cut.c
++++ b/src/fldeff_cut.c
+@@ -63,6 +63,13 @@
+ static u8 sTileCountFromPlayer_X;
+ static u8 sTileCountFromPlayer_Y;
+ static bool8 sHyperCutTiles[CUT_HYPER_AREA];
++
++#ifdef PLATFORM_3DS
++u8 CtrRaCutSquareSide(void)
++{
++    return sCutSquareSide;
++}
++#endif
+ 
+ // EWRAM variables
+ static EWRAM_DATA u8 *sCutGrassSpriteArrayPtr = NULL;
+diff --git a/include/fldeff.h b/include/fldeff.h
+--- a/include/fldeff.h
++++ b/include/fldeff.h
+@@ -6,6 +6,9 @@
+ bool8 FldEff_UseCutOnGrass(void);
+ bool8 FldEff_UseCutOnTree(void);
+ bool8 FldEff_CutGrass(void);
++#ifdef PLATFORM_3DS
++u8 CtrRaCutSquareSide(void);
++#endif
+ void FixLongGrassMetatilesWindowTop(s16 x, s16 y);
+ void FixLongGrassMetatilesWindowBottom(s16 x, s16 y);
+ 

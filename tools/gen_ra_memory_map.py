@@ -24,6 +24,9 @@ SYMBOLS = {
     "gPlayerPartyCount": 1, "gEnemyPartyCount": 1,
     "gBattleTypeFlags": 4, "gBattleOutcome": 1,
     "gBattlerPartyIndexes": 8, "gBattleMons": 352,
+    "sPlayTimeCounterState": 1, "sCutSquareSide": 1,
+    "sCurrentMapMusic": 2, "gTrainerBattleOpponent_A": 2,
+    "gSpecialVar_ContestCategory": 2, "gSpecialVar_ContestRank": 2,
 }
 
 
@@ -110,3 +113,4 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+

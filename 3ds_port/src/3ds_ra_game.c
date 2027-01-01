@@ -4,6 +4,11 @@
 #include "battle.h"
 #include "load_save.h"
 #include "pokemon.h"
+#include "battle_setup.h"
+#include "contest.h"
+#include "fldeff.h"
+#include "play_time.h"
+#include "sound.h"
 #include "3ds_ra_game.h"
 #include <stddef.h>
 #include <string.h>
@@ -141,6 +146,26 @@ bool CtrRaGame_Build(CtrRaGameMemory *memory)
     ADD_GLOBAL(gBattleOutcome);
     ADD_GLOBAL(gBattlerPartyIndexes);
     ADD_GLOBAL(gBattleMons);
+    ADD_GLOBAL(gTrainerBattleOpponent_A);
+    ADD_GLOBAL(gSpecialVar_ContestCategory);
+    ADD_GLOBAL(gSpecialVar_ContestRank);
+    /* Snapshot only the live scalar values exposed by the original code,
+     * not native pointers nor any audio assets. All three are private
+     * original symbols in the reference ELF. */
+    memory->playTimeState = CtrRaPlayTimeCounterState();
+    memory->cutSquareSide = CtrRaCutSquareSide();
+    {
+        u16 songId = GetCurrentMapMusic();
+        memory->currentMapMusic[0] = (uint8_t)songId;
+        memory->currentMapMusic[1] = (uint8_t)(songId >> 8);
+    }
+    CHECK(play_time_state_size, sizeof(memory->playTimeState) == RA_SIZE_sPlayTimeCounterState);
+    CHECK(cut_square_side_size, sizeof(memory->cutSquareSide) == RA_SIZE_sCutSquareSide);
+    CHECK(map_music_id_size, sizeof(memory->currentMapMusic) == RA_SIZE_sCurrentMapMusic);
+    if (!CtrRaMemory_Add(&memory->map, RA_ADDR_sPlayTimeCounterState, &memory->playTimeState, sizeof(memory->playTimeState))
+        || !CtrRaMemory_Add(&memory->map, RA_ADDR_sCutSquareSide, &memory->cutSquareSide, sizeof(memory->cutSquareSide))
+        || !CtrRaMemory_Add(&memory->map, RA_ADDR_sCurrentMapMusic, memory->currentMapMusic, sizeof(memory->currentMapMusic)))
+        return false;
     ADD_FIELD(gSaveBlock1Ptr, SaveBlock1, pos, save1);
     ADD_FIELD(gSaveBlock1Ptr, SaveBlock1, location, save1);
     ADD_FIELD(gSaveBlock1Ptr, SaveBlock1, playerPartyCount, save1);
@@ -268,3 +293,4 @@ void CtrRaGame_Diagnostic(void)
     }
 }
 #endif
+

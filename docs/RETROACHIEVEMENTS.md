@@ -40,7 +40,7 @@ or simply subtracting the original GBA base address, would evaluate arbitrary
 memory. Instead, obtain original symbol sizes/addresses from the verified
 unpatched English GBA ELF used by the release recipe pipeline. Map only
 specifically reviewed live state, never arbitrary native pointers. The
-initial 14 original symbol records include party/battle state, save and PC
+20 original symbol records include party/battle state, save and PC
 storage allocations and three dynamic pointer slots. Field-level checks
 protect mapped offsets in the original save structures. The native pointer
 offset inside the randomised allocation is translated back into a GBA
@@ -51,10 +51,12 @@ save-block relocation.
 Unrecognised bytes, gaps, invalid pointers, overlaps and out-of-range requests
 are rejected (a failed read does not overwrite the output buffer). Supported
 ranges include party contents/counts, battle outcome and type, battlers,
+play-time counter state, Cut area size, current map song identifier, opponent ID,
+contest category/rank and
 selected save fields (flags, variables, counters, Pokédex, encrypted fields,
 bag, money and location) and PC boxes. 35 additional individually checked Battle Frontier fields cover challenge state,
 selected party, trainer IDs, facility streaks, records, battled brains, prizes
-and battle points. Raw Frontier bitfields, rental/record structures, arbitrary
+and battle points. Raw Frontier bitfields, rental/record structures, heap offsets (including two contest/minigame achievements), arbitrary
 native pointers, save RAM and other unmapped variables remain unsupported. The portability assertions guard sizes and selected
 offsets; they do not prove that every bit or runtime transition is equivalent
 to the original game. Indirect reads may need additional auditing even when
@@ -268,7 +270,12 @@ modification modes. Live award submission remains disabled.
 - [x] Automated static coverage scanner, per-achievement CSV/JSON report,
       fixed original symbols and independent runtime snapshot checks.
       Tested synthetic direct, indirect, missing, 24-bit, alternate and
-      malformed operands; real server set not yet fetched.
+      malformed operands. A preliminary read-only real-set audit matched
+      direct operands to candidate symbol metadata; the binary reference
+      and runtime values remain unverified.
+- [x] Play-time counter accessor covers reset, running, stopped and maxed-out
+      states in host tests using the patched source. Six scalar state
+      candidates added; raw heap offsets are deliberately not mapped.
 - [ ] Generate a matching original symbol map from a verified original
       ROM/ELF; inspect actual server set, trace and compare every operand at
       identical original GBA/native game transitions. Obtain RA registration
@@ -289,4 +296,5 @@ modification modes. Live award submission remains disabled.
 These limits are intentional: a plausible memory layout is not a verified
 achievement implementation. The user and the maintainers must not risk
 incorrect credit or account penalties. No actual account, clean reference
-ROM/ELF, server set, or hardware has been used in automated testing.
+ROM/ELF, server set, or hardware has been used in automated CI testing.
+
