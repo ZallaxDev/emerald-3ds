@@ -92,7 +92,7 @@ verify-ra-preview:
 	@test -f "$(CTR_RA_TEST_RC)/include/rc_client.h"
 	@mkdir -p build
 	@printf '%s\n' 'static const uint8_t sRaRootDer[] = {0};' > build/ra-test-root.h
-	"$(CC)" $(CPPFLAGS) $(CFLAGS) -I"$(CTR_RA_TEST_RC)/include" -DCTR_RA_ROOT_HEADER='"$(abspath build/ra-test-root.h)"' \
+	"$(CC)" $(CPPFLAGS) $(CFLAGS) -DCTR_RA_PROFILE=1 -I"$(CTR_RA_TEST_RC)/include" -DCTR_RA_ROOT_HEADER='"$(abspath build/ra-test-root.h)"' \
 	  -fsyntax-only src/3ds_ra_async.c src/3ds_ra_http.c src/3ds_ra_preview.c src/3ds_ra_session.c src/3ds_ra_device.c src/3ds_ra_offline.c
 	"$(CC)" $(FULLFLAGS) $(FULLCFLAGS) -DCTR_RA_PREVIEW=1 -DCTR_APP_VERSION='"$(APP_VERSION)"' \
 	  -fsyntax-only src/3ds_bottom_ui.c src/3ds_extras.c src/3ds_game_full.c
@@ -105,6 +105,8 @@ verify-ra-preview:
 	"$(CC)" $(FULLFLAGS) $(FULLCFLAGS) -DCTR_RA_PREVIEW=1 -DCTR_RA_VAULT=1 -DCTR_APP_VERSION='"$(APP_VERSION)"' \
 	  -fsyntax-only src/3ds_bottom_ui.c src/3ds_extras.c
 	"$(CC)" $(ARCH) -std=gnu99 -fsyntax-only "$(CTR_RA_TEST_MONO)/src/monocypher.c"
+	"$(CC)" $(CPPFLAGS) $(CFLAGS) -I"$(CTR_RA_TEST_RC)/include" -DRA_BENCH_ENTRY=RaBenchOptimized \
+	  -fsyntax-only "$(ROOT)/tools/ra_hardware_benchmark.c" "$(ROOT)/tools/ra_hardware_benchmark_variant.c"
 	@rm -f build/ra-test-root.h
 # The Fly sky scene's supply from the game (include/3ds_fly_sky.h).
 BACKEND_SRCS += src/3ds_fly_sky.c

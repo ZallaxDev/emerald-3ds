@@ -112,8 +112,60 @@ static void TestLocalApprentice(void)
     assert(!CtrRaMemory_LocalApprenticeFrame(&map, &local));
 }
 
+/* Exercise every starting byte/length against a simple covered-byte
+ * oracle. Reverse permutation also tests insertion at the head/middle. */
+static void TestSortedRegionLookup(void)
+{
+    enum { REGIONS = CTR_RA_MAX_REGIONS, STRIDE = 5, SPAN = REGIONS * STRIDE };
+    uint8_t bytes[SPAN], covered[SPAN], out[12];
+    CtrRaMemory map;
+    for (unsigned pass = 0; pass < 3; ++pass) {
+        memset(covered, 0, sizeof(covered));
+        for (unsigned i = 0; i < SPAN; ++i) bytes[i] = (uint8_t)(i*19u + 7u);
+        CtrRaMemory_Init(&map);
+        for (unsigned i = 0; i < REGIONS; ++i) {
+            unsigned index = pass == 0 ? REGIONS-1-i : (i*37u)%REGIONS;
+            unsigned size = (index%3 == 0 || pass == 2) ? STRIDE : STRIDE-1;
+            unsigned start = index*STRIDE;
+            assert(CtrRaMemory_Add(&map, CTR_RA_EWRAM_BASE + start, bytes+start, size));
+            memset(covered+start, 1, size);
+        }
+        assert(map.count == REGIONS);
+        for (unsigned i = 0; i < REGIONS; ++i)
+            assert(map.regions[i].address == CTR_RA_IWRAM_SIZE + i*STRIDE);
+        for (unsigned start = 0; start < SPAN + 1; ++start) {
+            for (unsigned n = 1; n <= sizeof(out); ++n) {
+                bool valid = start+n <= SPAN;
+                for (unsigned k = 0; valid && k < n; ++k) valid = covered[start+k] != 0;
+                memset(out, 0xa5, sizeof(out));
+                assert(CtrRaMemory_Read(&map, CTR_RA_IWRAM_SIZE+start, out, n) == (valid ? n : 0));
+                for (unsigned k = 0; k < sizeof(out); ++k)
+                    assert(out[k] == (valid && k < n ? bytes[start+k] : 0xa5));
+            }
+        }
+        assert(!CtrRaMemory_Add(&map, CTR_RA_EWRAM_BASE + SPAN, bytes, 1));
+        assert(!map.valid);
+    }
+    /* Overlaps with predecessor, successor, and same starting address
+     * must invalidate the map; exact adjacency is legal in either order. */
+    for (unsigned i = 0; i < 3; ++i) {
+        const uint32_t starts[] = {12, 17, 16};
+        const uint32_t sizes[] = {5, 3, 1};
+        CtrRaMemory_Init(&map);
+        assert(CtrRaMemory_Add(&map, CTR_RA_EWRAM_BASE+16, bytes, 4));
+        assert(!CtrRaMemory_Add(&map, CTR_RA_EWRAM_BASE+starts[i], bytes, sizes[i]));
+        assert(!map.valid);
+    }
+    CtrRaMemory_Init(&map);
+    assert(CtrRaMemory_Add(&map, CTR_RA_EWRAM_BASE, bytes+1, 1));
+    assert(CtrRaMemory_Add(&map, CTR_RA_IWRAM_BASE+CTR_RA_IWRAM_SIZE-1, bytes, 1));
+    assert(CtrRaMemory_Read(&map, CTR_RA_IWRAM_SIZE-1, out, 2) == 2);
+    assert(out[0]==bytes[0] && out[1]==bytes[1]);
+}
+
 int main(void)
 {
+    TestSortedRegionLookup();
     CtrRaMemory map;
     uint32_t flat;
     uint8_t a[] = {1, 2, 3, 4}, b[] = {5, 6, 7, 8}, result[8];

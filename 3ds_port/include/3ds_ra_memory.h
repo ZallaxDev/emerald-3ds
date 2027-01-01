@@ -22,7 +22,7 @@ typedef struct {
 } CtrRaRegion;
 
 typedef struct {
-    CtrRaRegion regions[CTR_RA_MAX_REGIONS];
+    CtrRaRegion regions[CTR_RA_MAX_REGIONS]; /* sorted by flattened address */
     size_t count;
     bool valid;
     /* Semantic projection of four documented English minigame fields;

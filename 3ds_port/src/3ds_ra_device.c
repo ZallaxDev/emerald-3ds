@@ -27,6 +27,51 @@ static uint64_t sErrorUntil;
 static const char *sPriorError;
 static size_t sReported;
 
+#if CTR_RA_PROFILE
+/* Developer-only aggregate samples. No rule definitions, save data,
+ * login data or per-frame file I/O. Work excludes the renderer. */
+static struct {
+    uint64_t mapTicks, sessionTicks, peakTicks;
+    unsigned frames, invalid, over2, over4, over8, over16;
+} sProfile;
+
+static unsigned long ProfileUs(uint64_t ticks)
+{
+    return (unsigned long)((ticks / SYSCLOCK_ARM11) * UINT64_C(1000000)
+        + (ticks % SYSCLOCK_ARM11) * UINT64_C(1000000) / SYSCLOCK_ARM11);
+}
+
+static void ProfileFlush(void)
+{
+    if (sProfile.frames || sProfile.invalid) {
+        unsigned count = sProfile.frames ? sProfile.frames : 1;
+        CtrLog_Write(CTR_LOG_GAME,
+            "RA profile: valid=%u invalid=%u map_avg_us=%lu session_avg_us=%lu peak_total_us=%lu over2ms=%u over4ms=%u over8ms=%u over16ms=%u",
+            sProfile.frames, sProfile.invalid, ProfileUs(sProfile.mapTicks / count),
+            ProfileUs(sProfile.sessionTicks / count), ProfileUs(sProfile.peakTicks),
+            sProfile.over2, sProfile.over4, sProfile.over8, sProfile.over16);
+    }
+    memset(&sProfile, 0, sizeof(sProfile));
+}
+
+static void ProfileFrame(bool valid, uint64_t mapTicks, uint64_t sessionTicks)
+{
+    if (valid) {
+        uint64_t total = mapTicks + sessionTicks;
+        ++sProfile.frames;
+        sProfile.mapTicks += mapTicks;
+        sProfile.sessionTicks += sessionTicks;
+        if(total > sProfile.peakTicks) sProfile.peakTicks = total;
+        sProfile.over2 += total > (uint64_t)SYSCLOCK_ARM11 * 2 / 1000;
+        sProfile.over4 += total > (uint64_t)SYSCLOCK_ARM11 * 4 / 1000;
+        sProfile.over8 += total > (uint64_t)SYSCLOCK_ARM11 * 8 / 1000;
+        sProfile.over16 += total > (uint64_t)SYSCLOCK_ARM11 * 16 / 1000;
+    } else ++sProfile.invalid;
+    if (sProfile.frames + sProfile.invalid >= 600) ProfileFlush();
+}
+#endif
+
+
 #ifdef CTR_RA_VAULT
 #define VAULT_FILE "ra-token.vault"
 #define VAULT_TEMP "ra-token.vault.tmp"
@@ -105,6 +150,13 @@ static bool Begin(const char *user, const char *secret, bool token)
     sSession = CtrRaSession_Create(&sMemory.map, CtrRaGame_Hash(), CtrRaHttp_Post, (void *)&sTls);
     if (!sSession) { sLocalError = "Preview allocation failed"; return false; }
     sReported = 0;
+#if CTR_RA_PROFILE
+    memset(&sProfile, 0, sizeof(sProfile));
+    bool new3ds = false;
+    Result model = APT_CheckNew3DS(&new3ds);
+    CtrLog_Write(CTR_LOG_GAME, "RA profile: aggregate-only, model=%s",
+                 R_FAILED(model) ? "unknown" : new3ds ? "New 3DS" : "Old 3DS");
+#endif
     if (!CtrRaSession_Login(sSession, user, secret, token)) {
         sClosing = true;
         return false;
@@ -115,6 +167,9 @@ static bool Begin(const char *user, const char *secret, bool token)
 
 static void Stop(void)
 {
+#if CTR_RA_PROFILE
+    ProfileFlush();
+#endif
     sClosing = true;
 #ifdef CTR_RA_VAULT
     if (sVault.worker && R_SUCCEEDED(threadJoin(sVault.worker, UINT64_C(2000000000)))) {
@@ -172,21 +227,39 @@ void CtrRaDevice_Frame(bool gameplay)
 #endif
     if (!sSession) return;
     if (sClosing) {
+#if CTR_RA_PROFILE
+        ProfileFlush();
+#endif
         if (CtrRaSession_Close(sSession)) { sSession = NULL; sClosing = false; }
         return;
     }
+#if CTR_RA_PROFILE
+    bool sample = gameplay && CtrRaSession_Status(sSession) == CTR_RA_VIEWING;
+    uint64_t t0 = sample ? svcGetSystemTick() : 0;
+#endif
     if (gameplay) CtrRaGame_Build(&sMemory);
     else sMemory.map.valid = false;
+#if CTR_RA_PROFILE
+    uint64_t t1 = sample ? svcGetSystemTick() : 0;
+#endif
     CtrRaSession_Frame(sSession, osGetTime());
-    CtrRaDeniedRead denied[128];
+#if CTR_RA_PROFILE
+    if (sample && CtrRaSession_Status(sSession) == CTR_RA_VIEWING)
+        ProfileFrame(sMemory.map.valid, t1-t0, svcGetSystemTick()-t1);
+#endif
     bool overflow;
-    size_t n = CtrRaSession_Denied(sSession, denied, 128, &overflow);
-    /* An audit log contains only unknown guest addresses, never values,
-     * credentials or server response data. */
-    while (sReported < n && sReported < 128) {
-        const CtrRaDeniedRead *r = &denied[sReported++];
-        CtrLog_Write(CTR_LOG_GAME, "RA preview unmapped: %08lx size %lu",
-                     (unsigned long)r->address, (unsigned long)r->size);
+    size_t n = CtrRaSession_Denied(sSession, NULL, 0, &overflow);
+    /* Copy only when there is a new unmapped address to report. An audit
+     * log contains only unknown guest addresses, never values, credentials
+     * or server response data. All operations are on the game thread. */
+    if (sReported < n && sReported < 128) {
+        CtrRaDeniedRead denied[128];
+        n = CtrRaSession_Denied(sSession, denied, 128, &overflow);
+        while (sReported < n && sReported < 128) {
+            const CtrRaDeniedRead *r = &denied[sReported++];
+            CtrLog_Write(CTR_LOG_GAME, "RA preview unmapped: %08lx size %lu",
+                         (unsigned long)r->address, (unsigned long)r->size);
+        }
     }
     if (overflow && sReported == 128) {
         ++sReported;

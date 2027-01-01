@@ -83,64 +83,84 @@ bool CtrRaMemory_Offset(uint32_t gba, uint32_t size, uint32_t *offset)
     return true;
 }
 
+/* Regions are sorted by flattened address. A binary search both rejects
+ * overlaps during map construction and avoids a linear scan per sample. */
+static size_t LowerBound(const CtrRaMemory *map, uint32_t address)
+{
+    size_t lo = 0, hi = map->count;
+    while (lo < hi) {
+        size_t mid = lo + (hi - lo) / 2;
+        if (map->regions[mid].address < address)
+            lo = mid + 1;
+        else
+            hi = mid;
+    }
+    return lo;
+}
+
 bool CtrRaMemory_Add(CtrRaMemory *map, uint32_t gba, const void *bytes, uint32_t size)
 {
     uint32_t address;
-    size_t i;
     if (map == NULL || !map->valid)
         return false;
     if (bytes == NULL || map->count >= CTR_RA_MAX_REGIONS ||
         !CtrRaMemory_Offset(gba, size, &address))
         goto invalid;
-    for (i = 0; i < map->count; ++i) {
-        const CtrRaRegion *r = &map->regions[i];
-        if (address < r->address + r->size && r->address < address + size)
-            goto invalid;
-    }
-    map->regions[map->count++] = (CtrRaRegion){address, size, bytes};
+    size_t i = LowerBound(map, address);
+    if ((i && map->regions[i-1].size > address - map->regions[i-1].address)
+        || (i < map->count && size > map->regions[i].address - address))
+        goto invalid;
+    if (i < map->count)
+        memmove(&map->regions[i+1], &map->regions[i],
+                (map->count - i) * sizeof(map->regions[0]));
+    map->regions[i] = (CtrRaRegion){address, size, bytes};
+    ++map->count;
     return true;
 invalid:
     map->valid = false;
     return false;
 }
 
-static const CtrRaRegion *Find(const CtrRaMemory *map, uint32_t address)
-{
-    size_t i;
-    for (i = 0; i < map->count; ++i) {
-        const CtrRaRegion *r = &map->regions[i];
-        if (address >= r->address && address - r->address < r->size)
-            return r;
-    }
-    return NULL;
-}
-
 uint32_t CtrRaMemory_Read(const CtrRaMemory *map, uint32_t address, void *out, uint32_t size)
 {
-    uint32_t position, left;
-    unsigned pass;
     uint8_t *dest = out;
     if (!map || !map->valid || !out || !size || address >= CTR_RA_MEMORY_SIZE ||
-        size > CTR_RA_MEMORY_SIZE - address)
+        size > CTR_RA_MEMORY_SIZE - address || map->count > CTR_RA_MAX_REGIONS)
         return 0;
-    /* First pass validates; second copies. All access is on the game thread. */
-    for (pass = 0; pass < 2; ++pass) {
-        position = address;
-        left = size;
-        while (left) {
-            const CtrRaRegion *r = Find(map, position);
-            uint32_t at, chunk;
-            if (!r)
-                return 0;
-            at = position - r->address;
-            chunk = r->size - at;
-            if (chunk > left)
-                chunk = left;
-            if (pass)
-                memcpy(dest + (position - address), r->bytes + at, chunk);
-            position += chunk;
-            left -= chunk;
-        }
+    size_t start = LowerBound(map, address);
+    if (start == map->count || map->regions[start].address != address) {
+        if (!start)
+            return 0;
+        --start;
+    }
+    const CtrRaRegion *first = &map->regions[start];
+    uint32_t at = address - first->address;
+    if (at >= first->size)
+        return 0;
+    /* Most RA operands are one to four bytes in one approved region. The
+     * fast path is still bounded by that region, never by native memory. */
+    uint32_t initial = first->size - at;
+    if (size <= initial) {
+        memcpy(dest, first->bytes + at, size);
+        return size;
+    }
+    /* Verify the entire range before writing anything. Adjacent approved
+     * regions may be read across, but a single-byte gap must reject it. */
+    uint32_t end = address + size;
+    uint32_t position = address + initial;
+    size_t stop = start + 1;
+    while (position < end) {
+        if (stop == map->count || map->regions[stop].address != position)
+            return 0;
+        position += map->regions[stop++].size;
+    }
+    memcpy(dest, first->bytes + at, initial);
+    uint32_t copied = initial;
+    for (size_t i = start + 1; i < stop; ++i) {
+        const CtrRaRegion *r = &map->regions[i];
+        uint32_t chunk = r->size < size - copied ? r->size : size - copied;
+        memcpy(dest + copied, r->bytes, chunk);
+        copied += chunk;
     }
     return size;
 }

@@ -209,6 +209,14 @@ endif
 RA_DIR := $(abspath $(CTR_RA_PREVIEW_DIR))
 CPPFLAGS += -DCTR_RA_PREVIEW=1 -I$(RA_DIR)/include
 GAMEFLAGS += -DCTR_RA_PREVIEW=1
+# Explicit developer-only timing report; no timing overhead in normal preview.
+CTR_RA_PROFILE ?= 0
+ifneq ($(filter-out 0 1,$(CTR_RA_PROFILE)),)
+$(error CTR_RA_PROFILE must be 0 or 1)
+endif
+ifeq ($(CTR_RA_PROFILE),1)
+CPPFLAGS += -DCTR_RA_PROFILE=1
+endif
 RA_FILES := rc_client.c rc_compat.c rc_util.c rc_version.c rhash/md5.c
 RA_FILES += $(patsubst $(RA_DIR)/src/%,%,$(wildcard $(RA_DIR)/src/rcheevos/*.c $(RA_DIR)/src/rapi/*.c))
 # rc_validate is an authoring-only validator; it is not used by rc_client

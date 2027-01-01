@@ -654,3 +654,44 @@ authorized original ROM, disposable save, checked map and reference emulator.
 Do not publish private checkpoint material; fingerprints are diagnostics,
 not a privacy guarantee.
 
+## Hardware performance validation (developer only)
+
+Before enabling credits, quantify preview overhead on Old and New 3DS.
+The memory map is now sorted by guest address; insertion checks only its
+neighbors and a read validates every covered span before copying. A
+single-span read has a bounded fast path. No additional guest memory is
+exposed and no frame is skipped.
+
+For an account-free, ROM-free comparison of the original and sorted lookup:
+
+```sh
+python tools/build_ra_hardware_benchmark.py \
+  --rcheevos /path/to/pinned/rcheevos \
+  --baseline-ref 27d4750b67fbf248466ab93f465659949642c67e \
+  --out /tmp/RA_Hardware_Benchmark.3dsx
+```
+
+Use the installed devkitPro SDK (or pass `--devkitpro`). This standalone
+homebrew contains only synthetic rule and memory exercises. It creates
+195 synthetic rules over 99 artificial regions and runs four 600-frame
+measurements, alternating the two implementations. It has no game
+assets, credentials, ROM, authentic definitions or HTTP transport.
+Launch it through the Homebrew Launcher, allow the four phases to finish,
+and copy `ra-hardware-benchmark.txt` from the SD-card root. The report
+records model, map/evaluator average time, total p95/peak and counts over
+4/8/16 ms. No threshold is claimed as a hardware pass merely because the
+emulator runs it. PASS means the synthetic workload evaluated safely with
+no candidate or invalid read; performance conclusions require real hardware.
+
+For a private development build with the actual preview, additionally
+set `CTR_RA_PROFILE=1` with the existing preview build arguments. This
+explicitly opt-in compile flag records 600-frame aggregate timing windows
+in the port log after the read-only preview is viewing; it reports valid
+and unavailable map frames, average map and session cost, total peak and
+counts above 2/4/8/16 ms. Normal builds have no profile timing overhead.
+The session timing includes its asynchronous polling and local semantic
+checks, not graphics or the whole game frame. It never logs account
+tokens, memory contents, or server responses. The preview remains
+spectator-only, with all award traffic blocked. Record comparable runs
+on an actual Old and New 3DS; do not infer physical timing from Azahar.
+
