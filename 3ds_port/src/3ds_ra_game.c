@@ -199,6 +199,44 @@ bool CtrRaGame_Build(CtrRaGameMemory *memory)
     ADD_FIELD(gSaveBlock1Ptr, SaveBlock1, seen1, save1);
     ADD_FIELD(gSaveBlock1Ptr, SaveBlock1, flags, save1);
     ADD_FIELD(gSaveBlock1Ptr, SaveBlock1, vars, save1);
+    /* Live official-rule replay found these original save fields accessed
+     * indirectly through the translated save-block pointers. Map only
+     * reviewed byte-compatible typed storage, not the surrounding heap. */
+    CHECK(rematches_layout, offsetof(struct SaveBlock1, trainerRematches) == 0x9CA && sizeof(((struct SaveBlock1*)0)->trainerRematches) == 0x64);
+    CHECK(secret_bases_layout, offsetof(struct SaveBlock1, secretBases) == 0x1A9C && sizeof(((struct SaveBlock1*)0)->secretBases) == 0xC80);
+    CHECK(room_decor_layout, offsetof(struct SaveBlock1, playerRoomDecorations) == 0x271C && sizeof(((struct SaveBlock1*)0)->playerRoomDecorations) == 12);
+    CHECK(room_decor_pos_layout, offsetof(struct SaveBlock1, playerRoomDecorationPositions) == 0x2728 && sizeof(((struct SaveBlock1*)0)->playerRoomDecorationPositions) == 12);
+    CHECK(news_layout, offsetof(struct SaveBlock1, pokeNews) == 0x2B50 && sizeof(((struct SaveBlock1*)0)->pokeNews) == 0x40);
+    CHECK(hill_save_layout, offsetof(struct SaveBlock1, trainerHill) == 0x3D64 && sizeof(((struct SaveBlock1*)0)->trainerHill) == 0xC);
+    CHECK(hill_times_layout, offsetof(struct SaveBlock1, trainerHillTimes) == 0x3718 && sizeof(((struct SaveBlock1*)0)->trainerHillTimes) == 0x10);
+    ADD_FIELD(gSaveBlock1Ptr, SaveBlock1, trainerRematches, save1);
+    ADD_FIELD(gSaveBlock1Ptr, SaveBlock1, secretBases, save1);
+    ADD_FIELD(gSaveBlock1Ptr, SaveBlock1, playerRoomDecorations, save1);
+    ADD_FIELD(gSaveBlock1Ptr, SaveBlock1, playerRoomDecorationPositions, save1);
+#define DECOR_FIELD(field, off, len) do { \
+    CHECK(field##_layout, offsetof(struct SaveBlock1, field) == (off) && sizeof(((struct SaveBlock1*)0)->field) == (len)); \
+    ADD_FIELD(gSaveBlock1Ptr, SaveBlock1, field, save1); \
+} while (0)
+    DECOR_FIELD(decorationDesks, 0x2734, 10);
+    DECOR_FIELD(decorationChairs, 0x273E, 10);
+    DECOR_FIELD(decorationPlants, 0x2748, 10);
+    DECOR_FIELD(decorationOrnaments, 0x2752, 30);
+    DECOR_FIELD(decorationMats, 0x2770, 30);
+    DECOR_FIELD(decorationPosters, 0x278E, 10);
+    DECOR_FIELD(decorationDolls, 0x2798, 40);
+    DECOR_FIELD(decorationCushions, 0x27C0, 10);
+    /* Existing decoration rules also read the original first padding byte
+     * immediately after cushions. Preserve the real saved object byte; do
+     * not invent a constant or expose the surrounding padding. */
+    CHECK(decor_padding_layout, offsetof(struct SaveBlock1, decorationCushions) + sizeof(((struct SaveBlock1*)0)->decorationCushions) == 0x27CA
+                                && offsetof(struct SaveBlock1, tvShows) == 0x27CC);
+    if (!CtrRaMemory_Add(&memory->map, save1 + 0x27CA, (const uint8_t *)gSaveBlock1Ptr + 0x27CA, 1))
+        return false;
+#undef DECOR_FIELD
+    ADD_FIELD(gSaveBlock1Ptr, SaveBlock1, pokeNews, save1);
+    ADD_FIELD(gSaveBlock1Ptr, SaveBlock1, trainerHill, save1);
+    ADD_FIELD(gSaveBlock1Ptr, SaveBlock1, trainerHillTimes, save1);
+
     ADD_FIELD(gSaveBlock1Ptr, SaveBlock1, gameStats, save1);
     ADD_FIELD(gSaveBlock1Ptr, SaveBlock1, seen2, save1);
     ADD_FIELD(gSaveBlock2Ptr, SaveBlock2, playerName, save2);
@@ -206,6 +244,10 @@ bool CtrRaGame_Build(CtrRaGameMemory *memory)
     ADD_FIELD(gSaveBlock2Ptr, SaveBlock2, playerTrainerId, save2);
     ADD_FIELD(gSaveBlock2Ptr, SaveBlock2, pokedex, save2);
     ADD_FIELD(gSaveBlock2Ptr, SaveBlock2, encryptionKey, save2);
+    CHECK(apprentice_layout, offsetof(struct SaveBlock2, playerApprentice) == 0xB0 && sizeof(((struct SaveBlock2*)0)->playerApprentice) == 0x2C);
+    ADD_FIELD(gSaveBlock2Ptr, SaveBlock2, playerApprentice, save2);
+    CHECK(apprentice_records_layout, offsetof(struct SaveBlock2, apprentices) == 0xDC && sizeof(((struct SaveBlock2*)0)->apprentices) == 0x110);
+    ADD_FIELD(gSaveBlock2Ptr, SaveBlock2, apprentices, save2);
     ADD_FIELD(&gSaveBlock2Ptr->frontier, BattleFrontier, challengeStatus, save2 + 0x64C);
     ADD_FIELD(&gSaveBlock2Ptr->frontier, BattleFrontier, selectedPartyMons, save2 + 0x64C);
     ADD_FIELD(&gSaveBlock2Ptr->frontier, BattleFrontier, curChallengeBattleNum, save2 + 0x64C);
@@ -266,6 +308,106 @@ const char *CtrRaGame_Hash(void) { return NULL; }
 #endif
 
 #ifdef CTR_RA_DIAGNOSTIC
+/* A supplemental diagnostic records canonical single-field hashes, rather
+ * than raw creature structures that naturally differ between random runs.
+ * It reads the same mapped bytes used by the evaluator and decodes only a
+ * disposable local copy. No live game state is changed. */
+static uint64_t DiagnosticScalarHash(u32 value)
+{
+    uint64_t hash = UINT64_C(14695981039346656037);
+    for (unsigned i = 0; i < 4; ++i) {
+        hash ^= (uint8_t)(value >> (8*i));
+        hash *= UINT64_C(1099511628211);
+    }
+    return hash;
+}
+
+static bool WriteCreatureFields(FILE *f, const CtrRaMemory *map,
+                                const char *party, uint32_t gbaBase)
+{
+    static const struct { const char *name; s32 field; } fields[] = {
+        {"species", MON_DATA_SPECIES}, {"held_item", MON_DATA_HELD_ITEM},
+        {"experience", MON_DATA_EXP}, {"friendship", MON_DATA_FRIENDSHIP},
+        {"move1", MON_DATA_MOVE1}, {"move2", MON_DATA_MOVE2},
+        {"move3", MON_DATA_MOVE3}, {"move4", MON_DATA_MOVE4},
+        {"pp1", MON_DATA_PP1}, {"pp2", MON_DATA_PP2},
+        {"pp3", MON_DATA_PP3}, {"pp4", MON_DATA_PP4},
+        {"level", MON_DATA_LEVEL}, {"status", MON_DATA_STATUS},
+        {"hp", MON_DATA_HP}, {"max_hp", MON_DATA_MAX_HP},
+        {"met_location", MON_DATA_MET_LOCATION}, {"met_level", MON_DATA_MET_LEVEL},
+        {"pokeball", MON_DATA_POKEBALL}, {"is_egg", MON_DATA_IS_EGG}
+    };
+    uint32_t base;
+    if (!CtrRaMemory_Offset(gbaBase, PARTY_SIZE * sizeof(struct Pokemon), &base))
+        return false;
+    for (unsigned slot = 0; slot < PARTY_SIZE; ++slot) {
+        struct Pokemon copy;
+        if (CtrRaMemory_Read(map, base + slot * sizeof(copy), &copy, sizeof(copy)) != sizeof(copy))
+            return false;
+        if (GetMonData(&copy, MON_DATA_SPECIES) == 0)
+            continue;
+        for (unsigned i = 0; i < ARRAY_COUNT(fields); ++i) {
+            u32 value = GetMonData(&copy, fields[i].field);
+            if (fprintf(f, "P %s %u %s %016llx\n", party, slot, fields[i].name,
+                        (unsigned long long)DiagnosticScalarHash(value)) <= 0)
+                return false;
+        }
+    }
+    return true;
+}
+
+static void WriteComparisonCreatureFields(const CtrRaMemory *map, const char *label)
+{
+    char path[128], tmp[132];
+    int len = snprintf(path, sizeof(path), "sdmc:/3ds/emerald3ds/ra-fields-%s.txt", label);
+    if (len < 0 || (size_t)len >= sizeof(path))
+        return;
+    snprintf(tmp, sizeof(tmp), "%s.tmp", path);
+    FILE *f = fopen(tmp, "wb");
+    if (!f)
+        return;
+    bool ok = fprintf(f, "RA_FIELDS 1 %s\n", label) > 0
+        && WriteCreatureFields(f, map, "player", RA_ADDR_gPlayerParty)
+        && WriteCreatureFields(f, map, "enemy", RA_ADDR_gEnemyParty);
+    /* Battle structs are unencrypted, and the fingerprint is computed
+     * directly through the reviewed bridge for the individual field. */
+    static const struct { const char *name; uint32_t offset, size; } fields[] = {
+#define BFIELD(field) {#field, offsetof(struct BattlePokemon, field), sizeof(((struct BattlePokemon *)0)->field)}
+        BFIELD(species), BFIELD(moves), BFIELD(pp), BFIELD(hp), BFIELD(level),
+        BFIELD(maxHP), BFIELD(item), BFIELD(ability), BFIELD(types),
+        BFIELD(experience), BFIELD(status1), BFIELD(status2), BFIELD(statStages)
+#undef BFIELD
+    };
+    if (gMain.inBattle) {
+        uint32_t flatBase;
+        ok = ok && CtrRaMemory_Offset(RA_ADDR_gBattleMons, sizeof(gBattleMons), &flatBase);
+        for (unsigned slot = 0; ok && slot < MAX_BATTLERS_COUNT; ++slot) {
+            uint32_t base = flatBase + slot * sizeof(struct BattlePokemon);
+            u16 species = 0;
+            if (CtrRaMemory_Read(map, base + offsetof(struct BattlePokemon, species),
+                                 &species, sizeof(species)) != sizeof(species)) {
+                ok = false;
+                break;
+            }
+            if (!species)
+                continue;
+            for (unsigned i = 0; ok && i < ARRAY_COUNT(fields); ++i) {
+                uint64_t hash;
+                ok = CtrRaMemory_Fingerprint(map, base + fields[i].offset, fields[i].size, &hash)
+                    && fprintf(f, "B %u %s %016llx\n", slot, fields[i].name, (unsigned long long)hash) > 0;
+            }
+        }
+    }
+    if (ok)
+        ok = fprintf(f, "END %s\n", label) > 0 && fflush(f) == 0 && !ferror(f);
+    if (fclose(f))
+        ok = false;
+    if (!ok || rename(tmp, path) != 0) {
+        remove(tmp);
+        CtrLog_Write(CTR_LOG_ERROR, "RA creature field checkpoint unavailable");
+    }
+}
+
 /* One explicit, local-only checkpoint request. This never writes game bytes
  * or makes a network call. The log subsystem is deliberately not used. */
 static void WriteComparisonCheckpoint(const CtrRaGameMemory *memory)
@@ -326,8 +468,10 @@ static void WriteComparisonCheckpoint(const CtrRaGameMemory *memory)
         ok = false;
     if (fclose(f))
         ok = false;
-    if (ok && rename(tmp, filename) == 0)
+    if (ok && rename(tmp, filename) == 0) {
+        WriteComparisonCreatureFields(map, label);
         remove(request);
+    }
     else
         remove(tmp);
 }
