@@ -20,7 +20,7 @@ diff --git a/src/play_time.c b/src/play_time.c
 diff --git a/include/play_time.h b/include/play_time.h
 --- a/include/play_time.h
 +++ b/include/play_time.h
-@@ -6,6 +6,9 @@
+@@ -6,5 +6,8 @@
  void PlayTimeCounter_Stop(void);
  void PlayTimeCounter_Update(void);
  void PlayTimeCounter_SetToMax(void);
@@ -29,7 +29,6 @@ diff --git a/include/play_time.h b/include/play_time.h
 +#endif
  
  #endif // GUARD_PLAY_TIME_H
- 
 diff --git a/src/fldeff_cut.c b/src/fldeff_cut.c
 --- a/src/fldeff_cut.c
 +++ b/src/fldeff_cut.c

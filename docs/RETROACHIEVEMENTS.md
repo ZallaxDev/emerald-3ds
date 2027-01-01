@@ -81,6 +81,29 @@ identification, never ROM bytes. It rejects missing/ambiguous symbols,
 unexpected sizes, overlap or out-of-RAM locations. No matching ROM or ELF
 is supplied with this change. The original non-English variants and
 Brazilian Portuguese are intentionally not mapped at this stage.
+If a tester already has a metadata-only ARM ELF (symbol table and strings,
+no executable or ROM sections), there is an explicit alternative for
+**read-only diagnostics**:
+
+```sh
+python tools/gen_ra_memory_map.py --reference-symbols-only \
+    --rom /path/to/clean-emerald.gba --elf /path/to/symbols-only.elf \
+    --out /tmp/emerald-ra-map.h
+```
+
+The same clean English ROM hash is mandatory. Each of the 20 reviewed
+symbols must have its exact expected size, a non-overlapping original RAM
+range, and matching PC-relative address references in independently named
+routines in that ROM. All witnesses must pass. The resulting file has
+`RA_MAP_IS_REFERENCE_CHECKED=1` and `RA_MAP_IS_VERIFIED=0`; it is admitted
+only in explicitly enabled diagnostics, never in normal/release
+builds. This is not a byte-identical ELF comparison and does not establish
+runtime memory equivalence. The metadata-only ELF itself is not published;
+no original ROM bytes or instruction data are written to the header.
+The original executable-based verification remains the stronger route.
+The coverage auditor's verified-header mode still requires the full
+verification; use diagnostic snapshots for the reference-only route.
+
 The make goal performs compile-time layout checks and never links the
 generated header into a release. CI uses an explicitly synthetic map only
 for this compile-only check. An unverified synthetic map is rejected outside
@@ -276,6 +299,9 @@ modification modes. Live award submission remains disabled.
 - [x] Play-time counter accessor covers reset, running, stopped and maxed-out
       states in host tests using the patched source. Six scalar state
       candidates added; raw heap offsets are deliberately not mapped.
+- [x] Explicit metadata-only reference verifier; test fixture covers
+      incomplete/malformed ELF metadata, changed/missing references and
+      separation of diagnostic-only headers from byte-verified headers.
 - [ ] Generate a matching original symbol map from a verified original
       ROM/ELF; inspect actual server set, trace and compare every operand at
       identical original GBA/native game transitions. Obtain RA registration

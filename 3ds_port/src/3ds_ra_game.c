@@ -17,7 +17,9 @@
 #if defined(CTR_RA_MAP_HEADER) && GAME_LANGUAGE == LANGUAGE_ENGLISH && !CTR_LANG_PT_BR
 #include CTR_RA_MAP_HEADER
 #if !RA_MAP_IS_VERIFIED && !defined(CTR_RA_COMPILE_ONLY)
-#error "Synthetic RA memory map must never run in a game build"
+#if !defined(CTR_RA_DIAGNOSTIC) || !defined(RA_MAP_IS_REFERENCE_CHECKED) || !RA_MAP_IS_REFERENCE_CHECKED
+#error "Unverified RA memory map must never run in a game build"
+#endif
 #endif
 
 /* Compile-time checks for every mapped field, including its GBA offset. */
