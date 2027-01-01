@@ -205,6 +205,14 @@ static const OptHelp sOptHelp[] = {
         "Das Bild des besiegten Pokémon wird beim letzten Ruf langsamer, bevor es fällt. Keine zusätzliche Bewegung.",
         "ひんしの ポケモンの えが さいごの なきごえで ゆっくり うごきます。")},
 #endif
+    {"gen5_sprites", 0, CTR_TEXT(
+        "Optional local Gen 5 animations in both battle modes. Missing packs or unsupported effects use the original sprite. Off by default.",
+        "Animaciones Gen 5 locales en ambos modos de combate. Sin pack o con efectos no compatibles, usa el sprite original.",
+        "Animations Gen 5 locales dans les deux modes de combat. Sans pack ou effet pris en charge, le sprite original est utilisé.",
+        "Animazioni Gen 5 locali in entrambe le modalità di lotta. Senza pacchetto o con effetti non supportati, resta lo sprite originale.",
+        "Animações Gen 5 locais nos dois modos de batalha. Sem pacote ou com efeitos incompatíveis, usa o sprite original.",
+        "Lokale Gen-5-Animationen in beiden Kampfmodi. Ohne Paket oder bei nicht unterstützten Effekten bleibt das Original.",
+        "せんとうで ローカルの だい5せだいの アニメを つかいます。 なければ もとの えを つかいます。")},
     {"battle_speed_fx", 0, CTR_TEXT(
         "The zoom blur and speed lines when a 3D battle starts. The rest of the entrance stays either way.",
         "El desenfoque de zoom y las líneas de velocidad al empezar un combate 3D. El resto de la entrada se mantiene igual.",

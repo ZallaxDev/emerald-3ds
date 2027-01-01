@@ -81,7 +81,7 @@ build/bridge/3ds_bottom_ui.o: FULLCFLAGS += -DCTR_APP_VERSION='"$(APP_VERSION)"'
 # The follower's messages in the Portuguese build (include/3ds_follower_text.h).
 BACKEND_SRCS += src/3ds_follower_ptbr.c
 # The ENHANCEMENTS and CHEATS pages of OPTIONS (include/3ds_extras.h).
-BACKEND_SRCS += src/3ds_extras.c
+BACKEND_SRCS += src/3ds_extras.c src/3ds_gen5_game.c
 # Original author's #68 battler identification, compile-only during
 # compatibility port. Not called by the game's frame yet.
 ifeq ($(STEREO_BATTLE),1)

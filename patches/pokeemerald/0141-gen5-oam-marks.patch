@@ -1,0 +1,29 @@
+Emerald 3DS: flag exact battler-owned OAM entries for optional external animated sprites.
+
+diff --git a/src/sprite.c b/src/sprite.c
+--- a/src/sprite.c
++++ b/src/sprite.c
+@@ -5,6 +5,7 @@
+ #if defined(PLATFORM_3DS)
+ #include "3ds_video.h"
+ #include "3ds_obj_list.h"
++#include "3ds_gen5.h"
+ #include "ctr_intro_scene.h"
+ bool8 FieldEffect_IsMachineSprite(const struct Sprite *sprite);   /* field_effect.c */
+ bool8 FieldEffect_IsFlySprite(const struct Sprite *sprite);       /* field_effect.c */
+@@ -648,6 +649,7 @@
+ 
+ #if defined(PLATFORM_3DS)
+     CtrVideo_ClearOamAnchors();
++    CtrGen5_BeginOam();
+     CtrVideo_ClearScreenOam();
+     CtrVideo_ClearFogOam();
+     CtrVideo_ClearExtPaletteOam();
+@@ -670,6 +672,7 @@
+             u8 first = oamIndex;
+             bool8 full = AddSpriteToOamBuffer(sprite, &oamIndex);
+ #if defined(PLATFORM_3DS)
++            CtrGen5_MarkSprite(sSpriteOrder[i], first, oamIndex);
+             CtrVideo_SetOamAnchor(first, oamIndex, sprite->y + sprite->y2 + sprite->centerToCornerVecY
+                                   + (sprite->coordOffsetEnabled ? gSpriteCoordOffsetY : 0));
+             // Placed on the screen, not on the map: a battle transition's
