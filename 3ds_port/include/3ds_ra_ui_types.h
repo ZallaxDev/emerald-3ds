@@ -4,7 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 typedef enum {
-    CTR_RA_OFF, CTR_RA_SIGN_IN, CTR_RA_LOADING, CTR_RA_PREVIEW,
+    CTR_RA_OFF, CTR_RA_SIGN_IN, CTR_RA_LOADING, CTR_RA_VIEWING,
     CTR_RA_RECONNECT, CTR_RA_ERROR, CTR_RA_STOPPING
 } CtrRaStatus;
 typedef struct {

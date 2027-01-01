@@ -24,7 +24,7 @@ static void RC_CCONV Loaded(int result, const char *message, rc_client_t *client
     if (s->status == CTR_RA_STOPPING) return;
     s->error = result;
     if (result == RC_OK) {
-        s->status = CTR_RA_PREVIEW;
+        s->status = CTR_RA_VIEWING;
         s->retries = 0;
     } else if (result == RC_NO_RESPONSE && s->retries < 3) {
         s->status = CTR_RA_RECONNECT;
@@ -53,7 +53,7 @@ static void Trigger(uint32_t id, const char *title, void *userdata)
 {
     CtrRaSession *s = userdata;
     (void)id;
-    if (s->status != CTR_RA_PREVIEW) return;
+    if (s->status != CTR_RA_VIEWING) return;
     snprintf(s->notice, sizeof(s->notice), "Preview: %.106s", title);
     s->noticeUntil = s->now + 4000;
 }
@@ -111,7 +111,7 @@ void CtrRaSession_Frame(CtrRaSession *s, uint64_t nowMs)
     }
     /* No evaluation while the set is invalid or the map is unavailable.
      * Loading completion can require an actual game-thread frame. */
-    if (s->status == CTR_RA_LOADING || s->status == CTR_RA_PREVIEW)
+    if (s->status == CTR_RA_LOADING || s->status == CTR_RA_VIEWING)
         CtrRaPreview_Frame(s->preview);
     if (s->noticeUntil && nowMs >= s->noticeUntil) {
         s->notice[0] = 0;
@@ -140,7 +140,7 @@ const char *CtrRaSession_StatusText(const CtrRaSession *s)
     switch (s->status) {
     case CTR_RA_SIGN_IN: return "Sign in to read-only preview";
     case CTR_RA_LOADING: return s->map->valid ? "Connecting / loading set" : "Waiting for game memory";
-    case CTR_RA_PREVIEW: return s->map->valid ? "Preview only - no points earned" : "Preview paused - memory unavailable";
+    case CTR_RA_VIEWING: return s->map->valid ? "Preview only - no points earned" : "Preview paused - memory unavailable";
     case CTR_RA_RECONNECT: return "Offline - retrying set";
     case CTR_RA_STOPPING: return "Signing out";
     case CTR_RA_ERROR:
@@ -156,7 +156,7 @@ size_t CtrRaSession_Rows(CtrRaSession *s, size_t offset, CtrRaRow *rows, size_t 
 {
     rc_client_achievement_list_t *list;
     size_t total = 0, written = 0;
-    if (!s || s->status != CTR_RA_PREVIEW) return 0;
+    if (!s || s->status != CTR_RA_VIEWING) return 0;
     list = CtrRaPreview_List(s->preview);
     if (!list) return 0;
     for (uint32_t b = 0; b < list->num_buckets; ++b) {

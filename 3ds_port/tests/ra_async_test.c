@@ -102,7 +102,7 @@ int main(void)
     assert(!CtrRaSession_Login(s, "", "missing", false));
     assert(CtrRaSession_Login(s, "Fixture", "FakePassword", false));
     Pump(s, 200);
-    assert(setCalls >= 2 && loginCalls == 2 && CtrRaSession_Status(s) == CTR_RA_PREVIEW);
+    assert(setCalls >= 2 && loginCalls == 2 && CtrRaSession_Status(s) == CTR_RA_VIEWING);
     CtrRaRow rows[3] = {0};
     assert(CtrRaSession_Rows(s, 0, rows, 3) == 3);
     assert(rows[0].title[0] && rows[1].title[0] && rows[2].title[0]);
