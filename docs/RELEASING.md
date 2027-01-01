@@ -85,7 +85,49 @@ version.
      build_pack(Path('baserom.gba'), p, Path('/tmp/inp.pak'), runner='inprocess', precompiled_ok=False)"
      cmp /tmp/pre.pak /tmp/sub.pak && cmp /tmp/sub.pak /tmp/inp.pak
      ```
-5. **Publish the GitHub release**: tag `vX.Y.Z`, **published** (drafts are
+5. **Require release-candidate verification before publishing.** In the
+   maintainer's checkout at the exact candidate commit, after assembling
+   all official release assets, run:
+
+   ```sh
+   python tools/release_candidate.py prepare --dist dist --version X.Y.Z \
+       --commit "$(git rev-parse HEAD)" --evidence candidate-evidence.json
+   ```
+
+   This verifies the final SHA256SUMS, stand-alone executables, detached and
+   embedded web manifest, builder ZIP executables, variant payloads, public
+   ZIP audit, and byte-for-byte agreement between the desktop and web
+   payloads. It refuses stale, missing or mixed-release attachments.
+   Clean out old release-shaped assets; if combining builder ZIPs from
+   multiple platform runs, list their final attachment hashes in the
+   checksums file before testing. Do not include local ROMs, packs or saves.
+
+   Fill each evidence record with `status: "pass"`, the actual emulator or
+   device/build environment in `testedOn`, and a short result in `notes`.
+   The template describes the specific tests: clean boot, starter battles,
+   transitions at supported speeds, Contest and Rayquaza regressions,
+   save migration, a 30-minute gameplay soak, original 2DS/Old 3DS audio
+   and lifecycle, New 3DS stereo, Windows/macOS and web installation,
+   and every advertised language. On real devices review the existing
+   allocation peak/failure and pacing logs at the same scenes; synthetic
+   host peaks are not physical-memory or FPS guarantees.
+
+   ```sh
+   python tools/release_candidate.py verify --dist dist --version X.Y.Z \
+       --commit "$(git rev-parse HEAD)" --evidence candidate-evidence.json
+   ```
+
+   Run **Release candidate verification** in GitHub Actions on that
+   exact commit, with the version, checksums SHA-256 printed by prepare,
+   and completed evidence JSON (metadata only). It reruns the full usual CI
+   plus extended bounded sanitizer trials and both native builders in
+   parallel; it must succeed, including the final **Release candidate checks**
+   job. A failed or skipped required job is not green. The human entries
+   are attestations, not measurements made by hosted runners. Never upload
+   private ROMs, saves, logs containing personal data or firmware. The
+   workflow does not publish releases or generate game data.
+
+6. **Publish the GitHub release**: tag `vX.Y.Z`, **published** (drafts are
    invisible to the site), not marked pre-release unless it really is one (a
    pre-release is not offered as the latest version while a normal release
    exists). Attach every file of step 2, for example:
@@ -101,7 +143,7 @@ version.
 
    The release notes' bullet lists become the highlights on the site's home
    page.
-6. **Check the website** (within 5 minutes, its cache time):
+7. **Check the website** (within 5 minutes, its cache time):
    `/api/releases/latest` shows the new tag with `"manifestStatus": "ok"`,
    `"capabilities": {"webBuilder": true, "standalone3dsx": true, ...}` and a
    `quickUpdate` status; `/build` offers only the ROM picker; a real build on
@@ -333,3 +375,20 @@ case-insensitive FAT.
 
 The same pack must never be attached to a release or an issue: it is
 generated from the player's ROM.
+
+## Regression checks on pull requests
+
+`build-3ds` is the aggregate required check: it now requires the regular engine,
+Python/publication audit, host tests, targeted runtime regressions, GCC/Clang
+sanitizers, C/workflow static analysis and real-browser synthetic builder smoke
+results. Only the full engine builds may be skipped on allowlisted documentation-only
+changes. Native builder packaging remains relevant-path-triggered on ordinary
+PRs and is explicitly required on release candidates. All additional suites run
+in parallel rather than making each engine job repeat them; the patched production
+settings consumers are also checked inside the existing engine build.
+
+The browser probe exercises the release ZIP contract in Chromium using the pinned
+Pyodide runtime; it is not a substitute for testing the separately hosted site's
+actual UI or the game on hardware. Every reproducible bug fixed in this repository
+should receive a targeted ROM-free regression where feasible. Retain the first
+failing test, then verify the fix; avoid baselines that merely accept everything.

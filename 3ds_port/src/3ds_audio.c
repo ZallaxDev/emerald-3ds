@@ -213,12 +213,16 @@ void CtrAudio_Queue(const int32_t *interleaved, int frames)
     {
         /* The mixer's fixed point has 1 << 23 to full scale: 8 bits below
          * the 16 the DSP plays, rounded off. */
-        int32_t sample = (interleaved[i] + 128) >> 8;
+        int32_t sample = interleaved[i];
 
-        if (sample > 32767)
+        /* Saturate before adding the rounding bias: even an overdriven
+         * INT32_MAX mixer frame must not overflow signed arithmetic. */
+        if (sample >= 32767 * 256 - 128)
             sample = 32767;
-        else if (sample < -32768)
+        else if (sample <= -32768 * 256 - 128)
             sample = -32768;
+        else
+            sample = (sample + 128) >> 8;
         out[i] = (int16_t)sample;
     }
 
@@ -296,6 +300,9 @@ static volatile uint32_t sMixAsked, sMixDone;
 /* Frames mixed on the DSP's clock, and how many shown frames in a row the
  * game thread has seen no new one (StalledClock). */
 static volatile uint32_t sClockMixes;
+static uint32_t sStallSeen;
+static unsigned sStallStill;
+static bool sStallLogged;
 #define CTR_AUDIO_STALL_FRAMES 30
 
 static void DspFrame(void *arg)
@@ -364,6 +371,9 @@ void CtrAudio_SetClock(bool on)
          * dropped when its clock is left. */
         RecursiveLock_Lock(&sSoundLock);
         sClock = on;
+        /* The new DSP-clock session needs its own stall grace period. */
+        sStallSeen = sClockMixes;
+        sStallStill = 0;
         if (!on)
             LightEvent_Clear(&sKick);
         /* A frame the game asked for and the worker had not taken yet: on
@@ -390,6 +400,14 @@ bool CtrAudio_StartWorker(void (*mix)(void))
 
     if (sWorker != NULL)
         return true;
+    /* A failed start or a completed shutdown must not leave the next
+     * worker stopped, given up, or waiting for a previous session's mix. */
+    sWorkerQuit = false;
+    sGivenUp = false;
+    sMixAsked = sMixDone = sClockMixes = sStallSeen = 0;
+    sStallStill = sKicks = 0;
+    sStallLogged = false;
+    sWaited = 0;
     sMix = mix;
     RecursiveLock_Init(&sSoundLock);
     LightEvent_Init(&sKick, RESET_ONESHOT);
@@ -429,29 +447,26 @@ bool CtrAudio_StartWorker(void (*mix)(void))
  */
 static void StalledClock(void)
 {
-    static uint32_t sSeen;
-    static unsigned sStill;
-    static bool sLogged;
     uint32_t mixes = sClockMixes;
 
-    if (mixes != sSeen)
+    if (mixes != sStallSeen)
     {
-        sSeen = mixes;
-        sStill = 0;
+        sStallSeen = mixes;
+        sStallStill = 0;
         return;
     }
-    if (sStill < CTR_AUDIO_STALL_FRAMES)
+    if (sStallStill < CTR_AUDIO_STALL_FRAMES)
     {
-        ++sStill;
+        ++sStallStill;
         return;
     }
     if (RecursiveLock_TryLock(&sSoundLock) != 0)
         return;
-    if (!sLogged)
+    if (!sStallLogged)
         CtrLog_Write(CTR_LOG_ERROR, "the DSP's clock stands still (%u of %d buffers queued, %lu frames so far): the "
                      "sound engine runs with the game meanwhile", QueuedBuffers(), CTR_AUDIO_BUFFERS,
                      (unsigned long)sStats.frames);
-    sLogged = true;
+    sStallLogged = true;
     if (sClockMixes == mixes)
         sMix();
     RecursiveLock_Unlock(&sSoundLock);

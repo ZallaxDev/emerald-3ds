@@ -190,6 +190,29 @@ void CtrSettings_ApplyLine(const char *line)
     }
 }
 
+/* Read one physical line, even if it is too long for the settings buffer.
+ * Never treat a suffix of a malformed line as a new key or the staged end
+ * marker. Discard embedded NULs as well: this is a text format. */
+static bool ReadSettingsLine(FILE *file, char *line, size_t size)
+{
+    size_t used = 0;
+    bool valid = true, seen = false;
+    int c;
+
+    while ((c = fgetc(file)) != EOF)
+    {
+        seen = true;
+        if (c == '\0' || used >= size - 1)
+            valid = false;
+        if (valid)
+            line[used++] = (char)c;
+        if (c == '\n')
+            break;
+    }
+    line[valid && !ferror(file) ? used : 0] = '\0';
+    return seen;
+}
+
 void CtrSettings_Load(void)
 {
     FILE *file = CtrFs_OpenData(SETTINGS_FILE, "r");
@@ -206,7 +229,7 @@ void CtrSettings_Load(void)
         {
             bool whole = false;
 
-            while (fgets(line, sizeof(line), file))
+            while (ReadSettingsLine(file, line, sizeof(line)))
                 whole = strcmp(line, SETTINGS_END "\n") == 0;
             if (whole && !ferror(file))
                 rewind(file);
@@ -225,7 +248,7 @@ void CtrSettings_Load(void)
         CtrLog_Write(CTR_LOG_FS, "settings: none yet, defaults (voxel=0 fps=0)");
         return;
     }
-    while (fgets(line, sizeof(line), file))
+    while (ReadSettingsLine(file, line, sizeof(line)))
         CtrSettings_ApplyLine(line);
     fclose(file);
     CtrLog_Write(CTR_LOG_FS, "settings: voxel=%d pitch=%d zoom=%d blur=%d battle=%d fps=%d run=%d speed=%d%s",

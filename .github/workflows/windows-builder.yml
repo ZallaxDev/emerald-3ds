@@ -1,6 +1,7 @@
 name: Windows builder packaging
 
 on:
+  workflow_call:
   pull_request:
     paths:
       - ".github/workflows/windows-builder.yml"
@@ -32,7 +33,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: windows-builder-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
