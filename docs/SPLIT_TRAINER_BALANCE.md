@@ -12,14 +12,14 @@ levels, nature, EVs, held items, trainer AI flags, or encounter/streak order.
 
 | Source | Pokémon sets audited | Contains category change | Estimated stat mismatch | Sets changed | Slots changed |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Frontier (including Factory rentals and opponents) | 882 | 372 | 193 | 308 | 356 |
-| Slateport Battle Tent | 70 | 22 | 7 | 13 | 14 |
-| Verdanturf Battle Tent | 45 | 11 | 1 | 5 | 5 |
-| Fallarbor Battle Tent | 45 | 15 | 10 | 14 | 14 |
-| Frontier Brain silver/gold templates | 42 | 16 | 10 | 20 | 24 |
+| Frontier (including Factory rentals and opponents) | 882 | 372 | 193 | 361 | 409 |
+| Slateport Battle Tent | 70 | 22 | 7 | 40 | 41 |
+| Verdanturf Battle Tent | 45 | 11 | 1 | 20 | 20 |
+| Fallarbor Battle Tent | 45 | 15 | 10 | 28 | 28 |
+| Frontier Brain silver/gold templates | 42 | 16 | 10 | 28 | 32 |
 | Ordinary NPC parties (854 trainers) | 1,825 | 637 | 202 | 81 | 81 |
-| Trainer Hill, including Japanese default | 204 | 81 | 40 | 61 | 67 |
-| **Total** | **3,113** | **1,154** | **463** | **502** | **561** |
+| Trainer Hill, including Japanese default | 204 | 81 | 40 | 78 | 84 |
+| **Total** | **3,113** | **1,154** | **463** | **636** | **695** |
 
 The category count includes improvements as well as regressions. The
 mismatch count is a screening heuristic, not a claim that all those sets
@@ -45,8 +45,10 @@ defenses, abilities, held items, weather and other battle state.
   after level 18 a same-type TM can restore lost effectiveness without
   exceeding the original nominal power. Custom sets have more flexibility,
   but early/restricted sets get lower power caps. Never introduce a
-  post-Gen-III move, change an intentional status slot, or turn early
-  trainers into optimized competitive teams. Advanced Frontier sets, Brains
+  post-Gen-III move or turn early story trainers into optimized
+  competitive teams. The direct restoration passes preserve status
+  slots; the fourth facility-only pass reviews specific weak or
+  redundant status slots without removing intentional core combinations. Advanced Frontier sets, Brains
   and Trainer Hill permit a modestly wider damage/coverage budget when
   replacing a weakened move. Battle Tent and low-tier caps remain lower.
 - Score candidates for comparable original damage, STAB, type coverage,
@@ -78,7 +80,7 @@ defenses, abilities, held items, weather and other battle state.
   conditional/fixed-damage attacks, purposeful side effects, high-power
   reliable attacks and the existing status/support moves. It avoids new
   redundant same-type attacks, never loses the ability to damage a matchup
-  that the original set could hit, and adds at most one change for early
+  that the pre-optimization set could hit, and adds at most one change for early
   facility tiers or two for advanced tiers. The additional modeled
   set-quality score is capped relative to the original pre-split set
   (25% early/Tents, 31% middle, 45% advanced); sets already beyond that
@@ -93,7 +95,23 @@ defenses, abilities, held items, weather and other battle state.
   can use physical Ice Punch, Houndoom gets inherited physical Crunch,
   and the late Frontier sets can improve coverage without losing their
   stronger existing tools. All 81 story NPC edits are identical across
-  the three passes.
+  the four passes.
+- The fourth pass examines only the competitive templates that were
+  previously untouched. It adds exactly one role-completion substitution
+  per qualifying set: 134 additional sets/slots, 47 hand-reviewed. It can
+  replace redundant low-impact support with a moderate appropriate attack,
+  give a weaker attack slot a useful role-compatible support move, or
+  exchange luck-based filler for coherent support. For example, Gold
+  Anabel's Raikou gains non-Electric
+  coverage (Swift) to avoid being walled by Ground; Tucker's Metagross
+  gains physical Ice Punch, Lucy's Gyarados gets physical Waterfall
+  alongside Dragon Dance, and Tent Ninjask trades Double Team for Aerial
+  Ace. Tent Breloom gets the modest physical Mach Punch, not a max-power
+  Fighting attack. Choice Band rentals do not receive new status moves.
+  Preserve signature/gimmick Pokémon, existing key combos, recovery
+  strategy, and no added evasion. No more than one fourth-pass change
+  per set; earlier substitutions are all unchanged. Role-completion
+  reasons are included in the audit report.
 - Inspiration from later-generation facility roles, not wholesale imported
   teams: Platinum's [Alakazam](https://github.com/pret/pokeplatinum/blob/main/res/trainers/frontier/pokemon/alakazam_1.json)
   shows special Psychic/Ghost coverage and setup, [Gengar](https://github.com/pret/pokeplatinum/blob/main/res/trainers/frontier/pokemon/gengar_1.json)

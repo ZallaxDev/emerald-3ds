@@ -31,10 +31,16 @@ def main():
     changes={(d,k):(sp,old,new) for d,k,sp,old,new,_ in audit.changes}
     summary=audit.summary()
     assert summary["npc"]["updated_sets"]==81 and summary["npc"]["updated_moves"]==81
-    assert sum(x["updated_sets"] for x in summary.values())>=500
+    assert sum(x["updated_sets"] for x in summary.values())>=630
     whole_keys={(d,k) for d,k,*_ in audit.whole_changes}
     assert len(whole_keys)>=225
     assert summary["npc"]["whole_set_moves"]==0
+    role_keys={(d,k) for d,k,*_ in audit.role_changes}
+    assert len(role_keys)>=130 and not role_keys & whole_keys
+    assert all(d!="npc" for d,k,*_ in audit.role_changes)
+    role_sets={(d,name) for d,k,sp,old,new,name in audit.role_changes}
+    assert len(role_sets)==len(role_keys)
+    assert not role_sets & {(d,name) for d,k,sp,old,new,name in audit.changes if (d,k) not in role_keys}
     assert all(improvement>0 for _,_,_,improvement,_ in audit.whole_metrics)
     by_name={(s.domain,s.name):s for s in audit.sets}
     # Named examples from the second competitive pass. Keep early story
@@ -50,6 +56,12 @@ def main():
         ("slateport","SLATEPORT_TENT_MON_LINOONE","MOVE_HEADBUTT","MOVE_BODY_SLAM"),
         ("frontier","FRONTIER_MON_HOUNDOOM_1","MOVE_SHADOW_BALL","MOVE_CRUNCH"),
         ("frontier","FRONTIER_MON_TEDDIURSA","MOVE_FAINT_ATTACK","MOVE_CRUNCH"),
+        ("brain","PIKE_1_2","MOVE_RETURN","MOVE_WATERFALL"),
+        ("brain","DOME_1_1","MOVE_PSYCHIC","MOVE_ICE_PUNCH"),
+        ("slateport","SLATEPORT_TENT_MON_BRELOOM","MOVE_TACKLE","MOVE_MACH_PUNCH"),
+        ("slateport","SLATEPORT_TENT_MON_ZIGZAGOON_1","MOVE_ODOR_SLEUTH","MOVE_DIG"),
+        ("slateport","SLATEPORT_TENT_MON_NINJASK_1","MOVE_DOUBLE_TEAM","MOVE_AERIAL_ACE"),
+        ("verdanturf","VERDANTURF_TENT_MON_MIGHTYENA","MOVE_ODOR_SLEUTH","MOVE_BITE"),
     ]:
         s=by_name[domain,name]
         assert changes[domain,s.key+s.moves.index(old)]==(s.species,old,new)
@@ -71,18 +83,24 @@ def main():
             if row:
                 sp,was,new=row
                 assert sp==s.species and was==old and new in audit.legal(s,extended=s.domain!="npc")
-                assert new not in s.moves
-                assert audit.moves[old].category!="STATUS"
-                if (s.domain,s.key+i) in whole_keys:
-                    assert s.domain!="npc" and audit.moves[new].category in ("PHYSICAL","SPECIAL")
+                assert new not in s.moves and old!="MOVE_NONE" and new!="MOVE_NONE"
+                key=(s.domain,s.key+i)
+                if key in role_keys:
+                    assert s.domain!="npc"
+                    if s.item and s.item.endswith("CHOICE_BAND"):
+                        assert audit.moves[new].category=="PHYSICAL"
                 else:
-                    assert audit.moves[old].category!=audit.moves[old].old_category
+                    assert audit.moves[old].category!="STATUS"
+                    if key in whole_keys:
+                        assert s.domain!="npc" and audit.moves[new].category in ("PHYSICAL","SPECIAL")
+                    else:
+                        assert audit.moves[old].category!=audit.moves[old].old_category
                 expected[i]=new
         assert len(set(m for m in expected if m!="MOVE_NONE"))==sum(m!="MOVE_NONE" for m in expected)
         if s.domain!="npc":
             non_egg=audit.lineage_moves(s.species,s.level)
             egg_added=[new for i,new in enumerate(expected)
-                       if (s.domain,s.key+i) in whole_keys and new not in non_egg]
+                       if (s.domain,s.key+i) in (whole_keys | role_keys) and new not in non_egg]
             if egg_added:
                 assert len(egg_added)==1 and egg_added[0] in audit.facility_eggs(s)
                 assert all(m=="MOVE_NONE" or m in non_egg for m in s.moves)
