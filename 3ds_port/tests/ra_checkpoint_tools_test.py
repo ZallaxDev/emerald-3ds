@@ -76,6 +76,15 @@ class Tests(unittest.TestCase):
 #include <assert.h>
 #include "3ds_ra_game.h"
 const char *CtrRaGame_Hash(void) { return "605b89b67018abcea91e693a4dd25be3"; }
+/* The extracted writer delegates the supplemental creature report; its
+ * game-specific decoder is separately covered by ra_creature_fields_test. */
+static void WriteComparisonCreatureFields(const CtrRaMemory *map, const char *label) {
+    assert(map && map->valid);
+    FILE *f = fopen("supplement-called.txt", "ab");
+    assert(f);
+    fprintf(f, "%s\n", label);
+    assert(fclose(f) == 0);
+}
 '''+writer+r'''
 int main(void) {
     CtrRaGameMemory memory = {0};
@@ -103,10 +112,13 @@ int main(void) {
             cp=read_checkpoint(output)
             self.assertEqual(cp[0],"fixture")
             self.assertEqual(len(cp[3]),5)
+            supplement=root/"supplement-called.txt"
+            self.assertEqual(supplement.read_text(),"fixture\n")
             old=output.read_bytes()
             request.write_text("fixture\n")
             subprocess.run([str(exe)],cwd=root,check=True)
             self.assertEqual(output.read_bytes(),old)
+            self.assertEqual(supplement.read_text(),"fixture\n")
             self.assertTrue(request.exists())
             request.write_text("../unsafe\n")
             subprocess.run([str(exe)],cwd=root,check=True)

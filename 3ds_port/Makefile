@@ -238,6 +238,27 @@ build/ra/monocypher.o: $(RA_MONO)/src/monocypher.c Makefile
 	"$(CC)" $(ARCH) -O2 -std=gnu99 -MMD -MP -c "$<" -o "$@"
 endif
 endif
+# Optional local-only developer rule replay, independent of the network preview.
+ifneq ($(strip $(CTR_RA_OFFLINE_DIR)),)
+ifeq ($(strip $(CTR_RA_DIAGNOSTIC_MAP)),)
+$(error Offline replay requires a diagnostic map)
+endif
+ifneq ($(strip $(CTR_RA_PREVIEW_DIR)),)
+$(error Offline replay must not be built with the network preview)
+endif
+GAMEFLAGS += -DCTR_RA_OFFLINE_REPLAY=1
+RO_DIR := $(abspath $(CTR_RA_OFFLINE_DIR))
+RO_FILES := rc_compat.c rc_util.c rc_version.c rhash/md5.c
+RO_FILES += $(patsubst $(RO_DIR)/src/%,%,$(wildcard $(RO_DIR)/src/rcheevos/*.c))
+RO_FILES := $(filter-out rcheevos/rc_validate.c,$(RO_FILES))
+RO_OBJECTS := $(patsubst %.c,build/ro/%.o,$(RO_FILES))
+OBJECTS += build/3ds_ra_offline.o $(RO_OBJECTS)
+build/3ds_ra_offline.o: CPPFLAGS += -I$(RO_DIR)/include
+build/ro/%.o: $(RO_DIR)/src/%.c Makefile
+	@mkdir -p $(dir $@)
+	"$(CC)" $(ARCH) -O2 -std=gnu99 -DRC_NO_THREADS -D__3DS__ -I$(RO_DIR)/include -I$(RO_DIR)/src/rcheevos -MMD -MP -c "$<" -o "$@"
+-include $(RO_OBJECTS:.o=.d)
+endif
 GAMECFLAGS := $(filter-out -Werror,$(CFLAGS)) -fsigned-char -fno-strict-aliasing
 GAMECFLAGS += -Wno-error=incompatible-pointer-types -Wno-error=int-conversion -Wno-error=implicit-function-declaration
 # Optional per-machine settings (e.g. SAMPLE_OVERLAY_DIR), never committed.

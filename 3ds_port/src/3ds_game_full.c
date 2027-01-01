@@ -1767,8 +1767,14 @@ void CtrGame_WaitFrame(void)
     Port_ProfScene((const void *)gMain.callback2);
     ProfBattleFrame();
 #ifdef CTR_RA_DIAGNOSTIC
-    if (sFrames % 120 == 0 && (gMain.callback2 == CB2_Overworld || gMain.inBattle || CtrRaGame_IsMinigameActive()) && !CtrScenario_Active())
-        CtrRaGame_Diagnostic();
+    if ((gMain.callback2 == CB2_Overworld || gMain.inBattle || CtrRaGame_IsMinigameActive()) && !CtrScenario_Active()) {
+#ifdef CTR_RA_OFFLINE_REPLAY
+        extern void CtrRaOffline_Frame(void);
+        CtrRaOffline_Frame();
+#endif
+        if (sFrames % 120 == 0)
+            CtrRaGame_Diagnostic();
+    }
 #endif
 #ifdef CTR_RA_PREVIEW
     CtrRaDevice_Frame((gMain.callback2 == CB2_Overworld || gMain.inBattle || CtrRaGame_IsMinigameActive()) && !CtrScenario_Active());

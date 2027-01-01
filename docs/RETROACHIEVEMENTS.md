@@ -506,3 +506,37 @@ achievement implementation. The user and the maintainers must not risk
 incorrect credit or account penalties. No actual account, clean reference
 ROM/ELF, server set, or hardware has been used in automated CI testing.
 
+
+## Independent offline rule replay (developer build only)
+
+The opt-in `CTR_RA_OFFLINE_DIR` build accepts the pinned rcheevos source
+directory together with `CTR_RA_DIAGNOSTIC_MAP`. Unlike the preview client,
+it links only the local rcheevos evaluator and deliberately rejects combining
+the two modes. Release targets still prohibit diagnostic maps.
+
+For a developer-supplied authorized rule export, create a private local file
+`sdmc:/3ds/emerald3ds/ra-offline-rules.txt` with the ASCII header
+`RA_RULES 1` followed by one decimal achievement ID, a tab, and its exact
+server-supplied definition per line. Do not include account credentials,
+tokens or user progress. Use the original game's authentic rule set; no
+official definitions are included here. The device reads this file once,
+evaluates the definitions on each permitted gameplay frame using
+`CtrRaMemory_Read`, and writes a bounded, local-only
+`ra-offline-result.txt` report. No HTTP, session, leaderboard or award code is
+used by this mode. Remove the input and report after testing.
+
+The report has a versioned header and complete footer, frame count, rule
+count, and per-rule ID, first candidate frame (zero if none), denied-frame
+count, denied-read count, first denied address and width. A candidate with
+any denied reads is **not** a verified achievement. A rule that never
+triggers during an unrelated scene is **not** a positive validation.
+Compare corresponding real gameplay events in the original and native
+implementations; frame numbers need not coincide across independent runs.
+
+The optional `ra-fields-<label>.txt` checkpoint supplement records fingerprints
+of individual decoded creature fields from the memory bridge. It is intended
+to distinguish naturally randomized HP, IVs and identity from incorrect
+species, moves or other state. Use `tools/ra_creature_fields.py` with an
+authorized original ROM, disposable save, checked map and reference emulator.
+Do not publish private checkpoint material; fingerprints are diagnostics,
+not a privacy guarantee.
