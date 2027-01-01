@@ -98,7 +98,13 @@ verify-ra-preview:
 	  -fsyntax-only src/3ds_bottom_ui.c src/3ds_extras.c src/3ds_game_full.c
 	"$(CC)" $(ARCH) -std=gnu99 -DRC_NO_THREADS -D__3DS__ -I"$(CTR_RA_TEST_RC)/include" -I"$(CTR_RA_TEST_RC)/src/rcheevos" \
 	  -fsyntax-only "$(CTR_RA_TEST_RC)"/src/rc_client.c "$(CTR_RA_TEST_RC)"/src/rc_compat.c "$(CTR_RA_TEST_RC)"/src/rc_util.c \
-	  "$(CTR_RA_TEST_RC)"/src/rc_version.c "$(CTR_RA_TEST_RC)"/src/rhash/md5.c "$(CTR_RA_TEST_RC)"/src/rcheevos/*.c "$(CTR_RA_TEST_RC)"/src/rapi/*.c
+	  "$(CTR_RA_TEST_RC)"/src/rc_version.c "$(CTR_RA_TEST_RC)"/src/rhash/md5.c $(filter-out $(CTR_RA_TEST_RC)/src/rcheevos/rc_validate.c,$(wildcard $(CTR_RA_TEST_RC)/src/rcheevos/*.c)) "$(CTR_RA_TEST_RC)"/src/rapi/*.c
+	@test -f "$(CTR_RA_TEST_MONO)/src/monocypher.h"
+	"$(CC)" $(CPPFLAGS) $(CFLAGS) -DCTR_RA_VAULT=1 -I"$(CTR_RA_TEST_MONO)/src" -I"$(CTR_RA_TEST_RC)/include" \
+	  -DCTR_RA_ROOT_HEADER='"$(abspath build/ra-test-root.h)"' -fsyntax-only src/3ds_ra_vault.c src/3ds_ra_device.c
+	"$(CC)" $(FULLFLAGS) $(FULLCFLAGS) -DCTR_RA_PREVIEW=1 -DCTR_RA_VAULT=1 -DCTR_APP_VERSION='"$(APP_VERSION)"' \
+	  -fsyntax-only src/3ds_bottom_ui.c src/3ds_extras.c
+	"$(CC)" $(ARCH) -std=gnu99 -fsyntax-only "$(CTR_RA_TEST_MONO)/src/monocypher.c"
 	@rm -f build/ra-test-root.h
 # The Fly sky scene's supply from the game (include/3ds_fly_sky.h).
 BACKEND_SRCS += src/3ds_fly_sky.c

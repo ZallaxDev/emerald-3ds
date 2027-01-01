@@ -282,6 +282,8 @@ bool CtrExtras_Available(const CtrExtra *extra)
 #ifdef CTR_RA_PREVIEW
     if (extra && extra->key && !strcmp(extra->key, "ra_preview"))
         return CtrRaDevice_Available();
+    if (extra && extra->key && !strcmp(extra->key, "ra_vault"))
+        return CtrRaDevice_VaultAvailable();
 #endif
 #ifdef CTR_STEREO_BATTLE
     if (extra && extra->key
@@ -298,6 +300,9 @@ const CtrExtra gCtrExtras[] =
 #ifdef CTR_RA_PREVIEW
     /* This action is handled by the read-only options popup, never saved. */
     {CTR_EXTRAS_OPTIONS, "RA PREVIEW", "ra_preview", 0, 0, NULL, NULL, NULL, NULL},
+#ifdef CTR_RA_VAULT
+    {CTR_EXTRAS_OPTIONS, "RA TOKEN VAULT", "ra_vault", 0, 0, NULL, NULL, NULL, NULL},
+#endif
 #endif
     /* Features add their lines here. */
     {CTR_EXTRAS_SCREEN(CTR_EXTRAS_OPTIONS, 1), CTR_TEXT("3D STEREO", "3D ESTÉREO", "3D STÉRÉO", "3D STEREO", "3D ESTÉREO", "3D-STEREO", "3D りったいし"), "voxel_stereo", 3, 0, sVoxelStereo, NULL, NULL, NULL},

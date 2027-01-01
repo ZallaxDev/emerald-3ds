@@ -75,6 +75,9 @@ static const OptRowDef sRowsSystem[] = {
     EXTRA_ROW(CTR_BOOT_SEED_KEY),
 #ifdef CTR_RA_PREVIEW
     EXTRA_ROW("ra_preview"),
+#ifdef CTR_RA_VAULT
+    EXTRA_ROW("ra_vault"),
+#endif
 #endif
     GAME_ROW(OPT_FPS, CTR_TEXT("SHOW FPS", "MOSTRAR FPS", "AFFICH. FPS", "MOSTRA FPS", "MOSTRAR FPS", "FPS ZEIGEN", "FPS ひょうじ")),
 };
@@ -419,6 +422,10 @@ static const u8 *ActionLabel2(const OptRow *r)
         {"give_now", CTR_TEXT("GIVE", "DAR", "DONNER", "DAI", "DAR", "GEBEN", "もらう")},
     };
 
+#ifdef CTR_RA_VAULT
+    if (!strcmp(r->extra->key, "ra_vault"))
+        return Ascii(CtrRaDevice_VaultAction());
+#endif
     if (r->extra->text)
         return r->extra->text();
     for (unsigned i = 0; i < ARRAY_COUNT(labels); ++i)
@@ -600,6 +607,15 @@ static void StepRow(const OptRow *r, bool8 back)
         return;
     }
 #ifdef CTR_RA_PREVIEW
+#ifdef CTR_RA_VAULT
+    if (r->def->type == ROW_EXTRA && !strcmp(r->extra->key, "ra_vault")) {
+        if (!back) {
+            CtrRaDevice_Vault();
+            sRaPage = 0; sOptPopup = OPT_POPUP_RA; sForceRedraw = TRUE;
+        }
+        return;
+    }
+#endif
     if (r->def->type == ROW_EXTRA && !strcmp(r->extra->key, "ra_preview")) {
         if (!back) { sRaPage = 0; sOptPopup = OPT_POPUP_RA; sForceRedraw = TRUE; }
         return;
@@ -980,7 +996,11 @@ static void DrawRaPopup(const ViewState *s)
     } else {
         TextIn(Ascii("Read only - no points or leaderboard submissions."),
                POP_X + 5, top + 17, POP_W - 10, 18, &sSmall, 'c', STYLE_GRAY, 6);
+#ifdef CTR_RA_VAULT
+        TextIn(Ascii("Optional passphrase-protected token vault."),
+#else
         TextIn(Ascii("Account stays signed in only until exit."),
+#endif
                POP_X + 5, top + 35, POP_W - 10, 18, &sSmall, 'c', STYLE_GRAY, 6);
     }
     PopupButton(POP_X + 6, bw, sSlate, CtrRaDevice_Action(), HIT_YES, FALSE, s);

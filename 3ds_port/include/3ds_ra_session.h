@@ -13,6 +13,8 @@ CtrRaSession *CtrRaSession_Create(const CtrRaMemory *map, const char *hash,
 bool CtrRaSession_Login(CtrRaSession *session, const char *username, const char *secret, bool token);
 void CtrRaSession_Frame(CtrRaSession *session, uint64_t nowMs);
 bool CtrRaSession_Retry(CtrRaSession *session);
+/* Copy returned account token for an explicit encrypted-vault operation. */
+bool CtrRaSession_Credentials(CtrRaSession *session, char *user, size_t userSize, char *token, size_t tokenSize);
 CtrRaStatus CtrRaSession_Status(const CtrRaSession *session);
 const char *CtrRaSession_StatusText(const CtrRaSession *session);
 size_t CtrRaSession_Rows(CtrRaSession *session, size_t offset, CtrRaRow *rows, size_t count);

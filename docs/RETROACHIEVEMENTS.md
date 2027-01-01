@@ -113,11 +113,40 @@ make -C build/upstream/3ds_port \
 In the development build, **Options → General → System → RA Preview**
 opens a bottom-screen panel. Explicitly choosing Sign In invokes the
 system keyboard (masked passwords). Close returns to the game; sign out
-stops the client and drains requests. No auto-login, token or password
-file exists. The returned token lives only in the current rcheevos
-session; logging out or exiting discards it. This intentionally avoids
-insecure credential persistence on the homebrew-accessible SD card.
+stops the client and drains requests. No auto-login or password file exists. Without the optional vault below,
+the returned token lives only in the current rcheevos session; logging
+out or exiting discards it.
 Account actions and notices are not part of the normal release.
+
+### Optional encrypted token vault (development builds)
+
+To avoid re-entering the account password, also pass
+`CTR_RA_VAULT_DIR=/path/to/verified-monocypher-source` when building.
+Monocypher 4.0.3 is pinned to commit
+`ab2b16dd619ad5f6979a4fbe69cfa324a6fcc35f` (archive SHA-256
+`60dda1114a817826a0c753275190968e1b4a2d9f7e31e3d6daa09272c4746f5f`).
+Use its dual BSD-2-Clause/CC0 licensed reference implementation; retain
+the original license in any distributed developer build. The fixture
+tests use exactly this version, never a real account.
+
+After signing in, **Options → General → System → RA Token Vault → Save**
+prompts twice for a strong passphrase of at least 12 characters. It uses
+Argon2id (19 MiB, 3 passes, single lane) to derive a key; fresh system
+CSPRNG salt and nonce and XChaCha20-Poly1305 authenticated encryption
+protect both account name and token. The password is never written.
+Key derivation runs on a worker and wipes temporary buffers; if the
+device lacks memory or entropy it refuses to save instead of weakening
+the cryptography. Old 3DS devices with limited free memory can continue
+with session-only login. The file is versioned, authenticated, bounded
+and atomically replaced using the existing save helper. A wrong
+passphrase, truncated file or altered ciphertext produces no credentials.
+Sign In becomes Unlock when a vault exists; the user must supply the
+passphrase. The Forget action removes the vault and its recovery
+candidates, without altering the user's remote RA account or game save.
+
+Hardware review of random source, KDF resource usage, file recovery and
+credential lifecycle is still required; no claim of device keychain or
+unattended auto-login is made.
 
 The HTTP worker owns copied, bounded request bytes; only the game thread
 receives responses, evaluates memory and updates the UI. It requires
@@ -177,9 +206,11 @@ gate for the real server definition revision and game configuration.
       ROM/ELF; inspect actual server set, trace and compare every operand at
       identical original GBA/native game transitions. Obtain RA registration
       before releasing the integration.
-- [ ] Provide optional **secure persistent** token storage only after
-      validating a suitable device key or passphrase-protected authenticated
-      store; never use plaintext settings or unverified crypto.
+- [x] Implement optional passphrase-encrypted token vault with pinned
+      Monocypher; host roundtrip, unique salt/nonce, wrong passphrase,
+      truncation, tamper, version and unavailable entropy tests pass.
+- [ ] Verify vault on actual Old/New 3DS, including KDF performance,
+      system entropy and failed-write recovery.
 - [ ] Enable actual casual credit only after coverage and gameplay
       compatibility are approved. Then test in-session rcheevos award
       retries, account-bound authenticated pending award persistence across

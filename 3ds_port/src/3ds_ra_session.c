@@ -196,3 +196,16 @@ bool CtrRaSession_Close(CtrRaSession *s)
     free(s);
     return true;
 }
+
+bool CtrRaSession_Credentials(CtrRaSession *s, char *user, size_t userSize, char *token, size_t tokenSize)
+{
+    const rc_client_user_t *account = s ? CtrRaPreview_User(s->preview) : NULL;
+    if (user && userSize) CtrRa_Wipe(user, userSize);
+    if (token && tokenSize) CtrRa_Wipe(token, tokenSize);
+    if (!account || !account->username || !account->token || !user || !token ||
+        strlen(account->username) >= userSize || strlen(account->token) >= tokenSize)
+        return false;
+    memcpy(user, account->username, strlen(account->username) + 1);
+    memcpy(token, account->token, strlen(account->token) + 1);
+    return true;
+}

@@ -211,6 +211,9 @@ CPPFLAGS += -DCTR_RA_PREVIEW=1 -I$(RA_DIR)/include
 GAMEFLAGS += -DCTR_RA_PREVIEW=1
 RA_FILES := rc_client.c rc_compat.c rc_util.c rc_version.c rhash/md5.c
 RA_FILES += $(patsubst $(RA_DIR)/src/%,%,$(wildcard $(RA_DIR)/src/rcheevos/*.c $(RA_DIR)/src/rapi/*.c))
+# rc_validate is an authoring-only validator; it is not used by rc_client
+# and assumes uint32_t is unsigned int, unlike devkitARM's newlib.
+RA_FILES := $(filter-out rcheevos/rc_validate.c,$(RA_FILES))
 RA_OBJECTS := $(patsubst %.c,build/ra/%.o,$(RA_FILES))
 OBJECTS += build/3ds_ra_async.o build/3ds_ra_http.o build/3ds_ra_preview.o build/3ds_ra_session.o build/3ds_ra_device.o $(RA_OBJECTS)
 build/3ds_ra_device.o: CPPFLAGS += -DCTR_RA_ROOT_HEADER='"$(abspath build/ra-root.h)"'
@@ -223,6 +226,17 @@ build/ra/%.o: $(RA_DIR)/src/%.c Makefile
 	@mkdir -p $(dir $@)
 	"$(CC)" $(ARCH) -O2 -std=gnu99 -DRC_NO_THREADS -D__3DS__ -I$(RA_DIR)/include -I$(RA_DIR)/src/rcheevos -MMD -MP -c "$<" -o "$@"
 -include $(RA_OBJECTS:.o=.d)
+# Optional passphrase-encrypted saved token. The pinned Monocypher source
+# is independent of the release, and no weak KDF fallback is provided.
+ifneq ($(strip $(CTR_RA_VAULT_DIR)),)
+RA_MONO := $(abspath $(CTR_RA_VAULT_DIR))
+CPPFLAGS += -DCTR_RA_VAULT=1 -I$(RA_MONO)/src
+GAMEFLAGS += -DCTR_RA_VAULT=1
+OBJECTS += build/3ds_ra_vault.o build/ra/monocypher.o
+build/ra/monocypher.o: $(RA_MONO)/src/monocypher.c Makefile
+	@mkdir -p $(dir $@)
+	"$(CC)" $(ARCH) -O2 -std=gnu99 -MMD -MP -c "$<" -o "$@"
+endif
 endif
 GAMECFLAGS := $(filter-out -Werror,$(CFLAGS)) -fsigned-char -fno-strict-aliasing
 GAMECFLAGS += -Wno-error=incompatible-pointer-types -Wno-error=int-conversion -Wno-error=implicit-function-declaration

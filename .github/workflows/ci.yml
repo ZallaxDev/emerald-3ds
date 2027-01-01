@@ -123,6 +123,13 @@ jobs:
               "$src"/rc_client.c "$src"/rc_compat.c "$src"/rc_util.c "$src"/rc_version.c \
               "$src"/rhash/md5.c "$src"/rcheevos/*.c "$src"/rapi/*.c -lm -o /tmp/ra_async_test
           timeout 20s /tmp/ra_async_test
+          mono_dir="$(mktemp -d)"
+          curl -fsSL --retry 2 --max-time 90 https://codeload.github.com/LoupVaillant/Monocypher/tar.gz/ab2b16dd619ad5f6979a4fbe69cfa324a6fcc35f -o "$mono_dir/src.tar.gz"
+          echo "60dda1114a817826a0c753275190968e1b4a2d9f7e31e3d6daa09272c4746f5f  $mono_dir/src.tar.gz" | sha256sum -c -
+          tar xzf "$mono_dir/src.tar.gz" --strip-components=1 -C "$mono_dir"
+          gcc -std=gnu99 -O2 -Wall -Wextra -Werror -I3ds_port/include -I"$mono_dir/src" \
+              3ds_port/src/3ds_ra_vault.c 3ds_port/tests/ra_vault_test.c "$mono_dir/src/monocypher.c" -o /tmp/ra_vault_test
+          timeout 30s /tmp/ra_vault_test
       - name: Data pack parser against the builder's writer
         run: |
           gcc -std=c99 -O2 -Wall -Wextra -Werror -I3ds_port/include \
@@ -307,9 +314,13 @@ jobs:
           curl -fsSL --retry 2 --max-time 90 https://codeload.github.com/RetroAchievements/rcheevos/tar.gz/1433173220a7eaede6a9ed7a18e94117be1821e0 -o "$rc_dir/src.tar.gz"
           echo "da635153d2dab228f3a3ef672bae56a7a6e5f57f1aacd420133521c5d3768cec  $rc_dir/src.tar.gz" | sha256sum -c -
           tar xzf "$rc_dir/src.tar.gz" --strip-components=1 -C "$rc_dir"
-          make -C build/upstream/3ds_port verify-ra-preview CTR_RA_TEST_RC="$rc_dir" \
+          mono_dir="$(mktemp -d)"
+          curl -fsSL --retry 2 --max-time 90 https://codeload.github.com/LoupVaillant/Monocypher/tar.gz/ab2b16dd619ad5f6979a4fbe69cfa324a6fcc35f -o "$mono_dir/src.tar.gz"
+          echo "60dda1114a817826a0c753275190968e1b4a2d9f7e31e3d6daa09272c4746f5f  $mono_dir/src.tar.gz" | sha256sum -c -
+          tar xzf "$mono_dir/src.tar.gz" --strip-components=1 -C "$mono_dir"
+          make -C build/upstream/3ds_port verify-ra-preview CTR_RA_TEST_RC="$rc_dir" CTR_RA_TEST_MONO="$mono_dir" \
             PYTHON=python3 PORT_LANG=en STEREO_BATTLE="$STEREO_BATTLE"
-          rm -rf "$rc_dir"
+          rm -rf "$rc_dir" "$mono_dir"
           rm /tmp/ra-compile-only.h
           phase_end
 

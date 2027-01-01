@@ -9,6 +9,8 @@
 #define TIMEOUT_NS UINT64_C(5000000000)
 #define TOTAL_MS UINT64_C(30000)
 #define CHUNK 16384u
+/* Do not ask the game cache to evict objects from this HTTP worker. */
+extern void *__real_realloc(void *, size_t);
 
 int CtrRaHttp_Post(const char *post, char **body, size_t *size,
                    const bool *cancel, void *userdata)
@@ -71,7 +73,7 @@ int CtrRaHttp_Post(const char *post, char **body, size_t *size,
             char *grown;
             if (next < used + chunk + 1) next = used + chunk + 1;
             if (next > CTR_RA_RESPONSE_MAX + 1u) next = CTR_RA_RESPONSE_MAX + 1u;
-            grown = realloc(buffer, next);
+            grown = __real_realloc(buffer, next);
             if (!grown) { code = RC_API_SERVER_RESPONSE_CLIENT_ERROR; goto done; }
             buffer = grown;
             capacity = next;
