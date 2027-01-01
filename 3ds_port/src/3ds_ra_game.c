@@ -247,6 +247,9 @@ bool CtrRaGame_Build(CtrRaGameMemory *memory)
     CHECK(apprentice_layout, offsetof(struct SaveBlock2, playerApprentice) == 0xB0 && sizeof(((struct SaveBlock2*)0)->playerApprentice) == 0x2C);
     ADD_FIELD(gSaveBlock2Ptr, SaveBlock2, playerApprentice, save2);
     CHECK(apprentice_records_layout, offsetof(struct SaveBlock2, apprentices) == 0xDC && sizeof(((struct SaveBlock2*)0)->apprentices) == 0x110);
+    CHECK(apprentice_record_size, sizeof(struct Apprentice) == 68);
+    CHECK(apprentice_owner_layout, offsetof(struct Apprentice, playerId) == 0x34);
+    CHECK(apprentice_checksum_layout, offsetof(struct Apprentice, checksum) == 0x40);
     ADD_FIELD(gSaveBlock2Ptr, SaveBlock2, apprentices, save2);
     ADD_FIELD(&gSaveBlock2Ptr->frontier, BattleFrontier, challengeStatus, save2 + 0x64C);
     ADD_FIELD(&gSaveBlock2Ptr->frontier, BattleFrontier, selectedPartyMons, save2 + 0x64C);
@@ -528,4 +531,5 @@ void CtrRaGame_Diagnostic(void)
     }
 }
 #endif
+
 

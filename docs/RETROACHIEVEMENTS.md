@@ -117,6 +117,40 @@ fields using the port's projection function:
   developer evaluator remains available; no blanket heap or address-wrap
   workaround, and no modification of server-supplied achievement logic.
 
+### Apprentice local-only compatibility checks
+
+The two current official Apprentice battle formulas were traced against the
+original game and four pinned rcheevos releases (12.1.0, 12.3.0, 12.4.0,
+12.5.0). Forty-eight controlled rule/case pairs per version confirmed the
+same calculated address. The address is one Apprentice record behind the
+intended owner field even for a zero trainer ID, and subtracts the full
+32-bit trainer ID as part of the address calculation. A contrived ID that
+happened to make the address correct still yielded candidates for a zero
+foreign owner and not for the matching nonzero owner. Simple in-RAM
+bounds checking therefore does not establish achievement correctness.
+
+The spectator UI keeps the official notices blocked for these two IDs.
+An independent local diagnostic checks the mapped original save pointers,
+valid Apprentice ID 400–403, checksum-correct active records, actual
+owner ID equality, a stable 20-frame context, and the battle outcome or
+multi-partner selection transition in the corresponding Battle Tower room.
+Only the required named fields are read, and the monitor skips unrelated
+rooms without scanning Apprentice records. Loading or losing valid context
+resets transition history; each local notice is emitted at most once per
+preview session. Actual account unlock bits are captured from the fetched
+list, never promoted by the local check. The rows are labeled **Local** and
+notices explicitly say no RA credit. The monitor never changes a rule,
+returns invented memory, or calls any award API.
+
+Local-only results passed 80/80 isolated controls in the original-game
+fixture mapped view (16 own-record positive and 64 foreign, checksum,
+location, already-completed negative controls), including synthetic
+trainer IDs that demonstrate the unsafe official arithmetic. ROM-free
+unit tests exercise all four record slots, invalid/reloaded context and
+deduplication, and a mock session verifies the local label, unchanged
+account unlock bits and the no-award transport. These are NOT actual
+official rule positives or independent native Apprentice gameplay.
+
 No official rule data, ROM, save states, raw RAM, or account information
 is included in this repository. Actual account submissions remain disabled.
 

@@ -43,8 +43,22 @@ bool CtrRaMemory_Add(CtrRaMemory *map, uint32_t gba, const void *bytes, uint32_t
 bool CtrRaMemory_AddMinigames(CtrRaMemory *map, bool slotActive, uint8_t slotState,
                               uint16_t slotPayout, bool blenderActive,
                               uint8_t blenderEndState, uint16_t blenderPlayers);
-/* Guard the two known heap-dependent achievement preview notices. */
+/* Guard unverified official preview notices and known scene-dependent rules. */
 bool CtrRaMemory_PreviewNoticeAllowed(const CtrRaMemory *map, uint32_t achievementId);
+/* Local diagnosis only: never feed these observations to the official
+ * evaluation or award path. Initialized to zero for each preview session. */
+enum {
+    CTR_RA_LOCAL_APPRENTICE_DEFEATED = 1,
+    CTR_RA_LOCAL_APPRENTICE_PARTNERED = 2
+};
+typedef struct {
+    uint32_t save1, save2, playerId;
+    uint16_t location, opponent, candidate, partner;
+    uint8_t outcome, stable, seen;
+    bool opponentOwned, candidateOwned;
+} CtrRaLocalApprentice;
+uint8_t CtrRaMemory_LocalApprenticeFrame(const CtrRaMemory *map,
+                                       CtrRaLocalApprentice *state);
 /* Validate the entire request before copying any bytes. Never fill gaps with
  * guessed zero values: this could cause incorrect achievement unlocks. */
 uint32_t CtrRaMemory_Read(const CtrRaMemory *map, uint32_t address, void *out, uint32_t size);
@@ -58,3 +72,4 @@ bool CtrRaMemory_GuestPointer(uint32_t gbaBase, uint32_t nativeBlockSize,
                             uintptr_t nativeBase, uintptr_t live,
                             uint32_t allocationSize, uint8_t out[4]);
 #endif
+

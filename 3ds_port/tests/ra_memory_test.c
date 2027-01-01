@@ -3,6 +3,115 @@
 #include <stdio.h>
 #include <string.h>
 
+
+static void Put16(uint8_t *p, uint16_t v)
+{
+    p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8);
+}
+static void Put32(uint8_t *p, uint32_t v)
+{
+    for (unsigned i = 0; i < 4; ++i) p[i] = (uint8_t)(v >> (8*i));
+}
+static void SetRecord(uint8_t *p, uint32_t owner)
+{
+    memset(p, 0, 68);
+    p[0] = 0x21; /* level mode 1, fixture Apprentice ID 1 */
+    Put32(p + 0x34, owner);
+    Put32(p + 0x40, (uint32_t)p[0] + owner);
+}
+
+static void TestLocalApprentice(void)
+{
+    const uint32_t playerId = UINT32_C(0x12345678);
+    uint8_t play = 1, p1[4], p2[4], loc[2] = {26, 8}, owner[4],
+        records[4*68], ids[40], opponent[2], outcome = 0;
+    CtrRaMemory map;
+    CtrRaLocalApprentice local;
+    Put32(p1, 0x02010000);
+    Put32(p2, 0x02020000);
+    Put32(owner, playerId);
+    memset(records, 0, sizeof(records));
+    memset(ids, 0, sizeof(ids));
+    CtrRaMemory_Init(&map);
+    assert(CtrRaMemory_Add(&map, 0x03000E08, &play, 1));
+    assert(CtrRaMemory_Add(&map, 0x03005D8C, p1, 4));
+    assert(CtrRaMemory_Add(&map, 0x03005D90, p2, 4));
+    assert(CtrRaMemory_Add(&map, 0x02010004, loc, 2));
+    assert(CtrRaMemory_Add(&map, 0x0202000A, owner, 4));
+    assert(CtrRaMemory_Add(&map, 0x020200DC, records, sizeof(records)));
+    assert(CtrRaMemory_Add(&map, 0x02020CB4, ids, sizeof(ids)));
+    assert(CtrRaMemory_Add(&map, 0x02038BCA, opponent, 2));
+    assert(CtrRaMemory_Add(&map, 0x0202433A, &outcome, 1));
+
+    for (unsigned index = 0; index < 4; ++index) {
+        const uint16_t id = (uint16_t)(400 + index);
+        for (unsigned scenario = 0; scenario < 5; ++scenario) {
+            memset(&local, 0, sizeof(local));
+            memset(records, 0, sizeof(records));
+            SetRecord(records + index*68,
+                      scenario == 1 ? playerId + 1 : playerId);
+            if (scenario == 2) records[index*68 + 0x40] ^= 1;
+            Put16(opponent, id);
+            loc[1] = scenario == 3 ? 5 : 8;
+            outcome = scenario == 4 ? 1 : 0; /* already-completed state */
+            for (unsigned i = 0; i < 25; ++i)
+                assert(!CtrRaMemory_LocalApprenticeFrame(&map, &local));
+            outcome = 1;
+            assert(CtrRaMemory_LocalApprenticeFrame(&map, &local)
+                   == (scenario == 0 ? CTR_RA_LOCAL_APPRENTICE_DEFEATED : 0));
+            assert(!CtrRaMemory_LocalApprenticeFrame(&map, &local));
+            /* Official notification stays denied even for a valid local check. */
+            assert(!CtrRaMemory_PreviewNoticeAllowed(&map, 537238));
+        }
+        for (unsigned scenario = 0; scenario < 5; ++scenario) {
+            memset(&local, 0, sizeof(local));
+            memset(records, 0, sizeof(records));
+            memset(ids, 0, sizeof(ids));
+            SetRecord(records + index*68,
+                      scenario == 1 ? playerId + 1 : playerId);
+            if (scenario == 2) records[index*68 + 0x40] ^= 1;
+            Put16(ids + 2*6, id);
+            Put16(ids + 2*17, scenario == 4 ? id : 12);
+            loc[1] = scenario == 3 ? 5 : 15;
+            outcome = 0;
+            for (unsigned i = 0; i < 25; ++i)
+                assert(!CtrRaMemory_LocalApprenticeFrame(&map, &local));
+            Put16(ids + 2*17, id);
+            Put16(ids + 2*6, 10); /* candidate list is replaced on acceptance */
+            assert(CtrRaMemory_LocalApprenticeFrame(&map, &local)
+                   == (scenario == 0 ? CTR_RA_LOCAL_APPRENTICE_PARTNERED : 0));
+            assert(!CtrRaMemory_LocalApprenticeFrame(&map, &local));
+            assert(!CtrRaMemory_PreviewNoticeAllowed(&map, 537239));
+        }
+    }
+
+    /* Invalid map/reload must discard previous outcome and selection history. */
+    memset(&local, 0, sizeof(local));
+    memset(records, 0, sizeof(records));
+    SetRecord(records, playerId);
+    Put16(opponent, 400); loc[1] = 8; outcome = 0;
+    for (unsigned i = 0; i < 25; ++i)
+        assert(!CtrRaMemory_LocalApprenticeFrame(&map, &local));
+    map.valid = false; outcome = 1;
+    assert(!CtrRaMemory_LocalApprenticeFrame(&map, &local));
+    map.valid = true;
+    for (unsigned i = 0; i < 25; ++i)
+        assert(!CtrRaMemory_LocalApprenticeFrame(&map, &local));
+    outcome = 0;
+    assert(!CtrRaMemory_LocalApprenticeFrame(&map, &local));
+    outcome = 1;
+    assert(CtrRaMemory_LocalApprenticeFrame(&map, &local)
+           == CTR_RA_LOCAL_APPRENTICE_DEFEATED);
+    assert(!CtrRaMemory_LocalApprenticeFrame(NULL, &local));
+    assert(local.seen == CTR_RA_LOCAL_APPRENTICE_DEFEATED);
+    /* No repeated local notice within this session, even after a reload. */
+    outcome = 0;
+    for (unsigned i = 0; i < 25; ++i)
+        assert(!CtrRaMemory_LocalApprenticeFrame(&map, &local));
+    outcome = 1;
+    assert(!CtrRaMemory_LocalApprenticeFrame(&map, &local));
+}
+
 int main(void)
 {
     CtrRaMemory map;
@@ -102,6 +211,7 @@ int main(void)
     assert(fingerprint == UINT64_C(0xa430d84680aabd0b));
     assert(!CtrRaMemory_Fingerprint(&map, 0, 6, &fingerprint));
     assert(fingerprint == UINT64_C(0xa430d84680aabd0b));
+    TestLocalApprentice();
     puts("RetroAchievements memory address, bounds, overlap, ASLR, fingerprint and fail-closed tests passed");
     return 0;
 }

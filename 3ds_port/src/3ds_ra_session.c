@@ -14,6 +14,8 @@ struct CtrRaSession {
     uint64_t now, nextRetry, noticeUntil;
     unsigned retries;
     bool shouldLoad;
+    CtrRaLocalApprentice apprentice;
+    uint8_t apprenticeAvailable, apprenticeOfficialUnlocked[2];
     int error;
 };
 
@@ -26,6 +28,15 @@ static void RC_CCONV Loaded(int result, const char *message, rc_client_t *client
     if (result == RC_OK) {
         s->status = CTR_RA_VIEWING;
         s->retries = 0;
+        /* Retain only the fetched account-state bits, before any local
+         * spectator evaluation can change its in-memory candidate state. */
+        s->apprenticeAvailable = 0;
+        for (unsigned i = 0; i < 2; ++i) {
+            const rc_client_achievement_t *a =
+                rc_client_get_achievement_info(client, 537238 + i);
+            s->apprenticeOfficialUnlocked[i] = a ? a->unlocked : 0;
+            if (a) s->apprenticeAvailable |= (uint8_t)(1u << i);
+        }
     } else if (result == RC_NO_RESPONSE && s->retries < 3) {
         s->status = CTR_RA_RECONNECT;
         s->nextRetry = s->now + (UINT64_C(2000) << s->retries++);
@@ -113,6 +124,26 @@ void CtrRaSession_Frame(CtrRaSession *s, uint64_t nowMs)
      * Loading completion can require an actual game-thread frame. */
     if (s->status == CTR_RA_LOADING || s->status == CTR_RA_VIEWING)
         CtrRaPreview_Frame(s->preview);
+    /* Independently labeled LOCAL diagnostics only. The official preview
+     * notices remain guarded; nothing here touches rc_client award state
+     * or the transport. A denied unrelated official read cannot affect a
+     * fully bounded local semantic check. */
+    if (s->status == CTR_RA_VIEWING) {
+        uint8_t local = CtrRaMemory_LocalApprenticeFrame(s->map, &s->apprentice);
+        local &= s->apprenticeAvailable;
+        for (unsigned i = 0; i < 2; ++i)
+            if (s->apprenticeOfficialUnlocked[i])
+                local &= (uint8_t)~(1u << i);
+        if (local) {
+            const char *label = local & CTR_RA_LOCAL_APPRENTICE_DEFEATED
+                ? "Defeated own Apprentice" : "Partnered with own Apprentice";
+            snprintf(s->notice, sizeof(s->notice),
+                     "Local only: %s (no RA credit)", label);
+            s->noticeUntil = s->now + 4000;
+        }
+    } else {
+        CtrRaMemory_LocalApprenticeFrame(NULL, &s->apprentice);
+    }
     if (s->noticeUntil && nowMs >= s->noticeUntil) {
         s->notice[0] = 0;
         s->noticeUntil = 0;
@@ -171,6 +202,20 @@ size_t CtrRaSession_Rows(CtrRaSession *s, size_t offset, CtrRaRow *rows, size_t 
             row->unlocked = a->unlocked;
             snprintf(row->title, sizeof(row->title), "%s", a->title ? a->title : "");
             snprintf(row->progress, sizeof(row->progress), "%s", a->measured_progress);
+            if (a->id == 537238 || a->id == 537239) {
+                unsigned localMask = a->id == 537238
+                    ? CTR_RA_LOCAL_APPRENTICE_DEFEATED
+                    : CTR_RA_LOCAL_APPRENTICE_PARTNERED;
+                row->unsupported = true; /* official candidate still blocked */
+                /* Never display an in-memory spectator trigger for these
+                 * two rows as if it were an official account unlock. */
+                row->unlocked = s->apprenticeOfficialUnlocked[a->id - 537238];
+                snprintf(row->title, sizeof(row->title), "[Local] %.86s",
+                         a->title ? a->title : "");
+                snprintf(row->progress, sizeof(row->progress), "%s",
+                         (s->apprentice.seen & localMask)
+                         ? "Local met; no credit" : "No RA credit");
+            }
         }
     }
     rc_client_destroy_achievement_list(list);
@@ -209,3 +254,4 @@ bool CtrRaSession_Credentials(CtrRaSession *s, char *user, size_t userSize, char
     memcpy(token, account->token, strlen(account->token) + 1);
     return true;
 }
+

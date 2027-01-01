@@ -188,3 +188,115 @@ bool CtrRaMemory_Fingerprint(const CtrRaMemory *map, uint32_t address,
     return true;
 }
 
+
+/* Independent LOCAL diagnostic of the two Apprentice accomplishments.
+ * This does not evaluate, replace, repair, or award the official RA rules. */
+static bool ReadLocal(const CtrRaMemory *map, uint32_t addr, uint32_t size,
+                      uint32_t *value)
+{
+    uint8_t bytes[4];
+    uint32_t out = 0;
+    if (!value || size == 0 || size > sizeof(bytes)
+        || CtrRaMemory_Read(map, addr, bytes, size) != size)
+        return false;
+    for (uint32_t i = 0; i < size; ++i)
+        out |= (uint32_t)bytes[i] << (i * 8);
+    *value = out;
+    return true;
+}
+
+static bool OwnApprentice(const CtrRaMemory *map, uint32_t save2,
+                          uint32_t playerId, uint32_t trainer)
+{
+    uint8_t bytes[68];
+    uint32_t sum = 0, owner = 0, checksum = 0;
+    /* Original Battle Tower trainer IDs 400..403 identify the four
+     * Apprentice records; the original record checksum sums 16 words. */
+    if (trainer < 400 || trainer >= 404
+        || CtrRaMemory_Read(map, save2 + 0xDC + (trainer - 400) * 68,
+                           bytes, sizeof(bytes)) != sizeof(bytes))
+        return false;
+    unsigned levelMode = (bytes[0] >> 5) & 3;
+    if (levelMode != 1 && levelMode != 2)
+        return false;
+    for (unsigned j = 0; j < 64; j += 4)
+        sum += (uint32_t)bytes[j] | (uint32_t)bytes[j+1] << 8
+             | (uint32_t)bytes[j+2] << 16 | (uint32_t)bytes[j+3] << 24;
+    for (unsigned j = 0; j < 4; ++j) {
+        owner |= (uint32_t)bytes[0x34+j] << (j * 8);
+        checksum |= (uint32_t)bytes[0x40+j] << (j * 8);
+    }
+    return checksum == sum && owner == playerId;
+}
+
+uint8_t CtrRaMemory_LocalApprenticeFrame(const CtrRaMemory *map,
+                                       CtrRaLocalApprentice *state)
+{
+    uint32_t live, save1Guest, save2Guest, save1, save2, playerId;
+    uint32_t location, opponent, outcome, candidate, partner;
+    uint8_t events = 0;
+    if (!state)
+        return 0;
+    /* If any necessary read is unavailable, discard transition history.
+     * Do not fabricate bytes and do not re-arm an already reported result. */
+    if (!ReadLocal(map, 0xE08, 1, &live) || !live
+        || !ReadLocal(map, 0x5D8C, 4, &save1Guest)
+        || !ReadLocal(map, 0x5D90, 4, &save2Guest)
+        || save1Guest < CTR_RA_EWRAM_BASE
+        || save2Guest < CTR_RA_EWRAM_BASE
+        || !CtrRaMemory_Offset(save1Guest, 0xC, &save1)
+        || !CtrRaMemory_Offset(save2Guest, 0xCD8, &save2)
+        || !ReadLocal(map, save1 + 4, 2, &location)) {
+        state->stable = 0;
+        return 0;
+    }
+    /* The mapped mapGroup/mapNum bytes are little endian. Outside the
+     * three relevant rooms there is no need to inspect any records. */
+    location = ((location & 0xFF) << 8) | (location >> 8);
+    if ((location != 0x1A08 && location != 0x1A0F && location != 0x1A11)
+        || !ReadLocal(map, save2 + 0xA, 4, &playerId)
+        || !ReadLocal(map, 0x40BCA, 2, &opponent)
+        || !ReadLocal(map, 0x2C33A, 1, &outcome)
+        || !ReadLocal(map, save2 + 0xCC0, 2, &candidate)
+        || !ReadLocal(map, save2 + 0xCD6, 2, &partner)) {
+        state->stable = 0;
+        return 0;
+    }
+    bool opponentOwned = OwnApprentice(map, save2, playerId, opponent);
+    bool candidateOwned = OwnApprentice(map, save2, playerId, candidate);
+    if (!state->stable || state->save1 != save1 || state->save2 != save2
+        || state->playerId != playerId) {
+        state->stable = 1;
+    } else {
+        if (state->stable < 20)
+            ++state->stable;
+        else if (state->location == location) {
+            /* Battle Tower singles/doubles and multi battle rooms. */
+            if ((location == 0x1A08 || location == 0x1A11)
+                && state->opponent == opponent && state->opponentOwned
+                && opponentOwned && state->outcome == 0 && outcome == 1)
+                events |= CTR_RA_LOCAL_APPRENTICE_DEFEATED;
+            /* During partner acceptance trainerIds[6] can be overwritten
+             * while trainerIds[17] receives the selected partner. Check
+             * the previous candidate and the live record's ownership. */
+            if (location == 0x1A0F && state->candidateOwned
+                && state->partner != state->candidate
+                && partner == state->candidate
+                && OwnApprentice(map, save2, playerId, partner))
+                events |= CTR_RA_LOCAL_APPRENTICE_PARTNERED;
+        }
+    }
+    state->save1 = save1;
+    state->save2 = save2;
+    state->playerId = playerId;
+    state->location = (uint16_t)location;
+    state->opponent = (uint16_t)opponent;
+    state->candidate = (uint16_t)candidate;
+    state->partner = (uint16_t)partner;
+    state->outcome = (uint8_t)outcome;
+    state->opponentOwned = opponentOwned;
+    state->candidateOwned = candidateOwned;
+    events &= (uint8_t)~state->seen;
+    state->seen |= events;
+    return events;
+}

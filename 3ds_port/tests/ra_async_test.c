@@ -11,6 +11,21 @@ static pthread_t mainThread;
 static unsigned callbacks, status, setCalls, loginCalls;
 static bool blocking, started;
 static uint64_t now;
+/* Deliberately synthetic definitions with the locally guarded IDs.
+ * They would trigger on bare outcome/partner bytes without the guard.
+ * The mock transport cannot perform any network request or award. */
+static const char localSet[] =
+    "{\"Success\":true,\"GameId\":999999,\"Title\":\"Fixture\",\"ConsoleId\":5,"
+    "\"ImageIconUrl\":\"https://example.invalid/icon.png\","
+    "\"RichPresenceGameId\":999999,\"RichPresencePatch\":\"\",\"Sets\":[{"
+    "\"AchievementSetId\":111,\"GameId\":999999,\"Title\":null,\"Type\":\"core\","
+    "\"ImageIconUrl\":\"https://example.invalid/icon.png\",\"Achievements\":["
+    "{\"ID\":537238,\"Title\":\"Fixture battle\",\"Description\":\"Test\",\"Flags\":3,\"Points\":1,"
+    "\"MemAddr\":\"0xH02c33a=1\",\"Author\":\"Fixture\",\"BadgeName\":\"00001\",\"Created\":1,\"Modified\":1},"
+    "{\"ID\":537239,\"Title\":\"Fixture partner\",\"Description\":\"Test\",\"Flags\":3,\"Points\":1,"
+    "\"MemAddr\":\"0x 28cd6=400\",\"Author\":\"Fixture\",\"BadgeName\":\"00002\",\"Created\":1,\"Modified\":1}],"
+    "\"Leaderboards\":[]}]}";
+
 
 static void Pause(void)
 {
@@ -19,7 +34,6 @@ static void Pause(void)
 }
 static int Http(const char *post, char **body, size_t *size, const bool *cancel, void *data)
 {
-    (void)data;
     assert(!pthread_equal(mainThread, pthread_self()));
     if (__atomic_load_n(&blocking, __ATOMIC_ACQUIRE)) {
         __atomic_store_n(&started, true, __ATOMIC_RELEASE);
@@ -34,7 +48,7 @@ static int Http(const char *post, char **body, size_t *size, const bool *cancel,
         assert(strstr(post, fakeHash));
         if (++setCalls == 1)
             return RC_API_SERVER_RESPONSE_RETRYABLE_CLIENT_ERROR;
-        *body = strdup(fakeSet);
+        *body = strdup(data ? localSet : fakeSet);
     }
     assert(*body);
     *size = strlen(*body);
@@ -113,6 +127,55 @@ int main(void)
     assert(!CtrRaSession_Notice(s));
     assert(CtrRaSession_Denied(s, NULL, 0, NULL) > 0);
     assert(CtrRaSession_Close(s));
-    puts("RA async queue, recovery, cancellation and preview session passed");
+    /* A valid, checksum-correct local record may yield a clearly labeled
+     * local observation. The synthetic official rule deliberately triggers
+     * even without ownership, so verify that an unrelated record stays quiet
+     * and its server/account unlock status isn't promoted. */
+    uint8_t play = 1, p1[4] = {0,0,1,2}, p2[4] = {0,0,2,2};
+    uint8_t loc[2] = {26,8}, owner[4] = {1,0,0,0};
+    uint8_t records[272] = {0}, ids[40] = {0}, opponent[2] = {0x90,1}, outcome = 0;
+    CtrRaMemory_Init(&map);
+    assert(CtrRaMemory_Add(&map, 0x03000E08, &play, 1));
+    assert(CtrRaMemory_Add(&map, 0x03005D8C, p1, 4));
+    assert(CtrRaMemory_Add(&map, 0x03005D90, p2, 4));
+    assert(CtrRaMemory_Add(&map, 0x02010004, loc, 2));
+    assert(CtrRaMemory_Add(&map, 0x0202000A, owner, 4));
+    assert(CtrRaMemory_Add(&map, 0x020200DC, records, sizeof(records)));
+    assert(CtrRaMemory_Add(&map, 0x02020CB4, ids, sizeof(ids)));
+    assert(CtrRaMemory_Add(&map, 0x02038BCA, opponent, 2));
+    assert(CtrRaMemory_Add(&map, 0x0202433A, &outcome, 1));
+    records[0] = 0x21; records[0x34] = 2; records[0x40] = 0x23; /* foreign */
+    s = CtrRaSession_Create(&map, fakeHash, Http, (void *)localSet);
+    assert(s && CtrRaSession_Login(s, "Fixture", "FakePassword", false));
+    Pump(s, 100);
+    assert(CtrRaSession_Status(s) == CTR_RA_VIEWING);
+    outcome = 1; Pump(s, 1);
+    assert(!CtrRaSession_Notice(s));
+    assert(CtrRaSession_Rows(s, 0, rows, 3) == 2);
+    for (unsigned k = 0; k < 2; ++k) {
+        assert(rows[k].unsupported && !rows[k].unlocked);
+        assert(!strncmp(rows[k].title, "[Local]", 7));
+        assert(!strcmp(rows[k].progress, "No RA credit"));
+    }
+    /* Now a separate genuine local transition with a correct owner. */
+    outcome = 0; records[0x34] = 1; records[0x40] = 0x22;
+    Pump(s, 25); outcome = 1; Pump(s, 1);
+    const char *notice = CtrRaSession_Notice(s);
+    assert(notice && strstr(notice, "Local only: Defeated own Apprentice"));
+    assert(CtrRaSession_Rows(s, 0, rows, 3) == 2);
+    for (unsigned k = 0; k < 2; ++k)
+        if (rows[k].id == 537238)
+            assert(!rows[k].unlocked && !strcmp(rows[k].progress, "Local met; no credit"));
+    loc[1] = 15; ids[12] = 0x90; ids[13] = 1; outcome = 0; Pump(s, 25);
+    ids[34] = 0x90; ids[35] = 1; ids[12] = 10; ids[13] = 0;
+    Pump(s, 1);
+    notice = CtrRaSession_Notice(s);
+    assert(notice && strstr(notice, "Local only: Partnered with own Apprentice"));
+    assert(CtrRaSession_Rows(s, 0, rows, 3) == 2);
+    for (unsigned k = 0; k < 2; ++k)
+        assert(!rows[k].unlocked && !strcmp(rows[k].progress, "Local met; no credit"));
+    assert(CtrRaSession_Close(s));
+    puts("RA async queue, recovery, cancellation, and bounded local-only Apprentice previews passed");
     return 0;
 }
+
