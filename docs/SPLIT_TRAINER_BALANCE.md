@@ -12,14 +12,14 @@ levels, nature, EVs, held items, trainer AI flags, or encounter/streak order.
 
 | Source | Pokémon sets audited | Contains category change | Estimated stat mismatch | Sets changed | Slots changed |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Frontier (including Factory rentals and opponents) | 882 | 372 | 193 | 157 | 182 |
-| Slateport Battle Tent | 70 | 22 | 7 | 7 | 8 |
-| Verdanturf Battle Tent | 45 | 11 | 1 | 2 | 2 |
-| Fallarbor Battle Tent | 45 | 15 | 10 | 9 | 9 |
-| Frontier Brain silver/gold templates | 42 | 16 | 10 | 10 | 13 |
+| Frontier (including Factory rentals and opponents) | 882 | 372 | 193 | 308 | 356 |
+| Slateport Battle Tent | 70 | 22 | 7 | 13 | 14 |
+| Verdanturf Battle Tent | 45 | 11 | 1 | 5 | 5 |
+| Fallarbor Battle Tent | 45 | 15 | 10 | 14 | 14 |
+| Frontier Brain silver/gold templates | 42 | 16 | 10 | 20 | 24 |
 | Ordinary NPC parties (854 trainers) | 1,825 | 637 | 202 | 81 | 81 |
-| Trainer Hill, including Japanese default | 204 | 81 | 40 | 37 | 41 |
-| **Total** | **3,113** | **1,154** | **463** | **303** | **336** |
+| Trainer Hill, including Japanese default | 204 | 81 | 40 | 61 | 67 |
+| **Total** | **3,113** | **1,154** | **463** | **502** | **561** |
 
 The category count includes improvements as well as regressions. The
 mismatch count is a screening heuristic, not a claim that all those sets
@@ -33,12 +33,13 @@ defenses, abilities, held items, weather and other battle state.
 ### Design
 
 - Analyze the native Gen III move categories by type against the port's
-  existing per-move categories. Replace a changed damaging move only when
-  the new category meaningfully weakens its intended attacker (estimated
+  existing per-move categories. The direct restoration pass replaces a
+  changed damaging move when the new category meaningfully weakens its intended attacker (estimated
   offensive stat less than 82% of the original for story NPCs, or 94%
   for competitive facilities). The competitive pass also models one turn
   of existing physical or special setup when evaluating the new category.
-  Preserve moves that improve under the split.
+  Preserve moves that improve under the split unless a competitive
+  whole-set review identifies a meaningful improvement.
 - Choose replacements from the species' Gen III level-up, verified
   TM/HM, or tutor lists. Default-moves NPCs use existing level-up options;
   after level 18 a same-type TM can restore lost effectiveness without
@@ -66,10 +67,33 @@ defenses, abilities, held items, weather and other battle state.
   with physical Rock Slide. Trainer Hill's Dragon Dance Gyarados gets
   physical Waterfall rather than special Hyper Beam. Select competitive
   templates can trade an otherwise very weak attack for a modest support
-  option, without adding new status slots to ordinary NPCs. No changes
-  to unaffected original moves, and no blanket max-power upgrades.
-  The second pass adds 78 distinct adjusted sets and 99 move slots over
-  the initial draft; all 81 story NPC edits are identical.
+  option, without adding new status slots to ordinary NPCs.
+- The third, more aggressive facility-only pass adds 199 adjusted sets
+  and 225 move slots on top of the second pass, retaining every existing
+  change. It evaluates the complete set, not just moves whose category
+  changed. The heuristic weights estimated best, backup and deeper
+  coverage against every distinct defensive type pairing found in Gen III,
+  using offensive EVs/natures, STAB, hit chance, existing weather/setup
+  and relevant item/ability boosts. It protects reliable primary STAB,
+  conditional/fixed-damage attacks, purposeful side effects, high-power
+  reliable attacks and the existing status/support moves. It avoids new
+  redundant same-type attacks, never loses the ability to damage a matchup
+  that the original set could hit, and adds at most one change for early
+  facility tiers or two for advanced tiers. The additional modeled
+  set-quality score is capped relative to the original pre-split set
+  (25% early/Tents, 31% middle, 45% advanced); sets already beyond that
+  cap after the restoration pass receive no further optimization. These
+  are heuristic coverage scores, not damage or win-rate predictions.
+- The whole-set pass also considers level-appropriate moves inherited
+  from actual Gen III evolutions, plus individually verified egg moves
+  with a compatible direct father from the pinned breeding/learnset data.
+  It never introduces more than one new egg-only move or adds one to a
+  set already requiring another egg/event-exclusive move. No arbitrary
+  chains or post-Gen-III moves. For example, both Tucker's Swampert sets
+  can use physical Ice Punch, Houndoom gets inherited physical Crunch,
+  and the late Frontier sets can improve coverage without losing their
+  stronger existing tools. All 81 story NPC edits are identical across
+  the three passes.
 - Inspiration from later-generation facility roles, not wholesale imported
   teams: Platinum's [Alakazam](https://github.com/pret/pokeplatinum/blob/main/res/trainers/frontier/pokemon/alakazam_1.json)
   shows special Psychic/Ghost coverage and setup, [Gengar](https://github.com/pret/pokeplatinum/blob/main/res/trainers/frontier/pokemon/gengar_1.json)
@@ -118,8 +142,12 @@ The regression compiles the real sparse lookup and mon-update implementation
 and checks every one of the 3,113 static templates with split off/on and
 recorded playback, also checking link pre-battle mode, species/old-move
 guards, duplicate prevention, PP bonus cleanup, rental mode changes and centralized consumer
-paths. New entries must be available in the pinned legal move union; the
-test compares the generated table byte-for-byte against a fresh audit.
+paths. New entries must be available in the pinned legal move union, including
+verified inherited/egg routes for competitive sets. The test compares
+generated data byte-for-byte against a fresh audit, checks named examples,
+protects primary STAB and the story NPC counts, and verifies no additional
+egg-only move combinations are introduced. The report includes the whole-set
+modeled improvements for review.
 
 This is a targeted competitive balance pass, not a competitive-team simulator.
 Before merging, test Azahar and physical Old/New 3DS: early routes and gym

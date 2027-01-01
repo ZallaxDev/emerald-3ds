@@ -31,7 +31,11 @@ def main():
     changes={(d,k):(sp,old,new) for d,k,sp,old,new,_ in audit.changes}
     summary=audit.summary()
     assert summary["npc"]["updated_sets"]==81 and summary["npc"]["updated_moves"]==81
-    assert sum(x["updated_sets"] for x in summary.values())>=300
+    assert sum(x["updated_sets"] for x in summary.values())>=500
+    whole_keys={(d,k) for d,k,*_ in audit.whole_changes}
+    assert len(whole_keys)>=225
+    assert summary["npc"]["whole_set_moves"]==0
+    assert all(improvement>0 for _,_,_,improvement,_ in audit.whole_metrics)
     by_name={(s.domain,s.name):s for s in audit.sets}
     # Named examples from the second competitive pass. Keep early story
     # tuning unchanged; later sets account for setup and lost coverage.
@@ -42,9 +46,21 @@ def main():
         ("brain","PYRAMID_0_0","MOVE_ANCIENT_POWER","MOVE_ROCK_SLIDE"),
         ("hill","Expert_3_1_2","MOVE_HYPER_BEAM","MOVE_WATERFALL"),
         ("slateport","SLATEPORT_TENT_MON_LOUDRED","MOVE_UPROAR","MOVE_STOMP"),
+        ("brain","DOME_1_0","MOVE_ICE_BEAM","MOVE_ICE_PUNCH"),
+        ("slateport","SLATEPORT_TENT_MON_LINOONE","MOVE_HEADBUTT","MOVE_BODY_SLAM"),
+        ("frontier","FRONTIER_MON_HOUNDOOM_1","MOVE_SHADOW_BALL","MOVE_CRUNCH"),
+        ("frontier","FRONTIER_MON_TEDDIURSA","MOVE_FAINT_ATTACK","MOVE_CRUNCH"),
     ]:
         s=by_name[domain,name]
         assert changes[domain,s.key+s.moves.index(old)]==(s.species,old,new)
+    houndoom=by_name["frontier","FRONTIER_MON_HOUNDOOM_1"]
+    assert "MOVE_CRUNCH" not in audit.legal(houndoom)
+    assert "MOVE_CRUNCH" in audit.lineage_moves(houndoom.species,houndoom.level)
+    teddiursa=by_name["frontier","FRONTIER_MON_TEDDIURSA"]
+    assert "MOVE_CRUNCH" not in audit.lineage_moves(teddiursa.species,teddiursa.level)
+    assert "MOVE_CRUNCH" in audit.facility_eggs(teddiursa)
+    ralts=by_name["slateport","SLATEPORT_TENT_MON_RALTS"]
+    assert ("slateport",ralts.key+ralts.moves.index("MOVE_PSYCHIC")) not in changes
     # No unreviewed or illegal new moves; no duplicated moves, status move
     # replacements or changes to a species/item/level/EV/nature/party size.
     cases=[]
@@ -54,12 +70,22 @@ def main():
             row=changes.get((s.domain,s.key+i))
             if row:
                 sp,was,new=row
-                assert sp==s.species and was==old and new in audit.legal(s)
+                assert sp==s.species and was==old and new in audit.legal(s,extended=s.domain!="npc")
                 assert new not in s.moves
                 assert audit.moves[old].category!="STATUS"
-                assert audit.moves[old].category!=audit.moves[old].old_category
+                if (s.domain,s.key+i) in whole_keys:
+                    assert s.domain!="npc" and audit.moves[new].category in ("PHYSICAL","SPECIAL")
+                else:
+                    assert audit.moves[old].category!=audit.moves[old].old_category
                 expected[i]=new
         assert len(set(m for m in expected if m!="MOVE_NONE"))==sum(m!="MOVE_NONE" for m in expected)
+        if s.domain!="npc":
+            non_egg=audit.lineage_moves(s.species,s.level)
+            egg_added=[new for i,new in enumerate(expected)
+                       if (s.domain,s.key+i) in whole_keys and new not in non_egg]
+            if egg_added:
+                assert len(egg_added)==1 and egg_added[0] in audit.facility_eggs(s)
+                assert all(m=="MOVE_NONE" or m in non_egg for m in s.moves)
         d=DOMAIN_ORDER.index(s.domain)
         cases.append(f"{{{d},{s.key},{s.species},{{{','.join(s.moves)}}},{{{','.join(expected)}}}}},")
     source=(tree/"src/split_trainer_moves.c").read_text()

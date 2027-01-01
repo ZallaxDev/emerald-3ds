@@ -102,6 +102,8 @@ class Move:
     accuracy: int
     effect: str
     target: str
+    secondary_chance: int = 0
+    pp: int = 0
 
     @property
     def old_category(self):
@@ -121,11 +123,24 @@ class Audit:
         self.levelup = {}
         self.tm = {}
         self.tutor = {}
+        self.parents = collections.defaultdict(set)
+        self.egg = {}
+        self.breeding = {}
+        self.verified_eggs = collections.defaultdict(set)
         self.typechart = {}
         self.sets = []
         self.changes = []
+        self.whole_changes = []
+        self.whole_metrics = []
         self.reports = []
         self.load()
+        all_types=sorted(PHYSICAL_TYPES | {"FIRE","WATER","GRASS","ELECTRIC","PSYCHIC","ICE","DRAGON","DARK"})
+        singles=[(t,) for t in all_types]
+        duals=sorted({tuple(sorted(v[2])) for v in self.species.values() if len(v[2])==2 and v[2]<=set(all_types)})
+        self.matchups=singles+singles+duals
+        self.effect_vectors={t:tuple(self.typechart.get((t,defenders[0]),1)*
+            (self.typechart.get((t,defenders[1]),1) if len(defenders)>1 else 1)
+            for defenders in self.matchups) for t in all_types}
 
     def read(self, path):
         return strip_comments((self.tree / path).read_text())
@@ -139,13 +154,15 @@ class Audit:
             if n is None: continue
             m = n.group()
             self.moves[m] = Move(cat.get(m,"STATUS"),field(b,"type","TYPE_NORMAL")[5:],
-                int(field(b,"power",0)),int(field(b,"accuracy",0)),field(b,"effect","EFFECT_HIT")[7:],field(b,"target","MOVE_TARGET_SELECTED"))
+                int(field(b,"power",0)),int(field(b,"accuracy",0)),field(b,"effect","EFFECT_HIT")[7:],field(b,"target","MOVE_TARGET_SELECTED"),int(field(b,"secondaryEffectChance",0)),int(field(b,"pp",0)))
         species_text=self.read("src/data/pokemon/species_info.h")
         for n in re.finditer(r"\[(SPECIES_\w+)\]\s*=\s*\{",species_text):
             b=braces(species_text,n.end()-1)[0]
             if field(b,"baseAttack") and field(b,"baseSpAttack"):
                 self.species[n.group(1)] = (int(field(b,"baseAttack")),int(field(b,"baseSpAttack")),
                     {t[5:] for t in fields_list(b,"types")},set(fields_list(b,"abilities")))
+                self.breeding[n.group(1)]=(set(fields_list(b,"eggGroups"))-{"EGG_GROUP_DITTO","EGG_GROUP_NO_EGGS_DISCOVERED"},
+                                          field(b,"genderRatio","MON_GENDERLESS"))
         ls = self.read("src/data/pokemon/level_up_learnsets.h")
         data = {}
         for name,content in re.findall(r"static const u16 (\w+)\[\]\s*=\s*\{(.*?)\};",ls,re.S):
@@ -159,6 +176,25 @@ class Audit:
         tut=self.read("src/data/pokemon/tutor_learnsets.h")
         for sp,contents in re.findall(r"\[(SPECIES_\w+)\]\s*=\s*\((.*?)\),",tut,re.S):
             self.tutor[sp]=set(re.findall(r"TUTOR\((MOVE_\w+)\)",contents))
+        for name,b in items(array(self.read("src/data/pokemon/evolution.h"),"gEvolutionTable")):
+            parent=re.search(r"SPECIES_\w+",name)
+            if parent:
+                for child in re.findall(r"EVO_\w+,\s*[^,{}]+,\s*(SPECIES_\w+)",b):
+                    self.parents[child].add(parent.group())
+        for name,body in re.findall(r"egg_moves\(\s*(\w+)\s*,([^)]*)\)",self.read("src/data/pokemon/egg_moves.h")):
+            self.egg["SPECIES_"+name]=set(re.findall(r"MOVE_\w+",body))
+        # Require a direct compatible father that can know the move naturally
+        # or via a Gen III TM/tutor. Do not assume arbitrary egg chains, event
+        # moves, or simultaneous egg combinations are possible.
+        father_moves={sp:self.lineage_moves(sp,100) for sp,(groups,gender) in self.breeding.items()
+                      if groups and gender not in {"MON_FEMALE","MON_GENDERLESS"}}
+        for sp,egg_moves in self.egg.items():
+            groups,gender=self.breeding.get(sp,(set(),"MON_GENDERLESS"))
+            if not groups or gender in {"MON_MALE","MON_GENDERLESS"}:
+                continue
+            for father,fmoves in father_moves.items():
+                if groups & self.breeding[father][0]:
+                    self.verified_eggs[sp]|=egg_moves & fmoves
         fids=define_ids(self.read("include/constants/battle_frontier_mons.h"),"FRONTIER_MON_")
         tids=define_ids(self.read("include/constants/battle_tent_mons.h"),"SLATEPORT_TENT_MON_")
         tids.update(define_ids(self.read("include/constants/battle_tent_mons.h"),"VERDANTURF_TENT_MON_"))
@@ -235,12 +271,35 @@ class Audit:
                 if len(moves)>4: moves.pop(0)
         return moves+["MOVE_NONE"]*(4-len(moves))
 
-    def legal(self,s):
+    def lineage(self,species):
+        seen=set()
+        pending=[species]
+        while pending:
+            sp=pending.pop()
+            if sp in seen: continue
+            seen.add(sp)
+            pending.extend(self.parents.get(sp,()))
+        return seen
+
+    def lineage_moves(self,species,level):
+        result=set()
+        for sp in self.lineage(species):
+            result|={m for l,m in self.levelup.get(sp,[]) if l<=level}
+            result|=self.tm.get(sp,set()) | self.tutor.get(sp,set())
+        return result
+
+    def facility_eggs(self,s):
+        if s.domain=="npc": return set()
+        return set().union(*(self.verified_eggs[sp] for sp in self.lineage(s.species)))
+
+    def legal(self,s,extended=False):
         result={m for l,m in self.levelup.get(s.species,[]) if l<=s.level}
         if s.custom or (s.domain=="npc" and s.level>=18):
             result|=self.tm.get(s.species,set())
             if s.custom and (s.domain != "npc" or s.level>=30):
                 result|=self.tutor.get(s.species,set())
+        if extended and s.domain!="npc":
+            result|=self.lineage_moves(s.species,s.level) | self.facility_eggs(s)
         return result
 
     @staticmethod
@@ -262,6 +321,206 @@ class Audit:
         if {"ABILITY_HUGE_POWER","ABILITY_PURE_POWER"} & bases[3]:
             vals["PHYSICAL"]*=2
         return vals
+
+    def optimize_facility(self,s,proposed,role_stats,legal):
+        """Improve overall offensive coverage without redesigning the facility.
+
+        The previous restoration pass handles individual category regressions
+        and curated sets. This pass compares complete sets under split rules,
+        including already-correct categories. No status/setup changes, new
+        move slots, signature effects, or arbitrary maximum-power attacks.
+        """
+        bas=self.species[s.species]
+        ordinary_legal=self.lineage_moves(s.species,s.level)
+        # Preserve existing breeding/event combinations. At most one newly
+        # introduced egg-only move; if the set already needs an egg or
+        # special acquisition technique, do not introduce another.
+        original_special={m for m in s.moves if m!="MOVE_NONE" and m not in ordinary_legal}
+        legal=legal | ordinary_legal
+        if not original_special:
+            legal|=self.facility_eggs(s)
+        tier=2 if s.domain in ("brain","hill") or (s.domain=="frontier" and s.key//4>=372) else (
+            1 if s.domain=="frontier" and s.key//4>=162 else 0)
+        # Equal weight per distinct defensible type pairing; monotypes count
+        # twice so coverage is not driven mainly by unusual dual-type combos.
+        matchups=self.matchups
+        # Retain punch-through moves and strategic attacks (e.g. Leech Life
+        # for recovery, Pursuit, trapping, Fake Out, Counter, recharge and
+        # fixed damage). Prior curated/manual substitutions remain pinned.
+        protected=EXCLUDE_MOVES | {"MOVE_PURSUIT","MOVE_FAKE_OUT","MOVE_SNORE",
+            "MOVE_FACADE","MOVE_FALSE_SWIPE","MOVE_RAPID_SPIN","MOVE_SECRET_POWER",
+            "MOVE_MUD_SHOT","MOVE_ROCK_TOMB","MOVE_ICY_WIND","MOVE_SNATCH",
+            "MOVE_DREAM_EATER","MOVE_THUNDER","MOVE_WEATHER_BALL"}
+        # Explicit equivalent attacks for common split regressions whose
+        # special effects are not part of the general candidate pool.
+        special_repairs={
+            "MOVE_ANCIENT_POWER":{"MOVE_ROCK_TOMB","MOVE_ROCK_SLIDE"},
+            "MOVE_HYPER_BEAM":{"MOVE_DOUBLE_EDGE","MOVE_BODY_SLAM","MOVE_STRENGTH"},
+            "MOVE_SILVER_WIND":{"MOVE_AERIAL_ACE","MOVE_WING_ATTACK","MOVE_STEEL_WING","MOVE_TWINEEDLE","MOVE_SIGNAL_BEAM"},
+            "MOVE_DIVE":{"MOVE_WATER_PULSE","MOVE_SURF","MOVE_BUBBLE_BEAM"},
+            "MOVE_OUTRAGE":{"MOVE_DRAGON_BREATH","MOVE_TWISTER"},
+            "MOVE_UPROAR":{"MOVE_STOMP","MOVE_HEADBUTT","MOVE_BODY_SLAM"},
+            "MOVE_RAZOR_WIND":{"MOVE_SLASH","MOVE_STRENGTH","MOVE_BODY_SLAM"},
+        }
+        strong_support={"BURN_HIT","FREEZE_HIT","PARALYZE_HIT","POISON_HIT",
+            "ATTACK_DOWN_HIT","DEFENSE_DOWN_HIT","SP_ATK_DOWN_HIT",
+            "SPECIAL_DEFENSE_DOWN_HIT","SPEED_DOWN_HIT","CONFUSE_HIT",
+            "FLINCH_HIT","HIGH_CRITICAL","ALWAYS_HIT","TRI_ATTACK"}
+        def attack(name,legacy=False):
+            m=self.moves.get(name)
+            if not m or m.category not in ("PHYSICAL","SPECIAL"):
+                return 0.0
+            typical_power=102 if name in {"MOVE_RETURN","MOVE_FRUSTRATION"} else m.power
+            if typical_power<2: return 0.0
+            cat=m.old_category if legacy else m.category
+            # Estimate repeatable damage, rather than treating recharge,
+            # self-KO or multi-turn attacks as ordinary one-turn attacks.
+            if m.effect in ("RECHARGE","TWO_TURNS_ATTACK","SEMI_INVULNERABLE","RAZOR_WIND","SKULL_BASH","SOLAR_BEAM"):
+                factor=0.65
+            elif m.effect in ("EXPLOSION","SELF_DESTRUCT"):
+                factor=0.28
+            elif m.effect in ("RECOIL","DOUBLE_EDGE"):
+                factor=0.85
+            elif name=="MOVE_DREAM_EATER":
+                factor=0.40
+            elif name=="MOVE_FOCUS_PUNCH":
+                factor=0.75 if "MOVE_SUBSTITUTE" in s.moves else 0.45
+            else:
+                factor=1.0
+            if name=="MOVE_SOLAR_BEAM" and "MOVE_SUNNY_DAY" in s.moves:
+                factor=1.0
+            weather=1.0
+            rain="MOVE_RAIN_DANCE" in s.moves; sun="MOVE_SUNNY_DAY" in s.moves
+            if rain and not sun: weather=1.4 if m.type=="WATER" else 0.6 if m.type=="FIRE" else 1
+            elif sun and not rain: weather=1.4 if m.type=="FIRE" else 0.6 if m.type=="WATER" else 1
+            accuracy=(m.accuracy or 100)/100
+            if name=="MOVE_THUNDER" and rain: accuracy=1
+            return typical_power*accuracy*factor*weather*role_stats[cat]*(1.5 if m.type in bas[2] else 1)
+        # Cache contribution vectors. Average best attack and secondary
+        # attack per opponent type, with a small neutral damage term to
+        # avoid overvaluing coverage that cannot deal practical damage.
+        vectors={}
+        def vector(name,legacy=False):
+            key=(name,legacy)
+            if key not in vectors:
+                m=self.moves.get(name); v=attack(name,legacy)
+                values=self.effect_vectors.get(m.type) if m else None
+                vectors[key]=tuple(v*x for x in values) if values else (0.0,)*len(matchups)
+            return vectors[key]
+        def evaluate(moves,legacy=False):
+            vecs=[vector(x,legacy) for x in moves]
+            first=[];second=[];tertiary=[]
+            for nums in zip(*vecs):
+                ranked=sorted(nums,reverse=True)
+                first.append(ranked[0]);second.append(ranked[1])
+                tertiary.append(ranked[2]+0.35*ranked[3])
+            primary=sum(first)/len(first)
+            fallback=sum(second)/len(second)
+            depth=sum(tertiary)/len(tertiary)
+            neutral=max(attack(x,legacy) for x in moves)
+            return primary+(0.28 if tier==2 else 0.25)*fallback+0.12*depth+0.12*neutral,tuple(first)
+        original_legacy,_=evaluate(s.moves,True)
+        current=proposed[:]
+        initial,_=evaluate(current)
+        # If the conservative pass already restored a set substantially,
+        # allow only a small further gain; cap overall offensive improvement
+        # relative to its original pre-split role. No buffs to powerless sets.
+        if initial<=0 or original_legacy<=0:
+            return current,[]
+        upper=max(initial,original_legacy*(1.45 if tier==2 else 1.31 if tier==1 else 1.25))
+        permitted=[]
+        for name in sorted(legal):
+            m=self.moves.get(name)
+            if name in s.moves or name in current or name in protected or not m:
+                continue
+            if not (m.ordinary or (m.effect=="ABSORB" and m.power>=20 and m.target=="MOVE_TARGET_SELECTED")):
+                continue
+            if m.accuracy and m.accuracy<75:
+                continue
+            permitted.append(name)
+        changes=[]
+        for _ in range(2 if tier==2 else 1):
+            base,coverage=evaluate(current)
+            candidates=[]
+            occupied=set(current)
+            for slot,old in enumerate(s.moves):
+                if current[slot]!=old: continue
+                m=self.moves.get(old)
+                if not m: continue
+                # These exceptions must be actual category regressions.
+                # Never replace a deliberate equivalent merely for power.
+                exceptional=(old in special_repairs and m.category!=m.old_category
+                             and role_stats[m.category]<0.90*role_stats[m.old_category])
+                if not exceptional and (old in protected or not m.ordinary): continue
+                # Tents and early rentals retain weak attacks and power
+                # bands; advanced sets get additional flexibility.
+                power_cap=m.power+(40 if tier==2 else 26 if tier==1 else 20)
+                power_floor=m.power*(0.50 if tier==2 else 0.65)
+                candidates_for_slot=sorted(special_repairs[old] & legal) if exceptional else permitted
+                if exceptional and old=="MOVE_UPROAR" and {"MOVE_REST","MOVE_SLEEP_TALK"} & set(s.moves):
+                    continue
+                for cand in candidates_for_slot:
+                    if cand in occupied or cand in s.moves: continue
+                    if cand not in ordinary_legal and any(x not in ordinary_legal and x!="MOVE_NONE" for x in current):
+                        continue
+                    c=self.moves.get(cand)
+                    if not c or c.category not in ("PHYSICAL","SPECIAL"): continue
+                    if exceptional and c.category!=m.old_category: continue
+                    if c.target!=m.target or not power_floor<=c.power<=power_cap: continue
+                    if c.accuracy<m.accuracy-15 and c.accuracy!=0: continue
+                    # Retain meaningful side effects unless the candidate
+                    # preserves them, or the old move is truly ineffective.
+                    ratio=attack(old)/max(1,attack(old,True))
+                    if m.effect in strong_support and c.effect!=m.effect and ratio>0.8:
+                        # Always-hit, high-crit and high-probability side
+                        # effects tend to be a deliberate tactical choice.
+                        # Lower-chance effects are not a blanket veto when
+                        # whole-set quality is materially better.
+                        important=m.effect in {"ALWAYS_HIT","HIGH_CRITICAL"} or m.secondary_chance>=30
+                        if important and (c.type!=m.type or attack(cand)<1.20*attack(old)):
+                            continue
+                    others=[x for j,x in enumerate(current) if j!=slot and x in self.moves and attack(x)>0]
+                    # More same-type attacks are rarely real coverage.
+                    if c.type!=m.type and any(self.moves[x].type==c.type for x in others): continue
+                    if m.type in bas[2] and c.type!=m.type:
+                        same_type=max((attack(x) for x in others if self.moves[x].type==m.type
+                                       and x not in {"MOVE_DREAM_EATER","MOVE_FOCUS_PUNCH","MOVE_SNORE"}),default=0)
+                        other_stab=max((attack(x) for x in others if self.moves[x].type in bas[2]),default=0)
+                        # Retain primary reliable STAB; a conditional attack
+                        # such as Dream Eater is not a substitute for Psychic.
+                        if same_type<attack(old)*0.8 and not (
+                            ratio<0.8 and other_stab>=attack(old)*0.9):
+                            continue
+                    # Keep already-solid attacks rather than mechanically
+                    # trading accuracy and PP for an inflated damage number.
+                    if c.type==m.type and c.category==m.category and m.power>=80 and m.accuracy>=90:
+                        if c.accuracy<m.accuracy or c.pp<m.pp:
+                            continue
+                    trial=current[:];trial[slot]=cand
+                    quality,result=evaluate(trial)
+                    if quality>upper: continue
+                    if any(a>0 and b==0 for a,b in zip(coverage,result)): continue
+                    gain=(quality-base)/base
+                    # Prioritize coherent coverage and stat-appropriate
+                    # attacks, not changes merely for the sake of a number.
+                    threshold=0.014 if tier==2 else 0.020 if tier==1 else 0.025
+                    if m.effect in strong_support and c.effect!=m.effect and ratio>0.8:
+                        threshold=max(threshold,0.035)
+                    if gain<threshold: continue
+                    # Do not downgrade an individual attack unless the
+                    # whole-set improvement is material.
+                    if attack(cand)<0.65*attack(old) and gain<0.08: continue
+                    score=gain+ (0.008 if c.type==m.type else 0.0) + (0.004 if c.effect==m.effect else 0.0)
+                    candidates.append((score,quality,-slot,cand,trial))
+            if not candidates: break
+            _,_,negslot,cand,current=max(candidates,key=lambda c:c[:4])
+            slot=-negslot
+            changes.append((slot,s.moves[slot],cand))
+        if changes:
+            final,_=evaluate(current)
+            assert initial<final<=upper
+            self.whole_metrics.append((s.domain,s.name,tier,round((final/initial-1)*100,2),round((final/original_legacy-1)*100,2)))
+        return current,changes
 
     def audit(self):
         expected={"frontier":882,"slateport":70,"verdanturf":45,"fallarbor":45,
@@ -524,6 +783,13 @@ class Audit:
                     assert new in legal,(s.name,new)
                     self.changes.append((s.domain,s.key+slot,s.species,old,new,s.name))
                     notes.append(f"{old}->{new}")
+            elif competitive:
+                proposed,extra=self.optimize_facility(s,proposed,role_stats,legal)
+                for slot,old,new in extra:
+                    row=(s.domain,s.key+slot,s.species,old,new,s.name)
+                    self.changes.append(row)
+                    self.whole_changes.append(row)
+                    notes.append(f"{old}->{new} (whole-set coverage)")
             self.reports.append((s.domain,s.name,s.species,affected,weak,"; ".join(notes)))
         # Sorted keys give bounded binary search; duplicates indicate parser error.
         keys=[(d,k) for d,k,*_ in self.changes]
@@ -549,7 +815,8 @@ class Audit:
             "category_changed":sum(bool(r[3]) for r in self.reports if r[0]==d),
             "stat_mismatch":sum(bool(r[4]) for r in self.reports if r[0]==d),
             "updated_sets":len({n for domain,k,sp,old,new,n in self.changes if domain==d}),
-            "updated_moves":sum(c[0]==d for c in self.changes)} for d in DOMAIN_ORDER}
+            "updated_moves":sum(c[0]==d for c in self.changes),
+            "whole_set_moves":sum(c[0]==d for c in self.whole_changes)} for d in DOMAIN_ORDER}
 
 
 def main():
@@ -566,7 +833,7 @@ def main():
     if a.verify:
         assert a.verify.read_text()==audit.render(),"split balance data differs from reproducible audit"
     if a.report:
-        a.report.write_text(json.dumps({"summary":summary,"sets":audit.reports,"changes":audit.changes},indent=2)+"\n")
+        a.report.write_text(json.dumps({"summary":summary,"sets":audit.reports,"changes":audit.changes,"whole_set_metrics":audit.whole_metrics},indent=2)+"\n")
 
 
 if __name__=="__main__":
