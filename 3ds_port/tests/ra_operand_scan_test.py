@@ -8,12 +8,13 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 from gen_ra_memory_map import render
 from ra_coverage_report import (header_ranges, normalize_ranges, snapshot_maps,
-                                contains, report, write_report)
+                                contains, report, write_report, fetch_set, parse_scanner)
 from gen_ra_memory_map import SYMBOLS
 
 SCANNER = Path(sys.argv.pop(1)).resolve()
@@ -104,6 +105,40 @@ class OperandCoverageTests(unittest.TestCase):
         self.assertFalse(contains(fixed, 0x8000, 1))
         with self.assertRaises(ValueError):
             header_ranges(render(symbols, HASH, verified=False))
+
+    def test_duplicate_achievement_id_and_mixed_hash_rejection(self):
+        with self.assertRaises(ValueError):
+            parse_scanner("G\t999999\t5\nS\t111\t999999\t0\t2\nA\t111\t1\t3\nA\t111\t1\t3\n")
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td)
+            (p/"set.json").write_bytes(data(fixture()))
+            (p/"map.log").write_text(
+                f"RA coverage begin 1 {HASH} 1\nRA coverage region 1 00008010 00000001\nRA coverage end 1\n"
+                f"RA coverage begin 2 {'f'*32} 1\nRA coverage region 2 00008010 00000001\nRA coverage end 2\n")
+            run = subprocess.run([sys.executable, str(ROOT/"tools/ra_coverage_report.py"),
+                                  "--set-json", str(p/"set.json"), "--scanner", str(SCANNER),
+                                  "--map-log", str(p/"map.log"), "--out", str(p/"reports")],
+                                 capture_output=True)
+            self.assertNotEqual(run.returncode, 0)
+            self.assertIn(b"mixed or mismatched original ROM hashes", run.stderr)
+            self.assertFalse((p/"reports").exists())
+
+    def test_fetch_only_login_and_set_by_hash(self):
+        set_body = data(fixture())
+        with patch("ra_coverage_report.sys.stdin.isatty", return_value=True), \
+             patch("builtins.input", return_value="fixture-user"), \
+             patch("ra_coverage_report.getpass.getpass", return_value="fixture-password"), \
+             patch("ra_coverage_report.post_ra", side_effect=[
+                 (b"fixture-login-response", {"User":"fixture-user", "Token":"fixture-token"}),
+                 (set_body, fixture())]) as mock:
+            self.assertEqual(fetch_set(HASH), set_body)
+            self.assertEqual(mock.call_count, 2)
+            self.assertEqual(mock.call_args_list[0].args[0]["r"], "login2")
+            self.assertEqual(mock.call_args_list[1].args[0],
+                             {"r":"achievementsets", "u":"fixture-user", "t":"fixture-token", "m":HASH})
+        with patch("ra_coverage_report.sys.stdin.isatty", return_value=False):
+            with self.assertRaises(ValueError):
+                fetch_set(HASH)
 
     def test_output_asserts_no_credentials_or_raw_definition(self):
         obj = fixture()
