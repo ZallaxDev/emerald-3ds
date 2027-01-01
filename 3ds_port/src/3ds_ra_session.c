@@ -198,10 +198,15 @@ size_t CtrRaSession_Rows(CtrRaSession *s, size_t offset, CtrRaRow *rows, size_t 
             CtrRaRow *row = &rows[written++];
             memset(row, 0, sizeof(*row));
             row->id = a->id; row->points = a->points;
-            row->unsupported = a->state == RC_CLIENT_ACHIEVEMENT_STATE_DISABLED;
-            row->unlocked = a->unlocked;
+            CtrRaRuleStatus verified;
+            bool accountKnown = CtrRaPreview_RuleStatus(s->preview, a->id, &verified);
+            row->unlocked = accountKnown ? verified.accountUnlocked : 0;
+            row->unsupported = !accountKnown || (!row->unlocked && !verified.available);
             snprintf(row->title, sizeof(row->title), "%s", a->title ? a->title : "");
-            snprintf(row->progress, sizeof(row->progress), "%s", a->measured_progress);
+            if (accountKnown) {
+                if (verified.verified) snprintf(row->progress, sizeof(row->progress), "Preview met");
+                else snprintf(row->progress, sizeof(row->progress), "%s", verified.progress);
+            }
             if (a->id == 537238 || a->id == 537239) {
                 unsigned localMask = a->id == 537238
                     ? CTR_RA_LOCAL_APPRENTICE_DEFEATED

@@ -1,6 +1,39 @@
 #include "3ds_ra_preview.h"
+#include "rc_api_runtime.h"
+#include "rc_runtime_types.h"
+#include "rc_error.h"
+#include "rc_consoles.h"
 #include <stdlib.h>
 #include <string.h>
+#include <stdio.h>
+
+#define VALIDATOR_COUNT 512u
+#define VALIDATOR_BYTES (3u * 1024u * 1024u)
+#define VALIDATOR_RULE_BYTES 65536u
+#define CACHE_COUNT 2048u
+#define CACHE_PROBES 8u
+
+typedef struct {
+    uint32_t id;
+    char *definition;
+    void *buffer;
+    rc_trigger_t *trigger;
+    uint8_t accountUnlocked;
+    bool accountKnown, active, clean, verified, needsReset, definitionSeen;
+} Validator;
+
+typedef struct {
+    uint32_t generation, address;
+    uint8_t width, readable, bytes[4];
+} FrameRead;
+
+typedef struct PendingDefinitionResponse {
+    struct PendingDefinitionResponse *next;
+    struct CtrRaPreview *owner;
+    rc_client_server_callback_t callback;
+    void *callbackData;
+    uint32_t epoch;
+} PendingDefinitionResponse;
 
 struct CtrRaPreview {
     rc_client_t *client;
@@ -12,33 +45,175 @@ struct CtrRaPreview {
     CtrRaDeniedRead denied[128];
     size_t numDenied;
     bool deniedOverflow;
-    bool frameDenied;
-    struct { uint32_t id; const char *title; } frameEvents[32];
-    size_t frameEventCount;
+    Validator validators[VALIDATOR_COUNT];
+    size_t validatorCount, validatorBytes;
+    FrameRead cache[CACHE_COUNT];
+    uint32_t generation, epoch;
+    bool cacheActive, loaded, loading;
+    PendingDefinitionResponse *pending;
+    rc_client_callback_t loadCompleted;
+    void *loadData;
 };
 
-static uint32_t RC_CCONV Read(uint32_t address, uint8_t *buffer, uint32_t size, rc_client_t *client)
+static void RecordDenied(CtrRaPreview *p, uint32_t address, uint32_t size)
 {
-    CtrRaPreview *preview = rc_client_get_userdata(client);
-    uint32_t read = CtrRaMemory_Read(preview->map, address, buffer, size);
-    if (read != size) {
-        preview->frameDenied = true;
-        for (size_t i = 0; i < preview->numDenied; ++i)
-            if (preview->denied[i].address == address && preview->denied[i].size == size)
-                return read;
-        if (preview->numDenied == sizeof(preview->denied) / sizeof(preview->denied[0]))
-            preview->deniedOverflow = true;
-        else
-            preview->denied[preview->numDenied++] = (CtrRaDeniedRead){address, size};
+    for (size_t i = 0; i < p->numDenied; ++i)
+        if (p->denied[i].address == address && p->denied[i].size == size)
+            return;
+    if (p->numDenied == sizeof(p->denied) / sizeof(p->denied[0]))
+        p->deniedOverflow = true;
+    else
+        p->denied[p->numDenied++] = (CtrRaDeniedRead){address, size};
+}
+
+/* A game-thread frame has a stable map. Sharing bounded raw read results
+ * across the spectator client and all isolated evaluators avoids repeatedly
+ * searching the reviewed spans for the same address. Failed reads cache only
+ * a failure, never invented bytes. No result is retained across frames. */
+static uint32_t CachedRead(CtrRaPreview *p, uint32_t address, uint8_t *buffer, uint32_t size)
+{
+    FrameRead *empty = NULL;
+    if (p->cacheActive && size > 0 && size <= 4) {
+        uint32_t index = (address * UINT32_C(2654435761) ^ size) & (CACHE_COUNT - 1);
+        for (unsigned i = 0; i < CACHE_PROBES; ++i) {
+            FrameRead *entry = &p->cache[(index + i) & (CACHE_COUNT - 1)];
+            if (entry->generation != p->generation) {
+                empty = entry;
+                break;
+            }
+            if (entry->address == address && entry->width == size) {
+                if (!entry->readable) return 0;
+                memcpy(buffer, entry->bytes, size);
+                return size;
+            }
+        }
+    }
+    uint32_t read = CtrRaMemory_Read(p->map, address, buffer, size);
+    if (read != size)
+        RecordDenied(p, address, size);
+    if (empty) {
+        empty->generation = p->generation;
+        empty->address = address;
+        empty->width = (uint8_t)size;
+        empty->readable = (uint8_t)(read == size);
+        if (read == size) memcpy(empty->bytes, buffer, size);
     }
     return read;
 }
 
+static uint32_t RC_CCONV Read(uint32_t address, uint8_t *buffer, uint32_t size, rc_client_t *client)
+{
+    return CachedRead(rc_client_get_userdata(client), address, buffer, size);
+}
+
+typedef struct { CtrRaPreview *preview; bool denied; } RuleRead;
+static uint32_t RC_CCONV RulePeek(uint32_t address, uint32_t size, void *userdata)
+{
+    RuleRead *r = userdata;
+    uint8_t bytes[4];
+    uint32_t value = 0;
+    if (!size || size > sizeof(bytes)
+        || CachedRead(r->preview, address, bytes, size) != size) {
+        r->denied = true;
+        return 0;
+    }
+    for (uint32_t i = 0; i < size; ++i)
+        value |= (uint32_t)bytes[i] << (8*i);
+    return value;
+}
+
+static void ClearValidators(CtrRaPreview *p)
+{
+    for (size_t i = 0; i < p->validatorCount; ++i) {
+        free(p->validators[i].definition);
+        free(p->validators[i].buffer);
+    }
+    memset(p->validators, 0, sizeof(p->validators));
+    p->validatorCount = p->validatorBytes = 0;
+    p->loaded = false;
+}
+
+static Validator *FindValidator(CtrRaPreview *p, uint32_t id, bool create)
+{
+    for (size_t i = 0; i < p->validatorCount; ++i)
+        if (p->validators[i].id == id) return &p->validators[i];
+    if (!create || !id || p->validatorCount == VALIDATOR_COUNT) return NULL;
+    Validator *v = &p->validators[p->validatorCount++];
+    v->id = id;
+    return v;
+}
+
+static void BuildValidators(CtrRaPreview *p, const rc_api_server_response_t *server)
+{
+    rc_api_fetch_game_sets_response_t response;
+    memset(&response, 0, sizeof(response));
+    if (rc_api_process_fetch_game_sets_server_response(&response, server) != RC_OK
+        || !response.response.succeeded || response.console_id != RC_CONSOLE_GAMEBOY_ADVANCE) {
+        rc_api_destroy_fetch_game_sets_response(&response);
+        return;
+    }
+    for (uint32_t i = 0; i < response.num_sets; ++i) {
+        const rc_api_achievement_set_definition_t *set = &response.sets[i];
+        for (uint32_t j = 0; j < set->num_achievements; ++j) {
+            const rc_api_achievement_definition_t *a = &set->achievements[j];
+            if (a->category != RC_ACHIEVEMENT_CATEGORY_CORE) continue;
+            /* Keep account metadata for even the explicitly local-only
+             * rules and unsupported definitions. No rule is rewritten. */
+            Validator *v = FindValidator(p, a->id, true);
+            if (!v) continue;
+            /* Conflicting or repeated IDs are not safe to correlate with
+             * account metadata. Keep the row but withhold its preview. */
+            if (v->definitionSeen) {
+                free(v->buffer); free(v->definition);
+                v->buffer = NULL; v->definition = NULL; v->trigger = NULL;
+                continue;
+            }
+            v->definitionSeen = true;
+            if (!a->definition || a->id >= 101000001 || a->id == 537238 || a->id == 537239)
+                continue;
+            size_t len = strnlen(a->definition, VALIDATOR_RULE_BYTES);
+            if (!len || len == VALIDATOR_RULE_BYTES) continue;
+            int size = rc_trigger_size(a->definition);
+            if (size <= 0 || (size_t)size + len + 1 > VALIDATOR_BYTES - p->validatorBytes)
+                continue;
+            v->buffer = malloc((size_t)size);
+            v->definition = malloc(len + 1);
+            if (v->buffer && v->definition) {
+                memcpy(v->definition, a->definition, len + 1);
+                v->trigger = rc_parse_trigger(v->buffer, v->definition, NULL, 0);
+            }
+            if (!v->trigger) {
+                free(v->buffer); free(v->definition);
+                v->buffer = NULL; v->definition = NULL;
+                continue;
+            }
+            p->validatorBytes += (size_t)size + len + 1;
+        }
+    }
+    rc_api_destroy_fetch_game_sets_response(&response);
+}
+
+static void RC_CCONV DefinitionResponse(const rc_api_server_response_t *response, void *data)
+{
+    PendingDefinitionResponse *pending = data;
+    CtrRaPreview *p = pending->owner;
+    if (p) {
+        PendingDefinitionResponse **link = &p->pending;
+        while (*link && *link != pending) link = &(*link)->next;
+        if (*link) *link = pending->next;
+        if (p->epoch == pending->epoch && p->loading)
+            BuildValidators(p, response);
+    }
+    /* Preserve the original response and callback; this does not alter
+     * server-supplied definitions or account state. */
+    rc_client_server_callback_t callback = pending->callback;
+    void *callbackData = pending->callbackData;
+    free(pending);
+    callback(response, callbackData);
+}
+
 static bool Allowed(const rc_api_request_t *request)
 {
-    /* Defense in depth: this stage cannot submit awards, scores, or even
-     * start a session. Only credential exchange and definition retrieval.
-     * No generic URLs, redirects or GET parameter fallbacks. */
     if (!request || !request->url || !request->post_data ||
         strcmp(request->url, "https://retroachievements.org/dorequest.php"))
         return false;
@@ -49,9 +224,22 @@ static bool Allowed(const rc_api_request_t *request)
 static void RC_CCONV Server(const rc_api_request_t *request, rc_client_server_callback_t callback,
                            void *callbackData, rc_client_t *client)
 {
-    const CtrRaPreview *preview = rc_client_get_userdata(client);
+    CtrRaPreview *p = rc_client_get_userdata(client);
     if (Allowed(request)) {
-        preview->transport(request, callback, callbackData, preview->transportData);
+        if (!strncmp(request->post_data, "r=achievementsets&", 18)) {
+            PendingDefinitionResponse *pending = calloc(1, sizeof(*pending));
+            if (pending) {
+                pending->owner = p;
+                pending->callback = callback;
+                pending->callbackData = callbackData;
+                pending->epoch = p->epoch;
+                pending->next = p->pending;
+                p->pending = pending;
+                p->transport(request, DefinitionResponse, pending, p->transportData);
+                return;
+            }
+        }
+        p->transport(request, callback, callbackData, p->transportData);
     } else {
         const rc_api_server_response_t denied = {"Preview request disallowed", sizeof("Preview request disallowed") - 1,
                                                 RC_API_SERVER_RESPONSE_CLIENT_ERROR};
@@ -61,114 +249,216 @@ static void RC_CCONV Server(const rc_api_request_t *request, rc_client_server_ca
 
 static void RC_CCONV Event(const rc_client_event_t *event, rc_client_t *client)
 {
-    CtrRaPreview *preview = rc_client_get_userdata(client);
-    if (event->type == RC_CLIENT_EVENT_ACHIEVEMENT_TRIGGERED && event->achievement &&
-        preview->frameEventCount < sizeof(preview->frameEvents) / sizeof(preview->frameEvents[0])) {
-        size_t n = preview->frameEventCount++;
-        preview->frameEvents[n].id = event->achievement->id;
-        preview->frameEvents[n].title = event->achievement->title;
+    /* No unchecked rc_client notification is surfaced. Its pointer-chain
+     * reader can return zero without calling our read callback. */
+    (void)event;
+    (void)client;
+}
+
+static void RC_CCONV Loaded(int result, const char *message, rc_client_t *client, void *userdata)
+{
+    CtrRaPreview *p = userdata;
+    p->loaded = result == RC_OK;
+    p->loading = false;
+    if (p->loaded) {
+        rc_client_achievement_list_t *list = rc_client_create_achievement_list(
+            client, RC_CLIENT_ACHIEVEMENT_CATEGORY_CORE, RC_CLIENT_ACHIEVEMENT_LIST_GROUPING_PROGRESS);
+        if (list) {
+            for (uint32_t b = 0; b < list->num_buckets; ++b) {
+                const rc_client_achievement_bucket_t *bucket = &list->buckets[b];
+                for (uint32_t i = 0; i < bucket->num_achievements; ++i) {
+                    const rc_client_achievement_t *a = bucket->achievements[i];
+                    Validator *v = FindValidator(p, a->id, true);
+                    if (!v) continue;
+                    v->accountKnown = true;
+                    v->accountUnlocked = a->unlocked;
+                    v->active = v->trigger && !a->unlocked
+                        && a->state != RC_CLIENT_ACHIEVEMENT_STATE_DISABLED;
+                }
+            }
+            rc_client_destroy_achievement_list(list);
+        }
+    }
+    rc_client_callback_t completed = p->loadCompleted;
+    void *data = p->loadData;
+    p->loadCompleted = NULL;
+    p->loadData = NULL;
+    if (completed) completed(result, message, client, data);
+}
+
+static void ValidateFrame(CtrRaPreview *p)
+{
+    for (size_t i = 0; i < p->validatorCount; ++i) {
+        Validator *v = &p->validators[i];
+        if (!v->active || v->verified || !v->trigger) continue;
+        if (v->needsReset) rc_reset_trigger(v->trigger);
+        RuleRead read = {p, false};
+        int state = rc_evaluate_trigger(v->trigger, RulePeek, &read, NULL);
+        if (read.denied) {
+            v->clean = false;
+            v->needsReset = true;
+            continue;
+        }
+        if (v->needsReset) {
+            /* Reparse on the first wholly readable frame, with no retained
+             * memref history/hits from an invalid read. The fresh baseline
+             * can never announce an unlock on recovery itself. */
+            v->trigger = rc_parse_trigger(v->buffer, v->definition, NULL, 0);
+            if (!v->trigger) { v->active = false; continue; }
+            read.denied = false;
+            rc_evaluate_trigger(v->trigger, RulePeek, &read, NULL);
+            v->needsReset = read.denied;
+            v->clean = !read.denied;
+            continue;
+        }
+        v->clean = true;
+        if (state == RC_TRIGGER_STATE_TRIGGERED) {
+            if (!CtrRaMemory_PreviewNoticeAllowed(p->map, v->id)) {
+                v->clean = false;
+                v->needsReset = true;
+                continue;
+            }
+            v->verified = true;
+            if (p->event) {
+                const rc_client_achievement_t *a = rc_client_get_achievement_info(p->client, v->id);
+                if (a) p->event(v->id, a->title, p->userdata);
+            }
+        }
     }
 }
 
 CtrRaPreview *CtrRaPreview_Create(const CtrRaMemory *map, CtrRaTransport transport,
                                  void *transportData, CtrRaPreviewEvent event, void *userdata)
 {
-    CtrRaPreview *preview;
-    if (!map || !transport)
-        return NULL;
-    preview = calloc(1, sizeof(*preview));
-    if (!preview)
-        return NULL;
-    preview->client = rc_client_create(Read, Server);
-    if (!preview->client) {
-        free(preview);
-        return NULL;
-    }
-    /* RA defaults to hardcore: set casual immediately, never offer hardcore.
-     * Spectator mode is locked when a game loads. The server whitelist is an
-     * independent guard even if client configuration changes upstream. */
-    rc_client_set_hardcore_enabled(preview->client, 0);
-    rc_client_set_spectator_mode_enabled(preview->client, 1);
-    preview->map = map;
-    preview->transport = transport;
-    preview->transportData = transportData;
-    preview->event = event;
-    preview->userdata = userdata;
-    rc_client_set_userdata(preview->client, preview);
-    rc_client_set_event_handler(preview->client, Event);
-    rc_client_set_allow_background_memory_reads(preview->client, 0);
-    return preview;
+    if (!map || !transport) return NULL;
+    CtrRaPreview *p = calloc(1, sizeof(*p));
+    if (!p) return NULL;
+    p->client = rc_client_create(Read, Server);
+    if (!p->client) { free(p); return NULL; }
+    rc_client_set_hardcore_enabled(p->client, 0);
+    rc_client_set_spectator_mode_enabled(p->client, 1);
+    p->map = map;
+    p->transport = transport;
+    p->transportData = transportData;
+    p->event = event;
+    p->userdata = userdata;
+    rc_client_set_userdata(p->client, p);
+    rc_client_set_event_handler(p->client, Event);
+    rc_client_set_allow_background_memory_reads(p->client, 0);
+    return p;
 }
 
-void CtrRaPreview_Destroy(CtrRaPreview *preview)
+void CtrRaPreview_Destroy(CtrRaPreview *p)
 {
-    if (preview) {
-        rc_client_destroy(preview->client);
-        free(preview);
-    }
+    if (!p) return;
+    for (PendingDefinitionResponse *pending = p->pending; pending; pending = pending->next)
+        pending->owner = NULL;
+    ClearValidators(p);
+    rc_client_destroy(p->client);
+    free(p);
 }
 
-void CtrRaPreview_Login(CtrRaPreview *preview, const char *username, const char *password,
+void CtrRaPreview_Login(CtrRaPreview *p, const char *username, const char *password,
                        rc_client_callback_t completed, void *userdata)
 {
-    if (preview)
-        rc_client_begin_login_with_password(preview->client, username, password, completed, userdata);
+    if (p) rc_client_begin_login_with_password(p->client, username, password, completed, userdata);
 }
 
-void CtrRaPreview_LoginToken(CtrRaPreview *preview, const char *username, const char *token,
+void CtrRaPreview_LoginToken(CtrRaPreview *p, const char *username, const char *token,
                             rc_client_callback_t completed, void *userdata)
 {
-    if (preview)
-        rc_client_begin_login_with_token(preview->client, username, token, completed, userdata);
+    if (p) rc_client_begin_login_with_token(p->client, username, token, completed, userdata);
 }
 
-bool CtrRaPreview_Load(CtrRaPreview *preview, const char *hash,
+bool CtrRaPreview_Load(CtrRaPreview *p, const char *hash,
                        rc_client_callback_t completed, void *userdata)
 {
-    if (!preview || !preview->map->valid || !preview->map->count || !hash ||
+    if (!p || p->loading || !p->map->valid || !p->map->count || !hash ||
         strlen(hash) != 32 || strspn(hash, "0123456789abcdefABCDEF") != 32)
         return false;
-    rc_client_begin_load_game(preview->client, hash, completed, userdata);
+    ClearValidators(p);
+    ++p->epoch;
+    p->loading = true;
+    p->loadCompleted = completed;
+    p->loadData = userdata;
+    rc_client_begin_load_game(p->client, hash, Loaded, p);
     return true;
 }
 
-void CtrRaPreview_Frame(CtrRaPreview *preview)
+void CtrRaPreview_Frame(CtrRaPreview *p)
 {
-    if (!preview)
-        return;
-    preview->frameDenied = false;
-    preview->frameEventCount = 0;
-    if (preview->map->valid && preview->map->count) {
-        rc_client_do_frame(preview->client);
-        /* A dynamic indirect operand can become unmapped after loading.
-         * Never announce a preview candidate from an incomplete frame. */
-        if (!preview->frameDenied && preview->event)
-            for (size_t i = 0; i < preview->frameEventCount; ++i)
-                if (CtrRaMemory_PreviewNoticeAllowed(preview->map, preview->frameEvents[i].id))
-                    preview->event(preview->frameEvents[i].id, preview->frameEvents[i].title, preview->userdata);
-    } else
-        rc_client_idle(preview->client);
+    if (!p) return;
+    if (p->map->valid && p->map->count) {
+        if (++p->generation == 0) {
+            memset(p->cache, 0, sizeof(p->cache));
+            p->generation = 1;
+        }
+        p->cacheActive = true;
+        /* The spectator client is needed for authenticated fetch, initial
+         * memory validation and account/list metadata. After load, one
+         * isolated evaluator owns preview progress; running rc_client's
+         * unvalidated gameplay evaluator as well would double work and
+         * let a false pointer result mutate its in-memory unlock buckets.
+         * Idle continues servicing callbacks without evaluating gameplay. */
+        if (p->loaded)
+            rc_client_idle(p->client);
+        else
+            rc_client_do_frame(p->client);
+        if (p->loaded) ValidateFrame(p);
+        p->cacheActive = false;
+    } else {
+        /* No rule may carry partial trigger history across an unreadable
+         * frame or a state discontinuity. */
+        for (size_t i = 0; i < p->validatorCount; ++i) {
+            p->validators[i].needsReset = true;
+            p->validators[i].clean = false;
+        }
+        rc_client_idle(p->client);
+    }
 }
 
-const rc_client_user_t *CtrRaPreview_User(const CtrRaPreview *preview)
+const rc_client_user_t *CtrRaPreview_User(const CtrRaPreview *p)
 {
-    return preview ? rc_client_get_user_info(preview->client) : NULL;
+    return p ? rc_client_get_user_info(p->client) : NULL;
 }
 
-rc_client_achievement_list_t *CtrRaPreview_List(CtrRaPreview *preview)
+rc_client_achievement_list_t *CtrRaPreview_List(CtrRaPreview *p)
 {
-    return preview ? rc_client_create_achievement_list(preview->client,
+    return p ? rc_client_create_achievement_list(p->client,
         RC_CLIENT_ACHIEVEMENT_CATEGORY_CORE, RC_CLIENT_ACHIEVEMENT_LIST_GROUPING_PROGRESS) : NULL;
 }
 
-size_t CtrRaPreview_Denied(const CtrRaPreview *preview, CtrRaDeniedRead *out,
+bool CtrRaPreview_RuleStatus(CtrRaPreview *p, uint32_t id, CtrRaRuleStatus *out)
+{
+    if (!p || !out) return false;
+    memset(out, 0, sizeof(*out));
+    Validator *v = FindValidator(p, id, false);
+    if (!v || !v->accountKnown) return false;
+    out->accountUnlocked = v->accountUnlocked;
+    out->available = v->active;
+    out->verified = v->verified;
+    if (v->active && v->clean && v->trigger && !v->verified &&
+        v->trigger->measured_target && v->trigger->measured_value <= v->trigger->measured_target &&
+        v->trigger->measured_value != UINT32_MAX) {
+        unsigned value = v->trigger->measured_value;
+        unsigned target = v->trigger->measured_target;
+        if (v->trigger->measured_as_percent)
+            snprintf(out->progress, sizeof(out->progress), "%u%%",
+                     (unsigned)((uint64_t)value * 100 / target));
+        else
+            snprintf(out->progress, sizeof(out->progress), "%u/%u", value, target);
+    }
+    return true;
+}
+
+size_t CtrRaPreview_Denied(const CtrRaPreview *p, CtrRaDeniedRead *out,
                            size_t capacity, bool *overflow)
 {
-    if (overflow) *overflow = preview && preview->deniedOverflow;
-    if (!preview) return 0;
+    if (overflow) *overflow = p && p->deniedOverflow;
+    if (!p) return 0;
     if (out && capacity) {
-        size_t n = preview->numDenied < capacity ? preview->numDenied : capacity;
-        memcpy(out, preview->denied, n * sizeof(*out));
+        size_t n = p->numDenied < capacity ? p->numDenied : capacity;
+        memcpy(out, p->denied, n * sizeof(*out));
     }
-    return preview->numDenied;
+    return p->numDenied;
 }

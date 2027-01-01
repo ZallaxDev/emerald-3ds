@@ -25,6 +25,14 @@ bool CtrRaPreview_Load(CtrRaPreview *preview, const char *hash,
 void CtrRaPreview_Frame(CtrRaPreview *preview);
 const rc_client_user_t *CtrRaPreview_User(const CtrRaPreview *preview);
 rc_client_achievement_list_t *CtrRaPreview_List(CtrRaPreview *preview);
+/* Fetched account state is separate from independently verified preview
+ * candidates. No unvalidated rc_client candidate changes this snapshot. */
+typedef struct {
+    uint8_t accountUnlocked;
+    bool available, verified;
+    char progress[24];
+} CtrRaRuleStatus;
+bool CtrRaPreview_RuleStatus(CtrRaPreview *preview, uint32_t id, CtrRaRuleStatus *out);
 /* Unique denied read locations (address/size only; no save data). Report
  * these during replay alongside the unsupported achievement list. */
 typedef struct { uint32_t address, size; } CtrRaDeniedRead;
@@ -32,3 +40,4 @@ size_t CtrRaPreview_Denied(const CtrRaPreview *preview, CtrRaDeniedRead *out,
                            size_t capacity, bool *overflow);
 
 #endif
+

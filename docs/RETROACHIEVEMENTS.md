@@ -154,6 +154,50 @@ official rule positives or independent native Apprentice gameplay.
 No official rule data, ROM, save states, raw RAM, or account information
 is included in this repository. Actual account submissions remain disabled.
 
+### Per-rule preview isolation
+
+A mock with an independent valid rule and a transient indirect operand
+reproduced two different hazards in the previous global frame guard:
+an unmapped in-range operand hid the independent candidate, while an
+out-of-range pointer was converted to zero inside the spectator client
+without calling the memory callback, producing a false candidate.
+
+After fetching the unchanged authenticated definitions, the preview now
+uses stock rcheevos triggers with independent per-rule state and denied-read
+tracking. The spectator client is still responsible for authenticated
+metadata and the initial account snapshot; once the set has loaded it
+idles rather than running a second gameplay evaluator. Only a candidate
+from a fully readable rule history is shown. An invalid read taints only
+its own rule. On its next wholly readable frame the rule is reparsed
+from the in-memory original definition, establishing a new baseline
+without retained invalid delta/prior values or hit counts. That recovery
+frame is not an unlock. Invalid/missing map frames also discard transition
+history. This safely permits unrelated rules to keep evaluating while
+a bad pointer is rejected, including addresses the primary client would
+skip without informing its read callback.
+
+There is no fallback to unchecked spectator events. Duplicate IDs,
+unparseable definitions and allocation/size-cap failures are withheld.
+The validator is optional with the preview, bounded to 512 entries and
+3 MiB of independent definitions/trigger buffers. A small 2,048-entry
+per-frame address/width cache shares only validated bytes or failure
+results, never stale bytes across frames. The achievement list preserves
+the initial account unlock snapshot; independently validated candidates
+are labeled Preview met. Progress, when available, comes from the same
+clean isolated evaluator. Local-only Apprentice observations remain
+separate, and no actual award API is allowed.
+
+ROM-free tests reproduce both pointer hazards and verify clean recovery,
+deduplication, invalid-map gaps, unchanged account flags and no network
+award calls. Private mock transport tests loaded the authentic 198
+definitions (including the warning) together and ran the actual original
+PC withdrawal, Blend Master and Game Corner sequences. Each emitted
+only its expected gameplay candidate at the same audited frame as the
+standalone rule replay. The emulator-warning rule is excluded from
+gameplay notices. Host replay timings are not a 3DS performance claim;
+profile the isolated evaluator on Old/New 3DS before enabling broader
+deployment or any real server-credit path.
+
 ### Verify a matching original reference
 
 On a maintainer machine with the legally provided original English ROM and
