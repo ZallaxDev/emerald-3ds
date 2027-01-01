@@ -1117,6 +1117,13 @@ build/voxel_swoop_test.exe: tests/voxel_swoop_test.c src/voxel/voxel_swoop.c src
 	@mkdir -p $(@D)
 	$(HOSTCC) -std=c99 -O2 -Wall -Wextra -Werror -Isrc/voxel tests/voxel_swoop_test.c src/voxel/voxel_swoop.c -o $@
 
+# This verifies the English pinned source data before the optional localization
+# stage, as in the native CI verification jobs.
+.PHONY: verify-split-trainer-moves
+VERIFY_HOST_CHECKS += verify-split-trainer-moves
+verify-split-trainer-moves:
+	"$(PYTHON)" -B tests/split_trainer_moves_test.py --tree "$(ROOT)" --cc "$(HOSTCC)"
+
 .PHONY: verify-voxel-sprite-slots
 VERIFY_HOST_CHECKS += verify-voxel-sprite-slots
 verify-voxel-sprite-slots: build/voxel_sprite_slots_test.exe

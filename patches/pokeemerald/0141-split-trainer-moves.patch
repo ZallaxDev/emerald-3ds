@@ -1,0 +1,899 @@
+Emerald 3DS changes to pinned pret/pokeemerald: optional split-era trainer balance.
+Applies after 0140-hall-of-fame-save.patch; regenerate sparse data via tools/audit_split_trainers.py.
+
+diff --git a/include/split_trainer_moves.h b/include/split_trainer_moves.h
+new file mode 100644
+--- /dev/null
++++ b/include/split_trainer_moves.h
+@@ -0,0 +1,26 @@
++#ifndef GUARD_SPLIT_TRAINER_MOVES_H
++#define GUARD_SPLIT_TRAINER_MOVES_H
++
++#ifdef PLATFORM_3DS
++#include "global.h"
++struct Pokemon;
++
++enum SplitFacilityPool
++{
++    SPLIT_POOL_FRONTIER,
++    SPLIT_POOL_SLATEPORT,
++    SPLIT_POOL_VERDANTURF,
++    SPLIT_POOL_FALLARBOR
++};
++
++u16 SplitMoves_Facility(enum SplitFacilityPool pool, u16 monId, u8 slot,
++                        u16 species, const u16 *moves);
++u16 SplitMoves_Brain(u8 facility, u8 symbol, u8 monId, u8 slot,
++                     u16 species, const u16 *moves);
++void SplitMoves_Rental(enum SplitFacilityPool pool, u16 monId, struct Pokemon *mon,
++                       u16 species, const u16 *moves);
++void SplitMoves_Npc(struct Pokemon *mon, u16 trainerId, u8 partySlot);
++void SplitMoves_Hill(struct Pokemon *mon, u8 mode, u8 floor, u8 trainer, u8 monId);
++#endif
++
++#endif
+diff --git a/src/split_trainer_moves.c b/src/split_trainer_moves.c
+new file mode 100644
+--- /dev/null
++++ b/src/split_trainer_moves.c
+@@ -0,0 +1,222 @@
++#include "global.h"
++
++#ifdef PLATFORM_3DS
++#include "battle.h"
++#include "event_data.h"
++#include "main.h"
++#include "pokemon.h"
++#include "split_trainer_moves.h"
++#include "constants/battle.h"
++#include "constants/battle_frontier.h"
++#include "constants/battle_frontier_mons.h"
++#include "constants/battle_tent_mons.h"
++#include "constants/moves.h"
++#include "constants/species.h"
++#include "constants/vars.h"
++
++/* Sparse immutable data; copies of the original trainer sets are not needed. */
++struct SplitMoveRow
++{
++    u16 key;
++    u16 species;
++    u16 oldMove;
++    u16 newMove;
++};
++
++#include "data/split_trainer_moves.h"
++
++/* Keep link/recorded battle inputs authoritative. Before a normal battle
++ * begins, the original optional split setting determines the same view as
++ * the Factory selection screen, Dome forecasts, and enemy party builder. */
++static bool8 SplitMovesEnabled(void)
++{
++    if (gMain.inBattle && (gBattleTypeFlags & (BATTLE_TYPE_LINK | BATTLE_TYPE_RECORDED | BATTLE_TYPE_RECORDED_LINK)))
++        return FALSE;
++    return MoveSplitEnabled();
++}
++
++/* Host-tested binary lookup; all generated arrays have a final sentinel. */
++static u16 SplitLookup(const struct SplitMoveRow *rows, unsigned count,
++                       unsigned key, u16 species, u16 original)
++{
++    unsigned lo = 0, hi = count;
++    while (lo < hi)
++    {
++        unsigned mid = lo + (hi - lo) / 2;
++        if (rows[mid].key < key)
++            lo = mid + 1;
++        else
++            hi = mid;
++    }
++    if (lo < count && rows[lo].key == key && rows[lo].species == species
++        && rows[lo].oldMove == original && rows[lo].newMove != MOVE_NONE
++        && rows[lo].newMove < MOVES_COUNT)
++        return rows[lo].newMove;
++    return original;
++}
++
++/* A localized or modified table might have a different move in another
++ * slot. Never introduce duplicate moves into a set. */
++static u16 SplitResolve(const struct SplitMoveRow *rows, unsigned count,
++                         unsigned base, u8 slot, u16 species, const u16 *moves)
++{
++    u16 replacement;
++    unsigned i;
++    if (slot >= MAX_MON_MOVES)
++        return MOVE_NONE;
++    replacement = SplitLookup(rows, count, base + slot, species, moves[slot]);
++    if (replacement != moves[slot])
++        for (i = 0; i < MAX_MON_MOVES; ++i)
++            if (i != slot && moves[i] == replacement)
++                return moves[slot];
++    return replacement;
++}
++
++#define RESOLVE(table, base, slot, species, moves) \
++    SplitResolve(table, ARRAY_COUNT(table) - 1, base, slot, species, moves)
++
++static u16 ResolveFacility(enum SplitFacilityPool pool, u16 monId, u8 slot,
++                           u16 species, const u16 *moves)
++{
++    switch (pool)
++    {
++    case SPLIT_POOL_FRONTIER:
++        if (monId < NUM_FRONTIER_MONS)
++            return RESOLVE(sSplit_frontier, monId * 4u, slot, species, moves);
++        break;
++    case SPLIT_POOL_SLATEPORT:
++        if (monId < NUM_SLATEPORT_TENT_MONS)
++            return RESOLVE(sSplit_slateport, monId * 4u, slot, species, moves);
++        break;
++    case SPLIT_POOL_VERDANTURF:
++        if (monId < NUM_VERDANTURF_TENT_MONS)
++            return RESOLVE(sSplit_verdanturf, monId * 4u, slot, species, moves);
++        break;
++    case SPLIT_POOL_FALLARBOR:
++        if (monId < NUM_FALLARBOR_TENT_MONS)
++            return RESOLVE(sSplit_fallarbor, monId * 4u, slot, species, moves);
++        break;
++    }
++    return moves[slot];
++}
++
++u16 SplitMoves_Facility(enum SplitFacilityPool pool, u16 monId, u8 slot,
++                        u16 species, const u16 *moves)
++{
++    if (slot >= MAX_MON_MOVES)
++        return MOVE_NONE;
++    if (!SplitMovesEnabled())
++        return moves[slot];
++    // Tower link multi fills its parties before gMain.inBattle is set.
++    // Its mode, not stale battle flags, is authoritative at that point.
++    if (pool == SPLIT_POOL_FRONTIER && VarGet(VAR_FRONTIER_FACILITY) == FRONTIER_FACILITY_TOWER
++        && VarGet(VAR_FRONTIER_BATTLE_MODE) == FRONTIER_MODE_LINK_MULTIS)
++        return moves[slot];
++    return ResolveFacility(pool, monId, slot, species, moves);
++}
++
++static u16 RentalMove(u16 move)
++{
++    // The original Factory creation code translates Return to Frustration.
++    return move == MOVE_RETURN ? MOVE_FRUSTRATION : move;
++}
++
++void SplitMoves_Rental(enum SplitFacilityPool pool, u16 monId, struct Pokemon *mon,
++                       u16 species, const u16 *moves)
++{
++    u16 before[MAX_MON_MOVES], target[MAX_MON_MOVES];
++    unsigned i, j;
++    u8 ppBonuses;
++    bool8 changed = FALSE;
++    if ((pool != SPLIT_POOL_FRONTIER && pool != SPLIT_POOL_SLATEPORT)
++        || (pool == SPLIT_POOL_FRONTIER && monId >= NUM_FRONTIER_MONS)
++        || (pool == SPLIT_POOL_SLATEPORT && monId >= NUM_SLATEPORT_TENT_MONS)
++        || GetMonData(mon, MON_DATA_SPECIES) != species
++        || (gBattleTypeFlags & (BATTLE_TYPE_LINK | BATTLE_TYPE_RECORDED | BATTLE_TYPE_RECORDED_LINK)))
++        return;
++    for (i = 0; i < MAX_MON_MOVES; ++i)
++    {
++        u16 original = RentalMove(moves[i]);
++        u16 alternate = RentalMove(ResolveFacility(pool, monId, i, species, moves));
++        before[i] = GetMonData(mon, MON_DATA_MOVE1 + i);
++        if (before[i] != original && before[i] != alternate)
++            return; // Not an untouched rental matching this template.
++        target[i] = RentalMove(SplitMoves_Facility(pool, monId, i, species, moves));
++    }
++    for (i = 0; i < MAX_MON_MOVES; ++i)
++        if (target[i] != MOVE_NONE)
++            for (j = 0; j < i; ++j)
++                if (target[i] == target[j])
++                    return;
++    ppBonuses = GetMonData(mon, MON_DATA_PP_BONUSES);
++    for (i = 0; i < MAX_MON_MOVES; ++i)
++        if (before[i] != target[i])
++        {
++            ppBonuses &= ~(3u << (2 * i));
++            SetMonMoveSlot(mon, target[i], i);
++            changed = TRUE;
++        }
++    if (changed)
++        SetMonData(mon, MON_DATA_PP_BONUSES, &ppBonuses);
++}
++
++u16 SplitMoves_Brain(u8 facility, u8 symbol, u8 monId, u8 slot,
++                     u16 species, const u16 *moves)
++{
++    if (slot >= MAX_MON_MOVES)
++        return MOVE_NONE;
++    if (!SplitMovesEnabled() || facility >= NUM_FRONTIER_FACILITIES || symbol >= 2 || monId >= 3)
++        return moves[slot];
++    return RESOLVE(sSplit_brain, (facility * 6u + symbol * 3u + monId) * 4u,
++                   slot, species, moves);
++}
++
++static void ApplyMon(const struct SplitMoveRow *rows, unsigned count,
++                     unsigned base, struct Pokemon *mon)
++{
++    u16 before[MAX_MON_MOVES], after[MAX_MON_MOVES], species;
++    unsigned i, j;
++    u8 ppBonuses;
++    bool8 changed = FALSE;
++    species = GetMonData(mon, MON_DATA_SPECIES);
++    for (i = 0; i < MAX_MON_MOVES; ++i)
++        before[i] = GetMonData(mon, MON_DATA_MOVE1 + i);
++    for (i = 0; i < MAX_MON_MOVES; ++i)
++        after[i] = SplitResolve(rows, count, base, i, species, before);
++    for (i = 0; i < MAX_MON_MOVES; ++i)
++        if (after[i] != MOVE_NONE)
++            for (j = 0; j < i; ++j)
++                if (after[i] == after[j])
++                    return;
++    ppBonuses = GetMonData(mon, MON_DATA_PP_BONUSES);
++    for (i = 0; i < MAX_MON_MOVES; ++i)
++        if (after[i] != before[i])
++        {
++            // The original move's PP Ups must not be inherited.
++            ppBonuses &= ~(3u << (2 * i));
++            SetMonMoveSlot(mon, after[i], i);
++            changed = TRUE;
++        }
++    if (changed)
++        SetMonData(mon, MON_DATA_PP_BONUSES, &ppBonuses);
++}
++
++void SplitMoves_Npc(struct Pokemon *mon, u16 trainerId, u8 partySlot)
++{
++    if (!SplitMovesEnabled() || partySlot >= PARTY_SIZE || trainerId >= 2047u
++        || (gBattleTypeFlags & (BATTLE_TYPE_LINK | BATTLE_TYPE_RECORDED | BATTLE_TYPE_RECORDED_LINK)))
++        return;
++    // Species/original move guards also keep randomized and locale-specific
++    // parties from inheriting edits for another Pokemon.
++    ApplyMon(sSplit_npc, ARRAY_COUNT(sSplit_npc) - 1, trainerId * 32u + partySlot * 4u, mon);
++}
++
++void SplitMoves_Hill(struct Pokemon *mon, u8 mode, u8 floor, u8 trainer, u8 monId)
++{
++    if (!SplitMovesEnabled() || mode >= 5 || floor >= 4 || trainer >= 2 || monId >= PARTY_SIZE
++        || (gBattleTypeFlags & (BATTLE_TYPE_LINK | BATTLE_TYPE_RECORDED | BATTLE_TYPE_RECORDED_LINK)))
++        return;
++    ApplyMon(sSplit_hill, ARRAY_COUNT(sSplit_hill) - 1,
++             mode * 192u + floor * 48u + trainer * 24u + monId * 4u, mon);
++}
++#endif
+diff --git a/src/data/split_trainer_moves.h b/src/data/split_trainer_moves.h
+new file mode 100644
+--- /dev/null
++++ b/src/data/split_trainer_moves.h
+@@ -0,0 +1,274 @@
++// Generated by tools/audit_split_trainers.py from the pinned game tables.
++// Sparse substitutions only. Do not edit entries by hand.
++// Each row is key, expected original species, original move, replacement.
++static const struct SplitMoveRow sSplit_frontier[] =
++{
++    {86, SPECIES_SHEDINJA, MOVE_SILVER_WIND, MOVE_AERIAL_ACE}, // FRONTIER_MON_SHEDINJA
++    {108, SPECIES_SPINARAK, MOVE_SIGNAL_BEAM, MOVE_DIG}, // FRONTIER_MON_SPINARAK
++    {245, SPECIES_SHROOMISH, MOVE_BULLET_SEED, MOVE_MEGA_DRAIN}, // FRONTIER_MON_SHROOMISH
++    {256, SPECIES_ELECTRIKE, MOVE_SPARK, MOVE_SHOCK_WAVE}, // FRONTIER_MON_ELECTRIKE
++    {400, SPECIES_BULBASAUR, MOVE_RAZOR_LEAF, MOVE_GIGA_DRAIN}, // FRONTIER_MON_BULBASAUR
++    {440, SPECIES_GRIMER, MOVE_SLUDGE, MOVE_ICE_PUNCH}, // FRONTIER_MON_GRIMER
++    {445, SPECIES_KRABBY, MOVE_MUD_SHOT, MOVE_ROCK_TOMB}, // FRONTIER_MON_KRABBY
++    {460, SPECIES_VOLTORB, MOVE_SPARK, MOVE_SHOCK_WAVE}, // FRONTIER_MON_VOLTORB
++    {473, SPECIES_DELIBIRD, MOVE_ICE_BALL, MOVE_ICY_WIND}, // FRONTIER_MON_DELIBIRD
++    {476, SPECIES_HOUNDOUR, MOVE_CRUNCH, MOVE_SHADOW_BALL}, // FRONTIER_MON_HOUNDOUR
++    {494, SPECIES_LUVDISC, MOVE_DIVE, MOVE_WATER_PULSE}, // FRONTIER_MON_LUVDISC
++    {508, SPECIES_KOFFING, MOVE_SLUDGE, MOVE_SECRET_POWER}, // FRONTIER_MON_KOFFING
++    {544, SPECIES_GROWLITHE, MOVE_FLAME_WHEEL, MOVE_EMBER}, // FRONTIER_MON_GROWLITHE
++    {557, SPECIES_KABUTO, MOVE_ANCIENT_POWER, MOVE_ROCK_TOMB}, // FRONTIER_MON_KABUTO
++    {572, SPECIES_ELEKID, MOVE_THUNDER_PUNCH, MOVE_SHOCK_WAVE}, // FRONTIER_MON_ELEKID
++    {640, SPECIES_ARIADOS, MOVE_SIGNAL_BEAM, MOVE_DIG}, // FRONTIER_MON_ARIADOS
++    {720, SPECIES_BAYLEEF, MOVE_RAZOR_LEAF, MOVE_GIGA_DRAIN}, // FRONTIER_MON_BAYLEEF_1
++    {744, SPECIES_PLUSLE, MOVE_SPARK, MOVE_SHOCK_WAVE}, // FRONTIER_MON_PLUSLE_1
++    {748, SPECIES_MINUN, MOVE_SPARK, MOVE_SHOCK_WAVE}, // FRONTIER_MON_MINUN_1
++    {914, SPECIES_SEAKING, MOVE_SWIFT, MOVE_HORN_ATTACK}, // FRONTIER_MON_SEAKING_1
++    {1014, SPECIES_KINGLER, MOVE_MUD_SHOT, MOVE_ROCK_TOMB}, // FRONTIER_MON_KINGLER_1
++    {1036, SPECIES_RELICANTH, MOVE_ANCIENT_POWER, MOVE_ROCK_TOMB}, // FRONTIER_MON_RELICANTH_1
++    {1078, SPECIES_LICKITUNG, MOVE_SHADOW_BALL, MOVE_THUNDER_PUNCH}, // FRONTIER_MON_LICKITUNG_2
++    {1114, SPECIES_ILLUMISE, MOVE_ICE_PUNCH, MOVE_SHADOW_BALL}, // FRONTIER_MON_ILLUMISE_2
++    {1218, SPECIES_FURRET, MOVE_SHADOW_BALL, MOVE_ICE_PUNCH}, // FRONTIER_MON_FURRET_2
++    {1265, SPECIES_QWILFISH, MOVE_SLUDGE_BOMB, MOVE_WATERFALL}, // FRONTIER_MON_QWILFISH_2
++    {1302, SPECIES_KECLEON, MOVE_SHADOW_BALL, MOVE_FAINT_ATTACK}, // FRONTIER_MON_KECLEON_2
++    {1307, SPECIES_VIGOROTH, MOVE_SHADOW_BALL, MOVE_THUNDER_PUNCH}, // FRONTIER_MON_VIGOROTH_2
++    {1345, SPECIES_GOLBAT, MOVE_SHADOW_BALL, MOVE_BITE}, // FRONTIER_MON_GOLBAT_2
++    {1361, SPECIES_GIRAFARIG, MOVE_CRUNCH, MOVE_SHADOW_BALL}, // FRONTIER_MON_GIRAFARIG_2
++    {1368, SPECIES_BANETTE, MOVE_SHADOW_BALL, MOVE_FAINT_ATTACK}, // FRONTIER_MON_BANETTE_2
++    {1373, SPECIES_NINJASK, MOVE_SHADOW_BALL, MOVE_AERIAL_ACE}, // FRONTIER_MON_NINJASK_2
++    {1381, SPECIES_ZANGOOSE, MOVE_SHADOW_BALL, MOVE_THUNDER_PUNCH}, // FRONTIER_MON_ZANGOOSE_2
++    {1409, SPECIES_ABSOL, MOVE_SHADOW_BALL, MOVE_BITE}, // FRONTIER_MON_ABSOL_2
++    {1413, SPECIES_SWALOT, MOVE_SHADOW_BALL, MOVE_THUNDER_PUNCH}, // FRONTIER_MON_SWALOT_2
++    {1425, SPECIES_GRUMPIG, MOVE_ICE_PUNCH, MOVE_SHADOW_BALL}, // FRONTIER_MON_GRUMPIG_2
++    {1426, SPECIES_GRUMPIG, MOVE_THUNDER_PUNCH, MOVE_SHOCK_WAVE}, // FRONTIER_MON_GRUMPIG_2
++    {1489, SPECIES_DUGTRIO, MOVE_TRI_ATTACK, MOVE_BODY_SLAM}, // FRONTIER_MON_DUGTRIO_1
++    {1517, SPECIES_DODRIO, MOVE_TRI_ATTACK, MOVE_BODY_SLAM}, // FRONTIER_MON_DODRIO_1
++    {1589, SPECIES_EXPLOUD, MOVE_SHADOW_BALL, MOVE_THUNDER_PUNCH}, // FRONTIER_MON_EXPLOUD_1
++    {1597, SPECIES_GLALIE, MOVE_CRUNCH, MOVE_SHADOW_BALL}, // FRONTIER_MON_GLALIE_1
++    {1604, SPECIES_HYPNO, MOVE_THUNDER_PUNCH, MOVE_CONFUSION}, // FRONTIER_MON_HYPNO_1
++    {1605, SPECIES_HYPNO, MOVE_FIRE_PUNCH, MOVE_SHADOW_BALL}, // FRONTIER_MON_HYPNO_1
++    {1616, SPECIES_ALAKAZAM, MOVE_THUNDER_PUNCH, MOVE_PSYCHIC}, // FRONTIER_MON_ALAKAZAM_1
++    {1617, SPECIES_ALAKAZAM, MOVE_FIRE_PUNCH, MOVE_SHADOW_BALL}, // FRONTIER_MON_ALAKAZAM_1
++    {1618, SPECIES_ALAKAZAM, MOVE_ICE_PUNCH, MOVE_SHOCK_WAVE}, // FRONTIER_MON_ALAKAZAM_1
++    {1620, SPECIES_WEEZING, MOVE_SLUDGE_BOMB, MOVE_SECRET_POWER}, // FRONTIER_MON_WEEZING_1
++    {1639, SPECIES_SLOWBRO, MOVE_ICE_PUNCH, MOVE_CONFUSION}, // FRONTIER_MON_SLOWBRO_1
++    {1645, SPECIES_MILTANK, MOVE_SHADOW_BALL, MOVE_THUNDER_PUNCH}, // FRONTIER_MON_MILTANK_1
++    {1680, SPECIES_MUK, MOVE_SLUDGE_BOMB, MOVE_ICE_PUNCH}, // FRONTIER_MON_MUK_1
++    {1736, SPECIES_TENTACRUEL, MOVE_SLUDGE_BOMB, MOVE_WATERFALL}, // FRONTIER_MON_TENTACRUEL_1
++    {1770, SPECIES_VAPOREON, MOVE_BITE, MOVE_AURORA_BEAM}, // FRONTIER_MON_VAPOREON_1
++    {1812, SPECIES_SCEPTILE, MOVE_LEAF_BLADE, MOVE_GIGA_DRAIN}, // FRONTIER_MON_SCEPTILE_1
++    {1841, SPECIES_SNORLAX, MOVE_SHADOW_BALL, MOVE_THUNDER_PUNCH}, // FRONTIER_MON_SNORLAX_1
++    {1875, SPECIES_DUGTRIO, MOVE_TRI_ATTACK, MOVE_BODY_SLAM}, // FRONTIER_MON_DUGTRIO_2
++    {1887, SPECIES_QUAGSIRE, MOVE_ANCIENT_POWER, MOVE_ROCK_TOMB}, // FRONTIER_MON_QUAGSIRE_2
++    {2009, SPECIES_KANGASKHAN, MOVE_SHADOW_BALL, MOVE_BITE}, // FRONTIER_MON_KANGASKHAN_2
++    {2029, SPECIES_MILTANK, MOVE_SHADOW_BALL, MOVE_THUNDER_PUNCH}, // FRONTIER_MON_MILTANK_2
++    {2042, SPECIES_NIDOKING, MOVE_SHADOW_BALL, MOVE_THUNDER_PUNCH}, // FRONTIER_MON_NIDOKING_2
++    {2072, SPECIES_AMPHAROS, MOVE_THUNDER_PUNCH, MOVE_SHOCK_WAVE}, // FRONTIER_MON_AMPHAROS_2
++    {2089, SPECIES_HOUNDOOM, MOVE_CRUNCH, MOVE_SHADOW_BALL}, // FRONTIER_MON_HOUNDOOM_2
++    {2146, SPECIES_FLYGON, MOVE_CRUNCH, MOVE_DRAGON_BREATH}, // FRONTIER_MON_FLYGON_2
++    {2196, SPECIES_SCEPTILE, MOVE_LEAF_BLADE, MOVE_GIGA_DRAIN}, // FRONTIER_MON_SCEPTILE_2
++    {2197, SPECIES_SCEPTILE, MOVE_THUNDER_PUNCH, MOVE_SWIFT}, // FRONTIER_MON_SCEPTILE_2
++    {2253, SPECIES_SLAKING, MOVE_SHADOW_BALL, MOVE_FAINT_ATTACK}, // FRONTIER_MON_SLAKING_2
++    {2258, SPECIES_DUGTRIO, MOVE_SLUDGE_BOMB, MOVE_AERIAL_ACE}, // FRONTIER_MON_DUGTRIO_3
++    {2274, SPECIES_GRANBULL, MOVE_SLUDGE_BOMB, MOVE_ICE_PUNCH}, // FRONTIER_MON_GRANBULL_3
++    {2321, SPECIES_QUAGSIRE, MOVE_SLUDGE_BOMB, MOVE_ICE_PUNCH}, // FRONTIER_MON_QUAGSIRE_3
++    {2358, SPECIES_EXPLOUD, MOVE_THUNDER_PUNCH, MOVE_SHOCK_WAVE}, // FRONTIER_MON_EXPLOUD_3
++    {2375, SPECIES_HYPNO, MOVE_SHADOW_BALL, MOVE_THUNDER_PUNCH}, // FRONTIER_MON_HYPNO_3
++    {2415, SPECIES_MILTANK, MOVE_SHADOW_BALL, MOVE_THUNDER_PUNCH}, // FRONTIER_MON_MILTANK_3
++    {2423, SPECIES_NIDOQUEEN, MOVE_CRUNCH, MOVE_SHADOW_BALL}, // FRONTIER_MON_NIDOQUEEN_3
++    {2517, SPECIES_GARDEVOIR, MOVE_ICE_PUNCH, MOVE_SHOCK_WAVE}, // FRONTIER_MON_GARDEVOIR_3
++    {2518, SPECIES_GARDEVOIR, MOVE_FIRE_PUNCH, MOVE_SHADOW_BALL}, // FRONTIER_MON_GARDEVOIR_3
++    {2544, SPECIES_FLAREON, MOVE_SHADOW_BALL, MOVE_BITE}, // FRONTIER_MON_FLAREON_3
++    {2598, SPECIES_CROBAT, MOVE_SHADOW_BALL, MOVE_BITE}, // FRONTIER_MON_CROBAT_3
++    {2609, SPECIES_SNORLAX, MOVE_SHADOW_BALL, MOVE_THUNDER_PUNCH}, // FRONTIER_MON_SNORLAX_3
++    {2637, SPECIES_SLAKING, MOVE_SHADOW_BALL, MOVE_FAINT_ATTACK}, // FRONTIER_MON_SLAKING_3
++    {2646, SPECIES_MEDICHAM, MOVE_SHADOW_BALL, MOVE_THUNDER_PUNCH}, // FRONTIER_MON_MEDICHAM_4
++    {2659, SPECIES_GRANBULL, MOVE_SHADOW_BALL, MOVE_THUNDER_PUNCH}, // FRONTIER_MON_GRANBULL_4
++    {2665, SPECIES_DUSCLOPS, MOVE_SHADOW_BALL, MOVE_SHADOW_PUNCH}, // FRONTIER_MON_DUSCLOPS_4
++    {2674, SPECIES_MR_MIME, MOVE_ICE_PUNCH, MOVE_SHADOW_BALL}, // FRONTIER_MON_MR_MIME_4
++    {2681, SPECIES_BRELOOM, MOVE_SLUDGE_BOMB, MOVE_THUNDER_PUNCH}, // FRONTIER_MON_BRELOOM_4
++    {2757, SPECIES_HYPNO, MOVE_THUNDER_PUNCH, MOVE_SHADOW_BALL}, // FRONTIER_MON_HYPNO_4
++    {2769, SPECIES_ALAKAZAM, MOVE_THUNDER_PUNCH, MOVE_SHADOW_BALL}, // FRONTIER_MON_ALAKAZAM_4
++    {2770, SPECIES_ALAKAZAM, MOVE_FIRE_PUNCH, MOVE_SHOCK_WAVE}, // FRONTIER_MON_ALAKAZAM_4
++    {2771, SPECIES_ALAKAZAM, MOVE_ICE_PUNCH, MOVE_RECOVER}, // FRONTIER_MON_ALAKAZAM_4
++    {2779, SPECIES_KANGASKHAN, MOVE_SHADOW_BALL, MOVE_BITE}, // FRONTIER_MON_KANGASKHAN_4
++    {2807, SPECIES_NIDOQUEEN, MOVE_SHADOW_BALL, MOVE_THUNDER_PUNCH}, // FRONTIER_MON_NIDOQUEEN_4
++    {2832, SPECIES_MUK, MOVE_SLUDGE_BOMB, MOVE_ICE_PUNCH}, // FRONTIER_MON_MUK_4
++    {2844, SPECIES_SCIZOR, MOVE_SILVER_WIND, MOVE_STEEL_WING}, // FRONTIER_MON_SCIZOR_4
++    {2858, SPECIES_HOUNDOOM, MOVE_CRUNCH, MOVE_SHADOW_BALL}, // FRONTIER_MON_HOUNDOOM_4
++    {2902, SPECIES_GARDEVOIR, MOVE_ICE_PUNCH, MOVE_SHADOW_BALL}, // FRONTIER_MON_GARDEVOIR_4
++    {2964, SPECIES_SCEPTILE, MOVE_LEAF_BLADE, MOVE_GIGA_DRAIN}, // FRONTIER_MON_SCEPTILE_4
++    {2967, SPECIES_SCEPTILE, MOVE_THUNDER_PUNCH, MOVE_SWIFT}, // FRONTIER_MON_SCEPTILE_4
++    {2982, SPECIES_CROBAT, MOVE_SHADOW_BALL, MOVE_BITE}, // FRONTIER_MON_CROBAT_4
++    {2993, SPECIES_SNORLAX, MOVE_SHADOW_BALL, MOVE_THUNDER_PUNCH}, // FRONTIER_MON_SNORLAX_4
++    {3019, SPECIES_METAGROSS, MOVE_SHADOW_BALL, MOVE_THUNDER_PUNCH}, // FRONTIER_MON_METAGROSS_4
++    {3063, SPECIES_LATIAS, MOVE_DRAGON_CLAW, MOVE_DRAGON_BREATH}, // FRONTIER_MON_LATIAS_1
++    {3067, SPECIES_LATIOS, MOVE_DRAGON_CLAW, MOVE_DRAGON_BREATH}, // FRONTIER_MON_LATIOS_1
++    {3089, SPECIES_SUICUNE, MOVE_DIVE, MOVE_WATER_PULSE}, // FRONTIER_MON_SUICUNE_2
++    {3148, SPECIES_LATIAS, MOVE_DRAGON_CLAW, MOVE_PSYCHIC}, // FRONTIER_MON_LATIAS_3
++    {3152, SPECIES_LATIOS, MOVE_DRAGON_CLAW, MOVE_PSYCHIC}, // FRONTIER_MON_LATIOS_3
++    {3178, SPECIES_SUICUNE, MOVE_BITE, MOVE_GUST}, // FRONTIER_MON_SUICUNE_4
++    {3199, SPECIES_LATIOS, MOVE_DRAGON_CLAW, MOVE_DRAGON_BREATH}, // FRONTIER_MON_LATIOS_4
++    {3220, SPECIES_URSARING, MOVE_HYPER_BEAM, MOVE_BODY_SLAM}, // FRONTIER_MON_URSARING_6
++    {3297, SPECIES_SNORLAX, MOVE_SHADOW_BALL, MOVE_THUNDER_PUNCH}, // FRONTIER_MON_SNORLAX_5
++    {3301, SPECIES_SNORLAX, MOVE_SHADOW_BALL, MOVE_THUNDER_PUNCH}, // FRONTIER_MON_SNORLAX_6
++    {3305, SPECIES_SNORLAX, MOVE_SHADOW_BALL, MOVE_THUNDER_PUNCH}, // FRONTIER_MON_SNORLAX_7
++    {3309, SPECIES_SNORLAX, MOVE_SHADOW_BALL, MOVE_ICE_PUNCH}, // FRONTIER_MON_SNORLAX_8
++    {3337, SPECIES_METAGROSS, MOVE_SHADOW_BALL, MOVE_BRICK_BREAK}, // FRONTIER_MON_METAGROSS_7
++    {3368, SPECIES_LATIAS, MOVE_DRAGON_CLAW, MOVE_DRAGON_BREATH}, // FRONTIER_MON_LATIAS_5
++    {3373, SPECIES_LATIAS, MOVE_DRAGON_CLAW, MOVE_ICE_BEAM}, // FRONTIER_MON_LATIAS_6
++    {3384, SPECIES_LATIOS, MOVE_DRAGON_CLAW, MOVE_DRAGON_BREATH}, // FRONTIER_MON_LATIOS_5
++    {3408, SPECIES_DRAGONITE, MOVE_HYPER_BEAM, MOVE_DRAGON_CLAW}, // FRONTIER_MON_DRAGONITE_3
++    {3412, SPECIES_DRAGONITE, MOVE_HYPER_BEAM, MOVE_DRAGON_CLAW}, // FRONTIER_MON_DRAGONITE_4
++    {0xFFFF, 0, 0, 0}
++};
++
++static const struct SplitMoveRow sSplit_slateport[] =
++{
++    {92, SPECIES_VOLTORB, MOVE_SPARK, MOVE_SHOCK_WAVE}, // SLATEPORT_TENT_MON_VOLTORB
++    {135, SPECIES_MAGNEMITE, MOVE_SPARK, MOVE_SHOCK_WAVE}, // SLATEPORT_TENT_MON_MAGNEMITE
++    {260, SPECIES_PLUSLE, MOVE_SPARK, MOVE_SHOCK_WAVE}, // SLATEPORT_TENT_MON_PLUSLE_2
++    {264, SPECIES_ELECTRIKE, MOVE_SPARK, MOVE_SHOCK_WAVE}, // SLATEPORT_TENT_MON_ELECTRIKE_2
++    {0xFFFF, 0, 0, 0}
++};
++
++static const struct SplitMoveRow sSplit_verdanturf[] =
++{
++    {88, SPECIES_SKARMORY, MOVE_AIR_CUTTER, MOVE_AERIAL_ACE}, // VERDANTURF_TENT_MON_SKARMORY
++    {0xFFFF, 0, 0, 0}
++};
++
++static const struct SplitMoveRow sSplit_fallarbor[] =
++{
++    {8, SPECIES_PLUSLE, MOVE_SPARK, MOVE_SHOCK_WAVE}, // FALLARBOR_TENT_MON_PLUSLE
++    {54, SPECIES_VOLBEAT, MOVE_SIGNAL_BEAM, MOVE_ICE_PUNCH}, // FALLARBOR_TENT_MON_VOLBEAT
++    {72, SPECIES_ELECTRIKE, MOVE_CRUNCH, MOVE_SHOCK_WAVE}, // FALLARBOR_TENT_MON_ELECTRIKE
++    {79, SPECIES_MAGNEMITE, MOVE_SPARK, MOVE_SHOCK_WAVE}, // FALLARBOR_TENT_MON_MAGNEMITE
++    {81, SPECIES_VOLTORB, MOVE_SPARK, MOVE_SHOCK_WAVE}, // FALLARBOR_TENT_MON_VOLTORB
++    {86, SPECIES_WHISMUR, MOVE_HYPER_VOICE, MOVE_BODY_SLAM}, // FALLARBOR_TENT_MON_WHISMUR
++    {0xFFFF, 0, 0, 0}
++};
++
++static const struct SplitMoveRow sSplit_brain[] =
++{
++    {0, SPECIES_ALAKAZAM, MOVE_THUNDER_PUNCH, MOVE_PSYCHIC}, // TOWER_0_0
++    {1, SPECIES_ALAKAZAM, MOVE_FIRE_PUNCH, MOVE_SHADOW_BALL}, // TOWER_0_0
++    {2, SPECIES_ALAKAZAM, MOVE_ICE_PUNCH, MOVE_SHOCK_WAVE}, // TOWER_0_0
++    {11, SPECIES_SNORLAX, MOVE_SHADOW_BALL, MOVE_THUNDER_PUNCH}, // TOWER_0_2
++    {19, SPECIES_LATIOS, MOVE_DRAGON_CLAW, MOVE_ICE_BEAM}, // TOWER_1_1
++    {23, SPECIES_SNORLAX, MOVE_SHADOW_BALL, MOVE_ICE_PUNCH}, // TOWER_1_2
++    {54, SPECIES_SLAKING, MOVE_SHADOW_BALL, MOVE_FAINT_ATTACK}, // PALACE_0_1
++    {66, SPECIES_SLAKING, MOVE_SHADOW_BALL, MOVE_FAINT_ATTACK}, // PALACE_1_1
++    {0xFFFF, 0, 0, 0}
++};
++
++static const struct SplitMoveRow sSplit_npc[] =
++{
++    {354, SPECIES_MANECTRIC, MOVE_SPARK, MOVE_SHOCK_WAVE}, // TRAINER_MARCEL_0
++    {1667, SPECIES_MAGNEMITE, MOVE_SPARK, MOVE_SHOCK_WAVE}, // TRAINER_GABBY_AND_TY_2_0
++    {1699, SPECIES_MAGNETON, MOVE_SPARK, MOVE_SHOCK_WAVE}, // TRAINER_GABBY_AND_TY_3_0
++    {1731, SPECIES_MAGNETON, MOVE_SPARK, MOVE_SHOCK_WAVE}, // TRAINER_GABBY_AND_TY_4_0
++    {1762, SPECIES_MAGNETON, MOVE_SPARK, MOVE_SHOCK_WAVE}, // TRAINER_GABBY_AND_TY_5_0
++    {2562, SPECIES_MAGNETON, MOVE_SPARK, MOVE_SHOCK_WAVE}, // TRAINER_ALBERT_0
++    {2632, SPECIES_ELECTRODE, MOVE_SPARK, MOVE_SHOCK_WAVE}, // TRAINER_VITO_2
++    {2690, SPECIES_ELECTRIKE, MOVE_SPARK, MOVE_SHOCK_WAVE}, // TRAINER_WILTON_2_0
++    {2722, SPECIES_MANECTRIC, MOVE_SPARK, MOVE_SHOCK_WAVE}, // TRAINER_WILTON_3_0
++    {2753, SPECIES_MANECTRIC, MOVE_SPARK, MOVE_SHOCK_WAVE}, // TRAINER_WILTON_4_0
++    {2785, SPECIES_MANECTRIC, MOVE_SPARK, MOVE_SHOCK_WAVE}, // TRAINER_WILTON_5_0
++    {6114, SPECIES_ELECTRIKE, MOVE_SPARK, MOVE_SHOCK_WAVE}, // TRAINER_KIRK_0
++    {6241, SPECIES_ELECTRIKE, MOVE_SPARK, MOVE_SHOCK_WAVE}, // TRAINER_FERNANDO_1_0
++    {6339, SPECIES_MAGNEMITE, MOVE_SPARK, MOVE_SHOCK_WAVE}, // TRAINER_DALTON_3_0
++    {6347, SPECIES_MAGNEMITE, MOVE_SPARK, MOVE_SHOCK_WAVE}, // TRAINER_DALTON_3_2
++    {6371, SPECIES_MAGNETON, MOVE_SPARK, MOVE_SHOCK_WAVE}, // TRAINER_DALTON_4_0
++    {6379, SPECIES_MAGNETON, MOVE_SPARK, MOVE_SHOCK_WAVE}, // TRAINER_DALTON_4_2
++    {6403, SPECIES_MAGNETON, MOVE_SPARK, MOVE_SHOCK_WAVE}, // TRAINER_DALTON_5_0
++    {6411, SPECIES_MAGNETON, MOVE_SPARK, MOVE_SHOCK_WAVE}, // TRAINER_DALTON_5_2
++    {8130, SPECIES_MANECTRIC, MOVE_SPARK, MOVE_SHOCK_WAVE}, // TRAINER_WALTER_1_0
++    {8160, SPECIES_MANECTRIC, MOVE_SPARK, MOVE_SHOCK_WAVE}, // TRAINER_MICAH_0
++    {8164, SPECIES_MANECTRIC, MOVE_SPARK, MOVE_SHOCK_WAVE}, // TRAINER_MICAH_1
++    {8225, SPECIES_MANECTRIC, MOVE_SPARK, MOVE_SHOCK_WAVE}, // TRAINER_WALTER_2_0
++    {8261, SPECIES_MANECTRIC, MOVE_SPARK, MOVE_SHOCK_WAVE}, // TRAINER_WALTER_3_1
++    {8293, SPECIES_MANECTRIC, MOVE_SPARK, MOVE_SHOCK_WAVE}, // TRAINER_WALTER_4_1
++    {8329, SPECIES_MANECTRIC, MOVE_SPARK, MOVE_SHOCK_WAVE}, // TRAINER_WALTER_5_2
++    {9698, SPECIES_PLUSLE, MOVE_SPARK, MOVE_SHOCK_WAVE}, // TRAINER_ISABEL_2_0
++    {9702, SPECIES_MINUN, MOVE_SPARK, MOVE_SHOCK_WAVE}, // TRAINER_ISABEL_2_1
++    {9729, SPECIES_PLUSLE, MOVE_SPARK, MOVE_SHOCK_WAVE}, // TRAINER_ISABEL_3_0
++    {9733, SPECIES_MINUN, MOVE_SPARK, MOVE_SHOCK_WAVE}, // TRAINER_ISABEL_3_1
++    {9760, SPECIES_PLUSLE, MOVE_SPARK, MOVE_SHOCK_WAVE}, // TRAINER_ISABEL_4_0
++    {9764, SPECIES_MINUN, MOVE_SPARK, MOVE_SHOCK_WAVE}, // TRAINER_ISABEL_4_1
++    {9792, SPECIES_PLUSLE, MOVE_SPARK, MOVE_SHOCK_WAVE}, // TRAINER_ISABEL_5_0
++    {9796, SPECIES_MINUN, MOVE_SPARK, MOVE_SHOCK_WAVE}, // TRAINER_ISABEL_5_1
++    {10405, SPECIES_SLAKING, MOVE_SHADOW_BALL, MOVE_FAINT_ATTACK}, // TRAINER_KATELYNN_1
++    {11331, SPECIES_MAGNEMITE, MOVE_SPARK, MOVE_SHOCK_WAVE}, // TRAINER_BENJAMIN_2_0
++    {11362, SPECIES_MAGNEMITE, MOVE_SPARK, MOVE_SHOCK_WAVE}, // TRAINER_BENJAMIN_3_0
++    {11394, SPECIES_MAGNETON, MOVE_SPARK, MOVE_SHOCK_WAVE}, // TRAINER_BENJAMIN_4_0
++    {11426, SPECIES_MAGNETON, MOVE_SPARK, MOVE_SHOCK_WAVE}, // TRAINER_BENJAMIN_5_0
++    {11523, SPECIES_MAGNEMITE, MOVE_SPARK, MOVE_SHOCK_WAVE}, // TRAINER_ABIGAIL_2_0
++    {11555, SPECIES_MAGNEMITE, MOVE_SPARK, MOVE_SHOCK_WAVE}, // TRAINER_ABIGAIL_3_0
++    {11587, SPECIES_MAGNETON, MOVE_SPARK, MOVE_SHOCK_WAVE}, // TRAINER_ABIGAIL_4_0
++    {11618, SPECIES_MAGNETON, MOVE_SPARK, MOVE_SHOCK_WAVE}, // TRAINER_ABIGAIL_5_0
++    {12006, SPECIES_ELECTRIKE, MOVE_SPARK, MOVE_SHOCK_WAVE}, // TRAINER_DEMETRIUS_1
++    {14786, SPECIES_LANTURN, MOVE_SPARK, MOVE_SHOCK_WAVE}, // TRAINER_KAYLEE_0
++    {15426, SPECIES_PLUSLE, MOVE_SPARK, MOVE_SHOCK_WAVE}, // TRAINER_AMY_AND_LIV_2_0
++    {15430, SPECIES_MINUN, MOVE_SPARK, MOVE_SHOCK_WAVE}, // TRAINER_AMY_AND_LIV_2_1
++    {15585, SPECIES_PLUSLE, MOVE_SPARK, MOVE_SHOCK_WAVE}, // TRAINER_AMY_AND_LIV_4_0
++    {15589, SPECIES_MINUN, MOVE_SPARK, MOVE_SHOCK_WAVE}, // TRAINER_AMY_AND_LIV_4_1
++    {15616, SPECIES_PLUSLE, MOVE_SPARK, MOVE_SHOCK_WAVE}, // TRAINER_AMY_AND_LIV_5_0
++    {15620, SPECIES_MINUN, MOVE_SPARK, MOVE_SHOCK_WAVE}, // TRAINER_AMY_AND_LIV_5_1
++    {16193, SPECIES_MANECTRIC, MOVE_SPARK, MOVE_SHOCK_WAVE}, // TRAINER_AURON_0
++    {16354, SPECIES_CHINCHOU, MOVE_SPARK, MOVE_SHOCK_WAVE}, // TRAINER_CONOR_0
++    {20485, SPECIES_MANECTRIC, MOVE_SPARK, MOVE_SHOCK_WAVE}, // TRAINER_DEZ_AND_LUKE_1
++    {21634, SPECIES_CHINCHOU, MOVE_SPARK, MOVE_SHOCK_WAVE}, // TRAINER_TISHA_0
++    {21986, SPECIES_CHINCHOU, MOVE_SPARK, MOVE_SHOCK_WAVE}, // TRAINER_LILA_AND_ROY_1_0
++    {22016, SPECIES_CHINCHOU, MOVE_SPARK, MOVE_SHOCK_WAVE}, // TRAINER_LILA_AND_ROY_2_0
++    {22049, SPECIES_LANTURN, MOVE_SPARK, MOVE_SHOCK_WAVE}, // TRAINER_LILA_AND_ROY_3_0
++    {22081, SPECIES_LANTURN, MOVE_SPARK, MOVE_SHOCK_WAVE}, // TRAINER_LILA_AND_ROY_4_0
++    {22112, SPECIES_LANTURN, MOVE_SPARK, MOVE_SHOCK_WAVE}, // TRAINER_LILA_AND_ROY_5_0
++    {23715, SPECIES_MANECTRIC, MOVE_SPARK, MOVE_SHOCK_WAVE}, // TRAINER_CAROLINA_0
++    {23723, SPECIES_MANECTRIC, MOVE_SPARK, MOVE_SHOCK_WAVE}, // TRAINER_CAROLINA_2
++    {24290, SPECIES_MANECTRIC, MOVE_SPARK, MOVE_SHOCK_WAVE}, // TRAINER_FABIAN_0
++    {24498, SPECIES_ELECTRIKE, MOVE_SPARK, MOVE_SHOCK_WAVE}, // TRAINER_MYLES_4
++    {24522, SPECIES_ELECTRIKE, MOVE_SPARK, MOVE_SHOCK_WAVE}, // TRAINER_PAT_2
++    {25157, SPECIES_SLAKING, MOVE_SHADOW_BALL, MOVE_FAINT_ATTACK}, // TRAINER_NORMAN_2_1
++    {25167, SPECIES_SLAKING, MOVE_SHADOW_BALL, MOVE_FAINT_ATTACK}, // TRAINER_NORMAN_2_3
++    {25185, SPECIES_SLAKING, MOVE_SHADOW_BALL, MOVE_FAINT_ATTACK}, // TRAINER_NORMAN_3_0
++    {25203, SPECIES_SLAKING, MOVE_SHADOW_BALL, MOVE_FAINT_ATTACK}, // TRAINER_NORMAN_3_4
++    {25217, SPECIES_SLAKING, MOVE_SHADOW_BALL, MOVE_FAINT_ATTACK}, // TRAINER_NORMAN_4_0
++    {25235, SPECIES_SLAKING, MOVE_SHADOW_BALL, MOVE_FAINT_ATTACK}, // TRAINER_NORMAN_4_4
++    {25249, SPECIES_SLAKING, MOVE_SHADOW_BALL, MOVE_FAINT_ATTACK}, // TRAINER_NORMAN_5_0
++    {25271, SPECIES_SLAKING, MOVE_SHADOW_BALL, MOVE_FAINT_ATTACK}, // TRAINER_NORMAN_5_5
++    {25751, SPECIES_METAGROSS, MOVE_SHADOW_BALL, MOVE_THUNDER_PUNCH}, // TRAINER_STEVEN_5
++    {26624, SPECIES_ELECTRIKE, MOVE_SPARK, MOVE_SHOCK_WAVE}, // TRAINER_FERNANDO_2_0
++    {26628, SPECIES_ELECTRIKE, MOVE_SPARK, MOVE_SHOCK_WAVE}, // TRAINER_FERNANDO_2_1
++    {26661, SPECIES_MANECTRIC, MOVE_SPARK, MOVE_SHOCK_WAVE}, // TRAINER_FERNANDO_3_1
++    {26688, SPECIES_MANECTRIC, MOVE_SPARK, MOVE_SHOCK_WAVE}, // TRAINER_FERNANDO_4_0
++    {26692, SPECIES_MANECTRIC, MOVE_SPARK, MOVE_SHOCK_WAVE}, // TRAINER_FERNANDO_4_1
++    {26720, SPECIES_MANECTRIC, MOVE_SPARK, MOVE_SHOCK_WAVE}, // TRAINER_FERNANDO_5_0
++    {26724, SPECIES_MANECTRIC, MOVE_SPARK, MOVE_SHOCK_WAVE}, // TRAINER_FERNANDO_5_1
++    {0xFFFF, 0, 0, 0}
++};
++
++static const struct SplitMoveRow sSplit_hill[] =
++{
++    {79, SPECIES_MINUN, MOVE_SPARK, MOVE_SHOCK_WAVE}, // Normal_1_1_1
++    {101, SPECIES_DODRIO, MOVE_TRI_ATTACK, MOVE_BODY_SLAM}, // Normal_2_0_1
++    {122, SPECIES_SKITTY, MOVE_SHADOW_BALL, MOVE_FAINT_ATTACK}, // Normal_2_1_0
++    {131, SPECIES_STANTLER, MOVE_SHADOW_BALL, MOVE_STOMP}, // Normal_2_1_2
++    {145, SPECIES_ALAKAZAM, MOVE_FIRE_PUNCH, MOVE_CONFUSION}, // Normal_3_0_0
++    {146, SPECIES_ALAKAZAM, MOVE_ICE_PUNCH, MOVE_SHOCK_WAVE}, // Normal_3_0_0
++    {178, SPECIES_MUK, MOVE_SLUDGE_BOMB, MOVE_ICE_PUNCH}, // Normal_3_1_2
++    {314, SPECIES_MAGNEMITE, MOVE_SPARK, MOVE_SHOCK_WAVE}, // Variety_2_1_0
++    {318, SPECIES_ELECTABUZZ, MOVE_THUNDER_PUNCH, MOVE_PSYCHIC}, // Variety_2_1_1
++    {396, SPECIES_LANTURN, MOVE_SPARK, MOVE_SHOCK_WAVE}, // Unique_0_0_3
++    {502, SPECIES_QUILAVA, MOVE_FLAME_WHEEL, MOVE_EMBER}, // Unique_2_0_5
++    {565, SPECIES_HOUNDOOM, MOVE_CRUNCH, MOVE_SHADOW_BALL}, // Unique_3_1_3
++    {577, SPECIES_SNORLAX, MOVE_SHADOW_BALL, MOVE_THUNDER_PUNCH}, // Expert_0_0_0
++    {581, SPECIES_MILTANK, MOVE_SHADOW_BALL, MOVE_THUNDER_PUNCH}, // Expert_0_0_1
++    {589, SPECIES_SLAKING, MOVE_SHADOW_BALL, MOVE_FAINT_ATTACK}, // Expert_0_0_3
++    {593, SPECIES_KANGASKHAN, MOVE_SHADOW_BALL, MOVE_BITE}, // Expert_0_0_4
++    {597, SPECIES_ZANGOOSE, MOVE_SHADOW_BALL, MOVE_THUNDER_PUNCH}, // Expert_0_0_5
++    {653, SPECIES_ALAKAZAM, MOVE_ICE_PUNCH, MOVE_SHOCK_WAVE}, // Expert_1_1_1
++    {687, SPECIES_DUGTRIO, MOVE_SLUDGE_BOMB, MOVE_AERIAL_ACE}, // Expert_2_0_3
++    {779, SPECIES_SANDSHREW, MOVE_SWIFT, MOVE_ROCK_SLIDE}, // JPDefault_0_0_2
++    {816, SPECIES_ELECTRIKE, MOVE_SPARK, MOVE_SHOCK_WAVE}, // JPDefault_1_0_0
++    {0xFFFF, 0, 0, 0}
++};
+diff --git a/src/battle_factory.c b/src/battle_factory.c
+--- a/src/battle_factory.c
++++ b/src/battle_factory.c
+@@ -458,7 +458,7 @@
+             CalculateMonStats(&gPlayerParty[i]);
+             friendship = 0;
+             for (k = 0; k < MAX_MON_MOVES; k++)
+-                SetMonMoveAvoidReturn(&gPlayerParty[i], gFacilityTrainerMons[monId].moves[k], k);
++                SetMonMoveAvoidReturn(&gPlayerParty[i], GetFacilityTrainerMove(monId, k), k);
+             SetMonData(&gPlayerParty[i], MON_DATA_FRIENDSHIP, &friendship);
+             SetMonData(&gPlayerParty[i], MON_DATA_HELD_ITEM, &gBattleFrontierHeldItems[gFacilityTrainerMons[monId].itemTableId]);
+             SetMonData(&gPlayerParty[i], MON_DATA_ABILITY_NUM, &gSaveBlock2Ptr->frontier.rentalMons[i].abilityNum);
+@@ -498,7 +498,7 @@
+ 
+             CalculateMonStats(&gEnemyParty[i]);
+             for (k = 0; k < MAX_MON_MOVES; k++)
+-                SetMonMoveAvoidReturn(&gEnemyParty[i], gFacilityTrainerMons[monId].moves[k], k);
++                SetMonMoveAvoidReturn(&gEnemyParty[i], GetFacilityTrainerMove(monId, k), k);
+             SetMonData(&gEnemyParty[i], MON_DATA_HELD_ITEM, &gBattleFrontierHeldItems[gFacilityTrainerMons[monId].itemTableId]);
+             SetMonData(&gEnemyParty[i], MON_DATA_ABILITY_NUM, &gSaveBlock2Ptr->frontier.rentalMons[i + FRONTIER_PARTY_SIZE].abilityNum);
+         }
+@@ -669,7 +669,7 @@
+         u16 monId = gFrontierTempParty[i];
+         for (j = 0; j < MAX_MON_MOVES; j++)
+         {
+-            u8 battleStyle = GetMoveBattleStyle(gFacilityTrainerMons[monId].moves[j]);
++            u8 battleStyle = GetMoveBattleStyle(GetFacilityTrainerMove(monId, j));
+             stylePoints[battleStyle]++;
+         }
+     }
+@@ -819,7 +819,7 @@
+ 
+         friendship = 0;
+         for (k = 0; k < MAX_MON_MOVES; k++)
+-            SetMonMoveAvoidReturn(&gEnemyParty[i], gFacilityTrainerMons[monId].moves[k], k);
++            SetMonMoveAvoidReturn(&gEnemyParty[i], GetFacilityTrainerMove(monId, k), k);
+         SetMonData(&gEnemyParty[i], MON_DATA_FRIENDSHIP, &friendship);
+         SetMonData(&gEnemyParty[i], MON_DATA_HELD_ITEM, &gBattleFrontierHeldItems[gFacilityTrainerMons[monId].itemTableId]);
+         i++;
+diff --git a/src/battle_factory_screen.c b/src/battle_factory_screen.c
+--- a/src/battle_factory_screen.c
++++ b/src/battle_factory_screen.c
+@@ -1796,7 +1796,7 @@
+                                              otId);
+         friendship = 0;
+         for (j = 0; j < MAX_MON_MOVES; j++)
+-            SetMonMoveAvoidReturn(&sFactorySelectScreen->mons[i + firstMonId].monData, gFacilityTrainerMons[monId].moves[j], j);
++            SetMonMoveAvoidReturn(&sFactorySelectScreen->mons[i + firstMonId].monData, GetFacilityTrainerMove(monId, j), j);
+         SetMonData(&sFactorySelectScreen->mons[i + firstMonId].monData, MON_DATA_FRIENDSHIP, &friendship);
+         SetMonData(&sFactorySelectScreen->mons[i + firstMonId].monData, MON_DATA_HELD_ITEM, &gBattleFrontierHeldItems[gFacilityTrainerMons[monId].itemTableId]);
+     }
+@@ -1826,7 +1826,7 @@
+                                              otId);
+         friendship = 0;
+         for (j = 0; j < MAX_MON_MOVES; j++)
+-            SetMonMoveAvoidReturn(&sFactorySelectScreen->mons[i + firstMonId].monData, gFacilityTrainerMons[monId].moves[j], j);
++            SetMonMoveAvoidReturn(&sFactorySelectScreen->mons[i + firstMonId].monData, GetFacilityTrainerMove(monId, j), j);
+         SetMonData(&sFactorySelectScreen->mons[i + firstMonId].monData, MON_DATA_FRIENDSHIP, &friendship);
+         SetMonData(&sFactorySelectScreen->mons[i + firstMonId].monData, MON_DATA_HELD_ITEM, &gBattleFrontierHeldItems[gFacilityTrainerMons[monId].itemTableId]);
+     }
+diff --git a/src/battle_dome.c b/src/battle_dome.c
+--- a/src/battle_dome.c
++++ b/src/battle_dome.c
+@@ -2602,8 +2602,8 @@
+     for (i = 0; i < MAX_MON_MOVES; i++)
+     {
+         SetMonMoveSlot(&gEnemyParty[monPartyId],
+-                       gFacilityTrainerMons[DOME_MONS[tournamentTrainerId][tournamentMonId]].moves[i], i);
+-        if (gFacilityTrainerMons[DOME_MONS[tournamentTrainerId][tournamentMonId]].moves[i] == MOVE_FRUSTRATION)
++                       GetFacilityTrainerMove(DOME_MONS[tournamentTrainerId][tournamentMonId], i), i);
++        if (GetFacilityTrainerMove(DOME_MONS[tournamentTrainerId][tournamentMonId], i) == MOVE_FRUSTRATION)
+             friendship = 0;
+     }
+ 
+@@ -2695,7 +2695,7 @@
+                 }
+                 else
+                 {
+-                    partyMovePoints[i] += GetTypeEffectivenessPoints(gFacilityTrainerMons[DOME_MONS[tournamentTrainerId][i]].moves[moveIndex],
++                    partyMovePoints[i] += GetTypeEffectivenessPoints(GetFacilityTrainerMove(DOME_MONS[tournamentTrainerId][i], moveIndex),
+                                             GetMonData(&gPlayerParty[playerMonId], MON_DATA_SPECIES, NULL), EFFECTIVENESS_MODE_GOOD);
+                 }
+             }
+@@ -2724,7 +2724,7 @@
+                 }
+                 else
+                 {
+-                    partyMovePoints[i] += GetTypeEffectivenessPoints(gFacilityTrainerMons[DOME_MONS[tournamentTrainerId][i]].moves[moveIndex],
++                    partyMovePoints[i] += GetTypeEffectivenessPoints(GetFacilityTrainerMove(DOME_MONS[tournamentTrainerId][i], moveIndex),
+                                             GetMonData(&gPlayerParty[playerMonId], MON_DATA_SPECIES, NULL), EFFECTIVENESS_MODE_BAD);
+                 }
+             }
+@@ -4509,7 +4509,7 @@
+                 else if (trainerId == TRAINER_PLAYER)
+                     allocatedArray[k] += sBattleStyleMovePoints[gSaveBlock2Ptr->frontier.domePlayerPartyData[i].moves[j]][k];
+                 else
+-                    allocatedArray[k] += sBattleStyleMovePoints[gFacilityTrainerMons[DOME_MONS[trainerTourneyId][i]].moves[j]][k];
++                    allocatedArray[k] += sBattleStyleMovePoints[GetFacilityTrainerMove(DOME_MONS[trainerTourneyId][i], j)][k];
+             }
+         }
+     }
+@@ -5263,7 +5263,7 @@
+             if (DOME_TRAINERS[winnerTournamentId].trainerId == TRAINER_FRONTIER_BRAIN)
+                 moves[i * MAX_MON_MOVES + j] = GetFrontierBrainMonMove(i, j);
+             else
+-                moves[i * MAX_MON_MOVES + j] = gFacilityTrainerMons[DOME_MONS[winnerTournamentId][i]].moves[j];
++                moves[i * MAX_MON_MOVES + j] = GetFacilityTrainerMove(DOME_MONS[winnerTournamentId][i], j);
+ 
+             movePower = gBattleMoves[moves[i * MAX_MON_MOVES + j]].power;
+             if (movePower == 0)
+@@ -6094,7 +6094,7 @@
+                 {
+                     for (monId2 = 0; monId2 < FRONTIER_PARTY_SIZE; monId2++)
+                     {
+-                        points1 += GetTypeEffectivenessPoints(gFacilityTrainerMons[DOME_MONS[tournamentId1][monId1]].moves[moveSlot],
++                        points1 += GetTypeEffectivenessPoints(GetFacilityTrainerMove(DOME_MONS[tournamentId1][monId1], moveSlot),
+                                                 gFacilityTrainerMons[DOME_MONS[tournamentId2][monId2]].species, EFFECTIVENESS_MODE_AI_VS_AI);
+                     }
+                 }
+@@ -6117,7 +6117,7 @@
+                 {
+                     for (monId2 = 0; monId2 < FRONTIER_PARTY_SIZE; monId2++)
+                     {
+-                        points2 += GetTypeEffectivenessPoints(gFacilityTrainerMons[DOME_MONS[tournamentId2][monId1]].moves[moveSlot],
++                        points2 += GetTypeEffectivenessPoints(GetFacilityTrainerMove(DOME_MONS[tournamentId2][monId1], moveSlot),
+                                                 gFacilityTrainerMons[DOME_MONS[tournamentId1][monId2]].species, EFFECTIVENESS_MODE_AI_VS_AI);
+                     }
+                 }
+diff --git a/src/battle_tower.c b/src/battle_tower.c
+--- a/src/battle_tower.c
++++ b/src/battle_tower.c
+@@ -1,5 +1,6 @@
+ #include "global.h"
+ #include "battle_tower.h"
++#include "split_trainer_moves.h"
+ #include "apprentice.h"
+ #include "event_data.h"
+ #include "battle_setup.h"
+@@ -802,6 +803,42 @@
+ 
+ #include "data/battle_frontier/battle_tent.h"
+ 
++u16 GetFacilityTrainerMove(u16 monId, u8 slot)
++{
++    if (slot >= MAX_MON_MOVES || gFacilityTrainerMons == NULL)
++        return MOVE_NONE;
++#ifdef PLATFORM_3DS
++    enum SplitFacilityPool pool;
++    if (gFacilityTrainerMons == gBattleFrontierMons)
++    {
++        if (monId >= NUM_FRONTIER_MONS) return MOVE_NONE;
++        pool = SPLIT_POOL_FRONTIER;
++    }
++    else if (gFacilityTrainerMons == gSlateportBattleTentMons)
++    {
++        if (monId >= NUM_SLATEPORT_TENT_MONS) return MOVE_NONE;
++        pool = SPLIT_POOL_SLATEPORT;
++    }
++    else if (gFacilityTrainerMons == gVerdanturfBattleTentMons)
++    {
++        if (monId >= NUM_VERDANTURF_TENT_MONS) return MOVE_NONE;
++        pool = SPLIT_POOL_VERDANTURF;
++    }
++    else if (gFacilityTrainerMons == gFallarborBattleTentMons)
++    {
++        if (monId >= NUM_FALLARBOR_TENT_MONS) return MOVE_NONE;
++        pool = SPLIT_POOL_FALLARBOR;
++    }
++    else
++        return gFacilityTrainerMons[monId].moves[slot];
++    return SplitMoves_Facility(pool, monId, slot, gFacilityTrainerMons[monId].species,
++                               gFacilityTrainerMons[monId].moves);
++#else
++    return gFacilityTrainerMons[monId].moves[slot];
++#endif
++}
++
++
+ static void (*const sBattleTowerFuncs[])(void) =
+ {
+     [BATTLE_TOWER_FUNC_INIT]                = InitTowerChallenge,
+@@ -1757,8 +1794,8 @@
+         // Give the chosen Pokémon its specified moves.
+         for (j = 0; j < MAX_MON_MOVES; j++)
+         {
+-            SetMonMoveSlot(&gEnemyParty[i + firstMonId], gFacilityTrainerMons[monId].moves[j], j);
+-            if (gFacilityTrainerMons[monId].moves[j] == MOVE_FRUSTRATION)
++            SetMonMoveSlot(&gEnemyParty[i + firstMonId], GetFacilityTrainerMove(monId, j), j);
++            if (GetFacilityTrainerMove(monId, j) == MOVE_FRUSTRATION)
+                 friendship = 0;  // Frustration is more powerful the lower the pokemon's friendship is.
+         }
+ 
+@@ -1831,6 +1868,25 @@
+ 
+ static void FillFactoryTrainerParty(void)
+ {
++#ifdef PLATFORM_3DS
++    // A player can change PHYS/SPEC between draft and battle; make sure
++    // existing rentals use the same mode as their opponent. Never rebuild
++    // or modify a normal party: check the saved rental identity first.
++    {
++        bool8 tent = gSaveBlock2Ptr->frontier.lvlMode == FRONTIER_LVL_TENT;
++        const struct FacilityMon *pool = tent ? gSlateportBattleTentMons : gBattleFrontierMons;
++        unsigned count = tent ? NUM_SLATEPORT_TENT_MONS : NUM_FRONTIER_MONS;
++        unsigned i;
++        for (i = 0; i < FRONTIER_PARTY_SIZE; ++i)
++        {
++            u16 id = gSaveBlock2Ptr->frontier.rentalMons[i].monId;
++            if (id < count && GetMonData(&gPlayerParty[i], MON_DATA_PERSONALITY)
++                         == gSaveBlock2Ptr->frontier.rentalMons[i].personality)
++                SplitMoves_Rental(tent ? SPLIT_POOL_SLATEPORT : SPLIT_POOL_FRONTIER,
++                                  id, &gPlayerParty[i], pool[id].species, pool[id].moves);
++        }
++    }
++#endif
+     ZeroEnemyPartyMons();
+     if (gSaveBlock2Ptr->frontier.lvlMode != FRONTIER_LVL_TENT)
+         FillFactoryFrontierTrainerParty(gTrainerBattleOpponent_A, 0);
+@@ -1894,7 +1950,7 @@
+ 
+         friendship = 0;
+         for (j = 0; j < MAX_MON_MOVES; j++)
+-            SetMonMoveAvoidReturn(&gEnemyParty[firstMonId + i], gFacilityTrainerMons[monId].moves[j], j);
++            SetMonMoveAvoidReturn(&gEnemyParty[firstMonId + i], GetFacilityTrainerMove(monId, j), j);
+ 
+         SetMonData(&gEnemyParty[firstMonId + i], MON_DATA_FRIENDSHIP, &friendship);
+         SetMonData(&gEnemyParty[firstMonId + i], MON_DATA_HELD_ITEM, &gBattleFrontierHeldItems[gFacilityTrainerMons[monId].itemTableId]);
+@@ -1923,8 +1979,8 @@
+         friendship = 0;
+         for (j = 0; j < MAX_MON_MOVES; j++)
+         {
+-            SetMonMoveAvoidReturn(&gEnemyParty[firstMonId + i], gFacilityTrainerMons[monId].moves[j], j);
+-            if (gFacilityTrainerMons[monId].moves[j] == MOVE_FRUSTRATION)
++            SetMonMoveAvoidReturn(&gEnemyParty[firstMonId + i], GetFacilityTrainerMove(monId, j), j);
++            if (GetFacilityTrainerMove(monId, j) == MOVE_FRUSTRATION)
+                 friendship = 0;
+         }
+ 
+@@ -2480,7 +2536,7 @@
+     {
+         if (trainerId < FRONTIER_TRAINERS_COUNT)
+         {
+-            move = gFacilityTrainerMons[monId].moves[0];
++            move = GetFacilityTrainerMove(monId, 0);
+             species = gFacilityTrainerMons[monId].species;
+         }
+         else if (trainerId < TRAINER_RECORD_MIXING_APPRENTICE)
+@@ -3076,8 +3132,8 @@
+             friendship = MAX_FRIENDSHIP;
+             for (j = 0; j < MAX_MON_MOVES; j++)
+             {
+-                SetMonMoveSlot(&gPlayerParty[MULTI_PARTY_SIZE + i], gFacilityTrainerMons[monId].moves[j], j);
+-                if (gFacilityTrainerMons[monId].moves[j] == MOVE_FRUSTRATION)
++                SetMonMoveSlot(&gPlayerParty[MULTI_PARTY_SIZE + i], GetFacilityTrainerMove(monId, j), j);
++                if (GetFacilityTrainerMove(monId, j) == MOVE_FRUSTRATION)
+                     friendship = 0;
+             }
+             SetMonData(&gPlayerParty[MULTI_PARTY_SIZE + i], MON_DATA_FRIENDSHIP, &friendship);
+@@ -3511,8 +3567,8 @@
+         // Give the chosen Pokémon its specified moves.
+         for (j = 0; j < MAX_MON_MOVES; j++)
+         {
+-            SetMonMoveSlot(&gEnemyParty[i + firstMonId], gFacilityTrainerMons[monId].moves[j], j);
+-            if (gFacilityTrainerMons[monId].moves[j] == MOVE_FRUSTRATION)
++            SetMonMoveSlot(&gEnemyParty[i + firstMonId], GetFacilityTrainerMove(monId, j), j);
++            if (GetFacilityTrainerMove(monId, j) == MOVE_FRUSTRATION)
+                 friendship = 0;  // Frustration is more powerful the lower the pokemon's friendship is.
+         }
+ 
+diff --git a/include/battle_tower.h b/include/battle_tower.h
+--- a/include/battle_tower.h
++++ b/include/battle_tower.h
+@@ -49,6 +49,7 @@
+ 
+ extern const struct BattleFrontierTrainer *gFacilityTrainers;
+ extern const struct FacilityMon *gFacilityTrainerMons;
++u16 GetFacilityTrainerMove(u16 monId, u8 slot);
+ 
+ void CallBattleTowerFunc(void);
+ u16 GetRandomScaledFrontierTrainerId(u8 challengeNum, u8 battleNum);
+diff --git a/src/frontier_util.c b/src/frontier_util.c
+--- a/src/frontier_util.c
++++ b/src/frontier_util.c
+@@ -1,4 +1,5 @@
+ #include "global.h"
++#include "split_trainer_moves.h"
+ #include "frontier_util.h"
+ #include "event_data.h"
+ #include "battle_setup.h"
+@@ -2591,8 +2592,8 @@
+         friendship = MAX_FRIENDSHIP;
+         for (j = 0; j < MAX_MON_MOVES; j++)
+         {
+-            SetMonMoveSlot(&gEnemyParty[monPartyId], sFrontierBrainsMons[facility][symbol][i].moves[j], j);
+-            if (sFrontierBrainsMons[facility][symbol][i].moves[j] == MOVE_FRUSTRATION)
++            SetMonMoveSlot(&gEnemyParty[monPartyId], GetFrontierBrainMonMove(i, j), j);
++            if (GetFrontierBrainMonMove(i, j) == MOVE_FRUSTRATION)
+                 friendship = 0;
+         }
+         SetMonData(&gEnemyParty[monPartyId], MON_DATA_FRIENDSHIP, &friendship);
+@@ -2620,7 +2621,16 @@
+     s32 facility = VarGet(VAR_FRONTIER_FACILITY);
+     s32 symbol = GetFronterBrainSymbol();
+ 
++#ifdef PLATFORM_3DS
++    if (facility < 0 || facility >= NUM_FRONTIER_FACILITIES || symbol < 0 || symbol >= 2
++     || monId >= FRONTIER_PARTY_SIZE || moveSlotId >= MAX_MON_MOVES)
++        return MOVE_NONE;
++    return SplitMoves_Brain(facility, symbol, monId, moveSlotId,
++                           sFrontierBrainsMons[facility][symbol][monId].species,
++                           sFrontierBrainsMons[facility][symbol][monId].moves);
++#else
+     return sFrontierBrainsMons[facility][symbol][monId].moves[moveSlotId];
++#endif
+ }
+ 
+ u8 GetFrontierBrainMonNature(u8 monId)
+diff --git a/src/battle_main.c b/src/battle_main.c
+--- a/src/battle_main.c
++++ b/src/battle_main.c
+@@ -1,4 +1,5 @@
+ #include "global.h"
++#include "split_trainer_moves.h"
+ #ifdef PLATFORM_3DS
+ #include "3ds_extras.h" // optional settings (OPTIONS pages)
+ #endif
+@@ -2090,6 +2091,9 @@
+                 break;
+             }
+             }
++#ifdef PLATFORM_3DS
++            SplitMoves_Npc(&party[i], trainerNum, i);
++#endif
+         }
+ 
+         gBattleTypeFlags |= gTrainers[trainerNum].doubleBattle;
+diff --git a/src/trainer_hill.c b/src/trainer_hill.c
+--- a/src/trainer_hill.c
++++ b/src/trainer_hill.c
+@@ -1,4 +1,5 @@
+ #include "global.h"
++#include "split_trainer_moves.h"
+ #ifdef PORT_BRIDGE
+ #include "port_platform.h"
+ #endif
+@@ -1030,6 +1031,13 @@
+ 
+         CreateBattleTowerMon(mon, &sHillData->floors[floorId].trainers[trId].mons[id]);
+         SetTrainerHillMonLevel(mon, level);
++#ifdef PLATFORM_3DS
++#if GAME_LANGUAGE == LANGUAGE_JAPANESE
++        SplitMoves_Hill(mon, 4, floorId, trId, id);
++#else
++        SplitMoves_Hill(mon, gSaveBlock1Ptr->trainerHill.mode, floorId, trId, id);
++#endif
++#endif
+     }
+ 
+     FreeDataStruct();
