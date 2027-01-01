@@ -1,10 +1,22 @@
 name: CI
 
 on:
+  workflow_call:
+    inputs:
+      geometry_workers:
+        type: string
+        default: auto
+      extended:
+        type: boolean
+        default: false
   push:
   pull_request:
   workflow_dispatch:
     inputs:
+      extended:
+        description: Longer bounded regression runs (release candidates)
+        type: boolean
+        default: false
       geometry_workers:
         description: Geometry worker limit (for controlled performance comparisons)
         type: choice
@@ -22,7 +34,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: emerald-engine-ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -178,6 +190,104 @@ jobs:
               3ds_port/tests/settings_shutdown_test.c -pthread -o settings_shutdown_test
           ./settings_shutdown_test
 
+  runtime-regressions:
+    name: Runtime regression (${{ matrix.suite }})
+    needs: release-versions
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [audio, settings, transitions, resources]
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: ${{ needs.release-versions.outputs.python }}
+      - name: Audio initialization, queue, stall recovery and worker lifecycle
+        if: matrix.suite == 'audio'
+        env:
+          REPEATS: ${{ inputs.extended && '30' || '5' }}
+        run: python 3ds_port/tests/audio_regression_test.py --cc gcc --sanitize --repeat "$REPEATS"
+      - name: Runtime options, persistence and clock settings
+        if: matrix.suite == 'settings'
+        run: python 3ds_port/tests/settings_matrix_test.py --cc gcc --sanitize --fetch-upstream
+      - name: 2D/voxel transitions and synthetic visual pixel oracle
+        if: matrix.suite == 'transitions'
+        run: |
+          python 3ds_port/tests/video_transition_regression_test.py
+          python 3ds_port/tests/voxel_terrace_learn_test.py --synthetic
+      - name: Heap and GPU allocation pressure and frame pacing
+        if: matrix.suite == 'resources'
+        run: |
+          python 3ds_port/tests/resource_budget_test.py --cc gcc --sanitize
+          python 3ds_port/tests/frame_pace_test.py --cc gcc
+
+  sanitizer:
+    name: Memory safety (${{ matrix.compiler }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [gcc, clang]
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Bounded parser mutations and flash-write recovery
+        env:
+          CC: ${{ matrix.compiler }}
+          EXTENDED: ${{ inputs.extended && 'true' || 'false' }}
+        run: |
+          if [[ "$EXTENDED" == true ]]; then
+            bash 3ds_port/tests/ci_sanitize.sh --extended
+          else
+            bash 3ds_port/tests/ci_sanitize.sh
+          fi
+
+  static-analysis:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Path-sensitive production C analysis
+        run: bash 3ds_port/tests/ci_analyze.sh
+      - name: GitHub Actions workflow lint
+        run: |
+          tmp="$(mktemp -d)"
+          curl -fsSL --retry 3 --max-time 60 https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz -o "$tmp/actionlint.tar.gz"
+          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $tmp/actionlint.tar.gz" | sha256sum -c -
+          tar -xzf "$tmp/actionlint.tar.gz" -C "$tmp" actionlint
+          "$tmp/actionlint" -config-file .github/actionlint.yaml -shellcheck="" -pyflakes="" -color
+
+  browser-builder:
+    needs: release-versions
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: ${{ needs.release-versions.outputs.python }}
+      - name: Install pinned browser test dependencies
+        env:
+          PILLOW: ${{ needs.release-versions.outputs.pillow }}
+        run: |
+          python -m pip install "Pillow==$PILLOW" playwright==1.62.0
+          python -m playwright install --with-deps chromium --only-shell
+      - name: Actual browser Pyodide worker and synthetic release-payload round trips
+        run: python tools/test_web_browser.py
+
   engine:
     name: engine (3D ${{ matrix.stereo == '1' && 'On' || 'Off' }})
     needs: release-versions
@@ -300,10 +410,11 @@ jobs:
           fi
           phase_end
 
-          phase_start "Production encounter, berry clock and status immunity tests"
+          phase_start "Production encounter, berry clock, status immunity and settings tests"
           python3 3ds_port/tests/encounter_tables_test.py --tree build/upstream
           python3 3ds_port/tests/berry_clock_test.py --tree build/upstream
           python3 3ds_port/tests/status_immunity_test.py --tree build/upstream
+          python3 3ds_port/tests/settings_matrix_test.py --cc gcc --tree build/upstream
           phase_end
 
           phase_start "Publication audit and checksums"
@@ -378,22 +489,34 @@ jobs:
             ci-ccache-stats.txt
           if-no-files-found: error
 
-  # Keep the original check name stable for branch protection. On a docs-only
-  # PR it reports success only when the change detector succeeded; on every
-  # other run both engine jobs and the shared asset comparison must succeed.
+  # Keep the original check name stable for branch protection. Every public
+  # regression, audit and browser/host job must succeed, even for a docs-only
+  # PR; only the two expensive engine builds may be intentionally skipped.
   build-3ds:
-    needs: [release-versions, engine]
+    needs: [release-versions, audit-and-python, host-tests, runtime-regressions, sanitizer, static-analysis, browser-builder, engine]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - name: Require both engine configurations when applicable
+      - name: Require all public jobs and applicable engine builds
         env:
           VERSIONS: ${{ needs.release-versions.result }}
           REQUIRED: ${{ needs.release-versions.outputs.engine }}
           ENGINE: ${{ needs.engine.result }}
+          AUDIT: ${{ needs.audit-and-python.result }}
+          HOST: ${{ needs.host-tests.result }}
+          RUNTIME: ${{ needs.runtime-regressions.result }}
+          MEMORY: ${{ needs.sanitizer.result }}
+          STATIC: ${{ needs.static-analysis.result }}
+          BROWSER: ${{ needs.browser-builder.result }}
         run: |
           test "$VERSIONS" = success
+          test "$AUDIT" = success
+          test "$HOST" = success
+          test "$RUNTIME" = success
+          test "$MEMORY" = success
+          test "$STATIC" = success
+          test "$BROWSER" = success
           if [ "$REQUIRED" = false ]; then
             test "$ENGINE" = skipped
             echo 'Documentation-only PR; engine compilation not needed.' >> "$GITHUB_STEP_SUMMARY"

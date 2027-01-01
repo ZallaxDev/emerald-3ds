@@ -272,6 +272,7 @@ void *__wrap_vramRealloc(void *mem, size_t size)
     void *moved = __real_vramRealloc(mem, size);
 
     if (moved != NULL) { Removed(mem); Added(moved, size, POOL_VRAM, CALLER); }
+    else if (size != 0) Failed(size, POOL_VRAM, CALLER);
     return moved;
 }
 void __wrap_vramFree(void *mem) { Removed(mem); __real_vramFree(mem); }
@@ -286,6 +287,7 @@ void *__wrap_linearRealloc(void *mem, size_t size)
     void *moved = __real_linearRealloc(mem, size);
 
     if (moved != NULL) { Removed(mem); Added(moved, size, POOL_LINEAR, CALLER); }
+    else if (size != 0) Failed(size, POOL_LINEAR, CALLER);
     return moved;
 }
 void __wrap_linearFree(void *mem) { Removed(mem); __real_linearFree(mem); }
