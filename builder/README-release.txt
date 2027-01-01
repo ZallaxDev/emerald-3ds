@@ -74,9 +74,17 @@ without touching the original. If offline, the server is down,
 the package is missing/incompatible, or an update fails, the current builder
 still works. Optional online follower downloads are disabled when falling back;
 you can also toggle them on the install screen or use --offline for CLI
-build/install (local and cached sprites are still used). "Continue with this version" skips the check at any time before
-handoff. Previously verified packages are cached in local application data
-and can be reused offline. No ROM or SD card content is sent online.
+build/install (local and cached sprites are still used). "Continue with this
+version" skips the check at any time before handoff. Previously verified
+packages are cached in local application data and can be reused offline.
+No ROM or SD card content is sent online.
+
+If you need to roll back an in-place update, close both builders first.
+Move the new dedicated release folder aside, then rename the retained
+sibling folder ending in .rollback-* to the original folder name. Start
+the previous builder and choose "Continue with this version" if it offers
+an update again. Keep the rollback copy until you have verified the updated
+builder works. Do not move or rename your SD card or ROM for this operation.
 
 Command-line and source builds deliberately remain pinned to their local
 release and payload. An older builder without this feature must be upgraded
