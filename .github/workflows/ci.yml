@@ -114,6 +114,10 @@ jobs:
           timeout 10s ./assets_warmup_test
       - name: Voxel sprite filtering and atlas isolation
         run: python 3ds_port/tests/voxel_sprite_filter_test.py --cc gcc
+      - name: Split-era trainer sets and original-mode compatibility
+        run: |
+          python tools/bootstrap.py
+          python 3ds_port/tests/split_trainer_moves_test.py --tree build/upstream --cc gcc
       - name: Incremental voxel build dependencies
         run: python 3ds_port/tests/voxel_make_deps_test.py
       - name: Relief terrace GC scope and restoration
@@ -230,6 +234,8 @@ jobs:
           GEOMETRY_WORKERS: ${{ inputs.geometry_workers || 'auto' }}
         run: |
           mkdir -p "$CACHE_DIR" "$HOST_TOOLS_CACHE"
+          # Keep CI diagnostics readable even when full native build logs are oversized.
+          set +e
           docker run --rm -i --user "$(id -u):$(id -g)" -e HOME=/tmp \
             -e STEREO_BATTLE -e PYTHONHASHSEED=0 -e CI_PROFILE_PATH=/work/ci-profile.tsv \
             -e CI_COMPILER_PROFILE_PATH=/work/ci-compiler-profile.tsv -e GEOMETRY_WORKERS \
@@ -237,7 +243,7 @@ jobs:
             -e CCACHE_COMPILERCHECK=content -e CCACHE_NODIRECT=1 \
             -e CCACHE_CONFIGPATH=/tmp/emerald-ccache.conf \
             -v "$CACHE_DIR:/ccache" -v "$HOST_TOOLS_CACHE:/host-tools-cache" \
-            -v "$GITHUB_WORKSPACE:/work" -w /work "$RELEASE_IMAGE" bash -eo pipefail <<'BUILD'
+            -v "$GITHUB_WORKSPACE:/work" -w /work "$RELEASE_IMAGE" bash -eo pipefail > "$RUNNER_TEMP/emerald-engine.log" 2>&1 <<'BUILD'
           touch /tmp/emerald-ccache.conf
           ccache --zero-stats
           install -m 755 tools/ci_ccache_gcc.sh /tmp/emerald-ccache-gcc
@@ -329,6 +335,15 @@ jobs:
           fi
           ccache --show-stats | tee ci-ccache-stats.txt
           BUILD
+          result=$?
+          set -e
+          if [ "$result" -ne 0 ]; then
+            echo "::group::Compiler and verification failures"
+            grep -E '(^|[[:space:]])(fatal error:|error:|Error [0-9]+|undefined reference|Traceback|AssertionError|FAILED)' "$RUNNER_TEMP/emerald-engine.log" | tail -n 60 || true
+            echo "::endgroup::"
+          fi
+          tail -n 100 "$RUNNER_TEMP/emerald-engine.log"
+          exit "$result"
       - name: Summarize engine phase and generator timings
         if: always()
         run: |
