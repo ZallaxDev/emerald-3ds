@@ -104,6 +104,7 @@ jobs:
           python 3ds_port/tests/ra_map_generator_test.py
           python 3ds_port/tests/ra_coverage_tools_test.py
           python 3ds_port/tests/ra_checkpoint_tools_test.py
+          python 3ds_port/tests/ra_native_probe_test.py
           gcc -std=c99 -O2 -Wall -Wextra -Werror -I3ds_port/include \
               3ds_port/tests/ra_memory_test.c 3ds_port/src/3ds_ra_memory.c -o /tmp/ra_memory_test
           /tmp/ra_memory_test
@@ -318,6 +319,16 @@ jobs:
           phase_start "RetroAchievements ARM layout checks (compile-only synthetic map)"
           python3 3ds_port/tests/ra_playtime_state_test.py --tree build/upstream
           python3 3ds_port/tests/ra_minigame_accessors_test.py --tree build/upstream
+          # The standalone tester links the production bridge, not the game.
+          if [ "$STEREO_BATTLE" = 1 ]; then
+            "$DEVKITARM/bin/arm-none-eabi-gcc" -march=armv6k -mtune=mpcore -mfloat-abi=hard -mtp=soft \
+              -mword-relocations -ffunction-sections -O2 -std=c11 -Wall -Wextra -Werror -D__3DS__ \
+              -I3ds_port/include -I"$DEVKITPRO/libctru/include" tools/ra_native_probe.c \
+              3ds_port/src/3ds_ra_memory.c -specs=3dsx.specs -L"$DEVKITPRO/libctru/lib" -lctru -lm -o /tmp/ra-probe.elf
+            "$DEVKITPRO/tools/bin/3dsxtool" /tmp/ra-probe.elf /tmp/ra-probe.3dsx
+            test -s /tmp/ra-probe.3dsx
+            rm -f /tmp/ra-probe.elf /tmp/ra-probe.3dsx
+          fi
           python3 3ds_port/tests/ra_map_generator_test.py --compile-only-fixture /tmp/ra-compile-only.h
           make -C build/upstream/3ds_port verify-ra-layout CTR_RA_MAP=/tmp/ra-compile-only.h \
             PYTHON=python3 PORT_LANG=en STEREO_BATTLE="$STEREO_BATTLE"

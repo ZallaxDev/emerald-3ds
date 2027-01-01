@@ -6,7 +6,7 @@ import json
 import re
 from pathlib import Path
 
-from ra_checkpoint_compare import DYNAMIC, MINIGAMES, flatten, guest, compare, validate_pointer
+from ra_checkpoint_compare import DYNAMIC, MINIGAMES, fingerprint, flatten, guest, compare, validate_pointer
 
 # Selected checked ranges from the native adapter. Their values are copied
 # from a live original checkpoint into a disposable host fixture.
@@ -57,7 +57,7 @@ def note_probes(path):
     return sorted(result)
 
 
-def exercise(reference, symbols, library: Path, direct_reads=(), probes=()):
+def exercise(reference, symbols, library: Path, direct_reads=(), probes=(), native_cases=None):
     lib = C.CDLL(str(library.resolve()))
     lib.RaHostBridge_Size.argtypes, lib.RaHostBridge_Size.restype = [], C.c_size_t
     if lib.RaHostBridge_Size() != C.sizeof(Map):
@@ -128,6 +128,7 @@ def exercise(reference, symbols, library: Path, direct_reads=(), probes=()):
         # results are normalized to the relocated fixture and inactive
         # semantic projections are tested explicitly, not compared to junk.
         direct_count = 0
+        expected_reads = []
         for addr, n in direct_reads:
             b = (C.c_uint8*n)()
             if read(C.byref(memory),addr,b,n) != n:
@@ -146,6 +147,7 @@ def exercise(reference, symbols, library: Path, direct_reads=(), probes=()):
             if bytes(b) != expected:
                 raise ValueError(f"direct operand mismatch: 0x{addr:x}+{n}")
             direct_count += 1
+            expected_reads.append((addr, n, fingerprint(expected)))
         # Indirect code-note probes exercise documented pointer arithmetic
         # with a real GBA checkpoint, not the 194 achievements' actual
         # condition programs. Uncovered notes are counted, not fabricated.
@@ -163,9 +165,21 @@ def exercise(reference, symbols, library: Path, direct_reads=(), probes=()):
             if count != n or bytes(b) != reference.read(original_save1+offset,n):
                 raise ValueError("documented indirect reference mismatch")
             probe_checks += 1
+            expected_reads.append((addr, n, fingerprint(bytes(b))))
         report = compare(reference,symbols,("host-fixture","other",tuple(native_ptrs),regs))
         if report["mismatched"]:
             raise ValueError("reference-backed host bridge mismatch")
+        if native_cases is not None:
+            # Private, ephemeral selected RAM vectors for the standalone ARM
+            # self-test. No ROM bytes, no full memory/save dump, no publishing.
+            fixture_regions = []
+            for i in range(memory.count):
+                r = memory.regions[i]
+                if r.address not in MINIGAMES:
+                    fixture_regions.append((guest(r.address, r.size),
+                                            C.string_at(r.bytes, r.size)))
+            native_cases.append((shift, fixture_regions,
+                                 expected_reads + [(a,n,h) for a,n,h in regs]))
         reports.append({"synthetic_relocation":shift,"matched":report["matched"],
                         "logical_pointer_slots":report["pointer_slots_verified"],
                         "inactive_skipped":report["inactive_minigame_skipped"],

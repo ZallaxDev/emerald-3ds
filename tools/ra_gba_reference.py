@@ -12,6 +12,8 @@ from pathlib import Path
 import re
 import tempfile
 import zipfile
+import os
+import struct
 
 ROM_SHA1 = "f3ae088181bf583e55daf962a92bb46f4f1d07b7"
 ROM_MD5 = "605b89b67018abcea91e693a4dd25be3"
@@ -235,6 +237,8 @@ if __name__ == "__main__":
     p.add_argument("--audit-zip", type=Path, help="previous private real-set audit, for offline direct-read replay")
     p.add_argument("--code-notes-json", type=Path,
                    help="optional previously retrieved public RA code notes for indirect-address probes")
+    p.add_argument("--native-probe-fixture", type=Path,
+                   help="write private reviewed RAM vectors for the ROM-free 3DS bridge tester (never upload)")
     p.add_argument("--host-bridge-library", type=Path,
                    help="optional host-only bridge smoke test (not actual native gameplay)")
     args = p.parse_args()
@@ -252,8 +256,9 @@ if __name__ == "__main__":
     direct_reads = load_direct_audit(args.audit_zip) if args.audit_zip else []
     from ra_host_bridge import note_probes
     probes = note_probes(args.code_notes_json) if args.code_notes_json else []
-    if (args.audit_zip or args.code_notes_json) and not args.host_bridge_library:
+    if (args.audit_zip or args.code_notes_json or args.native_probe_fixture) and not args.host_bridge_library:
         p.error("operand/notes replay requires --host-bridge-library")
+    native_cases = [] if args.native_probe_fixture else None
     checkpoints = []
     with Reference(args.core, args.rom) as ref:
         for step in script:
@@ -282,10 +287,25 @@ if __name__ == "__main__":
                     # This is a structural test using observed reference state
                     # with synthetic native allocation relocation. It is NOT a
                     # native emulator/hardware gameplay trace.
-                    row["host_bridge_smoke"] = exercise(ref, symbols, args.host_bridge_library, direct_reads, probes)
+                    row["host_bridge_smoke"] = exercise(ref, symbols, args.host_bridge_library, direct_reads, probes, native_cases)
                 checkpoints.append(row)
         if templates:
             p.error("unmatched native checkpoint labels")
         result = {"core": ref.core_version, "rom_md5": ROM_MD5, "checkpoints": checkpoints}
+    if args.native_probe_fixture:
+        if not 0 < len(native_cases) <= 16:
+            p.error("native fixture must have 1–16 cases")
+        data = bytearray(b"RAPROBE1" + struct.pack("<I", len(native_cases)))
+        for shift, regions, reads in native_cases:
+            if not 0 < len(regions) <= 124 or not 0 < len(reads) <= 2048 or sum(len(b) for _,b in regions) > 128*1024:
+                p.error("native fixture exceeds bounds")
+            data += struct.pack("<III",len(regions),len(reads),shift)
+            for addr,b in regions:
+                data += struct.pack("<II",addr,len(b))+b
+            for addr,n,h in reads:
+                data += struct.pack("<IIQ",addr,n,h)
+        fd = os.open(args.native_probe_fixture, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "wb") as out:
+            out.write(data)
     args.out.write_text(json.dumps(result, indent=2) + "\n")
     print(f"{len(checkpoints)} offline reference checkpoints, no media or account access.")

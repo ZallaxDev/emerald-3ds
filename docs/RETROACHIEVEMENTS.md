@@ -365,6 +365,47 @@ battles, save/reload, Pokédex, minigames and Frontier scenarios and compare
 both positive and negative achievement conditions using the same set
 definition revision. No server credit is enabled by the harness.
 
+### Standalone ARM32 hardware/emulator probe
+
+The separate `tools/ra_native_probe.c` homebrew program links the
+production memory bridge, but **not the game engine or any game data**.
+It checks a bounded local input file and outputs counts only. Compile
+using the project's pinned devkitARM/libctru SDK:
+
+```sh
+"$DEVKITARM/bin/arm-none-eabi-gcc" -march=armv6k -mtune=mpcore \
+  -mfloat-abi=hard -mtp=soft -mword-relocations -ffunction-sections \
+  -O2 -std=c11 -Wall -Wextra -Werror -D__3DS__ \
+  -I3ds_port/include -I"$DEVKITPRO/libctru/include" \
+  tools/ra_native_probe.c 3ds_port/src/3ds_ra_memory.c \
+  -specs=3dsx.specs -L"$DEVKITPRO/libctru/lib" -lctru -lm -o /tmp/ra-probe.elf
+"$DEVKITPRO/tools/bin/3dsxtool" /tmp/ra-probe.elf /tmp/ra-probe.3dsx
+python 3ds_port/tests/ra_native_probe_test.py --fixture /tmp/ra-probe-synthetic.bin
+```
+
+For actual private reference data, the offline mGBA command above can
+optionally include `--native-probe-fixture /private/ra-probe-input.bin`.
+This is a **local-only selected runtime RAM test vector** (not a ROM or
+whole-save dump), mode 0600, generated from the supplied original and
+checked operand inventory. Do not commit, upload, distribute or include
+it in a build. The executable has no embedded test data. Use a fresh
+isolated Azahar libretro core session:
+
+```sh
+python tools/ra_3ds_probe_runner.py --core /path/to/azahar_libretro.so \
+  --probe /tmp/ra-probe.3dsx --fixture /private/ra-probe-input.bin
+```
+
+The runner keeps the file in a temporary virtual SD and discards
+audio/video; on actual hardware put the private fixture at
+`sdmc:/ra-probe-input.bin`, launch the standalone program and inspect
+`sdmc:/ra-probe-result.txt`. No account, original game asset, or
+achievement service is accessed. Positive and corrupted-input control
+tests ran in Azahar ARM32 as well as the desktop host. This verifies the
+production bridge's 32-bit read/pointer and fingerprint behavior, not
+independent full-game logic; the full-game checkpoint test remains
+required.
+
 ## Validation and next steps
 
 - [x] Host address mapping, relative pointer encoding, adjacent ranges,
