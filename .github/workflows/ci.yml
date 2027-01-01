@@ -281,10 +281,21 @@ jobs:
           phase_end
 
           phase_start "3DS build, verification and engine-only release"
-          VOXEL_TERRACE_JOBS="$voxel_jobs" VOXEL_BUILDING_JOBS="$voxel_jobs" VOXEL_SCENE_JOBS="$voxel_jobs" \
-          VOXEL_BASE_JOBS="$independent_jobs" VOXEL_MODEL_JOBS="$independent_jobs" \
-            make -C build/upstream/3ds_port -j"$make_jobs" --output-sync=target verify release \
-              PYTHON=/tmp/emerald-profile-python PORT_LANG=en STEREO_BATTLE="$STEREO_BATTLE"
+          # Preserve the entire parallel build log, but keep failure diagnostics
+          # readable even when thousands of compiler commands precede the error.
+          build_log=/work/ci-engine-build.log
+          if VOXEL_TERRACE_JOBS="$voxel_jobs" VOXEL_BUILDING_JOBS="$voxel_jobs" VOXEL_SCENE_JOBS="$voxel_jobs" \
+             VOXEL_BASE_JOBS="$independent_jobs" VOXEL_MODEL_JOBS="$independent_jobs" \
+               make -C build/upstream/3ds_port -j"$make_jobs" --output-sync=target verify release \
+                 PYTHON=/tmp/emerald-profile-python PORT_LANG=en STEREO_BATTLE="$STEREO_BATTLE" > "$build_log" 2>&1; then
+            grep -E '^(PASS|OK|Verified|verify:)' "$build_log" | tail -n 100 || true
+            tail -n 30 "$build_log"
+          else
+            echo "::error::Engine build/verification failed; compiler and test diagnostics follow."
+            grep -n -E -C 3 '(^|[^[:alpha:]])(fatal error:|error:|undefined reference|AssertionError|Traceback|Assertion .*failed|Error [0-9]+|FAIL|FAILED)' "$build_log" | tail -n 220 || true
+            tail -n 100 "$build_log"
+            exit 2
+          fi
           port=build/upstream/3ds_port
           if [ "$STEREO_BATTLE" = 1 ]; then
             grep -q CTR_STEREO_BATTLE "$port/build/config"
@@ -332,6 +343,13 @@ jobs:
           fi
           ccache --show-stats | tee ci-ccache-stats.txt
           BUILD
+      - name: Preserve full engine failure log
+        if: failure() && hashFiles('ci-engine-build.log') != ''
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: engine-failure-log-stereo-${{ matrix.stereo }}
+          path: ci-engine-build.log
+          retention-days: 7
       - name: Summarize engine phase and generator timings
         if: always()
         run: |
