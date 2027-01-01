@@ -575,6 +575,11 @@ verify-randomizer: build/randomizer_test$(EXESUFFIX)
 	./build/randomizer_test$(EXESUFFIX)
 
 # Hash guards and edit positions must match the complete patched English tree.
+VERIFY_HOST_CHECKS += verify-locale-pins
+.PHONY: verify-locale-pins
+verify-locale-pins:
+	$(PYTHON) tests/locale_pins_test.py --tree $(ROOT)
+
 VERIFY_HOST_CHECKS += verify-randomizer-locales
 .PHONY: verify-randomizer-locales
 verify-randomizer-locales:
