@@ -117,6 +117,10 @@ jobs:
               "$src"/rc_client.c "$src"/rc_compat.c "$src"/rc_util.c "$src"/rc_version.c \
               "$src"/rhash/md5.c "$src"/rcheevos/*.c "$src"/rapi/*.c -lm -o /tmp/ra_preview_test
           /tmp/ra_preview_test
+          gcc -std=gnu99 -O2 -I"$rc_dir/include" -I"$src/rcheevos" -pthread \
+              tools/ra_operand_scan.c "$src"/rc_compat.c "$src"/rc_util.c "$src"/rc_version.c \
+              "$src"/rhash/md5.c "$src"/rcheevos/*.c "$src"/rapi/*.c -lm -o /tmp/ra_operand_scan
+          python 3ds_port/tests/ra_operand_scan_test.py /tmp/ra_operand_scan
           gcc -std=gnu99 -O2 -I3ds_port/include -I"$rc_dir/include" -I"$src/rcheevos" -pthread \
               3ds_port/src/3ds_ra_memory.c 3ds_port/src/3ds_ra_preview.c 3ds_port/src/3ds_ra_async.c \
               3ds_port/src/3ds_ra_session.c 3ds_port/tests/ra_async_test.c \

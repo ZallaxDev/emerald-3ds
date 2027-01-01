@@ -224,6 +224,7 @@ void CtrRaGame_Diagnostic(void)
     static bool priorValid;
     static bool reported;
     static uint8_t priorPointers[12];
+    static unsigned snapshot;
     uint8_t pointers[12], scratch[8];
     bool valid = CtrRaGame_Build(&memory);
     if (valid) {
@@ -247,8 +248,21 @@ void CtrRaGame_Diagnostic(void)
     if (!reported || valid != priorValid || (valid && memcmp(pointers, priorPointers, sizeof(pointers)))) {
         CtrLog_Write(CTR_LOG_GAME, "RA memory diagnostic: %s (%u mapped regions; no server requests)",
                      valid ? "valid" : "unavailable", valid ? (unsigned)memory.map.count : 0u);
-        if (valid)
+        if (valid) {
+            const char *hash = CtrRaGame_Hash();
+            /* Address/length metadata only. Distinct complete snapshots are
+             * never unioned by the offline auditor: relocation matters. */
+            ++snapshot;
+            CtrLog_Write(CTR_LOG_GAME, "RA coverage begin %u %s %u", snapshot,
+                         hash, (unsigned)memory.map.count);
+            for (size_t i = 0; i < memory.map.count; ++i) {
+                const CtrRaRegion *r = &memory.map.regions[i];
+                CtrLog_Write(CTR_LOG_GAME, "RA coverage region %u %08lx %08lx",
+                             snapshot, (unsigned long)r->address, (unsigned long)r->size);
+            }
+            CtrLog_Write(CTR_LOG_GAME, "RA coverage end %u", snapshot);
             memcpy(priorPointers, pointers, sizeof(pointers));
+        }
         priorValid = valid;
         reported = true;
     }

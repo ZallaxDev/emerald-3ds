@@ -180,6 +180,69 @@ saves, enhancements, cheats and randomizers must not silently receive
 credit. The final submitting client needs an explicit compatibility
 gate for the real server definition revision and game configuration.
 
+## Automated coverage audit before playtesting
+
+The host inspector uses the same pinned **rcheevos** parser as the 3DS
+preview. It parses every condition group, including alternative groups,
+recall/modified memory operands and indirect reads. It counts real
+read widths (for example a 24-bit operand may read four bytes), reports
+every direct range and marks indirect targets for runtime review. It
+does not reconstruct or replace achievement logic, emulate gameplay,
+submit unlocks, write credentials, or claim that an address match means
+an achievement actually works.
+
+From the project root with the verified rcheevos source used above:
+
+```sh
+# Inventory only: use the public RA-listed original USA/Europe hash.
+# This does not require a ROM file; it does require your own RA login.
+python tools/ra_coverage_report.py \
+  --rcheevos /path/to/verified-rcheevos-source \
+  --fetch --game-hash 605b89b67018abcea91e693a4dd25be3 \
+  --out /tmp/emerald-ra-coverage
+```
+
+The hash is from the [official Emerald supported hashes page](https://retroachievements.org/game/668/hashes).
+It is a caller-provided lookup key only; the core implementation never
+hardcodes any game ID. The optional fetch uses the original server's
+login and set-definition endpoints only, through verified HTTPS with
+redirects denied. The password is prompted locally, never shown in
+command history or saved; the session token stays in process memory.
+It does not start a playing session, send progress or submit anything.
+The host tool identifies itself with the project's numeric-version
+User-Agent and a host audit extension; the device uses a separate
+stable OS-tagged header. Register the project User-Agent before a
+public release.
+
+For a stronger audit, substitute `--rom /path/to/clean-emerald.gba`
+to verify the original English ROM hash. Add
+`--map-header /tmp/emerald-ra-map.h` to compare fixed native mappings
+without playing the game. The header is from the verified ROM/matching
+ELF generator above. The entire relocatable save allocation is never
+counted as mapped: those direct operands are marked for relocation
+review until there is a real snapshot.
+
+For runtime snapshots, create `sdmc:/3ds/emerald3ds/debug.txt` in the
+developer build and open a save. The memory diagnostic records only
+flattened address/length pairs conditionally when the map first becomes
+valid or relocates. Use `--map-log /path/to/port.log` to compare all
+complete snapshots independently; incomplete, mismatched and overlapping
+snapshots are discarded or rejected, never unioned. Do not upload the ROM,
+game save, API key or password. A tester with an authorized local
+`achievementsets` JSON can use `--set-json /path/to/definitions.json`
+instead of fetch for an entirely offline audit. That local JSON's
+provenance is not verified automatically.
+
+Outputs: `coverage.json` (summary, per-achievement definition
+fingerprint and operand details), `achievements.csv` and
+`operands.csv`. Only report metadata and SHA-256 fingerprints, not
+raw definitions, game RAM values or account credentials. A direct
+mapping match is a **candidate**, not proof of behavior. Record
+each positive/negative test against the same definition fingerprint,
+compare dynamic targets and their values against the GBA reference,
+and explicitly retest save relocation, resets/reloads and unsupported
+modification modes. Live award submission remains disabled.
+
 ## Validation and next steps
 
 - [x] Host address mapping, relative pointer encoding, adjacent ranges,
@@ -199,9 +262,13 @@ gate for the real server definition revision and game configuration.
       cancellation, interrupted fetch, reconnect, list, preview notice,
       denied-read reporting and logout. ASan/UBSan passed.
 - [x] Developer-only UI and verified-root HTTP transport implementation
-      (native compile-only CI pending; not hardware validated).
+      (native compile-only CI passed in run 53094677838; not hardware validated).
 - [ ] Native TLS/hostname validation, timeout/partial response behavior,
       HOME/sleep/reconnect and performance on Old/New 3DS.
+- [x] Automated static coverage scanner, per-achievement CSV/JSON report,
+      fixed original symbols and independent runtime snapshot checks.
+      Tested synthetic direct, indirect, missing, 24-bit, alternate and
+      malformed operands; real server set not yet fetched.
 - [ ] Generate a matching original symbol map from a verified original
       ROM/ELF; inspect actual server set, trace and compare every operand at
       identical original GBA/native game transitions. Obtain RA registration
