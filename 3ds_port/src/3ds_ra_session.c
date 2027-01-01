@@ -13,7 +13,7 @@ struct CtrRaSession {
     char notice[120];
     uint64_t now, nextRetry, noticeUntil;
     unsigned retries;
-    bool shouldLoad;
+    bool shouldLoad, haveFrame;
     CtrRaLocalApprentice apprentice;
     uint8_t apprenticeAvailable, apprenticeOfficialUnlocked[2];
     int error;
@@ -107,7 +107,21 @@ bool CtrRaSession_Login(CtrRaSession *s, const char *username, const char *secre
 void CtrRaSession_Frame(CtrRaSession *s, uint64_t nowMs)
 {
     if (!s || s->status == CTR_RA_STOPPING) return;
+    /* A suspended app may receive no intervening frame callbacks. Do not
+     * carry delta/edge/hit history over sleep, applet transitions or a
+     * backwards clock adjustment. Rebaseline rather than infer a win. */
+    if (s->haveFrame && (nowMs < s->now || nowMs - s->now > 1000)) {
+        CtrRaPreview_Discontinuity(s->preview);
+        CtrRaMemory_LocalApprenticeFrame(NULL, &s->apprentice);
+        s->notice[0] = 0;
+        s->noticeUntil = 0;
+        if (nowMs < s->now && s->status == CTR_RA_RECONNECT) {
+            uint64_t remaining = s->nextRetry > s->now ? s->nextRetry - s->now : 0;
+            s->nextRetry = nowMs + remaining;
+        }
+    }
     s->now = nowMs;
+    s->haveFrame = true;
     CtrRaAsync_Pump(s->network);
     if (s->status == CTR_RA_RECONNECT && nowMs >= s->nextRetry) {
         s->status = CTR_RA_LOADING;

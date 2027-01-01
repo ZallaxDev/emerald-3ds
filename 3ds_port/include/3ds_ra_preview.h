@@ -22,6 +22,9 @@ void CtrRaPreview_LoginToken(CtrRaPreview *preview, const char *username, const 
                             rc_client_callback_t completed, void *userdata);
 bool CtrRaPreview_Load(CtrRaPreview *preview, const char *hash,
                        rc_client_callback_t completed, void *userdata);
+/* Invalidate unobserved gameplay history before the next readable frame.
+ * Already verified preview candidates and account state remain unchanged. */
+void CtrRaPreview_Discontinuity(CtrRaPreview *preview);
 void CtrRaPreview_Frame(CtrRaPreview *preview);
 const rc_client_user_t *CtrRaPreview_User(const CtrRaPreview *preview);
 rc_client_achievement_list_t *CtrRaPreview_List(CtrRaPreview *preview);

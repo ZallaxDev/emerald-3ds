@@ -695,3 +695,40 @@ tokens, memory contents, or server responses. The preview remains
 spectator-only, with all award traffic blocked. Record comparable runs
 on an actual Old and New 3DS; do not infer physical timing from Azahar.
 
+
+## Network and suspend/recovery regression coverage
+
+The host regression suite drives the real pinned rcheevos client through the
+production session and asynchronous queue, using only in-process synthetic
+responses. Failed login is never retried with a retained password. Failed
+definition downloads use the bounded 2/4/8-second backoff; after exhaustion
+the user can explicitly retry without resending a password. A clock rollback
+rebases the outstanding delay rather than blocking reconnect indefinitely.
+Cancellation drains workers before the client is freed.
+
+A missing game frame or a gap exceeding one second conservatively invalidates
+unverified trigger history and local Apprentice transition history. On resume,
+a readable baseline must be established before a new notice can appear.
+Previously verified preview notices remain recorded as preview-only, not
+account credit. A fetched set is not activated while gameplay memory is
+unavailable: even rcheevos idle processing can activate a pending game and
+validate addresses, so activation waits for a readable game frame.
+
+The additional HTTP test compiles the actual device transport against a
+deterministic fake libctru HTTP service. It covers TLS trust-setup failure
+before sending a request, interrupted or truncated bodies, inconsistent size
+counters, allocation failure, stalled transfers, a deadline expiring during
+the final receive, cancellation during the final receive, the response-size
+limit, redirects, and recovery on the next request. A monotonic tick deadline
+prevents a wall-clock adjustment extending a download; erroneous buffers are
+wiped before disposal. The three read-only boundaries now validate the full
+canonical form shape from pinned rcheevos, not only an action prefix, and reject
+duplicate or encoded parameter names and unexpected fields. The tests exercise
+the pinned encoder with every non-NUL single-byte password and token value
+and both hash- and ID-based set queries. No test sends real requests or awards.
+
+This is host-side fault injection, not evidence that the actual 3DS HTTP
+service, sleep lifecycle, TLS handshake or certificate hostname validation
+works on a physical device. New 3DS testing is available from the contributor;
+Old 3DS performance and real network behavior remain separate release gates
+for maintainers or another hardware tester. Actual awards remain disabled.

@@ -1,5 +1,8 @@
 #include "3ds_ra_session.h"
 #include "ra_fixture.h"
+#include "rc_api_user.h"
+#include "rc_api_runtime.h"
+#include "rc_error.h"
 #include <assert.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -68,8 +71,129 @@ static void Pump(CtrRaSession *s, unsigned steps)
         Pause();
     }
 }
+typedef struct {
+    unsigned loginCalls, setCalls;
+    bool failLogin, failSet, holdSet, setStarted, releaseSet;
+} Recovery;
+
+static int RecoveryHttp(const char *post, char **body, size_t *size,
+                        const bool *cancel, void *data)
+{
+    Recovery *r = data;
+    assert(!pthread_equal(mainThread, pthread_self()));
+    assert(CtrRaProtocol_PostAllowed(post));
+    if (!strncmp(post, "r=login2&", 9)) {
+        ++r->loginCalls;
+        if (r->failLogin) return RC_API_SERVER_RESPONSE_RETRYABLE_CLIENT_ERROR;
+        *body = strdup("{\"Success\":true,\"User\":\"Fixture\",\"Token\":\"FakeToken\",\"Score\":0,\"Messages\":0}");
+    } else {
+        assert(!strncmp(post, "r=achievementsets&", 18));
+        assert(strstr(post,"&t=FakeToken&") && !strstr(post,"FakePassword"));
+        ++r->setCalls;
+        if (r->holdSet) {
+            __atomic_store_n(&r->setStarted, true, __ATOMIC_RELEASE);
+            while (!__atomic_load_n(&r->releaseSet, __ATOMIC_ACQUIRE)) {
+                if (CtrRaAsync_Cancelled(cancel)) return RC_API_SERVER_RESPONSE_CLIENT_ERROR;
+                Pause();
+            }
+        }
+        if (r->failSet) return RC_API_SERVER_RESPONSE_RETRYABLE_CLIENT_ERROR;
+        *body = strdup(fakeSet);
+    }
+    assert(*body);
+    *size = strlen(*body);
+    return 200;
+}
+
+static void WaitStatus(CtrRaSession *s, CtrRaStatus expected)
+{
+    for (unsigned i = 0; i < 300 && CtrRaSession_Status(s) != expected; ++i) Pump(s,1);
+    assert(CtrRaSession_Status(s) == expected);
+}
+
+static void RecoveryTests(CtrRaMemory *map)
+{
+    Recovery r = {.failLogin = true};
+    CtrRaSession *s = CtrRaSession_Create(map,fakeHash,RecoveryHttp,&r);
+    assert(s && CtrRaSession_Login(s,"Fixture","FakePassword",false));
+    WaitStatus(s,CTR_RA_ERROR);
+    now += 60000; Pump(s,50);
+    assert(r.loginCalls == 1 && r.setCalls == 0);
+    assert(!CtrRaSession_Retry(s)); /* password not retained or retried */
+    r.failLogin = false; r.failSet = true;
+    assert(CtrRaSession_Login(s,"Fixture","FakePassword",false));
+    WaitStatus(s,CTR_RA_RECONNECT);
+    assert(r.loginCalls == 2 && r.setCalls == 1 && !CtrRaSession_Rows(s,0,NULL,0));
+    /* A clock rollback must rebase the pending backoff instead of
+     * leaving the session stuck until wall time catches up. */
+    now = 100; Pump(s,5);
+    assert(CtrRaSession_Status(s) == CTR_RA_RECONNECT && r.setCalls == 1);
+    WaitStatus(s,CTR_RA_ERROR); /* 3 bounded retries, then manual action */
+    assert(r.setCalls == 4 && r.loginCalls == 2);
+    now += 60000; Pump(s,10);
+    assert(r.setCalls == 4);
+    r.failSet = false; r.holdSet = true;
+    assert(CtrRaSession_Retry(s));
+    for (unsigned i = 0; i < 300 && !__atomic_load_n(&r.setStarted,__ATOMIC_ACQUIRE); ++i)
+        Pump(s,1);
+    assert(__atomic_load_n(&r.setStarted,__ATOMIC_ACQUIRE));
+    map->valid = false;
+    __atomic_store_n(&r.releaseSet,true,__ATOMIC_RELEASE);
+    Pump(s,20);
+    assert(CtrRaSession_Status(s) == CTR_RA_LOADING);
+    assert(!CtrRaSession_Rows(s,0,NULL,0) && !CtrRaSession_Notice(s));
+    map->valid = true;
+    WaitStatus(s,CTR_RA_VIEWING);
+    CtrRaRow rows[3] = {0};
+    assert(r.setCalls == 5 && r.loginCalls == 2 && CtrRaSession_Rows(s,0,rows,3) == 3);
+    bool directAvailable = false;
+    for (unsigned i = 0; i < 3; ++i)
+        if (rows[i].id == 1) directAvailable = !rows[i].unsupported && !rows[i].unlocked;
+    assert(directAvailable && !CtrRaSession_Notice(s) && CtrRaSession_Close(s));
+
+    /* Sign out while a valid set response is still blocked. The closed
+     * session must never publish a late callback or retain its account. */
+    memset(&r,0,sizeof(r)); r.holdSet = true;
+    s = CtrRaSession_Create(map,fakeHash,RecoveryHttp,&r);
+    assert(s && CtrRaSession_Login(s,"Fixture","FakeToken",true));
+    for (unsigned i = 0; i < 300 && !__atomic_load_n(&r.setStarted,__ATOMIC_ACQUIRE); ++i)
+        Pump(s,1);
+    assert(__atomic_load_n(&r.setStarted,__ATOMIC_ACQUIRE));
+    unsigned n;
+    for (n = 0; n < 300 && !CtrRaSession_Close(s); ++n) Pause();
+    assert(n < 300 && r.loginCalls == 1 && r.setCalls == 1);
+}
+
+static void ProtocolTests(void)
+{
+    /* Exercise the actual pinned encoder, including every possible non-NUL
+     * byte, for both password and token forms. No requests are dispatched. */
+    for (unsigned i = 1; i < 256; ++i) {
+        char secret[] = {'x',(char)i,'y',0};
+        rc_api_request_t request;
+        rc_api_login_request_t login = {.username = "Fixture", .password = secret};
+        assert(rc_api_init_login_request(&request,&login) == RC_OK);
+        assert(CtrRaProtocol_PostAllowed(request.post_data));
+        rc_api_destroy_request(&request);
+        login.password = NULL; login.api_token = secret;
+        assert(rc_api_init_login_request(&request,&login) == RC_OK);
+        assert(CtrRaProtocol_PostAllowed(request.post_data));
+        rc_api_destroy_request(&request);
+    }
+    rc_api_request_t request;
+    rc_api_fetch_game_sets_request_t set = {.username = "Fixture", .api_token = "DummyToken", .game_hash = fakeHash};
+    assert(rc_api_init_fetch_game_sets_request(&request,&set) == RC_OK);
+    assert(CtrRaProtocol_PostAllowed(request.post_data));
+    rc_api_destroy_request(&request);
+    set.game_id = 123;
+    assert(rc_api_init_fetch_game_sets_request(&request,&set) == RC_OK);
+    assert(CtrRaProtocol_PostAllowed(request.post_data));
+    rc_api_destroy_request(&request);
+}
+
 int main(void)
 {
+    ProtocolTests();
     mainThread = pthread_self();
     CtrRaAsync *q = CtrRaAsync_Create(Http, NULL);
     assert(q);
@@ -78,6 +202,10 @@ int main(void)
     request.post_data = "r=awardachievement&h=0&a=1";
     CtrRaAsync_Request(&request, Done, NULL, q);
     assert(callbacks == 1 && (int)status == RC_API_SERVER_RESPONSE_CLIENT_ERROR);
+    request.post_data = "r=login2&u=Fixture&p=FakePassword&r=awardachievement";
+    CtrRaAsync_Request(&request,Done,NULL,q);
+    assert(callbacks == 2 && (int)status == RC_API_SERVER_RESPONSE_CLIENT_ERROR && !CtrRaAsync_Busy(q));
+    callbacks = 1; /* preserve remaining test's callback accounting */
     char post[] = "r=login2&u=Fixture&p=FakePassword";
     request.post_data = post;
     CtrRaAsync_Request(&request, Done, NULL, q);
@@ -120,6 +248,16 @@ int main(void)
     CtrRaRow rows[3] = {0};
     assert(CtrRaSession_Rows(s, 0, rows, 3) == 3);
     assert(rows[0].title[0] && rows[1].title[0] && rows[2].title[0]);
+    /* A value that changed while no frames were observed may not yield a
+     * preview notice on resume. A new observed transition still can. */
+    direct[0] = 7;
+    now += 60000;
+    Pump(s, 1);
+    assert(!CtrRaSession_Notice(s));
+    Pump(s, 3);
+    assert(!CtrRaSession_Notice(s));
+    direct[0] = 0;
+    Pump(s, 2);
     direct[0] = 7;
     Pump(s, 3);
     assert(CtrRaSession_Notice(s));
@@ -127,6 +265,8 @@ int main(void)
     assert(!CtrRaSession_Notice(s));
     assert(CtrRaSession_Denied(s, NULL, 0, NULL) > 0);
     assert(CtrRaSession_Close(s));
+    direct[0] = 0;
+    RecoveryTests(&map);
     /* A valid, checksum-correct local record may yield a clearly labeled
      * local observation. The synthetic official rule deliberately triggers
      * even without ownership, so verify that an unrelated record stays quiet
@@ -159,7 +299,10 @@ int main(void)
     }
     /* Now a separate genuine local transition with a correct owner. */
     outcome = 0; records[0x34] = 1; records[0x40] = 0x22;
-    Pump(s, 25); outcome = 1; Pump(s, 1);
+    Pump(s, 25);
+    outcome = 1; now += 60000; Pump(s, 1);
+    assert(!CtrRaSession_Notice(s));
+    outcome = 0; Pump(s, 25); outcome = 1; Pump(s, 1);
     const char *notice = CtrRaSession_Notice(s);
     assert(notice && strstr(notice, "Local only: Defeated own Apprentice"));
     assert(CtrRaSession_Rows(s, 0, rows, 3) == 2);
@@ -175,7 +318,7 @@ int main(void)
     for (unsigned k = 0; k < 2; ++k)
         assert(!rows[k].unlocked && !strcmp(rows[k].progress, "Local met; no credit"));
     assert(CtrRaSession_Close(s));
-    puts("RA async queue, recovery, cancellation, and bounded local-only Apprentice previews passed");
+    puts("RA async queue, protocol, reconnect/backoff, suspended activation, cancellation, and local-only Apprentice previews passed");
     return 0;
 }
 

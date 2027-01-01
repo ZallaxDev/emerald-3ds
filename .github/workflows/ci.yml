@@ -136,6 +136,11 @@ jobs:
               "$src"/rc_client.c "$src"/rc_compat.c "$src"/rc_util.c "$src"/rc_version.c \
               "$src"/rhash/md5.c "$src"/rcheevos/*.c "$src"/rapi/*.c -lm -o /tmp/ra_async_test
           timeout 20s /tmp/ra_async_test
+          gcc -std=gnu99 -O2 -Wall -Wextra -Werror -I3ds_port/tests/ra_http_stub \
+              -I3ds_port/include -I"$rc_dir/include" -pthread \
+              3ds_port/src/3ds_ra_http.c 3ds_port/src/3ds_ra_async.c \
+              3ds_port/tests/ra_http_test.c -o /tmp/ra_http_test
+          timeout 20s /tmp/ra_http_test
           mono_dir="$(mktemp -d)"
           curl -fsSL --retry 2 --max-time 90 https://codeload.github.com/LoupVaillant/Monocypher/tar.gz/ab2b16dd619ad5f6979a4fbe69cfa324a6fcc35f -o "$mono_dir/src.tar.gz"
           echo "60dda1114a817826a0c753275190968e1b4a2d9f7e31e3d6daa09272c4746f5f  $mono_dir/src.tar.gz" | sha256sum -c -

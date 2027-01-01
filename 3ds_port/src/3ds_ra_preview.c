@@ -1,4 +1,5 @@
 #include "3ds_ra_preview.h"
+#include "3ds_ra_protocol.h"
 #include "rc_api_runtime.h"
 #include "rc_runtime_types.h"
 #include "rc_error.h"
@@ -214,11 +215,10 @@ static void RC_CCONV DefinitionResponse(const rc_api_server_response_t *response
 
 static bool Allowed(const rc_api_request_t *request)
 {
-    if (!request || !request->url || !request->post_data ||
-        strcmp(request->url, "https://retroachievements.org/dorequest.php"))
-        return false;
-    return !strncmp(request->post_data, "r=login2&", 9) ||
-           !strncmp(request->post_data, "r=achievementsets&", 18);
+    return request && request->url && !strcmp(request->url, CTR_RA_URL) &&
+        request->content_type &&
+        !strcmp(request->content_type, "application/x-www-form-urlencoded") &&
+        CtrRaProtocol_PostAllowed(request->post_data);
 }
 
 static void RC_CCONV Server(const rc_api_request_t *request, rc_client_server_callback_t callback,
@@ -385,6 +385,15 @@ bool CtrRaPreview_Load(CtrRaPreview *p, const char *hash,
     return true;
 }
 
+void CtrRaPreview_Discontinuity(CtrRaPreview *p)
+{
+    if (!p) return;
+    for (size_t i = 0; i < p->validatorCount; ++i) {
+        p->validators[i].needsReset = true;
+        p->validators[i].clean = false;
+    }
+}
+
 void CtrRaPreview_Frame(CtrRaPreview *p)
 {
     if (!p) return;
@@ -409,11 +418,12 @@ void CtrRaPreview_Frame(CtrRaPreview *p)
     } else {
         /* No rule may carry partial trigger history across an unreadable
          * frame or a state discontinuity. */
-        for (size_t i = 0; i < p->validatorCount; ++i) {
-            p->validators[i].needsReset = true;
-            p->validators[i].clean = false;
-        }
-        rc_client_idle(p->client);
+        CtrRaPreview_Discontinuity(p);
+        /* rc_client_idle may activate a fetched game and validate its
+         * addresses. Defer activation until a readable frame: otherwise
+         * an applet/suspend during fetch permanently disables valid rules.
+         * The session still pumps the network queue independently. */
+        if (p->loaded) rc_client_idle(p->client);
     }
 }
 

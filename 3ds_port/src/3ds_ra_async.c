@@ -87,8 +87,7 @@ void CtrRaAsync_Request(const rc_api_request_t *req, rc_client_server_callback_t
         !req->post_data || !(length = strnlen(req->post_data, CTR_RA_POST_MAX + 1)) ||
         length > CTR_RA_POST_MAX || !req->content_type ||
         strcmp(req->content_type, "application/x-www-form-urlencoded") ||
-        (strncmp(req->post_data, "r=login2&", 9) &&
-         strncmp(req->post_data, "r=achievementsets&", 18))) {
+        !CtrRaProtocol_PostAllowed(req->post_data)) {
         Reject(callback, data, "Preview request disallowed", RC_API_SERVER_RESPONSE_CLIENT_ERROR);
         return;
     }

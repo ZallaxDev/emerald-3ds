@@ -3,10 +3,9 @@
 /* The game thread owns the client and queue; the worker owns only a copied
  * HTTP request and its response. Never invoke rcheevos from the worker. */
 #include "3ds_ra_preview.h"
-#define CTR_RA_POST_MAX 8192u
+#include "3ds_ra_protocol.h"
 #define CTR_RA_RESPONSE_MAX (4u * 1024u * 1024u)
 #define CTR_RA_QUEUE_MAX 8u
-#define CTR_RA_URL "https://retroachievements.org/dorequest.php"
 #define CTR_RA_USER_AGENT "Emerald3DS/0.1.0-preview.1 (Nintendo 3DS) rcheevos/12.5.0"
 typedef struct CtrRaAsync CtrRaAsync;
 /* Return a malloc-owned response or NULL. No credential logging. A negative

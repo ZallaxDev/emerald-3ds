@@ -7,7 +7,7 @@
  * root. On an old system that cannot negotiate TLS, fail closed. Never turn
  * certificate verification off or fall back to HTTP. */
 #define TIMEOUT_NS UINT64_C(5000000000)
-#define TOTAL_MS UINT64_C(30000)
+#define TOTAL_TICKS (UINT64_C(30) * SYSCLOCK_ARM11)
 #define CHUNK 16384u
 /* Do not ask the game cache to evict objects from this HTTP worker. */
 extern void *__real_realloc(void *, size_t);
@@ -19,7 +19,7 @@ int CtrRaHttp_Post(const char *post, char **body, size_t *size,
     httpcContext ctx;
     bool opened = false;
     u32 status = 0, start = 0, last = 0, total = 0;
-    uint64_t deadline;
+    uint64_t started;
     Result result;
     int code = RC_API_SERVER_RESPONSE_RETRYABLE_CLIENT_ERROR;
     char *buffer = NULL;
@@ -29,7 +29,7 @@ int CtrRaHttp_Post(const char *post, char **body, size_t *size,
     if (!tls || !tls->rootDer || !tls->rootSize || tls->rootSize > 16384 ||
         !post || !(postLen = strnlen(post, CTR_RA_POST_MAX + 1)) ||
         postLen > CTR_RA_POST_MAX || CtrRaAsync_Cancelled(cancel) ||
-        (strncmp(post, "r=login2&", 9) && strncmp(post, "r=achievementsets&", 18)))
+        !CtrRaProtocol_PostAllowed(post))
         return RC_API_SERVER_RESPONSE_CLIENT_ERROR;
     if (R_FAILED(httpcInit(CTR_RA_POST_MAX))) return code;
     if (R_FAILED(httpcOpenContext(&ctx, HTTPC_METHOD_POST, CTR_RA_URL, 0))) goto done;
@@ -45,11 +45,11 @@ int CtrRaHttp_Post(const char *post, char **body, size_t *size,
         R_FAILED(httpcAddRequestHeaderField(&ctx, "Accept-Encoding", "identity")) ||
         R_FAILED(httpcAddPostDataRaw(&ctx, (const u32 *)post, (u32)postLen)) ||
         CtrRaAsync_Cancelled(cancel) || R_FAILED(httpcBeginRequest(&ctx))) goto done;
-    deadline = osGetTime() + TOTAL_MS;
+    started = svcGetSystemTick();
     if (R_FAILED(httpcGetResponseStatusCodeTimeout(&ctx, &status, TIMEOUT_NS))) goto done;
     /* Never follow a redirect containing credentials. An HTTP error status
      * remains distinguishable from an interrupted download. */
-    if (status >= 300 && status < 400) {
+    if (status < 200 || status > 599 || (status >= 300 && status < 400)) {
         code = RC_API_SERVER_RESPONSE_CLIENT_ERROR;
         goto done;
     }
@@ -62,7 +62,7 @@ int CtrRaHttp_Post(const char *post, char **body, size_t *size,
     do {
         u32 now, reported;
         size_t chunk = CHUNK;
-        if (CtrRaAsync_Cancelled(cancel) || osGetTime() >= deadline) goto done;
+        if (CtrRaAsync_Cancelled(cancel) || svcGetSystemTick() - started >= TOTAL_TICKS) goto done;
         if (used == CTR_RA_RESPONSE_MAX) {
             code = RC_API_SERVER_RESPONSE_CLIENT_ERROR;
             goto done;
@@ -80,13 +80,25 @@ int CtrRaHttp_Post(const char *post, char **body, size_t *size,
         }
         result = httpcReceiveDataTimeout(&ctx, (u8 *)buffer + used, (u32)chunk, TIMEOUT_NS);
         if (R_FAILED(httpcGetDownloadSizeState(&ctx, &now, &reported)) ||
-            now < last || now - last > chunk || reported > CTR_RA_RESPONSE_MAX) goto done;
+            now < last || now - last > chunk) goto done;
+        if (reported > CTR_RA_RESPONSE_MAX || (total && reported && total != reported)) {
+            code = RC_API_SERVER_RESPONSE_CLIENT_ERROR;
+            goto done;
+        }
         used += now - last;
         last = now;
         if (R_FAILED(result) && (u32)result != HTTPC_RESULTCODE_DOWNLOADPENDING) goto done;
         if (reported) total = reported;
+        if (total && used > total) {
+            code = RC_API_SERVER_RESPONSE_CLIENT_ERROR;
+            goto done;
+        }
     } while ((u32)result == HTTPC_RESULTCODE_DOWNLOADPENDING);
-    if (total && used != total) goto done; /* incomplete response */
+    /* Cancellation or deadline may occur during the final receive. Never
+     * deliver a stale response to the session after cancellation. */
+    if (CtrRaAsync_Cancelled(cancel) ||
+        svcGetSystemTick() - started >= TOTAL_TICKS ||
+        (total && used != total)) goto done;
     buffer[used] = 0;
     *body = buffer;
     *size = used;
@@ -94,7 +106,7 @@ int CtrRaHttp_Post(const char *post, char **body, size_t *size,
     code = (int)status;
 done:
     if (buffer) {
-        CtrRa_Wipe(buffer, used);
+        CtrRa_Wipe(buffer, capacity);
         free(buffer);
     }
     if (opened) {
