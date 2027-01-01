@@ -56,9 +56,11 @@ BUNDLES = {
     "gamedata/gamedata.bin": "gamedata/gamedata.rel",
 }
 # Files made whole by the port, with nothing of the game's in them (the baked
-# chunks: positions, light and places in textures, scripts/gen_voxel_baked.py):
+# chunks: positions, light and places in textures, scripts/gen_voxel_baked.py;
+# the maps modelled by hand in Blender: triangles and the number of the
+# metatile each shows, never a picture, scripts/gen_voxel_meshes.py):
 # carried as they are, neither searched in the ROM nor counted as unexplained.
-OWN = {"voxel/baked.bin"}
+OWN = {"voxel/baked.bin", "voxel/meshes.bin"}
 MIN_FIND = 8
 FILL_MIN = 16
 SEARCH_STRIDE = 4
@@ -552,6 +554,7 @@ class Cover:
         self.bitmaps: list[list[int]] = []
         self.bitmap_ids: dict[tuple, int] = {}
         self.windows: dict[bytes, int] | None = None
+        self.heads: bytearray | None = None
 
     WINDOW = 32        # inside a translation's texts the ROM is looked up by
     WINDOW_STRIDE = 8  # sampled windows: any run of 40 bytes it holds is found
@@ -565,6 +568,21 @@ class Cover:
             for off in range(0, len(rom) - self.WINDOW + 1, self.WINDOW_STRIDE):
                 self.windows.setdefault(rom[off:off + self.WINDOW], off)
         return self.windows.get(bytes(dv[i:i + self.WINDOW]), -1)
+
+    HEADS = 134217689   # a prime under 2**27: the table's size
+
+    def may_hold(self, window: bytes) -> bool:
+        """False when the ROM holds `window` (8 bytes or more) nowhere, told
+        from its first 8 bytes without reading the ROM through; True when it
+        may hold it. Built once, on first use."""
+        if self.heads is None:
+            heads = self.heads = bytearray(self.HEADS)
+            size = self.HEADS
+            for shift in range(8):
+                end = shift + (len(self.rom) - shift) // 8 * 8
+                for value in self.romv[shift:end].cast("Q"):
+                    heads[value % size] = 1
+        return self.heads[int.from_bytes(window[:8], sys.byteorder) % self.HEADS] != 0
 
     def run(self, data: bytes, mask: bytearray | None, hints: dict[int, int] | None = None,
             remaps: dict | None = None, breaks: list[int] | None = None, own: bytearray | None = None):
@@ -704,7 +722,10 @@ class Cover:
                 for width in widths:
                     width = min(width, seg_end - i) if width > 32 else width
                     if width >= 2 and seg_end - i >= width:
-                        found = self.rom.find(bytes(dv[i:i + width]))
+                        window = bytes(dv[i:i + width])
+                        if width >= 8 and not self.may_hold(window):
+                            continue
+                        found = self.rom.find(window)
                         if found >= 0:
                             break
             if found >= 0:

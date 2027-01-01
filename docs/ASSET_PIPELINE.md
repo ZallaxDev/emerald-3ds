@@ -105,6 +105,12 @@ no art, and the recipe carries it whole. `make VOXEL_BAKE=0` leaves it out and
 the console builds everything. `tools/dev_assets.py` sends it empty when the
 relief or the models are newer than it.
 
+`voxel/meshes.bin` holds the maps modelled by hand in Blender
+(`3ds_port/assets/voxel/meshes`, `scripts/gen_voxel_meshes.py`): triangles and
+the number of the metatile each one shows, no art. The recipe carries it whole
+too; any other file the ROM does not explain counts towards
+`tools/gen_recipe.py`'s `--max-literal`, which stops the release.
+
 ## Development loop
 
 | Change | Command | Copy to the console |
