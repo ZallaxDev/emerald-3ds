@@ -11,7 +11,7 @@ Pokémon Emerald (USA, Europe), Pokémon Esmeralda (Spain), Pokémon Émeraude
 (France) or Pokémon Smeraldo (Italy) cartridge; the game is built in its
 language. The builder generates the game's data pack locally from your ROM; it
 does not upload, copy or modify the ROM, and it needs an Internet connection
-only to download the optional follower sprites (without one, the game is built
+for optional desktop builder updates and follower sprites (without one, the game is built
 without them).
 
 ## What you need
@@ -77,6 +77,28 @@ also refuses an incompatible pack when it starts.
    again.
 3. If you installed to a folder, copy its `3ds` folder to the root of the SD
    card as above. Launch the updated game from the Homebrew Launcher.
+
+The standalone desktop GUI checks the latest stable release at launch and,
+when a matching Windows/macOS ZIP exists, downloads the complete package
+and verifies its SHA-256 and byte length before restarting into it. The new
+package first runs from the user's local application-data folder. After its
+window successfully opens and the old process exits, the updater replaces the
+original extracted release folder in place if it is a dedicated, writable
+release directory; existing launch shortcuts keep working. The previous folder
+is retained beside it with a `.rollback-…` suffix. If the directory was renamed,
+contains unrelated files, is locked or is read-only, the verified cached builder
+continues instead. The original ZIP is never modified. To restore manually, close
+the builder, move the current folder aside, and rename the rollback folder
+back to the original folder name. An interrupted download can
+resume on the next attempt or launch. If the check fails (including offline
+or missing/incompatible platform assets), select **Continue with this version**
+or let it fall back to the current builder. A previously verified cached release
+can also be used offline. Source and CLI invocations remain pinned to their
+chosen local payload. The GUI has a checkbox to disable online downloads of
+optional follower sprites (automatically off when the update check is skipped
+or unavailable); CLI `build` and `install` accept `--offline` for the same
+purpose. Locally available followers can still be included. Older installers
+without this updater need one manual download before they can use it.
 
 A full update always needs the builder (or web builder) of the release you are installing: regenerate `emerald3ds.pak` with the
 builder from the release you are installing: a data pack only works with its
@@ -147,8 +169,9 @@ It runs in the browser without installing a builder.
 #### Build the standalone package yourself (macOS)
 
 You can also build a native standalone package on your Mac using the
-[release build instructions](RELEASING.md). Official releases provide the
-Windows standalone builder.
+[release build instructions](RELEASING.md). Published releases may provide the Windows and macOS standalone builders.
+If no macOS ZIP is attached, build it locally as below; automatic updates
+remain available only when a compatible macOS ZIP is published.
 
 1. Extract the whole `Emerald3DS-vX.Y.Z-macOS.zip` with Archive Utility or
    `unzip` so the runtime's symbolic links are preserved.
