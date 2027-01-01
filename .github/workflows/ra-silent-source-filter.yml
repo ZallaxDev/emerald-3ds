@@ -1,0 +1,44 @@
+name: RA nonaudio source delta
+on:
+  pull_request:
+    branches: [integration]
+    paths: ['.github/workflows/ra-silent-source-filter.yml']
+permissions:
+  contents: read
+jobs:
+  nonaudio-patch:
+    if: github.event.pull_request.head.ref == 'feat/retroachievements-memory-preview'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: patches/pokeemerald
+      - name: Prepare nonaudio source patch only
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          git -C "$tmp" init -q
+          git -C "$tmp" remote add origin https://github.com/pret/pokeemerald.git
+          git -C "$tmp" -c protocol.version=2 fetch --depth=1 --filter=blob:none origin 76463dac15cad36aca5e2b3f6366abf9e53f814f
+          git -C "$tmp" sparse-checkout init --no-cone
+          printf '/*\n!/sound/\n' | git -C "$tmp" sparse-checkout set --no-cone --stdin
+          git -C "$tmp" -c advice.detachedHead=false checkout --detach FETCH_HEAD
+          test ! -e "$tmp/sound"
+          for patch in patches/pokeemerald/*.patch; do
+            git -C "$tmp" apply --whitespace=nowarn --exclude='sound/**' --exclude='data/sound_data.s' --exclude='*.mid' --exclude='*.midi' --exclude='*.wav' --exclude='*.ogg' "$GITHUB_WORKSPACE/$patch"
+          done
+          git -C "$tmp" add -N .
+          mkdir -p out
+          git -C "$tmp" diff --binary HEAD -- . ':(exclude)sound/**' ':(exclude)data/sound_data.s' ':(exclude)*.mid' ':(exclude)*.midi' ':(exclude)*.wav' ':(exclude)*.ogg' > out/nonaudio.patch
+          git -C "$tmp" diff --name-only HEAD -- . ':(exclude)sound/**' ':(exclude)data/sound_data.s' ':(exclude)*.mid' ':(exclude)*.midi' ':(exclude)*.wav' ':(exclude)*.ogg' > out/paths.txt
+          if grep -Ei '^sound/|\.(mid|midi|wav|ogg)$|^data/sound_data.s$' out/paths.txt; then exit 1; fi
+          test -s out/nonaudio.patch
+          (cd out && sha256sum nonaudio.patch paths.txt > SHA256SUMS)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ra-nonaudio-public-source-delta
+          path: out/
+          retention-days: 1
