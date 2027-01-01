@@ -303,7 +303,6 @@ jobs:
           python3 -m py_compile tools/port_common/gen_asset_table.py
           python3 builder/tests/test_asset_table_compatibility.py
           python3 tools/bootstrap.py
-          python3 3ds_port/tests/locale_pins_test.py --tree build/upstream
           phase_end
           phase_start "Upstream host tools"
           python3 tools/ci_host_tools.py restore /host-tools-cache build/upstream
@@ -312,6 +311,8 @@ jobs:
           phase_end
           phase_start "Generate upstream includes"
           make -C build/upstream -j"$make_jobs" generated
+          # Locale catalogs include generated region-map text, so validate only after generated inputs exist.
+          python3 3ds_port/tests/locale_pins_test.py --tree build/upstream
           phase_end
 
           phase_start "RetroAchievements ARM layout checks (compile-only synthetic map)"
