@@ -44,6 +44,14 @@ bool CtrRaMemory_PreviewNoticeAllowed(const CtrRaMemory *map, uint32_t achieveme
 {
     if (!map || !map->valid)
         return false;
+    /* The current official Apprentice battle definitions performed indirect
+     * reads outside work RAM in both the original reference and this bridge
+     * in controlled opponent-ID tests. Do not announce an unverified
+     * candidate, even if a different trainer ID happens to land in RAM.
+     * The offline developer evaluator remains available to investigate these
+     * definitions; remove this guard only after contextual validation. */
+    if (achievementId == 537238 || achievementId == 537239)
+        return false;
     if (!map->minigameProjectionEnabled)
         return true;
     if (achievementId == 537229)
@@ -179,3 +187,4 @@ bool CtrRaMemory_Fingerprint(const CtrRaMemory *map, uint32_t address,
     *out = hash;
     return true;
 }
+

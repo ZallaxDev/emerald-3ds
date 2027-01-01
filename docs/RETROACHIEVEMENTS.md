@@ -85,6 +85,41 @@ the GBA reference before enabling server credit. The spectator transport
 still refuses every award request.
 
 
+### Contextual offline reference validation
+
+The original English ROM was played in an isolated, silent reference emulator.
+Disposable developer fixtures initialized locations and, for special-event
+cases, only the relevant news prerequisites; the minigames then ran using real
+game input and game logic. The pinned evaluator replayed authenticated rules
+against full work RAM and a bridge view built from the actual named scene
+fields using the port's projection function:
+
+- Slots: 23,917 ordinary-event frames passed negative checks; during the
+  special Game Corner event, 55,335 frames included an actual 300-coin payout.
+  Both views yielded exactly the same expected candidate frame (54,949).
+- Berry Blender: 6,631 ordinary two-player frames passed negative checks; a
+  complete Blend Master event round ran for 6,129 frames and yielded the
+  same expected candidate frame (3,060) in both views.
+- Both scene comparisons had no denied reads, active-field differences, or
+  opposite-scene candidates. These are original gameplay and projected
+  reference comparisons, **not** independent native minigame playthroughs.
+- Synthetic controls in a Frontier lobby fixture transitioned each of the 14
+  silver/gold symbol flags separately, and exercised preexisting flags. All
+  14 official rules agreed and no incorrect/repeated candidate appeared.
+  Four separate Apprentice graduation record-slot transitions also agreed.
+  These controls do not represent actual Frontier wins or apprenticeship.
+- Two official Apprentice battle definitions (537238 and 537239) computed
+  indirect addresses outside the reference work-RAM ranges with a normal
+  nonzero trainer ID, including controlled opponent IDs 400–403. The mapped
+  and unrestricted evaluators agreed on denial. The preview notification
+  guard explicitly withholds these two candidates until real Apprentice
+  gameplay and their reference logic have been validated. The offline
+  developer evaluator remains available; no blanket heap or address-wrap
+  workaround, and no modification of server-supplied achievement logic.
+
+No official rule data, ROM, save states, raw RAM, or account information
+is included in this repository. Actual account submissions remain disabled.
+
 ### Verify a matching original reference
 
 On a maintainer machine with the legally provided original English ROM and
@@ -540,3 +575,4 @@ species, moves or other state. Use `tools/ra_creature_fields.py` with an
 authorized original ROM, disposable save, checked map and reference emulator.
 Do not publish private checkpoint material; fingerprints are diagnostics,
 not a privacy guarantee.
+

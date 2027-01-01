@@ -10,6 +10,11 @@ int main(void)
     uint8_t a[] = {1, 2, 3, 4}, b[] = {5, 6, 7, 8}, result[8];
     uint8_t ptr[4];
     CtrRaMemory_Init(&map);
+    /* Unverified Apprentice battle notices remain blocked independent of
+     * scene and even before minigame projections have been added. */
+    assert(!CtrRaMemory_PreviewNoticeAllowed(&map, 537238));
+    assert(!CtrRaMemory_PreviewNoticeAllowed(&map, 537239));
+    assert(CtrRaMemory_PreviewNoticeAllowed(&map, 537237));
     assert(CtrRaMemory_Offset(0x03000000, 1, &flat) && flat == 0);
     assert(CtrRaMemory_Offset(0x02000000, 1, &flat) && flat == 0x8000);
     assert(!CtrRaMemory_Offset(0x0203ffff, 2, &flat));
@@ -55,6 +60,9 @@ int main(void)
     assert(!CtrRaMemory_PreviewNoticeAllowed(&map, 537229));
     assert(!CtrRaMemory_PreviewNoticeAllowed(&map, 537231));
     assert(CtrRaMemory_PreviewNoticeAllowed(&map, 1));
+    assert(!CtrRaMemory_PreviewNoticeAllowed(&map, 537238));
+    assert(!CtrRaMemory_PreviewNoticeAllowed(&map, 537239));
+    assert(CtrRaMemory_PreviewNoticeAllowed(&map, 537237));
     assert(!CtrRaMemory_Read(&map, 0xade1, result, 1));
     assert(!CtrRaMemory_Read(&map, 0xade0, result, 2));
     CtrRaMemory_Init(&map);
@@ -63,6 +71,8 @@ int main(void)
     assert(CtrRaMemory_Read(&map, 0xadee, result, 2) == 2 && result[0] == 0x34 && result[1] == 0x12);
     assert(CtrRaMemory_Read(&map, 0xae43, result, 1) == 1 && result[0] == 0);
     assert(CtrRaMemory_PreviewNoticeAllowed(&map, 537229));
+    assert(!CtrRaMemory_PreviewNoticeAllowed(&map, 537238));
+    assert(!CtrRaMemory_PreviewNoticeAllowed(&map, 537239));
     assert(!CtrRaMemory_PreviewNoticeAllowed(&map, 537231));
     CtrRaMemory_Init(&map);
     assert(CtrRaMemory_AddMinigames(&map, false, 0x0f, 0x1234, true, 5, 4));
@@ -71,6 +81,8 @@ int main(void)
     assert(CtrRaMemory_Read(&map, 0xadee, result, 2) == 2 && result[0] == 0 && result[1] == 0);
     assert(!CtrRaMemory_PreviewNoticeAllowed(&map, 537229));
     assert(CtrRaMemory_PreviewNoticeAllowed(&map, 537231));
+    assert(!CtrRaMemory_PreviewNoticeAllowed(&map, 537238));
+    assert(!CtrRaMemory_PreviewNoticeAllowed(&map, 537239));
     CtrRaMemory_Init(&map);
     assert(CtrRaMemory_AddMinigames(&map, false, 0, 0, false, 0, 0));
     assert(CtrRaMemory_Read(&map, 0xae5c, result, 2) == 2 && result[0] == 0 && result[1] == 0);
@@ -93,3 +105,4 @@ int main(void)
     puts("RetroAchievements memory address, bounds, overlap, ASLR, fingerprint and fail-closed tests passed");
     return 0;
 }
+
