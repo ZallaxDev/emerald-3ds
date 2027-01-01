@@ -12,14 +12,14 @@ levels, nature, EVs, held items, trainer AI flags, or encounter/streak order.
 
 | Source | Pokémon sets audited | Contains category change | Estimated stat mismatch | Sets changed | Slots changed |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Frontier (including Factory rentals and opponents) | 882 | 372 | 193 | 107 | 116 |
-| Slateport Battle Tent | 70 | 22 | 7 | 4 | 4 |
-| Verdanturf Battle Tent | 45 | 11 | 1 | 1 | 1 |
-| Fallarbor Battle Tent | 45 | 15 | 10 | 6 | 6 |
-| Frontier Brain silver/gold templates | 42 | 16 | 10 | 6 | 8 |
+| Frontier (including Factory rentals and opponents) | 882 | 372 | 193 | 157 | 182 |
+| Slateport Battle Tent | 70 | 22 | 7 | 7 | 8 |
+| Verdanturf Battle Tent | 45 | 11 | 1 | 2 | 2 |
+| Fallarbor Battle Tent | 45 | 15 | 10 | 9 | 9 |
+| Frontier Brain silver/gold templates | 42 | 16 | 10 | 10 | 13 |
 | Ordinary NPC parties (854 trainers) | 1,825 | 637 | 202 | 81 | 81 |
-| Trainer Hill, including Japanese default | 204 | 81 | 40 | 20 | 21 |
-| **Total** | **3,113** | **1,154** | **463** | **225** | **237** |
+| Trainer Hill, including Japanese default | 204 | 81 | 40 | 37 | 41 |
+| **Total** | **3,113** | **1,154** | **463** | **303** | **336** |
 
 The category count includes improvements as well as regressions. The
 mismatch count is a screening heuristic, not a claim that all those sets
@@ -35,27 +35,41 @@ defenses, abilities, held items, weather and other battle state.
 - Analyze the native Gen III move categories by type against the port's
   existing per-move categories. Replace a changed damaging move only when
   the new category meaningfully weakens its intended attacker (estimated
-  offensive stat less than 82% of the original). Preserve moves that
-  improve under the split.
+  offensive stat less than 82% of the original for story NPCs, or 94%
+  for competitive facilities). The competitive pass also models one turn
+  of existing physical or special setup when evaluating the new category.
+  Preserve moves that improve under the split.
 - Choose replacements from the species' Gen III level-up, verified
   TM/HM, or tutor lists. Default-moves NPCs use existing level-up options;
   after level 18 a same-type TM can restore lost effectiveness without
   exceeding the original nominal power. Custom sets have more flexibility,
   but early/restricted sets get lower power caps. Never introduce a
   post-Gen-III move, change an intentional status slot, or turn early
-  trainers into optimized competitive teams.
+  trainers into optimized competitive teams. Advanced Frontier sets, Brains
+  and Trainer Hill permit a modestly wider damage/coverage budget when
+  replacing a weakened move. Battle Tent and low-tier caps remain lower.
 - Score candidates for comparable original damage, STAB, type coverage,
   accuracy, and preserving exclusive coverage against immune targets.
   Retain original moves if no conservative legal replacement is available.
   Changes are deterministic, not a random runtime search.
-- Thirty hand-reviewed alternatives cover especially affected sets
+- Hand-reviewed alternatives cover especially affected sets
   (including Alakazam and several mono-attack or setup sets). A few preserve
   utility rather than blindly taking the highest power. For example,
   Silver Anabel's Alakazam has Psychic, Shadow Ball, Shock Wave, Disable;
   the early rental Alakazam instead retains Thunder Wave. Sceptile uses
   Giga Drain for special Grass STAB, Scizor's Baton Pass set uses Steel
   Wing to benefit from Swords Dance, and Slaking's Dark coverage can
-  replace its now-special Shadow Ball.
+  replace its now-special Shadow Ball. In the second pass, Gengar's late
+  offensive sets replace physical elemental punches with its special STAB
+  or Giga Drain, Scizor's Swords Dance set uses physical Aerial Ace rather
+  than special Silver Wind, and Brandon's Regirock replaces Ancient Power
+  with physical Rock Slide. Trainer Hill's Dragon Dance Gyarados gets
+  physical Waterfall rather than special Hyper Beam. Select competitive
+  templates can trade an otherwise very weak attack for a modest support
+  option, without adding new status slots to ordinary NPCs. No changes
+  to unaffected original moves, and no blanket max-power upgrades.
+  The second pass adds 78 distinct adjusted sets and 99 move slots over
+  the initial draft; all 81 story NPC edits are identical.
 - Inspiration from later-generation facility roles, not wholesale imported
   teams: Platinum's [Alakazam](https://github.com/pret/pokeplatinum/blob/main/res/trainers/frontier/pokemon/alakazam_1.json)
   shows special Psychic/Ghost coverage and setup, [Gengar](https://github.com/pret/pokeplatinum/blob/main/res/trainers/frontier/pokemon/gengar_1.json)
@@ -73,6 +87,11 @@ Dome forecasts and style/coverage scoring. Brain forecasts use the same
 accessor as the actual Brain party. Regular NPCs and Trainer Hill are
 substituted only after the game creates their original Pokémon, with
 species and original-move guards, and PP reset for a changed move.
+
+The source-localization manifests were rebased against the same pinned tree,
+with unchanged original text spans and ROM reference metadata in all five
+manifest languages. The new full manifest regression also checks German and
+Japanese, including untranslated span bounds and source fingerprints.
 
 The original tables are never modified. Link multi uses original teams
 even when parties are generated before inBattle is set; recorded parties
@@ -102,7 +121,7 @@ guards, duplicate prevention, PP bonus cleanup, rental mode changes and centrali
 paths. New entries must be available in the pinned legal move union; the
 test compares the generated table byte-for-byte against a fresh audit.
 
-This is a conservative balance pass, not a competitive-team simulator.
+This is a targeted competitive balance pass, not a competitive-team simulator.
 Before merging, test Azahar and physical Old/New 3DS: early routes and gym
 rematches with split off/on; all three Tents; Factory rental selection,
 swap and resume; Dome AI predictions and summaries; Brain silver/gold

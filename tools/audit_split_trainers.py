@@ -275,6 +275,18 @@ class Audit:
             bas=self.species[s.species]
             stats=self.stats(s,bas)
             legal=self.legal(s)
+            competitive=s.domain!="npc"
+            advanced=s.domain in ("brain","hill") or (s.domain=="frontier" and s.key//4>=372)
+            # Model a single setup turn only for sets already designed around
+            # attack boosting. Do not add setup moves automatically or assume
+            # multiple boosts, and preserve ordinary story-trainer estimates.
+            role_stats=stats.copy()
+            if competitive:
+                physical_setup={"MOVE_SWORDS_DANCE","MOVE_DRAGON_DANCE","MOVE_BULK_UP","MOVE_BELLY_DRUM"} & set(s.moves)
+                if physical_setup or ("MOVE_CURSE" in s.moves and "GHOST" not in bas[2]):
+                    role_stats["PHYSICAL"]*=1.5
+                if "MOVE_CALM_MIND" in s.moves:
+                    role_stats["SPECIAL"]*=1.5
             proposed=s.moves[:]
             affected=weak=0
             notes=[]
@@ -284,27 +296,35 @@ class Audit:
                 affected+=1
                 # Only repair a meaningful regression in the original set's
                 # own intended role; do not churn mixed/utility strategies.
-                if stats[m.category]>=stats[m.old_category]*0.82: continue
-                weak+=1
+                if stats[m.category]<stats[m.old_category]*0.82:
+                    weak+=1
+                # Competitive facilities also repair smaller mismatches and
+                # category changes that no longer benefit from existing setup.
+                threshold=0.94 if competitive else 0.82
+                if role_stats[m.category]>=role_stats[m.old_category]*threshold: continue
                 if not m.ordinary or name in EXCLUDE_MOVES:
                     notes.append(f"{name}: strategic or variable effect retained")
                     continue
                 def strength(move,category):
-                    return move.power*(move.accuracy or 100)/100*stats[category]*(1.5 if move.type in bas[2] else 1)
+                    return move.power*(move.accuracy or 100)/100*role_stats[category]*(1.5 if move.type in bas[2] else 1)
                 before=strength(m,m.old_category)
                 after=strength(m,m.category)
                 occupied_types={self.moves[x].type for j,x in enumerate(proposed) if j!=slot and x in self.moves
                     and self.moves[x].category in ("PHYSICAL","SPECIAL") and self.moves[x].power>1}
-                cap= m.power + (5 if s.domain=="npc" and s.level<30 or s.domain in ("slateport","verdanturf","fallarbor") else 15)
+                cap= m.power + (25 if advanced else 10 if s.domain in ("slateport","verdanturf","fallarbor") else 5 if s.domain=="npc" and s.level<30 else 15)
                 candidates=[]
                 for cand in sorted(legal):
                     if cand in proposed or cand in s.moves or cand in EXCLUDE_MOVES: continue
                     c=self.moves.get(cand)
-                    if not c or not c.ordinary or c.category!=m.old_category or c.power>cap: continue
+                    # Giga Drain/other draining attacks are useful when they
+                    # restore a split-damaged STAB, not arbitrary upgrades.
+                    valid_attack=c and (c.ordinary or (competitive and c.effect=="ABSORB" and c.type==m.type
+                        and c.power>=20 and c.target==m.target))
+                    if not valid_attack or c.category!=m.old_category or c.power>cap: continue
                     if c.target!=m.target: continue
                     # Preserve meaningful slot power and avoid redundant
                     # coverage, e.g. another Psychic move beside Psychic.
-                    if c.power < m.power*0.65: continue
+                    if c.power < m.power*(0.50 if advanced else 0.65): continue
                     if c.type in occupied_types and c.type!=m.type: continue
                     if not s.custom and cand not in {x for l,x in self.levelup.get(s.species,[]) if l<=s.level}:
                         # Default-moves NPCs can gain a same-type replacement
@@ -322,8 +342,9 @@ class Audit:
                     # added one-shot moves, post-Gen-III moves or new setup.
                     # Allow a modest STAB recovery for a set with no STAB,
                     # but otherwise preserve the original damage budget.
-                    budget=1.4 if c.type in bas[2] and not occupied_types & bas[2] else 1.15
-                    if value>before*budget or value<max(after*1.12,before*0.55): continue
+                    new_stab=c.type in bas[2] and not occupied_types & bas[2]
+                    budget=(1.55 if new_stab else 1.32) if advanced else (1.4 if new_stab else 1.15)
+                    if value>before*budget or value<max(after*(1.08 if competitive else 1.12),before*(0.48 if advanced else 0.55)): continue
                     if c.accuracy and c.accuracy<80 and c.accuracy<m.accuracy: continue
                     score=min(value/before,1.0)*100 - abs(value/before-0.95)*20
                     if c.type==m.type: score+=30
@@ -412,10 +433,92 @@ class Audit:
                 ("fallarbor","FALLARBOR_TENT_MON_WHISMUR"):
                     ["MOVE_REST","MOVE_SLEEP_TALK","MOVE_BODY_SLAM","MOVE_ATTRACT"],
             }.get((s.domain,s.name))
+            # Competitive second pass: hand-review severe unresolved coverage,
+            # STAB, setup and recharge mismatches. These are deliberately not
+            # universal upgrades: later sets may trade an ineffective attack
+            # for modest support or preserve a mixed-category coverage move.
+            competitive_curated={
+                ("frontier","FRONTIER_MON_PIDGEY"): ["MOVE_WING_ATTACK", "MOVE_SAND_ATTACK", "MOVE_WHIRLWIND", "MOVE_QUICK_ATTACK"],
+                ("frontier","FRONTIER_MON_ANORITH"): ["MOVE_METAL_CLAW", "MOVE_FURY_CUTTER", "MOVE_ROCK_TOMB", "MOVE_WATER_GUN"],
+                ("frontier","FRONTIER_MON_VOLBEAT_1"): ["MOVE_AERIAL_ACE", "MOVE_CONFUSE_RAY", "MOVE_QUICK_ATTACK", "MOVE_HELPING_HAND"],
+                ("frontier","FRONTIER_MON_SANDSLASH_1"): ["MOVE_CRUSH_CLAW", "MOVE_ROCK_SLIDE", "MOVE_AERIAL_ACE", "MOVE_SANDSTORM"],
+                ("frontier","FRONTIER_MON_PILOSWINE_1"): ["MOVE_DIG", "MOVE_ROCK_TOMB", "MOVE_HAIL", "MOVE_LIGHT_SCREEN"],
+                ("frontier","FRONTIER_MON_GOLBAT_1"): ["MOVE_WING_ATTACK", "MOVE_CONFUSE_RAY", "MOVE_TOXIC", "MOVE_STEEL_WING"],
+                ("frontier","FRONTIER_MON_GOLBAT_2"): ["MOVE_POISON_FANG", "MOVE_BITE", "MOVE_CONFUSE_RAY", "MOVE_WING_ATTACK"],
+                ("frontier","FRONTIER_MON_CRAWDAUNT_2"): ["MOVE_GUILLOTINE", "MOVE_FRUSTRATION", "MOVE_ROCK_TOMB", "MOVE_AERIAL_ACE"],
+                ("frontier","FRONTIER_MON_GRUMPIG_2"): ["MOVE_PSYCHIC", "MOVE_SHADOW_BALL", "MOVE_SHOCK_WAVE", "MOVE_ICY_WIND"],
+                ("frontier","FRONTIER_MON_SCYTHER_2"): ["MOVE_SLASH", "MOVE_AERIAL_ACE", "MOVE_SWORDS_DANCE", "MOVE_DOUBLE_TEAM"],
+                ("frontier","FRONTIER_MON_ARMALDO_1"): ["MOVE_SLASH", "MOVE_AERIAL_ACE", "MOVE_ROCK_TOMB", "MOVE_PROTECT"],
+                ("frontier","FRONTIER_MON_DONPHAN_1"): ["MOVE_EARTHQUAKE", "MOVE_ROCK_TOMB", "MOVE_SWAGGER", "MOVE_REST"],
+                ("frontier","FRONTIER_MON_AERODACTYL_1"): ["MOVE_ROCK_TOMB", "MOVE_DRAGON_BREATH", "MOVE_AERIAL_ACE", "MOVE_ROAR"],
+                ("frontier","FRONTIER_MON_DUGTRIO_2"): ["MOVE_EARTHQUAKE", "MOVE_ROCK_SLIDE", "MOVE_AERIAL_ACE", "MOVE_BODY_SLAM"],
+                ("frontier","FRONTIER_MON_ARMALDO_2"): ["MOVE_IRON_TAIL", "MOVE_ROCK_SLIDE", "MOVE_BRICK_BREAK", "MOVE_KNOCK_OFF"],
+                ("frontier","FRONTIER_MON_SCIZOR_2"): ["MOVE_AERIAL_ACE", "MOVE_STEEL_WING", "MOVE_SWORDS_DANCE", "MOVE_LIGHT_SCREEN"],
+                ("frontier","FRONTIER_MON_AERODACTYL_2"): ["MOVE_DOUBLE_EDGE", "MOVE_EARTHQUAKE", "MOVE_AERIAL_ACE", "MOVE_ROCK_SLIDE"],
+                ("frontier","FRONTIER_MON_GENGAR_4"): ["MOVE_PSYCHIC", "MOVE_SHADOW_BALL", "MOVE_SLUDGE_BOMB", "MOVE_DESTINY_BOND"],
+                ("frontier","FRONTIER_MON_GENGAR_5"): ["MOVE_PSYCHIC", "MOVE_SHADOW_BALL", "MOVE_THUNDERBOLT", "MOVE_SLUDGE_BOMB"],
+                ("frontier","FRONTIER_MON_GENGAR_6"): ["MOVE_PSYCHIC", "MOVE_SHADOW_BALL", "MOVE_THUNDERBOLT", "MOVE_GIGA_DRAIN"],
+                ("frontier","FRONTIER_MON_GENGAR_7"): ["MOVE_PSYCHIC", "MOVE_THUNDERBOLT", "MOVE_SHADOW_BALL", "MOVE_DESTINY_BOND"],
+                ("frontier","FRONTIER_MON_GENGAR_8"): ["MOVE_PSYCHIC", "MOVE_THUNDERBOLT", "MOVE_GIGA_DRAIN", "MOVE_DESTINY_BOND"],
+                ("frontier","FRONTIER_MON_ESPEON_3"): ["MOVE_PSYCHIC", "MOVE_SHADOW_BALL", "MOVE_WISH", "MOVE_REFLECT"],
+                ("frontier","FRONTIER_MON_ESPEON_4"): ["MOVE_PSYCHIC", "MOVE_SHADOW_BALL", "MOVE_ATTRACT", "MOVE_CALM_MIND"],
+                ("frontier","FRONTIER_MON_MR_MIME_4"): ["MOVE_PSYCHIC", "MOVE_THUNDERBOLT", "MOVE_SHADOW_BALL", "MOVE_LIGHT_SCREEN"],
+                ("frontier","FRONTIER_MON_GARDEVOIR_4"): ["MOVE_PSYCHIC", "MOVE_THUNDERBOLT", "MOVE_SHADOW_BALL", "MOVE_ICY_WIND"],
+                ("frontier","FRONTIER_MON_HYPNO_4"): ["MOVE_PSYCHIC", "MOVE_THUNDER_PUNCH", "MOVE_SHADOW_BALL", "MOVE_LIGHT_SCREEN"],
+                ("frontier","FRONTIER_MON_LUDICOLO_2"): ["MOVE_SURF", "MOVE_ICE_BEAM", "MOVE_GIGA_DRAIN", "MOVE_PROTECT"],
+                ("frontier","FRONTIER_MON_MANECTRIC_2"): ["MOVE_THUNDER", "MOVE_RAIN_DANCE", "MOVE_TOXIC", "MOVE_ROAR"],
+                ("frontier","FRONTIER_MON_MANECTRIC_4"): ["MOVE_THUNDERBOLT", "MOVE_SUBSTITUTE", "MOVE_THUNDER_WAVE", "MOVE_ROAR"],
+                ("frontier","FRONTIER_MON_JOLTEON_4"): ["MOVE_THUNDERBOLT", "MOVE_THUNDER_WAVE", "MOVE_SUBSTITUTE", "MOVE_SHADOW_BALL"],
+                ("frontier","FRONTIER_MON_RAIKOU_4"): ["MOVE_THUNDERBOLT", "MOVE_SWIFT", "MOVE_THUNDER_WAVE", "MOVE_REFLECT"],
+                ("frontier","FRONTIER_MON_SCEPTILE_4"): ["MOVE_GIGA_DRAIN", "MOVE_DRAGON_CLAW", "MOVE_TOXIC", "MOVE_SWIFT"],
+                ("frontier","FRONTIER_MON_CHARIZARD_3"): ["MOVE_FLAMETHROWER", "MOVE_DRAGON_CLAW", "MOVE_SWIFT", "MOVE_BRICK_BREAK"],
+                ("frontier","FRONTIER_MON_CROBAT_3"): ["MOVE_WING_ATTACK", "MOVE_DOUBLE_EDGE", "MOVE_BITE", "MOVE_SCREECH"],
+                ("frontier","FRONTIER_MON_CROBAT_4"): ["MOVE_POISON_FANG", "MOVE_AERIAL_ACE", "MOVE_BITE", "MOVE_CONFUSE_RAY"],
+                ("frontier","FRONTIER_MON_REGISTEEL_3"): ["MOVE_ROCK_TOMB", "MOVE_AMNESIA", "MOVE_COUNTER", "MOVE_EXPLOSION"],
+                ("frontier","FRONTIER_MON_SNORLAX_7"): ["MOVE_DOUBLE_EDGE", "MOVE_ROCK_SLIDE", "MOVE_EARTHQUAKE", "MOVE_CURSE"],
+                ("frontier","FRONTIER_MON_REGIROCK_5"): ["MOVE_BODY_SLAM", "MOVE_FOCUS_PUNCH", "MOVE_ROCK_SLIDE", "MOVE_DOUBLE_TEAM"],
+                ("frontier","FRONTIER_MON_SALAMENCE_7"): ["MOVE_FLAMETHROWER", "MOVE_DRAGON_BREATH", "MOVE_CRUNCH", "MOVE_BRICK_BREAK"],
+                ("frontier","FRONTIER_MON_SALAMENCE_8"): ["MOVE_FLAMETHROWER", "MOVE_DRAGON_BREATH", "MOVE_CRUNCH", "MOVE_ATTRACT"],
+                ("frontier","FRONTIER_MON_LATIOS_6"): ["MOVE_LUSTER_PURGE", "MOVE_SHADOW_BALL", "MOVE_DRAGON_BREATH", "MOVE_THUNDER_WAVE"],
+                ("frontier","FRONTIER_MON_DRAGONITE_6"): ["MOVE_ICE_BEAM", "MOVE_THUNDERBOLT", "MOVE_SURF", "MOVE_FLAMETHROWER"],
+                ("frontier","FRONTIER_MON_DRAGONITE_7"): ["MOVE_THUNDER_WAVE", "MOVE_THUNDERBOLT", "MOVE_SURF", "MOVE_ICE_BEAM"],
+                ("frontier","FRONTIER_MON_DRAGONITE_8"): ["MOVE_THUNDERBOLT", "MOVE_FLAMETHROWER", "MOVE_ICE_BEAM", "MOVE_BRICK_BREAK"],
+                ("frontier","FRONTIER_MON_ELECTABUZZ_3"): ["MOVE_PSYCHIC", "MOVE_SWIFT", "MOVE_THUNDERBOLT", "MOVE_CROSS_CHOP"],
+                ("frontier","FRONTIER_MON_PORYGON2_1"): ["MOVE_RETURN", "MOVE_AERIAL_ACE", "MOVE_SHADOW_BALL", "MOVE_RECOVER"],
+                ("frontier","FRONTIER_MON_WEEZING_4"): ["MOVE_EXPLOSION", "MOVE_SLUDGE_BOMB", "MOVE_FRUSTRATION", "MOVE_TOXIC"],
+                ("brain","PALACE_1_1"): ["MOVE_DOUBLE_EDGE", "MOVE_EARTHQUAKE", "MOVE_FAINT_ATTACK", "MOVE_YAWN"],
+                ("brain","PYRAMID_0_0"): ["MOVE_EXPLOSION", "MOVE_SUPERPOWER", "MOVE_EARTHQUAKE", "MOVE_ROCK_SLIDE"],
+                ("brain","TOWER_0_2"): ["MOVE_BODY_SLAM", "MOVE_BELLY_DRUM", "MOVE_YAWN", "MOVE_ROCK_SLIDE"],
+                ("brain","TOWER_1_2"): ["MOVE_CURSE", "MOVE_RETURN", "MOVE_REST", "MOVE_ROCK_SLIDE"],
+                ("brain","TOWER_1_1"): ["MOVE_PSYCHIC", "MOVE_CALM_MIND", "MOVE_RECOVER", "MOVE_DRAGON_BREATH"],
+                ("slateport","SLATEPORT_TENT_MON_ELECTRIKE_1"): ["MOVE_SWIFT", "MOVE_SHOCK_WAVE", "MOVE_ROAR", "MOVE_FLASH"],
+                ("slateport","SLATEPORT_TENT_MON_GOLBAT_1"): ["MOVE_ASTONISH", "MOVE_WING_ATTACK", "MOVE_MEAN_LOOK", "MOVE_CONFUSE_RAY"],
+                ("slateport","SLATEPORT_TENT_MON_LOUDRED"): ["MOVE_ASTONISH", "MOVE_SCREECH", "MOVE_STOMP", "MOVE_SUPERSONIC"],
+                ("fallarbor","FALLARBOR_TENT_MON_LOUDRED"): ["MOVE_STOMP", "MOVE_REST", "MOVE_SCREECH", "MOVE_ASTONISH"],
+                ("fallarbor","FALLARBOR_TENT_MON_BARBOACH"): ["MOVE_ROCK_TOMB", "MOVE_WATER_GUN", "MOVE_EARTHQUAKE", "MOVE_WATER_SPORT"],
+                ("hill","Normal_0_1_3"): ["MOVE_FIRE_BLAST", "MOVE_SWIFT", "MOVE_QUICK_ATTACK", "MOVE_SAND_ATTACK"],
+                ("hill","Normal_3_0_4"): ["MOVE_SKILL_SWAP", "MOVE_AERIAL_ACE", "MOVE_SLEEP_POWDER", "MOVE_TOXIC"],
+                ("hill","Variety_0_1_5"): ["MOVE_WATER_PULSE", "MOVE_ICY_WIND", "MOVE_SWIFT", "MOVE_SKILL_SWAP"],
+                ("hill","Variety_1_1_1"): ["MOVE_STOMP", "MOVE_ATTRACT", "MOVE_NONE", "MOVE_NONE"],
+                ("hill","Variety_1_1_2"): ["MOVE_WING_ATTACK", "MOVE_ATTRACT", "MOVE_NONE", "MOVE_NONE"],
+                ("hill","Unique_0_0_4"): ["MOVE_THUNDERBOLT", "MOVE_HEADBUTT", "MOVE_SWIFT", "MOVE_RAIN_DANCE"],
+                ("hill","Unique_0_0_5"): ["MOVE_THUNDER", "MOVE_SWIFT", "MOVE_ROAR", "MOVE_RAIN_DANCE"],
+                ("hill","Unique_0_1_0"): ["MOVE_ROCK_TOMB", "MOVE_WATER_PULSE", "MOVE_MUD_SPORT", "MOVE_RAIN_DANCE"],
+                ("hill","Unique_0_1_2"): ["MOVE_HYDRO_PUMP", "MOVE_ICY_WIND", "MOVE_MIRROR_COAT", "MOVE_RAIN_DANCE"],
+                ("hill","Unique_2_1_2"): ["MOVE_PSYCHIC", "MOVE_THUNDER", "MOVE_SWIFT", "MOVE_THUNDER_WAVE"],
+                ("hill","Expert_0_0_3"): ["MOVE_DOUBLE_EDGE", "MOVE_FAINT_ATTACK", "MOVE_BRICK_BREAK", "MOVE_REST"],
+                ("hill","Expert_0_1_1"): ["MOVE_PSYCHIC", "MOVE_SHADOW_BALL", "MOVE_CALM_MIND", "MOVE_REFLECT"],
+                ("hill","Expert_0_1_3"): ["MOVE_PSYCHIC", "MOVE_THUNDERBOLT", "MOVE_SHADOW_BALL", "MOVE_SLUDGE_BOMB"],
+                ("hill","Expert_1_1_5"): ["MOVE_RETURN", "MOVE_FAINT_ATTACK", "MOVE_ATTRACT", "MOVE_WILL_O_WISP"],
+                ("hill","Expert_2_0_1"): ["MOVE_STRENGTH", "MOVE_COUNTER", "MOVE_REST", "MOVE_ROCK_SLIDE"],
+                ("hill","Expert_3_1_2"): ["MOVE_DRAGON_DANCE", "MOVE_WATERFALL", "MOVE_BITE", "MOVE_EARTHQUAKE"],
+            }.get((s.domain,s.name))
+            if competitive_curated:
+                curated=competitive_curated
             if curated:
                 self.changes=[c for c in self.changes if c[0]!=s.domain or c[5]!=s.name]
                 notes=["hand-reviewed role-preserving alternative"]
-                assert len(set(curated))==4
+                assert len(set(curated)-{"MOVE_NONE"})==sum(m!="MOVE_NONE" for m in curated)
                 for slot,(old,new) in enumerate(zip(s.moves,curated)):
                     if old==new: continue
                     assert new in legal,(s.name,new)
