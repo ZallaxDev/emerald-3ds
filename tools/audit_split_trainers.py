@@ -138,6 +138,9 @@ class Audit:
         self.final_changes = []
         self.final_reasons = []
         self.final_eligible = 0
+        self.alternate_changes = []
+        self.alternate_reasons = []
+        self.alternate_eligible = {}
         self.reports = []
         self.load()
         all_types=sorted(PHYSICAL_TYPES | {"FIRE","WATER","GRASS","ELECTRIC","PSYCHIC","ICE","DRAGON","DARK"})
@@ -1192,6 +1195,426 @@ class Audit:
             self.final_reasons.append((d,name,why,round(score,4)))
         self.final_eligible=len(final)
 
+    def alternate_archetype_review(self):
+        """Broaden split-mode variants without increasing their power tier.
+
+        Remaining Frontier/Tent templates may already be coherent; find
+        comparable but strategically distinct options rather than require
+        every change to be a raw damage upgrade. Rank a single new slot per
+        untouched set, with separate requested 85% ceilings for each pool.
+        """
+        domains={"frontier","slateport","verdanturf","fallarbor"}
+        changed={(d,n) for d,k,sp,old,new,n in self.changes}
+        rows={(d,k):new for d,k,sp,old,new,n in self.changes}
+        peers=collections.defaultdict(list)
+        for s in self.sets:
+            if s.domain in domains:
+                peers[s.species].append((s.name,set(rows.get((s.domain,s.key+i),x) for i,x in enumerate(s.moves))-{"MOVE_NONE"}))
+        no_species={"SPECIES_MAGIKARP","SPECIES_DITTO","SPECIES_UNOWN","SPECIES_SMEARGLE","SPECIES_WOBBUFFET","SPECIES_WYNAUT",
+                    "SPECIES_SHUCKLE","SPECIES_SHEDINJA","SPECIES_KAKUNA","SPECIES_METAPOD","SPECIES_SILCOON","SPECIES_CASCOON","SPECIES_BELDUM"}
+        protected={"MOVE_NONE","MOVE_STRUGGLE","MOVE_HIDDEN_POWER","MOVE_COUNTER","MOVE_MIRROR_COAT","MOVE_EXPLOSION",
+                   "MOVE_SELF_DESTRUCT","MOVE_FISSURE","MOVE_HORN_DRILL","MOVE_GUILLOTINE","MOVE_SHEER_COLD","MOVE_SEISMIC_TOSS",
+                   "MOVE_NIGHT_SHADE","MOVE_PSYWAVE","MOVE_SUPER_FANG","MOVE_ENDEAVOR","MOVE_BIDE","MOVE_FLAIL","MOVE_REVERSAL",
+                   "MOVE_TRICK","MOVE_SKILL_SWAP","MOVE_BATON_PASS","MOVE_PERISH_SONG","MOVE_PSYCH_UP","MOVE_MIMIC","MOVE_ASSIST",
+                   "MOVE_METRONOME","MOVE_SKETCH","MOVE_MEAN_LOOK","MOVE_BLOCK","MOVE_PURSUIT","MOVE_FAKE_OUT","MOVE_KNOCK_OFF",
+                   "MOVE_QUICK_ATTACK","MOVE_MACH_PUNCH","MOVE_EXTREME_SPEED","MOVE_TRIPLE_KICK","MOVE_SLEEP_TALK","MOVE_ENDURE",
+                   "MOVE_RAIN_DANCE","MOVE_SUNNY_DAY","MOVE_SANDSTORM","MOVE_HAIL","MOVE_SOLAR_BEAM","MOVE_FOCUS_PUNCH",
+                   "MOVE_DREAM_EATER","MOVE_NIGHTMARE","MOVE_FUTURE_SIGHT","MOVE_DESTINY_BOND","MOVE_MEMENTO","MOVE_FURY_CUTTER"}
+        # These are deliberately unusual facilities/puzzle strategies.
+        hard_gimmick={"MOVE_METRONOME","MOVE_ASSIST","MOVE_TRANSFORM","MOVE_SKETCH","MOVE_TRICK","MOVE_PERISH_SONG"}
+        sleep={"MOVE_HYPNOSIS","MOVE_SING","MOVE_SLEEP_POWDER","MOVE_SPORE","MOVE_LOVELY_KISS","MOVE_GRASS_WHISTLE","MOVE_YAWN"}
+        para={"MOVE_THUNDER_WAVE","MOVE_GLARE","MOVE_STUN_SPORE"}
+        burn={"MOVE_WILL_O_WISP"}
+        poison={"MOVE_TOXIC","MOVE_POISON_POWDER"}
+        confusion={"MOVE_SUPERSONIC","MOVE_CONFUSE_RAY","MOVE_SWAGGER","MOVE_FLATTER","MOVE_SWEET_KISS","MOVE_TEETER_DANCE"}
+        infliction=sleep|para|burn|poison
+        recovery={"MOVE_REST","MOVE_RECOVER","MOVE_SOFT_BOILED","MOVE_SLACK_OFF","MOVE_MILK_DRINK","MOVE_WISH","MOVE_MORNING_SUN","MOVE_MOONLIGHT","MOVE_SYNTHESIS"}
+        evade={"MOVE_DOUBLE_TEAM","MOVE_MINIMIZE","MOVE_SAND_ATTACK","MOVE_SMOKESCREEN","MOVE_FLASH","MOVE_KINESIS"}
+        screens={"MOVE_REFLECT","MOVE_LIGHT_SCREEN"}
+        phaze={"MOVE_ROAR","MOVE_WHIRLWIND","MOVE_HAZE","MOVE_TAUNT","MOVE_ENCORE"}
+        phys_setup={"MOVE_HOWL","MOVE_MEDITATE","MOVE_SHARPEN","MOVE_BULK_UP","MOVE_CURSE","MOVE_SWORDS_DANCE","MOVE_DRAGON_DANCE","MOVE_BELLY_DRUM"}
+        spec_setup={"MOVE_CALM_MIND","MOVE_GROWTH","MOVE_TAIL_GLOW"}
+        def_setup={"MOVE_HARDEN","MOVE_DEFENSE_CURL","MOVE_BARRIER","MOVE_IRON_DEFENSE","MOVE_AMNESIA","MOVE_ACID_ARMOR","MOVE_COSMIC_POWER","MOVE_STOCKPILE"}
+        speed_setup={"MOVE_AGILITY"}
+        filler={"MOVE_GROWL","MOVE_LEER","MOVE_TAIL_WHIP","MOVE_SWEET_SCENT","MOVE_ODOR_SLEUTH","MOVE_FORESIGHT","MOVE_MUD_SPORT",
+                "MOVE_WATER_SPORT","MOVE_SPLASH","MOVE_TORMENT","MOVE_TICKLE","MOVE_SCREECH","MOVE_SCARY_FACE","MOVE_FOCUS_ENERGY",
+                "MOVE_CHARM","MOVE_FEATHER_DANCE","MOVE_SAFEGUARD","MOVE_MIST","MOVE_REFRESH"}
+        item_type_map={"BLACK_BELT":"FIGHTING","BLACK_GLASSES":"DARK","CHARCOAL":"FIRE","DRAGON_FANG":"DRAGON","HARD_STONE":"ROCK",
+                "MAGNET":"ELECTRIC","METAL_COAT":"STEEL","MIRACLE_SEED":"GRASS","MYSTIC_WATER":"WATER","NEVER_MELT_ICE":"ICE","POISON_BARB":"POISON",
+                "SHARP_BEAK":"FLYING","SILK_SCARF":"NORMAL","SILVER_POWDER":"BUG","SOFT_SAND":"GROUND","SPELL_TAG":"GHOST","TWISTED_SPOON":"PSYCHIC",
+                "SEA_INCENSE":"WATER"}
+        priority={"MOVE_QUICK_ATTACK","MOVE_MACH_PUNCH","MOVE_EXTREME_SPEED"}
+        candidates=[]
+        for s in self.sets:
+            if s.domain not in domains or (s.domain,s.name) in changed or s.species in no_species:
+                continue
+            present=set(s.moves)-{"MOVE_NONE"}
+            if present & hard_gimmick or len(present)<3: continue
+            stat=self.stats(s,self.species[s.species]);stab=self.species[s.species][2]
+            hp,df,sd,speed=self.bulk[s.species]
+            tier=2 if s.domain=="frontier" and s.key//4>=372 else 1 if s.domain=="frontier" and s.key//4>=162 else 0
+            item_type=next((t for key,t in item_type_map.items() if s.item and s.item.endswith(key)),None)
+            band=bool(s.item and s.item.endswith("CHOICE_BAND"))
+            if present & phys_setup and ("MOVE_CURSE" not in present or "GHOST" not in stab):stat["PHYSICAL"]*=1.4
+            if present & spec_setup:stat["SPECIAL"]*=1.4
+            ordinary=self.lineage_moves(s.species,s.level)
+            legal=ordinary|self.legal(s)
+            original_special={x for x in present if x not in ordinary}
+            if not original_special:legal|=self.facility_eggs(s)
+            # Estimated repeatable damage; preserve utility even when the
+            # raw score of a two-turn or variable move is hard to model.
+            def strength(x,legacy=False):
+                m=self.moves.get(x)
+                if not m or m.category=="STATUS":return 0.0
+                bp=102 if x in {"MOVE_RETURN","MOVE_FRUSTRATION"} else m.power
+                if bp<=1:return 0.0
+                cat=m.old_category if legacy else m.category
+                if x in {"MOVE_DOUBLE_KICK","MOVE_TWINEEDLE","MOVE_BONEMERANG"}:bp*=2
+                if x in {"MOVE_FURY_SWIPES","MOVE_FURY_ATTACK","MOVE_PIN_MISSILE","MOVE_BULLET_SEED","MOVE_ARM_THRUST","MOVE_ROCK_BLAST"}:bp*=3
+                if x=="MOVE_TRIPLE_KICK":bp*=5.2
+                if x in {"MOVE_HYPER_BEAM","MOVE_FLY","MOVE_DIG","MOVE_DIVE","MOVE_RAZOR_WIND","MOVE_SKULL_BASH"}:bp*=0.68
+                if x in {"MOVE_EXPLOSION","MOVE_SELF_DESTRUCT"}:bp*=0.25
+                if x in {"MOVE_DREAM_EATER","MOVE_FOCUS_PUNCH","MOVE_SNORE"}:bp*=0.50
+                if x in {"MOVE_DOUBLE_EDGE","MOVE_TAKE_DOWN","MOVE_SUBMISSION"}:bp*=0.85
+                if x=="MOVE_OVERHEAT":bp*=0.80
+                hit=(m.accuracy or 100)/100
+                if x=="MOVE_THUNDER" and "MOVE_RAIN_DANCE" in present:hit=1
+                if "MOVE_RAIN_DANCE" in present:bp*=1.35 if m.type=="WATER" else 0.65 if m.type=="FIRE" else 1
+                if "MOVE_SUNNY_DAY" in present:bp*=1.35 if m.type=="FIRE" else 0.65 if m.type=="WATER" else 1
+                return bp*hit*stat[cat]*(1.5 if m.type in stab else 1)*(1.1 if m.type==item_type else 1)
+            attacks=[x for x in s.moves if strength(x)>0]
+            # Some sets use fixed damage, sleep-only, or puzzle strategies.
+            # They can keep their defining attacks while diversifying support.
+            any_damage=any(self.moves.get(x) and self.moves[x].category!="STATUS" for x in present)
+            stall=bool(present & recovery and (len(attacks)<=1 or present & evade))
+            support=[x for x in present if self.moves.get(x) and self.moves[x].category=="STATUS"]
+            bycat={cat:sum(strength(x) for x in attacks if self.moves[x].category==cat) for cat in ("PHYSICAL","SPECIAL")}
+            main=max(bycat,key=bycat.get);other="SPECIAL" if main=="PHYSICAL" else "PHYSICAL"
+            dominant=bycat[main]>1.4*max(1,bycat[other])
+            max_attack=max((strength(x) for x in attacks),default=0)
+            max_legacy=max((strength(x,True) for x in attacks),default=0)
+            vectors={}
+            def vector(x,legacy=False):
+                k=(x,legacy)
+                if k not in vectors:
+                    m=self.moves.get(x);p=strength(x,legacy);v=self.effect_vectors.get(m.type) if m else None
+                    vectors[k]=tuple(p*y for y in v) if v else (0.0,)*len(self.matchups)
+                return vectors[k]
+            def quality(moves,legacy=False):
+                vs=[vector(x,legacy) for x in moves]
+                best=[];nextbest=[];third=[]
+                for v in zip(*vs):
+                    z=sorted(v,reverse=True);best.append(z[0]);nextbest.append(z[1]);third.append(z[2]+0.3*z[3])
+                return (sum(best)+0.3*sum(nextbest)+0.12*sum(third))/len(best),best
+            base,cover=quality(s.moves);legacy,_=quality(s.moves,True)
+            limit=max(base,legacy*(1.25 if tier==0 else 1.34 if tier==1 else 1.42))
+            other_peers=[x for name,x in peers[s.species] if name!=s.name]
+            similarity=max((len(present & x) for x in other_peers),default=0)
+            opp=[]
+            # Propose a role-specific support alternative. Lower tiers get
+            # no new high-powered setup, sleep, or evasion. On a genuine
+            # stall set, use deterministic alternatives to luck instead of
+            # piling on additional residual damage or recovery.
+            tact={}
+            def offer(names,score,why):
+                for x in names:
+                    if x in legal and x not in present:
+                        tact[x]=max(tact.get(x,(0,"")), (score,why))
+            if not band:
+                if not present & infliction:
+                    if speed<=110:offer(para,0.12,"reliable speed control")
+                    if not stall and len(attacks)>=2 and (df<sd or tier>=1):offer(burn,0.11,"physical damage control")
+                    if not stall and len(attacks)>=2 and tier>=1:offer({"MOVE_TOXIC"},0.09,"residual counterplay")
+                if not present & screens:
+                    offer({"MOVE_REFLECT" if df<=sd else "MOVE_LIGHT_SCREEN"},0.11,"screen covers weaker defense")
+                    if len(attacks)>=2 and not stall:offer(screens,0.08,"alternate defensive screen")
+                if present & recovery and not present & {"MOVE_REST","MOVE_REFRESH","MOVE_HEAL_BELL","MOVE_AROMATHERAPY"}:
+                    offer({"MOVE_REFRESH","MOVE_HEAL_BELL","MOVE_AROMATHERAPY"},0.10,"status recovery complements healing")
+                if len(support)>=2 and not present & {"MOVE_SAFEGUARD","MOVE_MIST"} and len(attacks)>=1:
+                    offer({"MOVE_SAFEGUARD"},0.075,"protects existing team support plan")
+                if not present & phaze and speed>=75 and (tier>=1 or speed>=95):
+                    offer({"MOVE_TAUNT","MOVE_ENCORE"},0.10,"anti-setup role")
+                if not present & phaze and speed<75:offer({"MOVE_HAZE"},0.095,"anti-setup role")
+                if not present & (phys_setup|spec_setup|speed_setup) and not stall and len(attacks)>=2 and dominant:
+                    if tier>=1:offer({"MOVE_HOWL","MOVE_MEDITATE","MOVE_SHARPEN","MOVE_BULK_UP"} if main=="PHYSICAL" else {"MOVE_GROWTH","MOVE_CALM_MIND"},0.13,"setup matches offensive investment")
+                    if tier>=1 and 45<=speed<=100:offer({"MOVE_AGILITY"},0.10,"speed setup complements attacks")
+                if not present & {"MOVE_PROTECT","MOVE_DETECT"} and not stall and (present & {"MOVE_TOXIC","MOVE_YAWN"} or s.item and s.item.endswith("LEFTOVERS")):
+                    offer({"MOVE_PROTECT"},0.10,"preserve existing residual or item role")
+                if not present & {"MOVE_SUBSTITUTE"} and not stall and ("MOVE_FOCUS_PUNCH" in present or s.item and s.item.endswith(("SALAC_BERRY","PETAYA_BERRY","LIECHI_BERRY","LEFTOVERS"))):
+                    offer({"MOVE_SUBSTITUTE"},0.11,"substitute complements existing move or item")
+                if "MOVE_REST" in present and "MOVE_SLEEP_TALK" not in present and not (s.item and s.item.endswith(("LUM_BERRY","CHESTO_BERRY"))):
+                    offer({"MOVE_SLEEP_TALK"},0.14,"existing Rest support")
+            for i,old in enumerate(s.moves):
+                m=self.moves.get(old)
+                if not m or old in protected:continue
+                if old in {"MOVE_SWAGGER","MOVE_FLATTER"} and "MOVE_PSYCH_UP" in present:continue
+                if old=="MOVE_DEFENSE_CURL" and "MOVE_ROLLOUT" in present:continue
+                if old in {"MOVE_FORESIGHT","MOVE_ODOR_SLEUTH"} and not any(self.typechart.get((self.moves[x].type,"GHOST"),1)>0 for x in attacks):continue
+                if old=="MOVE_FOCUS_ENERGY" and (s.item and s.item.endswith("SCOPE_LENS") or any(self.moves[x].effect=="HIGH_CRITICAL" for x in attacks)):continue
+                if old in sleep and present & {"MOVE_DREAM_EATER","MOVE_NIGHTMARE"}:continue
+                if old=="MOVE_REST" and ("MOVE_SLEEP_TALK" in present or s.item and s.item.endswith(("CHESTO_BERRY","LUM_BERRY"))):continue
+                if old in {"MOVE_PROTECT","MOVE_DETECT"} and present & {"MOVE_TOXIC","MOVE_YAWN","MOVE_LEECH_SEED","MOVE_PERISH_SONG"}:continue
+                if old in {"MOVE_THUNDER_WAVE","MOVE_GLARE","MOVE_STUN_SPORE"} and speed<60 and len(attacks)<=1:continue
+                if old in {"MOVE_WILL_O_WISP","MOVE_TOXIC"} and len(attacks)<2:continue
+                status_choices={}
+                # Role-compatible alternatives that keep the effect's broad
+                # purpose. Distinct utility rather than blind power inflation.
+                def add(names,v,why):
+                    for x in names:
+                        if x in legal and x not in present and not band:
+                            status_choices[x]=max(status_choices.get(x,(0,"")),(v,why))
+                if m.category=="STATUS":
+                    if old in evade|confusion|{"MOVE_ATTRACT"}|filler:
+                        if not stall or old in evade or old in confusion|{"MOVE_ATTRACT"} and len(present&confusion)>1:
+                            for x,v in tact.items():status_choices[x]=v
+                        if old in confusion and not present & (confusion-{old}):
+                            add({"MOVE_CONFUSE_RAY"},0.085,"reliable confusion alternative")
+                        if old in {"MOVE_GROWL","MOVE_CHARM","MOVE_FEATHER_DANCE"}:
+                            add({"MOVE_CHARM","MOVE_FEATHER_DANCE","MOVE_REFLECT"},0.085,"physical defense role alternative")
+                        if old in {"MOVE_LEER","MOVE_TAIL_WHIP","MOVE_SCREECH"}:
+                            if main=="PHYSICAL":add({"MOVE_SCREECH"},0.09,"physical offense support")
+                            else:add({"MOVE_METAL_SOUND","MOVE_FAKE_TEARS"},0.11,"debuff matches special attacks")
+                    if old in screens:
+                        if old=="MOVE_REFLECT" and sd<df:add({"MOVE_LIGHT_SCREEN"},0.105,"covers the weaker defense")
+                        if old=="MOVE_LIGHT_SCREEN" and df<sd:add({"MOVE_REFLECT"},0.105,"covers the weaker defense")
+                        if len(attacks)>=2 and not stall and similarity>=2:
+                            add(screens-{old},0.075,"alternate screen variant")
+                    if old in {"MOVE_THUNDER_WAVE","MOVE_GLARE","MOVE_STUN_SPORE"} and speed>=95 and len(attacks)>=2 and not present & ((phys_setup|spec_setup|speed_setup)):
+                        if not stall and tier>=1:
+                            add({"MOVE_HOWL","MOVE_MEDITATE","MOVE_BULK_UP"} if main=="PHYSICAL" else {"MOVE_GROWTH","MOVE_CALM_MIND"},0.08,"offensive setup instead of redundant speed control")
+                    if old in poison|burn and len(attacks)>=2 and not stall and similarity>=2:
+                        add((poison|burn)-{old},0.07,"alternate status pressure")
+                    if old in {"MOVE_SAFEGUARD","MOVE_MIST","MOVE_REFRESH"} and len(support)>=2 and not present & screens:
+                        add(screens,0.075,"defensive team support alternative")
+                    if old in {"MOVE_ROAR","MOVE_WHIRLWIND"}:
+                        add({"MOVE_TAUNT"} if speed>=75 else {"MOVE_HAZE"},0.105,"alternative anti-setup support")
+                    if old in recovery and old not in {"MOVE_WISH"}:
+                        if old=="MOVE_REST":
+                            add(recovery-{"MOVE_REST","MOVE_WISH"},0.11,"repeatable recovery rather than unassisted Rest")
+                        elif old in {"MOVE_SYNTHESIS","MOVE_MORNING_SUN","MOVE_MOONLIGHT"} and "MOVE_RAIN_DANCE" in present and s.item and s.item.endswith(("LUM_BERRY","CHESTO_BERRY")):
+                            add({"MOVE_REST"},0.10,"weather-resistant berry recovery")
+                    if old in def_setup:
+                        if "MOVE_ROLLOUT" not in present:
+                            if old in {"MOVE_HARDEN","MOVE_DEFENSE_CURL"} and tier>=1:add({"MOVE_IRON_DEFENSE","MOVE_BARRIER"},0.10,"defensive role refinement")
+                            elif old=="MOVE_AMNESIA" and sd>df:add({"MOVE_IRON_DEFENSE","MOVE_BARRIER","MOVE_REFLECT"},0.085,"covers weaker defense")
+                            elif old in {"MOVE_IRON_DEFENSE","MOVE_BARRIER","MOVE_ACID_ARMOR"} and df>sd:add({"MOVE_AMNESIA","MOVE_LIGHT_SCREEN"},0.085,"covers weaker defense")
+                    if old in phys_setup and old!="MOVE_BELLY_DRUM" and "MOVE_BATON_PASS" not in present and tier>=1:
+                        if main=="PHYSICAL":
+                            if old=="MOVE_CURSE":add({"MOVE_BULK_UP"},0.11,"physical setup without speed loss")
+                            if old=="MOVE_SWORDS_DANCE":add({"MOVE_DRAGON_DANCE","MOVE_BULK_UP"},0.09,"speed or defensive setup tradeoff")
+                            if old in {"MOVE_HOWL","MOVE_SHARPEN","MOVE_MEDITATE"}:add({"MOVE_BULK_UP","MOVE_DRAGON_DANCE"},0.10,"adds a complementary setup axis")
+                        else:add({"MOVE_GROWTH","MOVE_CALM_MIND"},0.11,"setup matches special role")
+                    if old in speed_setup and tier>=1 and main=="PHYSICAL" and len(attacks)>=2:
+                        add({"MOVE_DRAGON_DANCE"},0.11,"speed and offensive setup tradeoff")
+                    if old in sleep and not present&{"MOVE_DREAM_EATER","MOVE_NIGHTMARE"}:
+                        add({x for x in sleep if self.moves.get(x) and self.moves[x].accuracy>m.accuracy and x!="MOVE_SPORE"},0.08,"more reliable sleep alternative")
+                    if old in para and "MOVE_THUNDER_WAVE" not in present:
+                        add({"MOVE_THUNDER_WAVE"},0.08,"more reliable paralysis alternative")
+                    # A new reliable status role is also a reasonable
+                    # alternative to another already-redundant disruption.
+                    if old in evade and stall:
+                        if not present&screens:add({"MOVE_REFLECT" if df<=sd else "MOVE_LIGHT_SCREEN"},0.09,"deterministic defense replaces evasion")
+                    if old in {"MOVE_PROTECT","MOVE_DETECT"} and not stall and (present & {"MOVE_FOCUS_PUNCH"} or s.item and s.item.endswith(("SALAC_BERRY","PETAYA_BERRY","LIECHI_BERRY"))):
+                        add({"MOVE_SUBSTITUTE"},0.09,"complements offensive item or move")
+                else:
+                    # Marginal offensive coverage can be traded for one
+                    # complementary tactical slot; protect single-attack
+                    # sets, original attack category strategy, and STAB.
+                    if len(attacks)>=3 and len(support)<=1 and not stall and strength(old)<max_attack*0.85:
+                        for x,v in tact.items():status_choices[x]=v
+                for new,(score,reason) in status_choices.items():
+                    if new in present or new not in legal or self.moves[new].category!="STATUS":continue
+                    if new not in ordinary and original_special:continue
+                    if new in sleep and old not in sleep:continue
+                    if new in evade:continue
+                    if (new in infliction and old not in infliction and present&infliction):continue
+                    if old in recovery and new not in recovery:continue
+                    if m.category!="STATUS" and m.type in stab and not any(x!=old and self.moves[x].type==m.type and strength(x)>=0.85*strength(old) for x in attacks):continue
+                    trial=s.moves[:];trial[i]=new;q,cov=quality(trial)
+                    if m.category!="STATUS":
+                        if q<base*(0.94 if tier==2 else 0.97) or any(x>0 and y==0 for x,y in zip(cover,cov)):continue
+                    candidates.append((score- max(0,(base-q)/max(base,1)),s.domain,s.key+i,s.species,old,new,s.name,reason))
+                # Alternate attack role for a set that benefits from a
+                # different, comparable attack. Do not strip the only
+                # useful STAB or conditional combination attack.
+                if not any_damage or base<=0:continue
+                if m.category=="STATUS":
+                    if old not in evade|confusion|{"MOVE_ATTRACT"}|filler|phaze or stall or len(support)<2 and not band:continue
+                    if old in {"MOVE_ROAR","MOVE_WHIRLWIND","MOVE_HAZE","MOVE_TAUNT","MOVE_ENCORE"} and (len(attacks)>=2 or len(attacks)==0):continue
+                elif not (m.ordinary or m.effect in {"ABSORB","RECOIL","MULTI_HIT","DOUBLE_HIT","QUICK_ATTACK","RETURN","FRUSTRATION","RECHARGE","HIT","HIGH_CRITICAL","ALWAYS_HIT"}):
+                    if old not in {"MOVE_FACADE","MOVE_ROLL_OUT","MOVE_ROLLOUT","MOVE_FURY_SWIPES","MOVE_PIN_MISSILE","MOVE_ARM_THRUST","MOVE_VITAL_THROW","MOVE_DOUBLE_KICK","MOVE_ROCK_SMASH","MOVE_MUD_SLAP","MOVE_ICY_WIND","MOVE_ROCK_TOMB"}:
+                        continue
+                if old=="MOVE_FACADE" and {"ABILITY_GUTS"}&self.species[s.species][3]:continue
+                if old=="MOVE_ROLLOUT" and "MOVE_DEFENSE_CURL" in present:continue
+                if old in {"MOVE_ROCK_TOMB","MOVE_ICY_WIND","MOVE_MUD_SLAP"} and len(attacks)<=1:continue
+                if old=="MOVE_THUNDER" and "MOVE_RAIN_DANCE" in present:continue
+                others=[x for x in attacks if x!=old]
+                for new in sorted(legal):
+                    c=self.moves.get(new)
+                    if not c or new in present or c.category=="STATUS" or (new in protected and new not in priority):continue
+                    if not (c.ordinary or c.effect in {"ABSORB","RECOIL","MULTI_HIT","DOUBLE_HIT","RETURN","FRUSTRATION"} or new in priority):continue
+                    if c.accuracy not in range(75,101) and c.accuracy!=0:continue
+                    if band and c.category!="PHYSICAL":continue
+                    if m.category=="STATUS":
+                        if c.target!="MOVE_TARGET_SELECTED" or c.power> (65 if tier==0 else 85 if tier==1 else 95):continue
+                    elif c.target!=m.target:continue
+                    if m.category!="STATUS" and c.power>m.power+(22 if tier==0 else 35 if tier==1 else 40) and old not in {"MOVE_RETURN","MOVE_FRUSTRATION"}:continue
+                    if strength(new)>max(max_attack,max_legacy)*(1.20 if tier==2 else 1.12) and not (m.category=="STATUS" and c.type in stab and not any(self.moves[x].type in stab for x in attacks)):continue
+                    if m.category!="STATUS" and strength(new)<0.70*strength(old) and new not in priority:continue
+                    if m.category!="STATUS" and c.type!=m.type and m.type in stab:
+                        same=any(self.moves[x].type==m.type and strength(x)>=0.82*strength(old) for x in others)
+                        alt=any(self.moves[x].type in stab and strength(x)>=1.1*strength(old) for x in others)
+                        if not same and not (alt and m.category!=m.old_category and strength(old)<0.8*strength(old,True)):continue
+                    if c.type!=m.type and any(self.moves[x].type==c.type for x in others) and new not in priority:continue
+                    if m.category!="STATUS" and m.effect=="ALWAYS_HIT" and c.effect!="ALWAYS_HIT" and c.type==m.type:continue
+                    if c.effect=="ABSORB" and m.effect!="ABSORB" and len(present&(recovery|{"MOVE_LEECH_SEED","MOVE_INGRAIN"}))>=2:continue
+                    # Avoid replacing reliable same-type moves with weaker
+                    # clones purely to create a changed row.
+                    effect_trade=(c.effect!=m.effect and (
+                        c.effect in {"PARALYZE_HIT","BURN_HIT","POISON_HIT","ALWAYS_HIT","HIGH_CRITICAL","ABSORB"} or
+                        new in priority or (c.effect=="FLINCH_HIT" and speed>=80)))
+                    reliability=m.category!="STATUS" and c.type==m.type and c.category==m.category and c.accuracy>=m.accuracy+8
+                    if m.category!="STATUS" and c.type==m.type and c.category==m.category:
+                        if m.effect=="ALWAYS_HIT" and c.effect!="ALWAYS_HIT":continue
+                        if m.effect=="HIGH_CRITICAL" and c.effect!="HIGH_CRITICAL" and strength(new)<1.10*strength(old):continue
+                        if not effect_trade and not reliability and strength(new)<1.08*strength(old):continue
+                    trial=s.moves[:];trial[i]=new;q,cov=quality(trial)
+                    if q>limit or any(x>0 and y==0 for x,y in zip(cover,cov)):continue
+                    if q<base*0.92:continue
+                    gain=(q-base)/base
+                    improvement=sum(y>1.12*x and y>0 for x,y in zip(cover,cov))
+                    loss=sum(x>1.12*y and x>0 for x,y in zip(cover,cov))
+                    matchup_fit=0.045 if improvement>0 and improvement>=loss else 0
+                    stat_fit=0.045 if dominant and c.category==main and (m.category!=main or m.category=="STATUS") else 0
+                    stab_fit=0.055 if c.type in stab and not any(self.moves[x].type==c.type for x in others) else 0
+                    item_fit=0.035 if c.type==item_type and not any(self.moves[x].type==item_type for x in others) else 0
+                    distinct=max((len(set(trial)&x) for x in other_peers),default=0)
+                    var_fit=0.075 if similarity>=2 and distinct<similarity and q>=base*0.93 and c.type!=m.type else 0
+                    tactical=0.085 if effect_trade and (strength(new)>=0.82*strength(old) or new in priority) else 0
+                    reliability_fit=0.07 if reliability else 0
+                    # A comparable set can make a real alternative even
+                    # without increasing the average score. Preserve
+                    # offensive reach and require several actual matchups
+                    # to improve in a balanced coverage trade.
+                    if improvement>=4 and loss<=improvement+2 and q>=base*0.93 and c.type!=m.type:
+                        matchup_fit=max(matchup_fit,0.075)
+                    # Side effects are useful but never justify a materially
+                    # worse attacking role in an already coherent set.
+                    score=gain+matchup_fit+stat_fit+stab_fit+item_fit+var_fit+tactical+reliability_fit
+                    if score<0.028:continue
+                    if gain<0 and not (var_fit or tactical or reliability_fit or stat_fit or item_fit or matchup_fit):continue
+                    reason=("distinct comparable coverage" if var_fit else "tier-appropriate role or STAB" if stat_fit or stab_fit or item_fit else
+                            "reliability or secondary-effect tradeoff" if tactical or reliability_fit else "alternative matchup coverage")
+                    candidates.append((score,s.domain,s.key+i,s.species,old,new,s.name,reason))
+        # One highest-ranked defensible option per template. Stop separately
+        # at the requested 85% floor, and leave all remaining coherent
+        # templates unmodified instead of forcing the number.
+        best={}
+        for row in candidates:
+            k=(row[1],row[6])
+            if k not in best or (row[0],-row[2],row[5])>(best[k][0],-best[k][2],best[k][5]):
+                best[k]=row
+        # Individually reviewed comparable variants, after the preceding
+        # 700-template pass and before selecting the highest-confidence
+        # remaining archetype changes. All are one-slot changes only.
+        reviewed_archetypes={
+            ("frontier","FRONTIER_MON_SUNKERN"): ("MOVE_MEGA_DRAIN","MOVE_GIGA_DRAIN"),
+            ("frontier","FRONTIER_MON_WOOPER"): ("MOVE_WATER_PULSE","MOVE_WATERFALL"),
+            ("frontier","FRONTIER_MON_LOTAD"): ("MOVE_SUNNY_DAY","MOVE_PROTECT"),
+            ("frontier","FRONTIER_MON_TOGEPI"): ("MOVE_RETURN","MOVE_SWIFT"),
+            ("frontier","FRONTIER_MON_HOPPIP"): ("MOVE_STUN_SPORE","MOVE_AERIAL_ACE"),
+            ("frontier","FRONTIER_MON_WINGULL"): ("MOVE_FLY","MOVE_GUST"),
+            ("frontier","FRONTIER_MON_NIDORAN_M"): ("MOVE_POISON_STING","MOVE_PECK"),
+            ("frontier","FRONTIER_MON_NIDORAN_F"): ("MOVE_FLATTER","MOVE_CHARM"),
+            ("frontier","FRONTIER_MON_HORSEA"): ("MOVE_WATER_GUN","MOVE_WATER_PULSE"),
+            ("frontier","FRONTIER_MON_POLIWAG"): ("MOVE_WATER_GUN","MOVE_WATER_PULSE"),
+            ("frontier","FRONTIER_MON_TREECKO"): ("MOVE_DOUBLE_TEAM","MOVE_MEGA_DRAIN"),
+            ("frontier","FRONTIER_MON_MUDKIP"): ("MOVE_MUD_SLAP","MOVE_WATER_PULSE"),
+            ("frontier","FRONTIER_MON_CHIKORITA"): ("MOVE_BULLET_SEED","MOVE_RAZOR_LEAF"),
+            ("frontier","FRONTIER_MON_EXEGGCUTE"): ("MOVE_ANCIENT_POWER","MOVE_GIGA_DRAIN"),
+            ("frontier","FRONTIER_MON_NIDORINA"): ("MOVE_FLATTER","MOVE_TOXIC"),
+            ("frontier","FRONTIER_MON_WAILMER_1"): ("MOVE_ROAR","MOVE_WATERFALL"),
+            ("frontier","FRONTIER_MON_ILLUMISE_1"): ("MOVE_SILVER_WIND","MOVE_AERIAL_ACE"),
+            ("frontier","FRONTIER_MON_SEALEO_1"): ("MOVE_ICE_BALL","MOVE_AURORA_BEAM"),
+            ("frontier","FRONTIER_MON_WIGGLYTUFF_1"): ("MOVE_DISABLE","MOVE_SHADOW_BALL"),
+            ("frontier","FRONTIER_MON_GLIGAR_1"): ("MOVE_METAL_CLAW","MOVE_ROCK_TOMB"),
+            ("frontier","FRONTIER_MON_SNEASEL_1"): ("MOVE_ICY_WIND","MOVE_ICE_PUNCH"),
+            ("frontier","FRONTIER_MON_BANETTE_1"): ("MOVE_SPITE","MOVE_FAINT_ATTACK"),
+            ("frontier","FRONTIER_MON_BELLOSSOM_1"): ("MOVE_SAFEGUARD","MOVE_SLUDGE_BOMB"),
+            ("frontier","FRONTIER_MON_KADABRA_2"): ("MOVE_REFLECT","MOVE_SHOCK_WAVE"),
+            ("frontier","FRONTIER_MON_MINUN_2"): ("MOVE_ATTRACT","MOVE_SWIFT"),
+            ("frontier","FRONTIER_MON_CHIMECHO_2"): ("MOVE_HEAL_BELL","MOVE_SHADOW_BALL"),
+            ("frontier","FRONTIER_MON_LAIRON_2"): ("MOVE_ROAR","MOVE_ROCK_TOMB"),
+            ("frontier","FRONTIER_MON_TANGELA_2"): ("MOVE_AMNESIA","MOVE_SLUDGE_BOMB"),
+            ("frontier","FRONTIER_MON_HITMONTOP_2"): ("MOVE_DOUBLE_EDGE","MOVE_BRICK_BREAK"),
+            ("frontier","FRONTIER_MON_SHARPEDO_2"): ("MOVE_SURF","MOVE_WATERFALL"),
+            ("frontier","FRONTIER_MON_MAGNETON_2"): ("MOVE_METAL_SOUND","MOVE_TRI_ATTACK"),
+            ("frontier","FRONTIER_MON_BELLOSSOM_2"): ("MOVE_ATTRACT","MOVE_SLUDGE_BOMB"),
+            ("frontier","FRONTIER_MON_RELICANTH_2"): ("MOVE_AMNESIA","MOVE_WATERFALL"),
+            ("frontier","FRONTIER_MON_POLIWRATH_2"): ("MOVE_HYPNOSIS","MOVE_WATERFALL"),
+            ("frontier","FRONTIER_MON_XATU_1"): ("MOVE_NIGHT_SHADE","MOVE_PSYCHIC"),
+            ("frontier","FRONTIER_MON_VICTREEBEL_1"): ("MOVE_SWEET_SCENT","MOVE_SLUDGE_BOMB"),
+            ("frontier","FRONTIER_MON_ELECTRODE_1"): ("MOVE_PROTECT","MOVE_TAUNT"),
+            ("frontier","FRONTIER_MON_SCIZOR_1"): ("MOVE_METAL_CLAW","MOVE_STEEL_WING"),
+            ("frontier","FRONTIER_MON_STARMIE_1"): ("MOVE_CONFUSE_RAY","MOVE_SURF"),
+            ("frontier","FRONTIER_MON_MEGANIUM_1"): ("MOVE_LIGHT_SCREEN","MOVE_BODY_SLAM"),
+            ("frontier","FRONTIER_MON_SWAMPERT_1"): ("MOVE_COUNTER","MOVE_WATERFALL"),
+            ("frontier","FRONTIER_MON_MEDICHAM_2"): ("MOVE_PSYCHIC","MOVE_ICE_PUNCH"),
+            ("frontier","FRONTIER_MON_BRELOOM_2"): ("MOVE_GIGA_DRAIN","MOVE_MACH_PUNCH"),
+            ("frontier","FRONTIER_MON_DEWGONG_2"): ("MOVE_DOUBLE_EDGE","MOVE_SURF"),
+            ("frontier","FRONTIER_MON_EXPLOUD_2"): ("MOVE_COUNTER","MOVE_BODY_SLAM"),
+            ("frontier","FRONTIER_MON_SHIFTRY_2"): ("MOVE_DOUBLE_TEAM","MOVE_FAINT_ATTACK"),
+            ("frontier","FRONTIER_MON_HYPNO_2"): ("MOVE_NIGHTMARE","MOVE_SHADOW_BALL"),
+            ("frontier","FRONTIER_MON_ALAKAZAM_2"): ("MOVE_THUNDER_WAVE","MOVE_SHOCK_WAVE"),
+            ("frontier","FRONTIER_MON_SLOWKING_2"): ("MOVE_THUNDER_WAVE","MOVE_ICE_BEAM"),
+            ("frontier","FRONTIER_MON_SWAMPERT_2"): ("MOVE_SURF","MOVE_WATERFALL"),
+            ("frontier","FRONTIER_MON_SHIFTRY_3"): ("MOVE_SYNTHESIS","MOVE_FAINT_ATTACK"),
+            ("frontier","FRONTIER_MON_ALTARIA_3"): ("MOVE_SING","MOVE_DRAGON_CLAW"),
+            ("frontier","FRONTIER_MON_CRADILY_3"): ("MOVE_SUBSTITUTE","MOVE_ANCIENT_POWER"),
+            ("frontier","FRONTIER_MON_BLASTOISE_3"): ("MOVE_SURF","MOVE_WATERFALL"),
+            ("frontier","FRONTIER_MON_SWAMPERT_3"): ("MOVE_SURF","MOVE_WATERFALL"),
+            ("frontier","FRONTIER_MON_KINGDRA_3"): ("MOVE_HYDRO_PUMP","MOVE_WATERFALL"),
+            ("frontier","FRONTIER_MON_DUGTRIO_4"): ("MOVE_DOUBLE_EDGE","MOVE_AERIAL_ACE"),
+            ("frontier","FRONTIER_MON_QUAGSIRE_4"): ("MOVE_SURF","MOVE_WATERFALL"),
+            ("frontier","FRONTIER_MON_ENTEI_1"): ("MOVE_DOUBLE_TEAM","MOVE_SWIFT"),
+            ("frontier","FRONTIER_MON_REGISTEEL_1"): ("MOVE_AMNESIA","MOVE_EARTHQUAKE"),
+            ("frontier","FRONTIER_MON_GARDEVOIR_7"): ("MOVE_WILL_O_WISP","MOVE_SHADOW_BALL"),
+            ("frontier","FRONTIER_MON_STARMIE_6"): ("MOVE_CONFUSE_RAY","MOVE_PSYCHIC"),
+            ("frontier","FRONTIER_MON_REGICE_6"): ("MOVE_SLEEP_TALK","MOVE_THUNDER_WAVE"),
+            ("frontier","FRONTIER_MON_DRAGONITE_2"): ("MOVE_DOUBLE_EDGE","MOVE_DRAGON_CLAW"),
+            ("frontier","FRONTIER_MON_DRAGONITE_9"): ("MOVE_SURF","MOVE_WATERFALL"),
+            ("frontier","FRONTIER_MON_TYRANITAR_3"): ("MOVE_COUNTER","MOVE_CRUNCH"),
+            ("frontier","FRONTIER_MON_TYRANITAR_6"): ("MOVE_EARTHQUAKE","MOVE_CRUNCH"),
+            ("frontier","FRONTIER_MON_TYRANITAR_10"): ("MOVE_DOUBLE_EDGE","MOVE_CRUNCH"),
+            ("frontier","FRONTIER_MON_ARTICUNO_6"): ("MOVE_AERIAL_ACE","MOVE_WATER_PULSE"),
+            ("frontier","FRONTIER_MON_RAIKOU_6"): ("MOVE_SUBSTITUTE","MOVE_SWIFT"),
+            ("frontier","FRONTIER_MON_EXEGGUTOR_2"): ("MOVE_SLEEP_POWDER","MOVE_THIEF"),
+            ("slateport","SLATEPORT_TENT_MON_CACNEA_1"): ("MOVE_LEER","MOVE_GIGA_DRAIN"),
+            ("slateport","SLATEPORT_TENT_MON_TRAPINCH_2"): ("MOVE_FAINT_ATTACK","MOVE_ROCK_TOMB"),
+            ("fallarbor","FALLARBOR_TENT_MON_NUZLEAF"): ("MOVE_SWAGGER","MOVE_GIGA_DRAIN"),
+        }
+        by_key={(s.domain,s.name):s for s in self.sets}
+        for (d,name),(old,new) in reviewed_archetypes.items():
+            if (d,name) in changed:continue
+            s=by_key[d,name]
+            ordinary=self.lineage_moves(s.species,s.level)
+            assert old in s.moves and new not in s.moves and (new in ordinary or (
+                new in self.facility_eggs(s) and all(x=="MOVE_NONE" or x in ordinary for x in s.moves))),(s.name,old,new)
+            best[d,name]=(1.0,d,s.key+s.moves.index(old),s.species,old,new,name,"hand-reviewed comparable archetype")
+        self.alternate_eligible=collections.Counter("frontier" if d=="frontier" else "tents" for d,n in best)
+        current_frontier=sum(d=="frontier" for d,n in changed)
+        current_tents=sum(d in {"slateport","verdanturf","fallarbor"} for d,n in changed)
+        limits={"frontier":max(0,750-current_frontier),"tents":max(0,136-current_tents)}
+        for row in sorted(best.values(),key=lambda x:(-x[0],x[1],x[2],x[5])):
+            score,d,key,sp,old,new,name,reason=row
+            group="frontier" if d=="frontier" else "tents"
+            if limits[group]<=0:continue
+            limits[group]-=1
+            change=(d,key,sp,old,new,name)
+            self.alternate_changes.append(change)
+            self.changes.append(change)
+            self.alternate_reasons.append((d,name,reason,round(score,4)))
+
     def audit(self):
         expected={"frontier":882,"slateport":70,"verdanturf":45,"fallarbor":45,
                   "brain":42,"npc":1825,"hill":204}
@@ -1469,6 +1892,10 @@ class Audit:
         if self.final_changes:
             notes={(d,n):f"{old}->{new} (final variant/role review)" for d,k,sp,old,new,n in self.final_changes}
             self.reports=[(*row[:5],("; ".join(x for x in (row[5],notes.get(row[:2],"")) if x))) for row in self.reports]
+        self.alternate_archetype_review()
+        if self.alternate_changes:
+            notes={(d,n):f"{old}->{new} (alternate archetype)" for d,k,sp,old,new,n in self.alternate_changes}
+            self.reports=[(*row[:5],("; ".join(x for x in (row[5],notes.get(row[:2],"")) if x))) for row in self.reports]
         # Sorted keys give bounded binary search; duplicates indicate parser error.
         keys=[(d,k) for d,k,*_ in self.changes]
         assert len(keys)==len(set(keys)), "duplicate override key"
@@ -1496,7 +1923,8 @@ class Audit:
             "updated_moves":sum(c[0]==d for c in self.changes),
             "whole_set_moves":sum(c[0]==d for c in self.whole_changes),
             "role_completion_moves":sum(c[0]==d for c in self.role_changes),
-            "final_review_moves":sum(c[0]==d for c in self.final_changes)} for d in DOMAIN_ORDER}
+            "final_review_moves":sum(c[0]==d for c in self.final_changes),
+            "alternate_archetype_moves":sum(c[0]==d for c in self.alternate_changes)} for d in DOMAIN_ORDER}
 
 
 def main():
@@ -1513,7 +1941,7 @@ def main():
     if a.verify:
         assert a.verify.read_text()==audit.render(),"split balance data differs from reproducible audit"
     if a.report:
-        a.report.write_text(json.dumps({"summary":summary,"sets":audit.reports,"changes":audit.changes,"whole_set_metrics":audit.whole_metrics,"role_completion":audit.role_reasons,"final_review":audit.final_reasons,"final_eligible":audit.final_eligible},indent=2)+"\n")
+        a.report.write_text(json.dumps({"summary":summary,"sets":audit.reports,"changes":audit.changes,"whole_set_metrics":audit.whole_metrics,"role_completion":audit.role_reasons,"final_review":audit.final_reasons,"final_eligible":audit.final_eligible,"alternate_eligible":dict(audit.alternate_eligible),"alternate_review":audit.alternate_reasons},indent=2)+"\n")
 
 
 if __name__=="__main__":
