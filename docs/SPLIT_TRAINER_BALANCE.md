@@ -12,14 +12,20 @@ levels, nature, EVs, held items, trainer AI flags, or encounter/streak order.
 
 | Source | Pokémon sets audited | Contains category change | Estimated stat mismatch | Sets changed | Slots changed |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Frontier (including Factory rentals and opponents) | 882 | 372 | 193 | 361 | 409 |
-| Slateport Battle Tent | 70 | 22 | 7 | 40 | 41 |
-| Verdanturf Battle Tent | 45 | 11 | 1 | 20 | 20 |
-| Fallarbor Battle Tent | 45 | 15 | 10 | 28 | 28 |
-| Frontier Brain silver/gold templates | 42 | 16 | 10 | 28 | 32 |
+| Frontier (including Factory rentals and opponents) | 882 | 372 | 193 | 544 | 592 |
+| Slateport Battle Tent | 70 | 22 | 7 | 54 | 55 |
+| Verdanturf Battle Tent | 45 | 11 | 1 | 30 | 30 |
+| Fallarbor Battle Tent | 45 | 15 | 10 | 36 | 36 |
+| Frontier Brain silver/gold templates | 42 | 16 | 10 | 36 | 40 |
 | Ordinary NPC parties (854 trainers) | 1,825 | 637 | 202 | 81 | 81 |
 | Trainer Hill, including Japanese default | 204 | 81 | 40 | 78 | 84 |
-| **Total** | **3,113** | **1,154** | **463** | **636** | **695** |
+| **Total** | **3,113** | **1,154** | **463** | **859** | **918** |
+
+The Frontier, all three Battle Tents, and Frontier Brain templates
+account for **700 adjusted sets out of 1,084 audited** (544 + 120 + 36),
+and 753 move substitutions. Story NPCs and Trainer Hill are excluded
+from that 700-set target. Of the 36 adjusted Brain templates, four are
+Factory placeholders rather than actual fixed Brain opponents.
 
 The category count includes improvements as well as regressions. The
 mismatch count is a screening heuristic, not a claim that all those sets
@@ -95,7 +101,7 @@ defenses, abilities, held items, weather and other battle state.
   can use physical Ice Punch, Houndoom gets inherited physical Crunch,
   and the late Frontier sets can improve coverage without losing their
   stronger existing tools. All 81 story NPC edits are identical across
-  the four passes.
+  the five passes.
 - The fourth pass examines only the competitive templates that were
   previously untouched. It adds exactly one role-completion substitution
   per qualifying set: 134 additional sets/slots, 47 hand-reviewed. It can
@@ -112,6 +118,25 @@ defenses, abilities, held items, weather and other battle state.
   strategy, and no added evasion. No more than one fourth-pass change
   per set; earlier substitutions are all unchanged. Role-completion
   reasons are included in the audit report.
+- The fifth pass explicitly targets Frontier, Battle Tent and Brain
+  templates only. It reviews the remaining unchanged sets for reliable
+  equivalent attacks, coherent stat/item/STAB options, competing variant
+  coverage, and role-appropriate tactical moves. It protects priority,
+  high-value combo moves, specific OHKO/counter/self-KO gimmicks, and
+  rain/Thunder interactions. Automatic attack substitutions respect the
+  original target mode for shared doubles compatibility; individually
+  reviewed Brain alternatives can account for the facility's actual
+  single-battle format. New setup/support is limited to useful roles:
+  speed control, weaker-defense screens, one-stage offensive boosts,
+  Taunt on fast attackers, existing berry/Rest and Focus Punch/Substitute
+  combinations. Substitute is not added generically. No new status moves
+  for Choice Band sets, no added evasion, new OHKO moves, or blanket
+  high-power attacks. The fifth pass identifies 223 eligible remaining
+  templates under its constraints, including 46 individually reviewed
+  adjustments, and applies one move per set to reach 700. Every previous
+  substitution remains identical. This is a bounded role/coverage
+  heuristic, not a claim of equal in-game win rates. Story and Trainer Hill
+  counts remain unchanged in this pass.
 - Inspiration from later-generation facility roles, not wholesale imported
   teams: Platinum's [Alakazam](https://github.com/pret/pokeplatinum/blob/main/res/trainers/frontier/pokemon/alakazam_1.json)
   shows special Psychic/Ghost coverage and setup, [Gengar](https://github.com/pret/pokeplatinum/blob/main/res/trainers/frontier/pokemon/gengar_1.json)
@@ -163,7 +188,8 @@ guards, duplicate prevention, PP bonus cleanup, rental mode changes and centrali
 paths. New entries must be available in the pinned legal move union, including
 verified inherited/egg routes for competitive sets. The test compares
 generated data byte-for-byte against a fresh audit, checks named examples,
-protects primary STAB and the story NPC counts, and verifies no additional
+protects primary STAB and the story NPC counts, verifies the 700 target
+excludes Trainer Hill and story NPCs, and verifies no additional
 egg-only move combinations are introduced. The report includes the whole-set
 modeled improvements for review.
 

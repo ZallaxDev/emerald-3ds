@@ -135,6 +135,9 @@ class Audit:
         self.whole_metrics = []
         self.role_changes = []
         self.role_reasons = []
+        self.final_changes = []
+        self.final_reasons = []
+        self.final_eligible = 0
         self.reports = []
         self.load()
         all_types=sorted(PHYSICAL_TYPES | {"FIRE","WATER","GRASS","ELECTRIC","PSYCHIC","ICE","DRAGON","DARK"})
@@ -837,6 +840,358 @@ class Audit:
                         self.role_reasons.append((s.domain,s.name,reason,round(score,4)))
         return current,changes
 
+    def final_facility_review(self):
+        """One more variant/role review of untouched Frontier/Tent/Brain sets.
+
+        Score comparable offensive choices and useful tactical equivalents;
+        rank substantive improvements instead of changing every template.
+        This stage never changes story NPCs or Trainer Hill and does not
+        alter an already adjusted set. Keep the original facility tiers.
+        """
+        domains={"frontier","slateport","verdanturf","fallarbor","brain"}
+        existing={(d,n) for d,k,sp,old,new,n in self.changes}
+        current_rows={(d,k):new for d,k,sp,old,new,n in self.changes}
+        by_species=collections.defaultdict(list)
+        for s in self.sets:
+            if s.domain in domains:
+                by_species[s.species].append((s,tuple(current_rows.get((s.domain,s.key+i),x)
+                                                      for i,x in enumerate(s.moves))))
+        preserve_species={"SPECIES_MAGIKARP","SPECIES_DITTO","SPECIES_UNOWN","SPECIES_SMEARGLE",
+            "SPECIES_WOBBUFFET","SPECIES_WYNAUT","SPECIES_SHUCKLE","SPECIES_SHEDINJA",
+            "SPECIES_KAKUNA","SPECIES_METAPOD","SPECIES_SILCOON","SPECIES_CASCOON",
+            "SPECIES_SLAKING","SPECIES_SLAKOTH","SPECIES_BELDUM"}
+        protected={"MOVE_NONE","MOVE_STRUGGLE","MOVE_RETURN","MOVE_FRUSTRATION","MOVE_HIDDEN_POWER",
+            "MOVE_EXPLOSION","MOVE_SELF_DESTRUCT","MOVE_COUNTER","MOVE_MIRROR_COAT",
+            "MOVE_FISSURE","MOVE_HORN_DRILL","MOVE_GUILLOTINE","MOVE_SHEER_COLD",
+            "MOVE_SEISMIC_TOSS","MOVE_NIGHT_SHADE","MOVE_PSYWAVE","MOVE_SUPER_FANG",
+            "MOVE_ENDEAVOR","MOVE_BIDE","MOVE_FLAIL","MOVE_REVERSAL","MOVE_HYPER_BEAM",
+            "MOVE_FOCUS_PUNCH","MOVE_WRAP","MOVE_MEAN_LOOK","MOVE_BLOCK",
+            "MOVE_FAKE_OUT","MOVE_PURSUIT","MOVE_KNOCK_OFF","MOVE_THIEF","MOVE_COVET",
+            "MOVE_QUICK_ATTACK","MOVE_MACH_PUNCH","MOVE_EXTREME_SPEED","MOVE_TRIPLE_KICK",
+            "MOVE_ICY_WIND","MOVE_MUD_SLAP","MOVE_MUD_SHOT","MOVE_ROCK_TOMB","MOVE_FACADE",
+            "MOVE_TRICK","MOVE_SKILL_SWAP","MOVE_BATON_PASS","MOVE_PERISH_SONG",
+            "MOVE_PSYCH_UP","MOVE_METRONOME","MOVE_ASSIST","MOVE_MIMIC","MOVE_SKETCH",
+            "MOVE_REST","MOVE_SLEEP_TALK","MOVE_RECOVER","MOVE_SLACK_OFF","MOVE_MILK_DRINK",
+            "MOVE_WISH","MOVE_MORNING_SUN","MOVE_MOONLIGHT","MOVE_SYNTHESIS","MOVE_SOFT_BOILED",
+            "MOVE_SUBSTITUTE","MOVE_PROTECT","MOVE_DETECT","MOVE_ENDURE",
+            "MOVE_RAIN_DANCE","MOVE_SUNNY_DAY","MOVE_SANDSTORM","MOVE_HAIL",
+            "MOVE_SOLAR_BEAM","MOVE_ROLLOUT","MOVE_FURY_CUTTER","MOVE_DEFENSE_CURL",
+            "MOVE_LEECH_SEED","MOVE_CURSE","MOVE_DRAGON_DANCE","MOVE_SWORDS_DANCE",
+            "MOVE_CALM_MIND","MOVE_BULK_UP","MOVE_BELLY_DRUM","MOVE_TAIL_GLOW",
+            "MOVE_HYPNOSIS","MOVE_SPORE","MOVE_SLEEP_POWDER","MOVE_LOVELY_KISS",
+            "MOVE_DREAM_EATER","MOVE_NIGHTMARE","MOVE_TAUNT","MOVE_ENCORE","MOVE_HAZE"}
+        hard_gimmick={"MOVE_METRONOME","MOVE_ASSIST","MOVE_SKETCH","MOVE_TRANSFORM","MOVE_BATON_PASS",
+            "MOVE_PERISH_SONG","MOVE_MIMIC","MOVE_TRICK"}
+        recovery={"MOVE_REST","MOVE_RECOVER","MOVE_SLACK_OFF","MOVE_MILK_DRINK","MOVE_WISH",
+            "MOVE_MORNING_SUN","MOVE_MOONLIGHT","MOVE_SYNTHESIS","MOVE_SOFT_BOILED"}
+        setup={"MOVE_CURSE","MOVE_DRAGON_DANCE","MOVE_SWORDS_DANCE","MOVE_CALM_MIND",
+            "MOVE_BULK_UP","MOVE_BELLY_DRUM","MOVE_TAIL_GLOW","MOVE_HOWL","MOVE_GROWTH",
+            "MOVE_MEDITATE","MOVE_SHARPEN","MOVE_AGILITY","MOVE_AMNESIA","MOVE_IRON_DEFENSE","MOVE_BARRIER"}
+        sleep={"MOVE_HYPNOSIS","MOVE_SPORE","MOVE_SLEEP_POWDER","MOVE_LOVELY_KISS","MOVE_SING","MOVE_YAWN"}
+        afflict=sleep|{"MOVE_THUNDER_WAVE","MOVE_STUN_SPORE","MOVE_GLARE","MOVE_TOXIC","MOVE_WILL_O_WISP","MOVE_POISON_POWDER"}
+        luck={"MOVE_ATTRACT","MOVE_DOUBLE_TEAM","MOVE_MINIMIZE","MOVE_SWAGGER","MOVE_FLATTER",
+            "MOVE_SAND_ATTACK","MOVE_SMOKESCREEN","MOVE_FLASH","MOVE_KINESIS","MOVE_SUPERSONIC"}
+        item_types={"BLACK_BELT":"FIGHTING","BLACK_GLASSES":"DARK","CHARCOAL":"FIRE","DRAGON_FANG":"DRAGON",
+            "HARD_STONE":"ROCK","MAGNET":"ELECTRIC","METAL_COAT":"STEEL","MIRACLE_SEED":"GRASS",
+            "MYSTIC_WATER":"WATER","NEVER_MELT_ICE":"ICE","POISON_BARB":"POISON","SHARP_BEAK":"FLYING",
+            "SILK_SCARF":"NORMAL","SILVER_POWDER":"BUG","SOFT_SAND":"GROUND","SPELL_TAG":"GHOST",
+            "TWISTED_SPOON":"PSYCHIC","SEA_INCENSE":"WATER"}
+        reliable_equiv={"MOVE_FIRE_BLAST":"MOVE_FLAMETHROWER","MOVE_BLIZZARD":"MOVE_ICE_BEAM",
+            "MOVE_THUNDER":"MOVE_THUNDERBOLT","MOVE_HYDRO_PUMP":"MOVE_SURF",
+            "MOVE_MEGA_KICK":"MOVE_BODY_SLAM","MOVE_MEGA_PUNCH":"MOVE_STRENGTH",
+            "MOVE_IRON_TAIL":"MOVE_STEEL_WING","MOVE_DYNAMIC_PUNCH":"MOVE_BRICK_BREAK",
+            "MOVE_CROSS_CHOP":"MOVE_BRICK_BREAK","MOVE_ZAP_CANNON":"MOVE_SHOCK_WAVE",
+            "MOVE_SUPERSONIC":"MOVE_CONFUSE_RAY","MOVE_SING":"MOVE_HYPNOSIS"}
+        priority={"MOVE_QUICK_ATTACK","MOVE_MACH_PUNCH","MOVE_EXTREME_SPEED"}
+        # Explicit final review for remaining species whose split-era role
+        # is clearly improved by one legal choice. Prefer these reviewed
+        # alternatives over automatic variant diversification.
+        curated_final={
+            ("brain","DOME_0_1"): ("MOVE_BRICK_BREAK","MOVE_DRAGON_DANCE"),
+            ("brain","PIKE_1_1"): ("MOVE_SCREECH","MOVE_IRON_TAIL"),
+            ("brain","PYRAMID_1_0"): ("MOVE_BLIZZARD","MOVE_ICE_BEAM"),
+            ("brain","PALACE_1_0"): ("MOVE_ROAR","MOVE_CRUNCH"),
+            ("brain","ARENA_0_0"): ("MOVE_ROCK_TOMB","MOVE_ROCK_SLIDE"),
+            ("frontier","FRONTIER_MON_GYARADOS_1"): ("MOVE_RETURN","MOVE_WATERFALL"),
+            ("frontier","FRONTIER_MON_GYARADOS_4"): ("MOVE_RETURN","MOVE_WATERFALL"),
+            ("frontier","FRONTIER_MON_WAILORD_2"): ("MOVE_DOUBLE_EDGE","MOVE_WATERFALL"),
+            ("frontier","FRONTIER_MON_SALAMENCE_4"): ("MOVE_DOUBLE_EDGE","MOVE_DRAGON_CLAW"),
+            ("frontier","FRONTIER_MON_TYRANITAR_8"): ("MOVE_THUNDER_WAVE","MOVE_CRUNCH"),
+            ("frontier","FRONTIER_MON_VENUSAUR_3"): ("MOVE_SLUDGE_BOMB","MOVE_RAZOR_LEAF"),
+            ("frontier","FRONTIER_MON_MANECTRIC_3"): ("MOVE_IRON_TAIL","MOVE_TOXIC"),
+            ("frontier","FRONTIER_MON_GOLEM_2"): ("MOVE_DOUBLE_TEAM","MOVE_ROCK_TOMB"),
+            ("frontier","FRONTIER_MON_AGGRON_2"): ("MOVE_FOCUS_PUNCH","MOVE_IRON_TAIL"),
+            ("frontier","FRONTIER_MON_WAILORD_3"): ("MOVE_DOUBLE_TEAM","MOVE_ICE_BEAM"),
+            ("frontier","FRONTIER_MON_WHISCASH_1"): ("MOVE_ROCK_SLIDE","MOVE_WATERFALL"),
+            ("frontier","FRONTIER_MON_MUK_3"): ("MOVE_ICE_PUNCH","MOVE_GIGA_DRAIN"),
+            ("frontier","FRONTIER_MON_GRANBULL_2"): ("MOVE_ICE_PUNCH","MOVE_SHADOW_BALL"),
+            ("frontier","FRONTIER_MON_RAIKOU_1"): ("MOVE_THUNDER_WAVE","MOVE_SWIFT"),
+            ("frontier","FRONTIER_MON_RAIKOU_5"): ("MOVE_DOUBLE_EDGE","MOVE_SWIFT"),
+            ("frontier","FRONTIER_MON_ENTEI_6"): ("MOVE_ROAR","MOVE_SWIFT"),
+            ("frontier","FRONTIER_MON_ARTICUNO_4"): ("MOVE_DOUBLE_EDGE","MOVE_WATER_PULSE"),
+            ("frontier","FRONTIER_MON_ELECTRODE_2"): ("MOVE_DOUBLE_TEAM","MOVE_SWIFT"),
+            ("frontier","FRONTIER_MON_MILTANK_4"): ("MOVE_DOUBLE_TEAM","MOVE_SHADOW_BALL"),
+            ("frontier","FRONTIER_MON_METAGROSS_3"): ("MOVE_DOUBLE_TEAM","MOVE_ROCK_SLIDE"),
+            ("frontier","FRONTIER_MON_TAUROS_2"): ("MOVE_DOUBLE_TEAM","MOVE_ROCK_TOMB"),
+            ("frontier","FRONTIER_MON_EXEGGUTOR_1"): ("MOVE_LIGHT_SCREEN","MOVE_PSYCHIC"),
+            ("frontier","FRONTIER_MON_VENUSAUR_1"): ("MOVE_SUNNY_DAY","MOVE_SLUDGE_BOMB"),
+            ("frontier","FRONTIER_MON_PORYGON2_2"): ("MOVE_THUNDER_WAVE","MOVE_THUNDERBOLT"),
+            ("frontier","FRONTIER_MON_ARTICUNO_1"): ("MOVE_ICY_WIND","MOVE_REST"),
+            ("slateport","SLATEPORT_TENT_MON_SHROOMISH_1"): ("MOVE_TACKLE","MOVE_HEADBUTT"),
+            ("slateport","SLATEPORT_TENT_MON_LOTAD"): ("MOVE_SYNTHESIS","MOVE_WATER_PULSE"),
+            ("verdanturf","VERDANTURF_TENT_MON_BARBOACH"): ("MOVE_WATER_GUN","MOVE_WATERFALL"),
+            ("slateport","SLATEPORT_TENT_MON_BARBOACH"): ("MOVE_WATER_GUN","MOVE_WATERFALL"),
+            ("slateport","SLATEPORT_TENT_MON_MARILL_2"): ("MOVE_WATER_GUN","MOVE_WATER_PULSE"),
+            ("slateport","SLATEPORT_TENT_MON_SWABLU"): ("MOVE_PECK","MOVE_AERIAL_ACE"),
+            ("slateport","SLATEPORT_TENT_MON_MACHOKE"): ("MOVE_LEER","MOVE_ROCK_TOMB"),
+            ("verdanturf","VERDANTURF_TENT_MON_MACHOP"): ("MOVE_LEER","MOVE_KARATE_CHOP"),
+            ("verdanturf","VERDANTURF_TENT_MON_GRAVELER"): ("MOVE_ROCK_SMASH","MOVE_DIG"),
+            ("verdanturf","VERDANTURF_TENT_MON_LOUDRED"): ("MOVE_UPROAR","MOVE_STOMP"),
+            ("verdanturf","VERDANTURF_TENT_MON_MACHOKE"): ("MOVE_LEER","MOVE_ROCK_TOMB"),
+            ("fallarbor","FALLARBOR_TENT_MON_NUMEL"): ("MOVE_TACKLE","MOVE_ROCK_TOMB"),
+            ("fallarbor","FALLARBOR_TENT_MON_LINOONE_1"): ("MOVE_ROCK_SMASH","MOVE_DIG"),
+            ("fallarbor","FALLARBOR_TENT_MON_NINCADA"): ("MOVE_FURY_SWIPES","MOVE_AERIAL_ACE"),
+            ("fallarbor","FALLARBOR_TENT_MON_PELIPPER"): ("MOVE_DOUBLE_TEAM","MOVE_WING_ATTACK"),
+            ("fallarbor","FALLARBOR_TENT_MON_WAILMER"): ("MOVE_SPLASH","MOVE_WATERFALL"),
+        }
+        final=[]
+        for s in self.sets:
+            if s.domain not in domains or (s.domain,s.name) in existing or s.species in preserve_species:
+                continue
+            present=set(s.moves)
+            reviewed=curated_final.get((s.domain,s.name))
+            if reviewed:
+                old,new=reviewed
+                direct=self.lineage_moves(s.species,s.level)
+                assert old in s.moves and new not in present and (new in direct or (
+                    new in self.facility_eggs(s) and all(x=="MOVE_NONE" or x in direct for x in s.moves))),(s.name,old,new)
+                final.append((1.0,s.domain,s.key+s.moves.index(old),s.species,old,new,s.name,"hand-reviewed final role/coverage"))
+                continue
+            if present & hard_gimmick or sum(x!="MOVE_NONE" for x in s.moves)<3: continue
+            bases=self.species[s.species];stab=bases[2]
+            stats=self.stats(s,bases)
+            if {"MOVE_SWORDS_DANCE","MOVE_DRAGON_DANCE","MOVE_BULK_UP","MOVE_BELLY_DRUM","MOVE_HOWL","MOVE_MEDITATE"} & present or ("MOVE_CURSE" in present and "GHOST" not in stab):
+                stats["PHYSICAL"]*=1.45
+            if {"MOVE_CALM_MIND","MOVE_GROWTH","MOVE_TAIL_GLOW"} & present: stats["SPECIAL"]*=1.45
+            tier=2 if s.domain=="brain" or (s.domain=="frontier" and s.key//4>=372) else 1 if s.domain=="frontier" and s.key//4>=162 else 0
+            item_type=next((t for key,t in item_types.items() if s.item and s.item.endswith(key)),None)
+            band=bool(s.item and s.item.endswith("CHOICE_BAND"))
+            hp,defense,spdef,speed=self.bulk[s.species]
+            ordinary_legal=self.lineage_moves(s.species,s.level)
+            legal=ordinary_legal.copy()
+            original_special={x for x in present if x!="MOVE_NONE" and x not in ordinary_legal}
+            if not original_special: legal|=self.facility_eggs(s)
+            legal|=self.legal(s)
+            # Approximate repeatable attack strength and reliability. This is
+            # a ranking heuristic, not an emulator or a win-rate forecast.
+            def power(name,legacy=False):
+                m=self.moves.get(name)
+                if not m or m.category=="STATUS": return 0
+                bp=102 if name in {"MOVE_RETURN","MOVE_FRUSTRATION"} else m.power
+                if bp<=1: return 0
+                cat=m.old_category if legacy else m.category
+                if name in {"MOVE_FURY_SWIPES","MOVE_FURY_ATTACK","MOVE_PIN_MISSILE","MOVE_BULLET_SEED","MOVE_ROCK_BLAST","MOVE_ARM_THRUST"}: bp*=3
+                elif name in {"MOVE_DOUBLE_KICK","MOVE_TWINEEDLE","MOVE_BONEMERANG","MOVE_DOUBLE_HIT"}: bp*=2
+                elif name=="MOVE_TRIPLE_KICK": bp*=5.2
+                elif name in {"MOVE_DOUBLE_EDGE","MOVE_TAKE_DOWN","MOVE_SUBMISSION"}: bp*=0.85
+                elif name in {"MOVE_HYPER_BEAM","MOVE_FLY","MOVE_DIG","MOVE_DIVE","MOVE_RAZOR_WIND","MOVE_SKULL_BASH"}: bp*=0.68
+                elif name in {"MOVE_EXPLOSION","MOVE_SELF_DESTRUCT"}: bp*=0.25
+                elif name in {"MOVE_DREAM_EATER","MOVE_FOCUS_PUNCH","MOVE_SNORE"}: bp*=0.55
+                elif name in {"MOVE_OVERHEAT"}: bp*=0.80
+                hit=(m.accuracy or 100)/100
+                if name=="MOVE_THUNDER" and "MOVE_RAIN_DANCE" in present: hit=1
+                if "MOVE_RAIN_DANCE" in present:
+                    bp*=1.35 if m.type=="WATER" else 0.65 if m.type=="FIRE" else 1
+                if "MOVE_SUNNY_DAY" in present:
+                    bp*=1.35 if m.type=="FIRE" else 0.65 if m.type=="WATER" else 1
+                result=bp*hit*stats[cat]*(1.5 if m.type in stab else 1)*(1.1 if m.type==item_type else 1)
+                # Priority is valuable but not automatically as strong as
+                # a full-power move; PP is deliberately only a small term.
+                result*=1.08 if name in priority else 1
+                return result
+            actual=[x for x in s.moves if power(x)>0]
+            if not actual: continue
+            strongest=max(power(x) for x in actual)
+            legacy_strongest=max(power(x,True) for x in actual)
+            by_cat={cat:sum(power(x) for x in actual if self.moves[x].category==cat) for cat in ("PHYSICAL","SPECIAL")}
+            main=max(by_cat,key=by_cat.get);minor="SPECIAL" if main=="PHYSICAL" else "PHYSICAL"
+            dominant=by_cat[main]>1.45*max(1,by_cat[minor])
+            stab_strength=max((power(x) for x in actual if self.moves[x].type in stab),default=0)
+            support=[x for x in s.moves if x!="MOVE_NONE" and self.moves.get(x) and self.moves[x].category=="STATUS"]
+            # Preserve sets whose core plan is explicitly luck/stall based,
+            # but consider a weak extra attacking/utility slot elsewhere.
+            stall=bool(present & recovery and (len(support)>=3 or present & {"MOVE_DOUBLE_TEAM","MOVE_MINIMIZE"}))
+            peer_sets=[set(m for m in moves if m!="MOVE_NONE") for peer,moves in by_species[s.species] if peer.name!=s.name]
+            similarity=max((len(present & peer) for peer in peer_sets),default=0)
+            vectors={}
+            def vector(x,legacy=False):
+                k=(x,legacy)
+                if k not in vectors:
+                    m=self.moves.get(x);v=power(x,legacy)
+                    mult=self.effect_vectors.get(m.type) if m else None
+                    vectors[k]=tuple(v*q for q in mult) if mult else (0,)*len(self.matchups)
+                return vectors[k]
+            def quality(moves,legacy=False):
+                v=[vector(x,legacy) for x in moves]
+                first=[]; second=[];third=[]
+                for values in zip(*v):
+                    z=sorted(values,reverse=True);first.append(z[0]);second.append(z[1]);third.append(z[2]+0.4*z[3])
+                score=(sum(first)+0.33*sum(second)+0.15*sum(third))/len(first)+0.08*max(power(x,legacy) for x in moves)
+                return score,first
+            base,cov=quality(s.moves); legacy,_=quality(s.moves,True)
+            if base<=0 or legacy<=0: continue
+            limit=max(base,legacy*(1.43 if tier==2 else 1.32 if tier==1 else 1.25))
+            candidates=[]
+            # Legal, useful tactical options conditional on the actual role.
+            tact={}
+            if not band and not stall:
+                if not present & setup and dominant and len(actual)>=2 and not present & recovery:
+                    for x in (("MOVE_HOWL","MOVE_MEDITATE","MOVE_SHARPEN") if main=="PHYSICAL" else ("MOVE_GROWTH",)):
+                        if tier>=1:tact[x]=(0.13,"one-stage setup fits attacking category")
+                    if tier>=1 and len(actual)>=2 and len(support)<=1:
+                        tact["MOVE_BULK_UP" if main=="PHYSICAL" else "MOVE_CALM_MIND"]=(0.14,"one-stage setup fits attacking category")
+                    if tier>=1 and 45<=speed<=90 and len(actual)>=2:
+                        tact["MOVE_AGILITY"]=(0.11,"speed setup for existing offense")
+                if speed<=105 and not present & afflict and len(actual)>=1:
+                    tact["MOVE_THUNDER_WAVE"]=(0.115,"speed control")
+                    if main=="PHYSICAL" and stab & {"GRASS","POISON"}: tact["MOVE_STUN_SPORE"]=(0.105,"speed control")
+                if not present & {"MOVE_REFLECT","MOVE_LIGHT_SCREEN"}:
+                    tact["MOVE_REFLECT" if defense<=spdef else "MOVE_LIGHT_SCREEN"]=(0.105,"screen covers weaker defense")
+                elif len(actual)>=2 and not present & (recovery|setup):
+                    other="MOVE_REFLECT" if "MOVE_LIGHT_SCREEN" in present else "MOVE_LIGHT_SCREEN"
+                    if other not in present:tact[other]=(0.09,"complements existing screen")
+                if tier>=1 and speed>=85 and len(actual)>=2 and not present & {"MOVE_TAUNT","MOVE_ENCORE","MOVE_TORMENT"}:
+                    tact["MOVE_TAUNT"]=(0.12,"fast attacker can disrupt opposing setup")
+                sub_item=bool(s.item and s.item.endswith(("LEFTOVERS","SALAC_BERRY","LIECHI_BERRY","PETAYA_BERRY","GANLON_BERRY","APICOT_BERRY")))
+                if tier>=1 and len(actual)>=2 and not present & (recovery|setup|{"MOVE_SUBSTITUTE","MOVE_DOUBLE_TEAM","MOVE_MINIMIZE"}) and (sub_item or "MOVE_FOCUS_PUNCH" in present):
+                    tact["MOVE_SUBSTITUTE"]=(0.10,"Substitute fits held item or Focus Punch")
+                if len(actual)>=2 and not present & (recovery|{"MOVE_DOUBLE_TEAM","MOVE_MINIMIZE"}) and s.item and s.item.endswith(("CHESTO_BERRY","LUM_BERRY")) and hp>=75 and max(defense,spdef)>=90:
+                    tact["MOVE_REST"]=(0.11,"fits existing status-curing berry")
+                if "MOVE_REST" in present and "MOVE_SLEEP_TALK" not in present and not (s.item and s.item.endswith(("CHESTO_BERRY","LUM_BERRY"))):
+                    tact["MOVE_SLEEP_TALK"]=(0.17,"supports existing Rest")
+                if not present & (recovery|{"MOVE_PROTECT","MOVE_DETECT"}) and (s.item and s.item.endswith("LEFTOVERS") or present & {"MOVE_TOXIC","MOVE_YAWN"}):
+                    tact["MOVE_PROTECT"]=(0.105,"fits existing item or residual role")
+                if not present & afflict and len(actual)>=2:
+                    if defense<spdef: tact["MOVE_WILL_O_WISP"]=(0.11,"weakens opposing physical offense")
+                    if speed>65 and tier>=1 and not present & recovery: tact["MOVE_TOXIC"]=(0.085,"complements offensive coverage")
+            for i,old in enumerate(s.moves):
+                m=self.moves.get(old)
+                if not m or old in protected: continue
+                if old in {"MOVE_SWAGGER","MOVE_FLATTER"} and "MOVE_PSYCH_UP" in present:continue
+                if old in {"MOVE_ODOR_SLEUTH","MOVE_FORESIGHT"} and not any(self.typechart.get((self.moves[x].type,"GHOST"),1)>0 for x in actual):
+                    continue
+                # Same-role reliability equivalents, not upgrades for their
+                # own sake. Keep the rain/Thunder and high-accuracy gimmicks.
+                equiv=reliable_equiv.get(old)
+                if equiv in legal and equiv not in present and not (old=="MOVE_THUNDER" and "MOVE_RAIN_DANCE" in present):
+                    c=self.moves[equiv]
+                    trial=s.moves[:];trial[i]=equiv
+                    q,newcov=quality(trial)
+                    if m.category=="STATUS":
+                        if not stall:
+                            candidates.append((0.18,i,old,equiv,"more reliable equivalent support"))
+                    elif c.category==m.category and c.type==m.type and c.target==m.target and q>=base*0.93 and not any(a>0 and b==0 for a,b in zip(cov,newcov)):
+                        candidates.append((0.12+(q-base)/base,i,old,equiv,"more reliable equivalent attack"))
+                filler=old in luck|{"MOVE_GROWL","MOVE_LEER","MOVE_TAIL_WHIP","MOVE_HARDEN",
+                    "MOVE_SWEET_SCENT","MOVE_ODOR_SLEUTH","MOVE_FORESIGHT","MOVE_WATER_SPORT","MOVE_MUD_SPORT",
+                    "MOVE_SCARY_FACE","MOVE_AGILITY","MOVE_TORMENT","MOVE_KINESIS","MOVE_FOCUS_ENERGY"}
+                weak_attack=(m.category!="STATUS" and power(old)>0 and (power(old)<strongest*0.82 or
+                             any(x!=old and self.moves[x].type==m.type and power(x)>=power(old) for x in actual)))
+                if m.category=="STATUS" and not filler and not (band and old not in protected): continue
+                if m.category=="STATUS" and old in {"MOVE_SCARY_FACE","MOVE_AGILITY"} and speed<80: continue
+                if m.category=="STATUS" and old in {"MOVE_LEER","MOVE_TAIL_WHIP"} and main=="PHYSICAL" and len(actual)>=2:continue
+                if m.category=="STATUS" and old=="MOVE_FOCUS_ENERGY" and ((s.item and s.item.endswith("SCOPE_LENS")) or any(self.moves[x].effect=="HIGH_CRITICAL" for x in actual)):
+                    continue
+                # Don't remove major primary STAB merely to add a support.
+                for cand,(value,reason) in tact.items():
+                    if cand not in ordinary_legal or cand in present:continue
+                    if m.category!="STATUS":
+                        if not weak_attack or len(actual)<3 or len(support)>1:continue
+                        if m.type in stab and not any(x!=old and self.moves[x].type==m.type and power(x)>=0.8*power(old) for x in actual):continue
+                    elif not filler or stall:continue
+                    trial=s.moves[:];trial[i]=cand
+                    q,newcov=quality(trial)
+                    if q<base*(0.92 if tier==2 else 0.96) or any(a>0 and b==0 for a,b in zip(cov,newcov)):continue
+                    candidates.append((value+(q-base)/base,i,old,cand,reason))
+                # Reconsider comparable attacks and variant diversity.
+                # Unlike prior passes, a low-impact status can become a
+                # modest attacking option, or a redundant specialist move
+                # can be exchanged for distinct, comparable coverage.
+                if m.category=="STATUS" and (stall or len(support)<2 and not band):continue
+                if m.category!="STATUS" and not m.ordinary and old not in priority and m.effect not in {
+                    "ABSORB","MULTI_HIT","DOUBLE_HIT","RECOIL","TRIPLE_KICK","RECHARGE","QUICK_ATTACK","ALWAYS_HIT"}:
+                    continue
+                occupied=[x for x in actual if x!=old]
+                role_hole=(m.category=="STATUS" or weak_attack or m.category!=m.old_category or
+                           dominant and m.category!=main or stab_strength<0.7*strongest)
+                if not role_hole and similarity<2:continue
+                for cand in sorted(legal):
+                    c=self.moves.get(cand)
+                    if cand in present or not c or (cand in protected and cand not in priority) or c.category=="STATUS":continue
+                    if not (c.ordinary or c.effect=="ABSORB" or cand in priority or c.effect=="RECOIL"):continue
+                    if c.accuracy not in range(75,101) and c.accuracy!=0:continue
+                    if m.category=="STATUS":
+                        if c.target!="MOVE_TARGET_SELECTED":continue
+                    elif c.target!=m.target:continue
+                    if c.effect=="ABSORB" and m.effect!="ABSORB" and (len(recovery & present)+len({"MOVE_LEECH_SEED","MOVE_INGRAIN"} & present))>=2:continue
+                    if m.category!="STATUS" and c.type==m.type and c.category==m.category:
+                        # Equivalent or worse clones do not make the set
+                        # better: preserve guaranteed hits, crits and
+                        # meaningful secondary effects when feasible.
+                        if m.effect=="ALWAYS_HIT" and c.effect!="ALWAYS_HIT":continue
+                        if m.effect=="HIGH_CRITICAL" and c.effect!="HIGH_CRITICAL" and power(cand)<power(old)*1.12:continue
+                        if m.power==c.power and m.category==c.category and m.accuracy>=c.accuracy:
+                            if c.effect==m.effect or (c.effect=="FLINCH_HIT" and speed<80) or c.secondary_chance<=m.secondary_chance:continue
+                    if m.category!="STATUS" and m.effect in {"ALWAYS_HIT","HIGH_CRITICAL"} and c.effect!=m.effect and c.type!=m.type and power(cand)<power(old)*0.85:continue
+                    if band and c.category!="PHYSICAL":continue
+                    # Limit early power and relative burst. Variety is not
+                    # a reason to hand low-tier rentals a nuke.
+                    max_power=(60 if tier==0 else 80 if tier==1 else 100) if m.category=="STATUS" else m.power+(20 if tier==0 else 30 if tier==1 else 35)
+                    if c.power>max_power:continue
+                    if power(cand)>max(strongest,legacy_strongest)*(1.20 if tier==2 else 1.10) and not (m.category=="STATUS" and c.type in stab and stab_strength<0.5*strongest):
+                        continue
+                    if m.category=="STATUS" and power(cand)<0.45*strongest and cand not in priority:continue
+                    if m.category!="STATUS" and m.type in stab and c.type!=m.type:
+                        other_same=any(self.moves[x].type==m.type and power(x)>=0.8*power(old) for x in occupied)
+                        alternative_stab=any(self.moves[x].type in stab and power(x)>=1.2*power(old) for x in occupied)
+                        shifted_weak=m.category!=m.old_category and power(old)<0.80*power(old,True)
+                        if not other_same and not (shifted_weak and alternative_stab):continue
+                    if c.type!=m.type and any(self.moves[x].type==c.type and power(x)>=0.85*power(cand) for x in occupied):continue
+                    if m.category!="STATUS" and m.power>=70 and c.type==m.type and c.category==m.category and (c.accuracy<m.accuracy or c.pp<m.pp) and power(cand)<1.2*power(old):continue
+                    trial=s.moves[:];trial[i]=cand
+                    q,newcov=quality(trial)
+                    if q>limit or any(a>0 and b==0 for a,b in zip(cov,newcov)):continue
+                    gain=(q-base)/base
+                    # Distinct same-species alternatives are useful only
+                    # if coverage remains comparable and the move itself
+                    # is fit for that template's actual stat/held item.
+                    new_similarity=max((len(set(trial)&peer) for peer in peer_sets),default=0)
+                    diversity=0.035 if similarity>=2 and new_similarity<similarity and q>=base*0.97 and power(cand)>=0.70*power(old) else 0
+                    stat_fit=0.025 if dominant and c.category==main and m.category!=main and power(cand)>=0.75*power(old) else 0
+                    stab_fit=0.03 if c.type in stab and stab_strength<0.7*strongest and power(cand)>=0.55*strongest else 0
+                    item_fit=0.025 if c.type==item_type and all(self.moves[x].type!=item_type for x in occupied) else 0
+                    reliability=0.025 if m.category!="STATUS" and c.type==m.type and c.accuracy>=m.accuracy+10 and power(cand)>=0.8*power(old) else 0
+                    priority_fit=0.025 if cand in priority and cand not in present and len(actual)>=2 and q>=base*0.96 else 0
+                    if m.category=="STATUS" and len(support)>=2 and q>=base:stat_fit+=0.015
+                    score=gain+diversity+stat_fit+stab_fit+item_fit+reliability+priority_fit
+                    if score<0.028 or gain<(-0.035 if diversity or reliability or priority_fit else -0.01):continue
+                    if m.category!="STATUS" and power(cand)<0.55*power(old) and gain<0.10:continue
+                    reason=("type/stat-aligned alternative" if stat_fit or stab_fit or item_fit else
+                            "distinct comparable variant coverage" if diversity else "reliable or useful offensive alternative")
+                    candidates.append((score,i,old,cand,reason))
+            if candidates:
+                score,i,old,cand,reason=max(candidates,key=lambda x:(x[0],-x[1],x[3]))
+                final.append((score,s.domain,s.key+i,s.species,old,cand,s.name,reason))
+        # Rank the strongest eligible changes to the requested ~700
+        # Frontier/Tent/Brain templates. No fixed quotas per species/tier.
+        already=sum(1 for d,n in existing if d in domains)
+        for score,d,key,sp,old,new,name,why in sorted(final,key=lambda x:(-x[0],x[1],x[2],x[5]))[:max(0,700-already)]:
+            row=(d,key,sp,old,new,name)
+            self.final_changes.append(row)
+            self.changes.append(row)
+            self.final_reasons.append((d,name,why,round(score,4)))
+        self.final_eligible=len(final)
+
     def audit(self):
         expected={"frontier":882,"slateport":70,"verdanturf":45,"fallarbor":45,
                   "brain":42,"npc":1825,"hill":204}
@@ -1110,6 +1465,10 @@ class Audit:
                     self.changes.append(row)
                     notes.append(f"{row[3]}->{row[4]} (role completion)")
             self.reports.append((s.domain,s.name,s.species,affected,weak,"; ".join(notes)))
+        self.final_facility_review()
+        if self.final_changes:
+            notes={(d,n):f"{old}->{new} (final variant/role review)" for d,k,sp,old,new,n in self.final_changes}
+            self.reports=[(*row[:5],("; ".join(x for x in (row[5],notes.get(row[:2],"")) if x))) for row in self.reports]
         # Sorted keys give bounded binary search; duplicates indicate parser error.
         keys=[(d,k) for d,k,*_ in self.changes]
         assert len(keys)==len(set(keys)), "duplicate override key"
@@ -1136,7 +1495,8 @@ class Audit:
             "updated_sets":len({n for domain,k,sp,old,new,n in self.changes if domain==d}),
             "updated_moves":sum(c[0]==d for c in self.changes),
             "whole_set_moves":sum(c[0]==d for c in self.whole_changes),
-            "role_completion_moves":sum(c[0]==d for c in self.role_changes)} for d in DOMAIN_ORDER}
+            "role_completion_moves":sum(c[0]==d for c in self.role_changes),
+            "final_review_moves":sum(c[0]==d for c in self.final_changes)} for d in DOMAIN_ORDER}
 
 
 def main():
@@ -1153,7 +1513,7 @@ def main():
     if a.verify:
         assert a.verify.read_text()==audit.render(),"split balance data differs from reproducible audit"
     if a.report:
-        a.report.write_text(json.dumps({"summary":summary,"sets":audit.reports,"changes":audit.changes,"whole_set_metrics":audit.whole_metrics,"role_completion":audit.role_reasons},indent=2)+"\n")
+        a.report.write_text(json.dumps({"summary":summary,"sets":audit.reports,"changes":audit.changes,"whole_set_metrics":audit.whole_metrics,"role_completion":audit.role_reasons,"final_review":audit.final_reasons,"final_eligible":audit.final_eligible},indent=2)+"\n")
 
 
 if __name__=="__main__":
