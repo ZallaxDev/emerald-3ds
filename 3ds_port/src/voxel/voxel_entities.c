@@ -86,6 +86,7 @@ typedef struct
      * with a ring of bled colour round it. Both 0 and false without it. */
     bool smooth;
     u8 gutterX, gutterY;
+    u8 texelScale;  /* 2 in sharp mode where the picture fits, otherwise 1 */
     /* Empty rows under the feet of the standing pose (the visible frame for
      * berry trees). The card leaves them out to put the feet on the ground. */
     int footPad;
@@ -118,18 +119,18 @@ typedef char VoxelOwedFits[VOXEL_SPRITE_SLOTS <= 32u ? 1 : -1];
 /*
  * SPRITE FILTER (settings.txt voxel_sprite_filter, ctr_voxel.c): the atlas
  * sampled bilinearly, its slots decoded for it (DecodeSlotSmooth). Wanted is
- * what the renderer asked for (VoxelEntities_SetSmooth); the atlas follows
+ * what the renderer asked for (VoxelEntities_SetFilter); the atlas follows
  * at the next VoxelEntities_Emit, every slot decoded again. The door's frame
  * starts sDoorGutter texels into its cell (1 decoded for the filter, else 0).
  */
-static bool sSmooth, sSmoothWanted;
+static VoxelSpriteFilter sSmooth, sSmoothWanted;
 static unsigned sDoorGutter;
 
 int VoxelEntities_PlayerVertexFirst(void) { return sPlayerVertexFirst; }
 
-void VoxelEntities_SetSmooth(bool smooth)
+void VoxelEntities_SetFilter(VoxelSpriteFilter mode)
 {
-    sSmoothWanted = smooth;
+    sSmoothWanted = mode;
 }
 
 /*
@@ -715,6 +716,21 @@ static unsigned SmoothBlocks(unsigned texels)
     return texels < VOXEL_SPRITE_SLOT_DIM ? texels : VOXEL_SPRITE_SLOT_DIM;
 }
 
+/* A single layout is used by the decoder and every card that samples it. */
+static unsigned SlotTexelScale(const VoxelSpriteSlot *slot)
+{
+    return slot->texelScale == 2u ? 2u : 1u;
+}
+
+static void SlotFilterLayout(VoxelSpriteSlot *slot)
+{
+    slot->smooth = sSmooth != VOXEL_SPRITE_FILTER_NEAREST;
+    slot->texelScale = (u8)VoxelSlots_FilterScale(sSmooth, (unsigned)slot->width,
+        (unsigned)slot->atlasWidth, (unsigned)slot->height, VOXEL_SPRITE_SLOT_DIM);
+    slot->gutterX = slot->smooth ? (u8)SmoothGutter(slot->atlasWidth * slot->texelScale) : 0;
+    slot->gutterY = slot->smooth ? (u8)SmoothGutter(slot->height * slot->texelScale) : 0;
+}
+
 /* DecodeSlot for the smooth filter: the same picture, one texel in where
  * it fits, with its outline bled. Clears what the slot drew before as
  * DecodeSlot does, from the cell's corner to the farther extent. */
@@ -723,12 +739,14 @@ static void DecodeSlotSmooth(VoxelSpriteSlot *slot, unsigned index, uint16_t *at
     const unsigned dim = VOXEL_SPRITE_SLOT_DIM;
     unsigned baseX = (index % VOXEL_SPRITE_COLUMNS) * dim;
     unsigned baseY = (index / VOXEL_SPRITE_COLUMNS) * dim;
-    unsigned gx = SmoothGutter(slot->atlasWidth), gy = SmoothGutter(slot->height);
+    unsigned scale = SlotTexelScale(slot);
+    unsigned gx = slot->gutterX, gy = slot->gutterY;
     unsigned bytesPerTile = slot->color256 ? 64u : 32u, colours = slot->color256 ? 256u : 16u;
     int tilesX = slot->width / 8, tilesY = slot->height / 8;
     /* The picture and the ring round it, as far as the cell goes. */
     unsigned x0 = gx > 0 ? gx - 1u : 0u, y0 = gy > 0 ? gy - 1u : 0u;
-    unsigned x1 = gx + (unsigned)slot->atlasWidth + 1u, y1 = gy + (unsigned)slot->height + 1u;
+    unsigned x1 = gx + (unsigned)slot->atlasWidth * scale + 1u;
+    unsigned y1 = gy + (unsigned)slot->height * scale + 1u;
     unsigned w, h;
     uint16_t graded[256];
 
@@ -741,7 +759,13 @@ static void DecodeSlotSmooth(VoxelSpriteSlot *slot, unsigned index, uint16_t *at
     for (unsigned c = 1; c < colours; ++c)
         graded[c] = VoxelGrade_RGBA5551(slot->palette[c]);
 
-    if (slot->atlasWidth != slot->width)
+    if (scale == 2u)
+    {
+        VoxelSlots_DecodeSharp(sSmoothCell + gy * dim + gx, dim, slot->source, graded,
+                              (unsigned)slot->width, (unsigned)slot->height,
+                              slot->color256, slot->flipX, slot->flipY);
+    }
+    else if (slot->atlasWidth != slot->width)
     {
         /* Wider than the cell: every second column, as DecodeSlot. */
         for (int y = 0; y < slot->height; ++y)
@@ -803,9 +827,7 @@ static void DecodeSlotSmooth(VoxelSpriteSlot *slot, unsigned index, uint16_t *at
 static void SlotOwed(VoxelSpriteSlot *slot, unsigned index)
 {
     sOwed |= 1u << index;
-    slot->smooth = sSmooth;
-    slot->gutterX = sSmooth ? (u8)SmoothGutter(slot->atlasWidth) : 0;
-    slot->gutterY = sSmooth ? (u8)SmoothGutter(slot->height) : 0;
+    SlotFilterLayout(slot);
 }
 
 /*
@@ -1223,11 +1245,11 @@ static SlotEdges SlotEdgesOf(const VoxelSpriteSlot *slot, int rows)
         return e;
     if (slot->gutterX == 0)
         e.left = 0.5f;
-    if (slot->gutterX + slot->atlasWidth >= (int)VOXEL_SPRITE_SLOT_DIM)
+    if (slot->gutterX + (unsigned)slot->atlasWidth * SlotTexelScale(slot) >= VOXEL_SPRITE_SLOT_DIM)
         e.right = 0.5f;
     if (slot->gutterY == 0)
         e.top = 0.5f;
-    if (slot->gutterY + rows >= (int)VOXEL_SPRITE_SLOT_DIM)
+    if (slot->gutterY + (unsigned)rows * SlotTexelScale(slot) >= VOXEL_SPRITE_SLOT_DIM)
         e.bottom = 0.5f;
     return e;
 }
@@ -1871,10 +1893,10 @@ static void EmitBillboard(VoxelBuilder *builder, const VoxelSpriteSlot *slot, un
     int rows = VisibleRows(slot);
     SlotEdges edge = SlotEdgesOf(slot, rows);
     float u0 = (baseX + edge.left) / (float)VOXEL_SPRITE_ATLAS_W;
-    float u1 = (baseX + slot->atlasWidth - edge.right) / (float)VOXEL_SPRITE_ATLAS_W;
+    float u1 = (baseX + slot->atlasWidth * SlotTexelScale(slot) - edge.right) / (float)VOXEL_SPRITE_ATLAS_W;
     /* Row 0 in memory is v=1, the convention the whole port uses. */
     float v0 = 1.0f - (baseY + edge.top) / (float)VOXEL_SPRITE_ATLAS_H;
-    float v1 = 1.0f - (baseY + rows - edge.bottom) / (float)VOXEL_SPRITE_ATLAS_H;
+    float v1 = 1.0f - (baseY + rows * SlotTexelScale(slot) - edge.bottom) / (float)VOXEL_SPRITE_ATLAS_H;
     float halfW = slot->width / VOXEL_PIXELS_PER_TILE * 0.5f * scale;
     float height = rows / VOXEL_PIXELS_PER_TILE * stretch * scale;
     /* On relief the sprite stands where its cell was lifted to, and rides
@@ -1952,9 +1974,9 @@ static void EmitDecal(VoxelBuilder *builder, const VoxelSpriteSlot *slot, unsign
     unsigned baseX = SlotX(slot, index), baseY = SlotY(slot, index);
     SlotEdges edge = SlotEdgesOf(slot, slot->height);
     float u0 = (baseX + edge.left) / (float)VOXEL_SPRITE_ATLAS_W;
-    float u1 = (baseX + slot->atlasWidth - edge.right) / (float)VOXEL_SPRITE_ATLAS_W;
+    float u1 = (baseX + slot->atlasWidth * SlotTexelScale(slot) - edge.right) / (float)VOXEL_SPRITE_ATLAS_W;
     float v0 = 1.0f - (baseY + edge.top) / (float)VOXEL_SPRITE_ATLAS_H;
-    float v1 = 1.0f - (baseY + slot->height - edge.bottom) / (float)VOXEL_SPRITE_ATLAS_H;
+    float v1 = 1.0f - (baseY + slot->height * SlotTexelScale(slot) - edge.bottom) / (float)VOXEL_SPRITE_ATLAS_H;
     float halfW = slot->width / VOXEL_PIXELS_PER_TILE * 0.5f;
     float halfH = slot->height / VOXEL_PIXELS_PER_TILE * 0.5f;
     float y = VoxelRelief_LiftAt(cx, cz) + VOXEL_DECAL_LIFT + lift + deck;
@@ -1980,9 +2002,9 @@ static void EmitTuftDecal(VoxelBuilder *builder, const VoxelSpriteSlot *slot, un
     unsigned baseX = SlotX(slot, index), baseY = SlotY(slot, index);
     SlotEdges edge = SlotEdgesOf(slot, slot->height);
     float u0 = (baseX + edge.left) / (float)VOXEL_SPRITE_ATLAS_W;
-    float u1 = (baseX + slot->atlasWidth - edge.right) / (float)VOXEL_SPRITE_ATLAS_W;
+    float u1 = (baseX + slot->atlasWidth * SlotTexelScale(slot) - edge.right) / (float)VOXEL_SPRITE_ATLAS_W;
     float v0 = 1.0f - (baseY + edge.top) / (float)VOXEL_SPRITE_ATLAS_H;
-    float v1 = 1.0f - (baseY + slot->height - edge.bottom) / (float)VOXEL_SPRITE_ATLAS_H;
+    float v1 = 1.0f - (baseY + slot->height * SlotTexelScale(slot) - edge.bottom) / (float)VOXEL_SPRITE_ATLAS_H;
     float halfW = slot->width / VOXEL_PIXELS_PER_TILE * 0.5f;
     float halfH = slot->height / VOXEL_PIXELS_PER_TILE * 0.5f;
     float y = VoxelRelief_LiftAt(cx, cz) + VOXEL_DECAL_LIFT;
@@ -2034,9 +2056,9 @@ static void EmitTurnedDecal(VoxelBuilder *builder, const VoxelSpriteSlot *slot, 
     unsigned baseX = SlotX(slot, index), baseY = SlotY(slot, index);
     SlotEdges edge = SlotEdgesOf(slot, slot->height);
     float u0 = (baseX + edge.left) / (float)VOXEL_SPRITE_ATLAS_W;
-    float u1 = (baseX + slot->atlasWidth - edge.right) / (float)VOXEL_SPRITE_ATLAS_W;
+    float u1 = (baseX + slot->atlasWidth * SlotTexelScale(slot) - edge.right) / (float)VOXEL_SPRITE_ATLAS_W;
     float v0 = 1.0f - (baseY + edge.top) / (float)VOXEL_SPRITE_ATLAS_H;
-    float v1 = 1.0f - (baseY + slot->height - edge.bottom) / (float)VOXEL_SPRITE_ATLAS_H;
+    float v1 = 1.0f - (baseY + slot->height * SlotTexelScale(slot) - edge.bottom) / (float)VOXEL_SPRITE_ATLAS_H;
     float halfW = slot->width / VOXEL_PIXELS_PER_TILE * 0.5f;
     float halfH = slot->height / VOXEL_PIXELS_PER_TILE * 0.5f;
     float y = VoxelRelief_LiftAt(cx, cz) + VOXEL_DECAL_LIFT;
@@ -2455,9 +2477,9 @@ static void EmitCastShadow(VoxelBuilder *shadows, const VoxelSpriteSlot *slot, u
     int rows = VisibleRows(slot);
     SlotEdges edge = SlotEdgesOf(slot, rows);
     float u0 = (baseX + edge.left) / (float)VOXEL_SPRITE_ATLAS_W;
-    float u1 = (baseX + slot->atlasWidth - edge.right) / (float)VOXEL_SPRITE_ATLAS_W;
+    float u1 = (baseX + slot->atlasWidth * SlotTexelScale(slot) - edge.right) / (float)VOXEL_SPRITE_ATLAS_W;
     float v0 = 1.0f - (baseY + edge.top) / (float)VOXEL_SPRITE_ATLAS_H;
-    float v1 = 1.0f - (baseY + rows - edge.bottom) / (float)VOXEL_SPRITE_ATLAS_H;
+    float v1 = 1.0f - (baseY + rows * SlotTexelScale(slot) - edge.bottom) / (float)VOXEL_SPRITE_ATLAS_H;
     /* The card's size, scale and all (EmitBillboard): a Pokemon growing in
      * casts the shadow of the size it is. */
     float halfW = slot->width / VOXEL_PIXELS_PER_TILE * 0.5f * scale;
@@ -2505,9 +2527,9 @@ static void EmitDecalShadow(VoxelBuilder *shadows, const VoxelSpriteSlot *slot, 
     unsigned baseX = SlotX(slot, index), baseY = SlotY(slot, index);
     SlotEdges edge = SlotEdgesOf(slot, slot->height);
     float u0 = (baseX + edge.left) / (float)VOXEL_SPRITE_ATLAS_W;
-    float u1 = (baseX + slot->atlasWidth - edge.right) / (float)VOXEL_SPRITE_ATLAS_W;
+    float u1 = (baseX + slot->atlasWidth * SlotTexelScale(slot) - edge.right) / (float)VOXEL_SPRITE_ATLAS_W;
     float v0 = 1.0f - (baseY + edge.top) / (float)VOXEL_SPRITE_ATLAS_H;
-    float v1 = 1.0f - (baseY + slot->height - edge.bottom) / (float)VOXEL_SPRITE_ATLAS_H;
+    float v1 = 1.0f - (baseY + slot->height * SlotTexelScale(slot) - edge.bottom) / (float)VOXEL_SPRITE_ATLAS_H;
     float halfW = slot->width / VOXEL_PIXELS_PER_TILE * 0.5f;
     float halfH = slot->height / VOXEL_PIXELS_PER_TILE * 0.5f;
     float x = cx + VOXEL_SUN_DX * height, z0 = cz + VOXEL_SUN_DZ * height;
@@ -2648,9 +2670,9 @@ static void EmitReflection(VoxelBuilder *reflections, const VoxelSpriteSlot *slo
     unsigned baseX = SlotX(slot, index), baseY = SlotY(slot, index);
     SlotEdges edge = SlotEdgesOf(slot, slot->height);
     float u0 = (baseX + edge.left) / (float)VOXEL_SPRITE_ATLAS_W;
-    float u1 = (baseX + slot->atlasWidth - edge.right) / (float)VOXEL_SPRITE_ATLAS_W;
+    float u1 = (baseX + slot->atlasWidth * SlotTexelScale(slot) - edge.right) / (float)VOXEL_SPRITE_ATLAS_W;
     float v0 = 1.0f - (baseY + edge.top) / (float)VOXEL_SPRITE_ATLAS_H;
-    float v1 = 1.0f - (baseY + slot->height - edge.bottom) / (float)VOXEL_SPRITE_ATLAS_H;
+    float v1 = 1.0f - (baseY + slot->height * SlotTexelScale(slot) - edge.bottom) / (float)VOXEL_SPRITE_ATLAS_H;
     float halfW = slot->width / VOXEL_PIXELS_PER_TILE * 0.5f;
     float cardLength = slot->height / VOXEL_PIXELS_PER_TILE * stretch;
     float fullLength = cardLength;
@@ -2701,13 +2723,13 @@ static void EmitCloudPiece(VoxelBuilder *reflections, const VoxelSpriteSlot *slo
     z1 = fminf(z1, top + height);
     if (x1 <= x0 || z1 <= z0)
         return;
-    u0 = (baseX + edge.left + (slot->atlasWidth - edge.left - edge.right) * (x0 - left) / width)
+    u0 = (baseX + edge.left + (slot->atlasWidth * SlotTexelScale(slot) - edge.left - edge.right) * (x0 - left) / width)
        / (float)VOXEL_SPRITE_ATLAS_W;
-    u1 = (baseX + edge.left + (slot->atlasWidth - edge.left - edge.right) * (x1 - left) / width)
+    u1 = (baseX + edge.left + (slot->atlasWidth * SlotTexelScale(slot) - edge.left - edge.right) * (x1 - left) / width)
        / (float)VOXEL_SPRITE_ATLAS_W;
-    v0 = 1.0f - (baseY + edge.top + (slot->height - edge.top - edge.bottom) * (z0 - top) / height)
+    v0 = 1.0f - (baseY + edge.top + (slot->height * SlotTexelScale(slot) - edge.top - edge.bottom) * (z0 - top) / height)
               / (float)VOXEL_SPRITE_ATLAS_H;
-    v1 = 1.0f - (baseY + edge.top + (slot->height - edge.top - edge.bottom) * (z1 - top) / height)
+    v1 = 1.0f - (baseY + edge.top + (slot->height * SlotTexelScale(slot) - edge.top - edge.bottom) * (z1 - top) / height)
               / (float)VOXEL_SPRITE_ATLAS_H;
     VoxelBuilder_Quad(reflections,
         &(VoxelVertex){x0, y, z0 + shift, u0, v0, 1.0f},
@@ -3010,6 +3032,29 @@ bool VoxelEntities_Decode(uint16_t *atlas)
     return true;
 }
 
+static void ApplySpriteFilter(void)
+{
+    /* SPRITE FILTER mode changed: every picture decoded again the other
+     * way (DecodeSlot, FindDoors) before any card is made, the atlas cleared
+     * first so nothing of the other layout stays in a gutter. */
+    if (sSmoothWanted != sSmooth)
+    {
+        sSmooth = sSmoothWanted;
+        sOwed = 0;
+        sOwedClear = true;
+        for (unsigned i = 0; i < VOXEL_SPRITE_SLOTS; ++i)
+        {
+            sSlots[i].valid = false;
+            sSlots[i].drawnWidth = sSlots[i].drawnHeight = 0;
+            sSlots[i].smooth = false;
+            sSlots[i].texelScale = 1u;
+            sSlots[i].gutterX = sSlots[i].gutterY = 0;
+        }
+        sDoorStale = true;
+        sDoorGutter = 0;
+    }
+}
+
 void VoxelEntities_Emit(VoxelBuilder *builder, const VoxelCamera *camera,
                         VoxelBuilder *shadows, VoxelBuilder *reflections)
 {
@@ -3038,24 +3083,7 @@ void VoxelEntities_Emit(VoxelBuilder *builder, const VoxelCamera *camera,
     sMemoOn = sMemoForced >= 0 ? sMemoForced != 0 : CtrSettings_GetInt("voxel_card_memo", 1) != 0;
     MemoWorldCheck();
     MemoGraceBegin();
-    /* SPRITE FILTER turned on or off: every picture decoded again the other
-     * way (DecodeSlot, FindDoors) before any card is made, the atlas cleared
-     * first so nothing of the other layout stays in a gutter. */
-    if (sSmoothWanted != sSmooth)
-    {
-        sSmooth = sSmoothWanted;
-        sOwed = 0;
-        sOwedClear = true;
-        for (unsigned i = 0; i < VOXEL_SPRITE_SLOTS; ++i)
-        {
-            sSlots[i].valid = false;
-            sSlots[i].drawnWidth = sSlots[i].drawnHeight = 0;
-            sSlots[i].smooth = false;
-            sSlots[i].gutterX = sSlots[i].gutterY = 0;
-        }
-        sDoorStale = true;
-        sDoorGutter = 0;
-    }
+    ApplySpriteFilter();
     /* A card tilted to face the swoop's camera is seen square on: nothing
      * to make up (upright at a top-down pose it was a hair wide, seven tall). */
     sLay = camera->lay;

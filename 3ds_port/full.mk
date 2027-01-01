@@ -1121,6 +1121,7 @@ build/voxel_swoop_test.exe: tests/voxel_swoop_test.c src/voxel/voxel_swoop.c src
 VERIFY_HOST_CHECKS += verify-voxel-sprite-slots
 verify-voxel-sprite-slots: build/voxel_sprite_slots_test.exe
 	./build/voxel_sprite_slots_test.exe
+	"$(PYTHON)" -B tests/voxel_sprite_filter_test.py --cc "$(HOSTCC)"
 
 build/voxel_sprite_slots_test.exe: tests/voxel_sprite_slots_test.c src/voxel/voxel_sprite_slots.c src/voxel/voxel_sprite_slots.h
 	@mkdir -p $(@D)

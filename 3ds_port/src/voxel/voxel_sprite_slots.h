@@ -37,6 +37,25 @@ unsigned VoxelSlots_SourceColumn(unsigned atlasX, unsigned atlasWidth, unsigned 
 unsigned VoxelSlots_TilePixel(const uint8_t *tiles, unsigned width, unsigned x, unsigned y,
                               bool color256);
 
+/* Values are persisted in settings.txt. Keep 0/1 compatible. */
+typedef enum
+{
+    VOXEL_SPRITE_FILTER_NEAREST = 0,
+    VOXEL_SPRITE_FILTER_SMOOTH = 1,
+    VOXEL_SPRITE_FILTER_SHARP = 2
+} VoxelSpriteFilter;
+
+VoxelSpriteFilter VoxelSlots_FilterMode(int value);
+/* Replicate native texels 2x only when the whole image fits the existing cell.
+ * Wide sprites already reduced for the atlas retain the existing smooth path. */
+unsigned VoxelSlots_FilterScale(VoxelSpriteFilter mode, unsigned width,
+                                unsigned atlasWidth, unsigned height, unsigned slotDim);
+/* Decode a native tile image into an existing cleared cell at 2x resolution.
+ * The caller supplies the picture origin, leaving room for any gutter. */
+void VoxelSlots_DecodeSharp(uint16_t *pixels, unsigned stride, const uint8_t *tiles,
+                            const uint16_t *palette, unsigned width, unsigned height,
+                            bool color256, bool flipX, bool flipY);
+
 /*
  * For a picture sampled bilinearly (SPRITE FILTER, voxel_entities.c): every
  * transparent texel of the `width` x `height` RGBA5551 picture at `pixels`
