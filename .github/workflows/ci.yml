@@ -171,6 +171,8 @@ jobs:
           gcc -std=gnu11 -O2 -Wall -Wextra -Werror -I3ds_port/include \
               3ds_port/tests/live_pokenav_test.c -o live_pokenav_test
           ./live_pokenav_test
+      - name: Later comforts and live browsing option layout
+        run: python 3ds_port/tests/later_comforts_test.py --options-only
       - name: Live Party/Bag/PokéNav settings persistence
         run: |
           gcc -std=gnu99 -O2 -Wall -Wextra -Werror -I3ds_port/tests/settings_host -I3ds_port/include \
