@@ -41,7 +41,7 @@ from emerald3ds_builder.webmanifest import (ENTRYPOINT, INSTALL_DIR, INSTALL_FIL
 
 PACKAGE = ROOT / "builder" / "emerald3ds_builder"
 # The desktop-only modules are left out: the browser has no window and no SD card.
-PACKAGE_EXCLUDE = {"gui.py", "install.py", "cli.py", "__main__.py"}
+PACKAGE_EXCLUDE = {"gui.py", "update.py", "install.py", "cli.py", "__main__.py"}
 LICENSES = [("LICENSE-PORT.md", "LICENSE-PORT.md"), ("NOTICE.md", "NOTICE.md"),
             ("AI_DISCLOSURE.md", "AI_DISCLOSURE.md"), ("3ds_port/src/voxel/NOTICE.md", "voxel-NOTICE.md")]
 FIXED_TIME = (2020, 1, 1, 0, 0, 0)

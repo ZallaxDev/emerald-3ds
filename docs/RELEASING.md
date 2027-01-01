@@ -54,16 +54,30 @@ version.
    | `Emerald3DS-fr.3dsx` | Quick Update of the French variant (offered after the local pack check) |
    | `Emerald3DS-ja.3dsx` | Quick Update of the Japanese variant (offered after the local pack check) |
    | `Emerald3DS-Forwarder.cia` | the HOME Menu forwarder (download and FBI QR code) |
-   | `Emerald3DS-vX.Y.Z-Windows.zip` | the Windows builder (not linked by the site) |
+   | `Emerald3DS-vX.Y.Z-Windows.zip` | Windows standalone builder and desktop updater |
+   | `Emerald3DS-vX.Y.Z-macOS.zip` | macOS standalone builder and desktop updater, when built |
    | `SHA256SUMS.txt` | checksums of everything above |
 
+   The native updater uses the exact platform ZIP name, stable release tag,
+   asset byte length, and SHA-256 (GitHub's asset digest, or the matching
+   entry in `SHA256SUMS.txt`). Build the native Windows and macOS packages on
+   their supported target architectures and attach both if providing desktop
+   updates on both platforms. If building on separate hosts, copy both ZIPs
+   into the final publication directory and regenerate or merge the checksum
+   entries so each published asset has exactly one matching digest. Never
+   reuse a desktop ZIP from an earlier tag or attach a web-payload ZIP as
+   a native updater. Missing matching assets leave the player's old builder usable.
    Never rename these files: the site recognises assets by name. The
    manifest's `releaseTag` must equal the Git tag (`vX.Y.Z`), which
    `build_release.py` guarantees.
 3. **Audit** (already run by `build_release.py`; to repeat it):
    `python tools/release_audit.py --zip dist/Emerald3DS-WebPayload.zip --strict --web-payload`.
 4. **Test before publishing**, with the real ROM:
-   - Windows ZIP: clean machine, build, install, boot (as before).
+   - Desktop ZIPs: clean target machines, build, install, boot, and verify a
+     prior updater-enabled builder can move to the new package. Also test
+     launching offline and interrupting the download before retrying. Confirm
+     the original executable path opens the new version after successful
+     GUI handoff, and a failed or locked replacement preserves the old folder.
    - Web builder: open the website's `/build?payload=local` (local
      `npm run dev` or any deployed copy of the site), choose
      `dist/Emerald3DS-WebPayload.zip` and the ROM, build, copy the ZIP to the SD
@@ -271,7 +285,9 @@ produces `Emerald3DS-v<version>-macOS.zip` and runs the strict release audit.
 The archive preserves PyInstaller's runtime symlinks and is intended for
 the architecture of the Python interpreter used to build it. Test the
 extracted command-line and graphical builders on that architecture.
-The official standalone download remains the Windows ZIP. Linux uses the
+To enable macOS desktop auto-updates, publish its native ZIP alongside the
+Windows ZIP and final checksums. When the compatible platform ZIP is absent
+the updater leaves the current standalone builder working. Linux uses the
 source builder.
 
 The macOS packaging CI uses a synthetic payload to check PyInstaller,
@@ -333,3 +349,17 @@ case-insensitive FAT.
 
 The same pack must never be attached to a release or an issue: it is
 generated from the player's ROM.
+
+## Regression checks on pull requests
+
+`build-3ds` sums up the CI: the engine builds, the Python and publication
+audit, the host tests, the runtime regressions, the GCC/Clang sanitizers and
+the static analysis of C and workflows. Only the engine builds are skipped on
+documentation-only changes. The native builder packages and the web builder in
+a real browser (`web-builder.yml`) run when a pull request touches their files.
+
+The browser test exercises the release's web payload in Chromium with the pinned
+Pyodide, the website's version: change both together. It does not test the
+site's own pages, nor the game on a console. A reproducible bug fixed in this
+repository should get a ROM-free regression test where feasible, seen failing
+before the fix.

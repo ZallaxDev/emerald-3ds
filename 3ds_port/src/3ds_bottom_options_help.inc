@@ -170,13 +170,13 @@ static const OptHelp sOptHelp[] = {
         "NIEDRIG: einfache Schatten. HOCH: Schatten in der genauen Form ihres Werfers, schärfer, aber langsamer. Auf dem New 3DS standardmäßig HOCH.",
         "ひくい は かんたんな かげ. たかい は ものの かたちどおりの かげで きれいですが おもく なります.")},
     {"voxel_sprite_filter", 0, CTR_TEXT(
-        "Smooths the characters and Pokémon of the 3D world so their pixels stay even with the camera tilted. A little softer up close.",
-        "Suaviza los personajes y Pokémon del mundo 3D para que sus píxeles se vean parejos con la cámara inclinada. De cerca se ven algo más suaves.",
-        "Lisse les personnages et Pokémon du monde 3D pour garder des pixels réguliers quand la caméra est inclinée. Un peu plus flous de près.",
-        "Leviga personaggi e Pokémon del mondo 3D perché i pixel restino uniformi con la telecamera inclinata. Da vicino un po' più morbidi.",
-        "Suaviza personagens e Pokémon do mundo 3D para os pixels ficarem uniformes com a câmera inclinada. De perto, um pouco mais suaves.",
-        "Glättet Figuren und Pokémon der 3D-Welt, damit ihre Pixel bei geneigter Kamera gleichmäßig bleiben. Aus der Nähe etwas weicher.",
-        "3D の せかいの キャラクターと ポケモンを なめらかに えがきます. ちかくでは すこし ぼやけます.")},
+        "PIXEL: original crisp art. SMOOTH: softer pixels. SHARP: narrower blending on small sprites, smooth on larger ones.",
+        "PÍXEL: original. SUAVE: mezcla los píxeles. NÍTIDO: mezcla más estrecha en sprites pequeños; suave en los grandes.",
+        "PIXEL : original. LISSE : pixels adoucis. NET : mélange plus étroit sur les petits sprites, lisse sur les grands.",
+        "PIXEL: originale. MORBIDO: pixel levigati. NITIDO: fusione più stretta per sprite piccoli, morbida per i grandi.",
+        "PIXEL: original. SUAVE: mistura pixels. NÍTIDO: mistura mais estreita em sprites pequenos, suave nos grandes.",
+        "PIXEL: Original. WEICH: glatte Pixel. SCHARF: schmalere Übergänge bei kleinen Sprites, weich bei großen.",
+        "ピクセルは もとの え. なめらかは ぼかし. くっきりは ちいさい スプライトの ぼかしを へらします.")},
 
     /* 3D > EFFECTS */
     {NULL, OPT_VOXEL_BATTLE, CTR_TEXT(
@@ -408,13 +408,13 @@ static const OptHelp sOptHelp[] = {
 
     /* GAME > RULES */
     {"move_split", 0, CTR_TEXT(
-        "Each move is physical or special by itself, as from the fourth generation on, instead of by its type.",
-        "Cada movimiento es físico o especial por sí mismo, como desde la cuarta generación, y no según su tipo.",
-        "Chaque capacité est physique ou spéciale en elle-même, comme depuis la 4e génération, et non selon son type.",
-        "Ogni mossa è fisica o speciale di per sé, come dalla quarta generazione, e non in base al tipo.",
-        "Cada golpe é físico ou especial por si mesmo, como a partir da quarta geração, e não pelo tipo.",
-        "Jede Attacke ist für sich physisch oder speziell, wie ab der vierten Generation, nicht nach ihrem Typ.",
-        "わざの ぶつりと とくしゅが タイプでは なく わざごとに きまります. だい4せだいと おなじです.")},
+        "Each move is physical or special by itself, as from the fourth generation on, instead of by its type. Changes some trainers' moves and most sets of the Battle Frontier.",
+        "Cada movimiento es físico o especial por sí mismo, como desde la cuarta generación, y no según su tipo. Cambia movimientos de algunos entrenadores y de la mayoría de Pokémon del Frente Batalla.",
+        "Chaque capacité est physique ou spéciale en elle-même, comme depuis la 4e génération, et non selon son type. Change des capacités de certains Dresseurs et de la plupart des Pokémon de la Zone de Combat.",
+        "Ogni mossa è fisica o speciale di per sé, come dalla quarta generazione, e non in base al tipo. Cambia mosse di alcuni Allenatori e di gran parte dei Pokémon del Parco Lotta.",
+        "Cada golpe é físico ou especial por si mesmo, como a partir da quarta geração, e não pelo tipo. Muda golpes de alguns treinadores e da maioria dos Pokémon da Fronteira de Batalha.",
+        "Jede Attacke ist für sich physisch oder speziell, wie ab der vierten Generation, nicht nach ihrem Typ. Ändert Attacken einiger Trainer und der meisten Pokémon der Kampfzone.",
+        "わざの ぶつりと とくしゅが タイプでは なく わざごとに きまります. だい4せだいと おなじです. トレーナーの いちぶと フロンティアの おおくの わざも かわります.")},
     {"status_immunity", 0, CTR_TEXT(
         "Electric types and Lightning Rod prevent paralysis. Original rules in link and Battle Frontier battles and replays.",
         "El tipo Eléctrico y Pararrayos evitan la parálisis. Reglas originales en combates de enlace, Frente Batalla y repeticiones.",

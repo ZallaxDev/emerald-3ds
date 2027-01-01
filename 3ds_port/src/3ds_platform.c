@@ -207,6 +207,11 @@ void *__wrap_calloc(size_t count, size_t size)
 {
     void *ptr = __real_calloc(count, size);
 
+    /* An overflowing product cannot become allocatable by yielding a cache.
+     * Keep the allocator's failure and avoid retrying with wrapped sizes
+     * (asked only after a failure: the ARM11 has no divide instruction). */
+    if (ptr == NULL && size != 0 && count > SIZE_MAX / size)
+        return ptr;
     YIELD_FOR(ptr, count * size, __real_calloc(count, size));
     return ptr;
 }

@@ -4,13 +4,14 @@ makes more than one), pick the SD card, Install."""
 from __future__ import annotations
 
 import queue
+import sys
 import tempfile
 import threading
 import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
-from . import __version__
+from . import __version__, update
 from .build import LANGUAGE_NAMES, Payload, build_pack, default_payload
 from .errors import BuilderError
 from .install import APP_DIR, find_sd_cards, install
@@ -203,8 +204,183 @@ class App:
         self.bar["value"] = 0
 
 
+class StartupUpdate:
+    """Look for a newer builder before collecting ROM/SD inputs, and ask.
+
+    Without a click on Update nothing is downloaded, started or replaced.
+    Tk is never used by a worker."""
+
+    def __init__(self, root: tk.Tk, payload: Payload):
+        self.root, self.payload = root, payload
+        self.events: queue.Queue = queue.Queue()
+        self.cancel = threading.Event()
+        self.active = True
+        self.restarting = False
+        root.title(f"{TITLE} {__version__}")
+        root.resizable(False, False)
+        self.frame = ttk.Frame(root, padding=16)
+        self.frame.grid(sticky="nsew")
+        self.status = ttk.Label(self.frame, text="Checking for a newer builder…", wraplength=440)
+        self.status.grid(row=0, column=0, pady=(0, 8), sticky="w")
+        self.bar = ttk.Progressbar(self.frame, length=420, maximum=1000, mode="indeterminate")
+        self.bar.grid(row=1, column=0, pady=(0, 12))
+        self.bar.start()
+        buttons = ttk.Frame(self.frame)
+        buttons.grid(row=2, column=0)
+        self.agree = ttk.Button(buttons, text="Update", command=self.accept)
+        self.agree.grid(row=0, column=0, padx=(0, 8))
+        self.agree.grid_remove()     # only once there is something to agree to
+        self.skip = ttk.Button(buttons, text="Continue with this version", command=self.continue_current)
+        self.skip.grid(row=0, column=1)
+        self.offer: update.Offer | None = None
+        ttk.Label(self.frame, text="An internet connection is optional. No ROM or SD card is needed to update.",
+                  wraplength=440).grid(row=3, column=0, pady=(8, 0))
+        root.protocol("WM_DELETE_WINDOW", self.close)
+        threading.Thread(target=self.check, daemon=True).start()
+        root.after(100, self.poll)
+
+    def progress(self, message, fraction):
+        self.events.put(("progress", message, fraction))
+
+    def check(self):
+        self.events.put(("found", *update.find_update(
+            __version__, update.native_platform(), self.progress, cancel=self.cancel)))
+
+    def ask(self, offer: update.Offer):
+        """Show what would be installed and wait for the player's choice."""
+        self.offer = offer
+        self.bar.stop()
+        self.bar.grid_remove()
+        source = ("It was already downloaded and verified." if offer.from_cache else
+                  "Download: %.0f MB from GitHub." % (offer.asset.size / 1e6))
+        self.status.configure(text=(
+            "Emerald 3DS Builder %s is available (this is %s).\n\n%s The new builder then opens by "
+            "itself and replaces this one; this version is kept in a folder beside it."
+            % (offer.asset.tag.removeprefix("v"), __version__, source)))
+        self.skip.configure(text="Not now")
+        self.agree.grid()
+
+    def accept(self):
+        """The only way into the download: the player pressed Update."""
+        offer, self.offer = self.offer, None
+        if not self.active or offer is None:
+            return
+        self.agree.grid_remove()
+        self.skip.configure(text="Continue with this version")
+        self.bar.grid()
+        self.bar.start()
+        threading.Thread(target=self.fetch, args=(offer,), daemon=True).start()
+
+    def fetch(self, offer: update.Offer):
+        self.events.put(("ready", *update.prepare(offer, self.progress, cancel=self.cancel)))
+
+    def close(self):
+        self.cancel.set()
+        self.active = False
+        self.root.destroy()
+
+    def continue_current(self, status="Using the current builder"):
+        if not self.active or self.restarting:
+            return
+        self.cancel.set()
+        self.active = False
+        self.bar.stop()
+        self.frame.destroy()
+        self.root.protocol("WM_DELETE_WINDOW", self.root.destroy)
+        app = App(self.root, self.payload)
+        # Avoid expanding the window on verbose network or filesystem errors.
+        app.step.configure(text=status, wraplength=440)
+
+    def restart(self, exe, tag):
+        try:
+            ok = update.handoff(exe, tag)
+        except Exception:
+            ok = False
+        self.events.put(("restarted", ok))
+
+    def poll(self):
+        if not self.active:
+            return
+        try:
+            while self.active:
+                event = self.events.get_nowait()
+                if event[0] == "progress":
+                    _, msg, fraction = event
+                    self.status.configure(text=msg)
+                    if fraction is not None:
+                        if str(self.bar["mode"]) != "determinate":
+                            self.bar.stop()
+                            self.bar.configure(mode="determinate")
+                        self.bar["value"] = int(1000 * fraction)
+                    elif str(self.bar["mode"]) != "indeterminate":
+                        self.bar.configure(mode="indeterminate")
+                        self.bar.start()
+                elif event[0] == "found":
+                    _, offer, status = event
+                    if offer is None:
+                        self.continue_current(status)
+                    else:
+                        self.ask(offer)
+                elif event[0] == "ready":
+                    _, exe, tag, status = event
+                    if exe is None:
+                        self.continue_current(status)
+                    else:
+                        self.restarting = True
+                        self.skip.state(["disabled"])
+                        self.status.configure(text=f"Starting the verified {tag} builder…")
+                        threading.Thread(target=self.restart, args=(exe, tag), daemon=True).start()
+                elif event[0] == "restarted":
+                    self.restarting = False
+                    if event[1]:
+                        self.close()
+                    else:
+                        self.continue_current("Could not start the updated builder; using the current version.")
+        except queue.Empty:
+            pass
+        if self.active:
+            self.root.after(100, self.poll)
+
+
 def main(payload: Path | None = None) -> int:
     root = tk.Tk()
-    App(root, Payload(payload or default_payload()))
+    bundled = Payload(payload or default_payload())
+    marker = update.handoff_marker() if update.enabled() else None
+    if marker is not None:
+        app = App(root, bundled)
+        request = update.take_replacement_request()
+        # A restarted process acknowledges only after the GUI exists and the
+        # event loop is ready. It must not recursively check for updates.
+        def ready():
+            try:
+                update.signal_ready(marker, __version__)
+                if request is not None:
+                    outcomes = queue.Queue()
+                    def promote():
+                        try:
+                            message = update.promote_original(
+                                request, Path(sys.executable), __version__,
+                                update.native_platform(), update.cache_root())
+                        except Exception:
+                            message = "Updated builder is running from the cache; see the original folder for rollback."
+                        outcomes.put(message)
+                    # Do not interrupt a directory transaction when the GUI closes.
+                    threading.Thread(target=promote, daemon=False).start()
+                    def show_outcome():
+                        try:
+                            message = outcomes.get_nowait()
+                        except queue.Empty:
+                            root.after(200, show_outcome)
+                            return
+                        if not app.busy:
+                            app.step.configure(text=message, wraplength=440)
+                    root.after(200, show_outcome)
+            except OSError:
+                root.destroy()
+        root.after_idle(ready)
+    elif payload is None and update.enabled():
+        StartupUpdate(root, bundled)
+    else:
+        App(root, bundled)
     root.mainloop()
     return 0

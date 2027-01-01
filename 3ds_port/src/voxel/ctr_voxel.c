@@ -1338,8 +1338,8 @@ static float sLastBuildMs;
 static C3D_Tex sSpriteAtlas;
 /* SPRITE FILTER (OPTIONS, settings.txt voxel_sprite_filter, default off):
  * the atlas sampled bilinearly, its slots decoded for it (voxel_entities.c,
- * VoxelEntities_SetSmooth) and the cards' alpha test at a half. */
-static bool sSpriteSmooth;
+ * VoxelEntities_SetFilter) and the cards' alpha test at a half. */
+static VoxelSpriteFilter sSpriteFilter;
 #define VOXEL_SPRITE_SMOOTH_ALPHA 127   /* GREATER: alpha >= 128 of 255 */
 static C3D_Tex sTreeAtlas;
 /* The modelled buildings' own art, ground made transparent. Empty when
@@ -3439,8 +3439,8 @@ bool CtrVoxel_Init(void)
         goto fail;
     /* As SPRITE FILTER last left it: the slots keep its layout (Reset
      * below forgets their pictures, not the filter's). */
-    C3D_TexSetFilter(&sSpriteAtlas, sSpriteSmooth ? GPU_LINEAR : GPU_NEAREST,
-                     sSpriteSmooth ? GPU_LINEAR : GPU_NEAREST);
+    C3D_TexSetFilter(&sSpriteAtlas, sSpriteFilter ? GPU_LINEAR : GPU_NEAREST,
+                     sSpriteFilter ? GPU_LINEAR : GPU_NEAREST);
     C3D_TexSetWrap(&sSpriteAtlas, GPU_CLAMP_TO_EDGE, GPU_CLAMP_TO_EDGE);
     memset(sSpriteAtlas.data, 0, VOXEL_SPRITE_PIXELS * sizeof(uint16_t));
     VoxelEntities_Reset();
@@ -11615,17 +11615,17 @@ static void BillboardsMake(void)
 
         if (sFrame >= sFilterRead || sFilterRead - sFrame > 8u)
         {
-            bool smooth = CtrSettings_GetInt("voxel_sprite_filter", 0) != 0;
+            VoxelSpriteFilter mode = VoxelSlots_FilterMode(CtrSettings_GetInt("voxel_sprite_filter", 0));
 
             sFilterRead = sFrame + 8u;
-            if (smooth != sSpriteSmooth)
+            if (mode != sSpriteFilter)
             {
-                GPU_TEXTURE_FILTER_PARAM filter = smooth ? GPU_LINEAR : GPU_NEAREST;
+                GPU_TEXTURE_FILTER_PARAM filter = mode != VOXEL_SPRITE_FILTER_NEAREST ? GPU_LINEAR : GPU_NEAREST;
 
-                sSpriteSmooth = smooth;
+                sSpriteFilter = mode;
                 C3D_TexSetFilter(&sSpriteAtlas, filter, filter);
-                VoxelEntities_SetSmooth(smooth);
-                CtrLog_Write(CTR_LOG_VIDEO, "VOXEL: sprite filter %s", smooth ? "ON" : "OFF");
+                VoxelEntities_SetFilter(mode);
+                CtrLog_Write(CTR_LOG_VIDEO, "VOXEL: sprite filter %u", (unsigned)mode);
             }
         }
     }
@@ -19798,9 +19798,9 @@ static void DrawWorld(C3D_RenderTarget *target, int eye)
          * outline is the picture's own, smoothed, not grown by the mix;
          * still no blending, depth only where opaque. The x-ray quad above,
          * the shadows and the reflections are blended and keep any alpha. */
-        if (sSpriteSmooth) C3D_AlphaTest(true, GPU_GREATER, VOXEL_SPRITE_SMOOTH_ALPHA);
+        if (sSpriteFilter) C3D_AlphaTest(true, GPU_GREATER, VOXEL_SPRITE_SMOOTH_ALPHA);
         C3D_DrawArrays(GPU_TRIANGLES, 0, sSpriteVertices);
-        if (sSpriteSmooth) C3D_AlphaTest(true, GPU_GREATER, 0);
+        if (sSpriteFilter) C3D_AlphaTest(true, GPU_GREATER, 0);
         if (lying) C3D_DepthTest(true, GPU_GREATER, GPU_WRITE_ALL);
     }
     {

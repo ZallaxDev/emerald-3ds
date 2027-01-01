@@ -10,8 +10,8 @@ Monsters Emerald (Japan) cartridge; the game is built in that ROM's language.
 From the English ROM it can also be built in Brazilian Portuguese, a fan
 translation by this project: choose it under "Game language". The builder reads that
 ROM on this computer and generates the game's data pack from it. The ROM is
-not uploaded, copied or modified. An Internet connection is only used to
-download the optional follower sprites.
+not uploaded, copied or modified. An Internet connection is optional: it is
+used for desktop builder updates and optional follower sprites.
 
 What you need
 -------------
@@ -62,9 +62,37 @@ Command line
 
 Updating
 --------
-Each release comes with its own builder. Run the new builder again with the
-same ROM: a data pack only works with the release that generated it, and the
-game tells you when they do not match.
+The standalone Windows/macOS window checks the latest stable GitHub release
+before asking for the ROM. If a newer ZIP for your platform is published,
+it asks: "Update" or "Not now". Nothing is downloaded, started or replaced
+unless you press "Update". It then downloads the full package, verifies its
+size and SHA-256, extracts it safely and opens the new builder. Interrupted
+downloads resume when possible.
+After the new window opens and the old process exits, a dedicated writable
+release folder is replaced at the same path. A sibling .rollback-* folder
+retains the previous version. If replacement cannot be done safely (e.g. the
+folder contains other files or is locked), the verified cached builder runs
+without touching the original. If offline, the server is down,
+the package is missing/incompatible, or an update fails, the current builder
+still works. "Continue with this version" stops the check or the download at
+any time before the new builder starts. Previously verified packages are
+cached in local application data and can be offered offline. On the command
+line, --offline makes build/install use only the follower sprites already on
+this computer.
+No ROM or SD card content is sent online.
+
+If you need to roll back an in-place update, close both builders first.
+Move the new dedicated release folder aside, then rename the retained
+sibling folder ending in .rollback-* to the original folder name. Start
+the previous builder and choose "Not now" when it offers the update
+again. Keep the rollback copy until you have verified the updated
+builder works. Do not move or rename your SD card or ROM for this operation.
+
+Command-line and source builds deliberately remain pinned to their local
+release and payload. The builders of 0.6.1 and older do not have this
+feature: download the new release by hand, once. A data pack only works with
+a compatible game version, so always keep the released executable and
+generated pack together.
 
 Legal
 -----

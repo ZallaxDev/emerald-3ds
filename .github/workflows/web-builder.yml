@@ -1,0 +1,46 @@
+name: Web builder in a browser
+
+# The web payload built in Chromium with the website's Pyodide. Apart from
+# CI because it needs three download servers that fail on their own.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/web-builder.yml"
+      - "builder/**"
+      - "!builder/**/*.md"
+      - "tools/port_common/**"
+      - "tools/build_web_payload.py"
+      - "tools/test_web_browser.py"
+      - "tools/web_browser_smoke_worker.mjs"
+      - "upstream.lock"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  browser-builder:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - id: versions
+        name: Read the Python and Pillow release pins
+        run: python3 tools/ci_engine.py release-versions >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: ${{ steps.versions.outputs.python }}
+      - name: Install pinned browser test dependencies
+        env:
+          PILLOW: ${{ steps.versions.outputs.pillow }}
+        run: |
+          python -m pip install "Pillow==$PILLOW" playwright==1.62.0
+          python -m playwright install --with-deps chromium --only-shell
+      - name: Actual browser Pyodide worker and synthetic release-payload round trips
+        run: python tools/test_web_browser.py

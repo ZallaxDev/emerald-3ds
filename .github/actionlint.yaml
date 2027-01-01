@@ -1,0 +1,4 @@
+# This pre-existing GitHub-hosted runner label is newer than actionlint's list.
+self-hosted-runner:
+  labels:
+    - ubuntu-26.04
