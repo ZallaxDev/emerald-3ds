@@ -82,6 +82,14 @@ int main(void)
     assert(CtrRaMemory_Add(&map, CTR_RA_EWRAM_BASE + 0x2DE0, a, 1));
     assert(!CtrRaMemory_AddMinigames(&map, false, 0, 0, false, 0, 0));
     assert(!map.valid);
-    puts("RetroAchievements memory address, bounds, overlap, ASLR and fail-closed tests passed");
+    CtrRaMemory_Init(&map);
+    uint64_t fingerprint = UINT64_C(42);
+    uint8_t hello[] = { 'h', 'e', 'l', 'l', 'o' };
+    assert(CtrRaMemory_Add(&map, 0x03000000, hello, sizeof(hello)));
+    assert(CtrRaMemory_Fingerprint(&map, 0, sizeof(hello), &fingerprint));
+    assert(fingerprint == UINT64_C(0xa430d84680aabd0b));
+    assert(!CtrRaMemory_Fingerprint(&map, 0, 6, &fingerprint));
+    assert(fingerprint == UINT64_C(0xa430d84680aabd0b));
+    puts("RetroAchievements memory address, bounds, overlap, ASLR, fingerprint and fail-closed tests passed");
     return 0;
 }

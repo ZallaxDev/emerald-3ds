@@ -15,6 +15,9 @@
 #include "3ds_ra_game.h"
 #include <stddef.h>
 #include <string.h>
+#ifdef CTR_RA_DIAGNOSTIC
+#include <stdio.h>
+#endif
 #include "3ds_log.h"
 
 #if defined(CTR_RA_MAP_HEADER) && GAME_LANGUAGE == LANGUAGE_ENGLISH && !CTR_LANG_PT_BR
@@ -263,6 +266,72 @@ const char *CtrRaGame_Hash(void) { return NULL; }
 #endif
 
 #ifdef CTR_RA_DIAGNOSTIC
+/* One explicit, local-only checkpoint request. This never writes game bytes
+ * or makes a network call. The log subsystem is deliberately not used. */
+static void WriteComparisonCheckpoint(const CtrRaGameMemory *memory)
+{
+    static const char request[] = "sdmc:/3ds/emerald3ds/ra-checkpoint.request";
+    char label[35], filename[128], tmp[132];
+    FILE *f = fopen(request, "rb");
+    if (!f)
+        return;
+    size_t n = fread(label, 1, sizeof(label), f);
+    bool complete = feof(f) && !ferror(f);
+    fclose(f);
+    if (!complete)
+        return;
+    while (n && (label[n-1] == '\n' || label[n-1] == '\r'))
+        --n;
+    if (!n || n > 32)
+        return;
+    for (size_t i = 0; i < n; ++i)
+        if (!((label[i] >= 'a' && label[i] <= 'z') || (label[i] >= 'A' && label[i] <= 'Z')
+            || (label[i] >= '0' && label[i] <= '9') || label[i] == '_' || label[i] == '-'))
+            return;
+    label[n] = 0;
+    int len = snprintf(filename, sizeof(filename), "sdmc:/3ds/emerald3ds/ra-checkpoint-%s.txt", label);
+    if (len < 0 || (size_t)len >= sizeof(filename))
+        return;
+    f = fopen(filename, "rb");
+    if (f) {
+        fclose(f);
+        return; /* Never overwrite a completed checkpoint. */
+    }
+    len = snprintf(tmp, sizeof(tmp), "%s.tmp", filename);
+    if (len < 0 || (size_t)len >= sizeof(tmp))
+        return;
+    f = fopen(tmp, "wb");
+    if (!f)
+        return;
+    const CtrRaMemory *map = &memory->map;
+    unsigned long save1 = (unsigned long)memory->save1Pointer[0]
+        | (unsigned long)memory->save1Pointer[1] << 8 | (unsigned long)memory->save1Pointer[2] << 16 | (unsigned long)memory->save1Pointer[3] << 24;
+    unsigned long save2 = (unsigned long)memory->save2Pointer[0]
+        | (unsigned long)memory->save2Pointer[1] << 8 | (unsigned long)memory->save2Pointer[2] << 16 | (unsigned long)memory->save2Pointer[3] << 24;
+    unsigned long storage = (unsigned long)memory->storagePointer[0]
+        | (unsigned long)memory->storagePointer[1] << 8 | (unsigned long)memory->storagePointer[2] << 16 | (unsigned long)memory->storagePointer[3] << 24;
+    const char *scene = map->slotActive ? "slot" : map->blenderActive ? "blender" : "other";
+    bool ok = fprintf(f, "RA_CHECKPOINT 1 %s %s %s %u %08lx %08lx %08lx\n",
+                      label, CtrRaGame_Hash(), scene, (unsigned)map->count, save1, save2, storage) > 0;
+    for (size_t i = 0; ok && i < map->count; ++i) {
+        uint64_t digest;
+        const CtrRaRegion *r = &map->regions[i];
+        ok = CtrRaMemory_Fingerprint(map, r->address, r->size, &digest)
+            && fprintf(f, "R %08lx %08lx %016llx\n", (unsigned long)r->address,
+                       (unsigned long)r->size, (unsigned long long)digest) > 0;
+    }
+    if (ok)
+        ok = fprintf(f, "END %s %u\n", label, (unsigned)map->count) > 0;
+    if (fflush(f) || ferror(f))
+        ok = false;
+    if (fclose(f))
+        ok = false;
+    if (ok && rename(tmp, filename) == 0)
+        remove(request);
+    else
+        remove(tmp);
+}
+
 void CtrRaGame_Diagnostic(void)
 {
     CtrRaGameMemory memory;
@@ -289,6 +358,8 @@ void CtrRaGame_Diagnostic(void)
         memcpy(pointers, memory.save1Pointer, 4);
         memcpy(pointers + 4, memory.save2Pointer, 4);
         memcpy(pointers + 8, memory.storagePointer, 4);
+        if (valid)
+            WriteComparisonCheckpoint(&memory);
     }
     if (!reported || valid != priorValid || (valid && memcmp(pointers, priorPointers, sizeof(pointers)))) {
         CtrLog_Write(CTR_LOG_GAME, "RA memory diagnostic: %s (%u mapped regions; no server requests)",

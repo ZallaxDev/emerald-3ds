@@ -157,3 +157,25 @@ bool CtrRaMemory_GuestPointer(uint32_t gbaBase, uint32_t nativeBlockSize,
     out[3] = (uint8_t)(guest >> 24);
     return true;
 }
+
+bool CtrRaMemory_Fingerprint(const CtrRaMemory *map, uint32_t address,
+                             uint32_t size, uint64_t *out)
+{
+    uint8_t bytes[128];
+    uint64_t hash = UINT64_C(14695981039346656037);
+    if (!out || !size || address >= CTR_RA_MEMORY_SIZE || size > CTR_RA_MEMORY_SIZE - address)
+        return false;
+    while (size) {
+        uint32_t n = size < sizeof(bytes) ? size : sizeof(bytes);
+        if (CtrRaMemory_Read(map, address, bytes, n) != n)
+            return false;
+        for (uint32_t i = 0; i < n; ++i) {
+            hash ^= bytes[i];
+            hash *= UINT64_C(1099511628211);
+        }
+        address += n;
+        size -= n;
+    }
+    *out = hash;
+    return true;
+}

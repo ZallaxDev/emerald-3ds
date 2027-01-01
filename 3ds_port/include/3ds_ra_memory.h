@@ -48,6 +48,10 @@ bool CtrRaMemory_PreviewNoticeAllowed(const CtrRaMemory *map, uint32_t achieveme
 /* Validate the entire request before copying any bytes. Never fill gaps with
  * guessed zero values: this could cause incorrect achievement unlocks. */
 uint32_t CtrRaMemory_Read(const CtrRaMemory *map, uint32_t address, void *out, uint32_t size);
+/* Local comparison fingerprint, not a cryptographic or privacy guarantee.
+ * A complete read is required and the output is unchanged on failure. */
+bool CtrRaMemory_Fingerprint(const CtrRaMemory *map, uint32_t address,
+                             uint32_t size, uint64_t *out);
 /* Reconstruct an original guest pointer using the live offset within the
  * corresponding native ASLR allocation; never expose the native address. */
 bool CtrRaMemory_GuestPointer(uint32_t gbaBase, uint32_t nativeBlockSize,

@@ -1,0 +1,10 @@
+[
+  {"frames":1,"buttons":["a"],"release":23,"repeat":11},
+  {"frames":1,"buttons":["start"],"release":23},
+  {"frames":1,"buttons":["a"],"release":23,"repeat":12,"checkpoint":"boot"},
+  {"frames":1,"buttons":["a"],"release":23,"repeat":150},
+  {"frames":1,"buttons":["start"],"release":23},
+  {"frames":1,"buttons":["a"],"release":23,"repeat":77,"checkpoint":"new-game"},
+  {"frames":180,"checkpoint":"three-seconds-later"},
+  {"frames":360,"checkpoint":"nine-seconds-later"}
+]

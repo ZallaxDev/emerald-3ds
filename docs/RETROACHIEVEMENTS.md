@@ -291,6 +291,80 @@ compare dynamic targets and their values against the GBA reference,
 and explicitly retest save relocation, resets/reloads and unsupported
 modification modes. Live award submission remains disabled.
 
+## Offline reference/gameplay checkpoint harness
+
+The new reference harness runs a tester's own supported original ROM in a
+locally installed mGBA libretro core. No RetroAchievements client or
+credentials are used. Audio and video output are discarded; the harness
+only reads the two work-RAM descriptors, never ROM/graphics/audio bytes or
+arbitrary emulator memory. The core and ROM are **not included**. The
+input script is only controller actions. Use a trusted local mGBA core
+(the reference smoke used mGBA 0.10.5).
+
+```sh
+cc -std=c11 -shared -fPIC -I3ds_port/include \
+  3ds_port/src/3ds_ra_memory.c tools/ra_host_bridge_probe.c \
+  -o /tmp/ra-bridge.so
+python tools/ra_gba_reference.py --core /path/to/mgba_libretro.so \
+  --rom /path/to/clean-emerald.gba --map /tmp/emerald-ra-map.h \
+  --script tools/ra_reference_new_game.json \
+  --host-bridge-library /tmp/ra-bridge.so \
+  --audit-zip /path/to/private-audit.zip \
+  --out /tmp/ra-reference-result.json
+```
+
+On macOS use the equivalent host dynamic-library build flags and path.
+An optional `--code-notes-json` accepts a locally saved response to the
+public, unauthenticated RA code-notes request:
+
+```sh
+curl --fail --silent --show-error --data 'r=codenotes2&g=668' \
+  https://retroachievements.org/dorequest.php -o /tmp/emerald-notes.json
+```
+
+The optional host test runs the actual production C memory mapper with
+selected live original save, party, battle, storage and Frontier data
+copied into temporary host allocations at two different offsets. It tests
+every direct operand from the supplied audit, normalizes pointer slots,
+checks reviewed indirect note probes, and verifies unmapped adjacent
+heap bytes fail without altering the output. No copies are saved or
+published. This is a **reference-backed structural smoke test**, not
+independent native gameplay or equivalent achievement triggers. Uncovered
+notes in the selected fixture are not proof that the full native map lacks
+those ranges; note-address probes are not actual achievement conditions.
+
+For an independent native trace, build the existing explicitly enabled
+diagnostic target with the checked map. Place a small text file
+`sdmc:/3ds/emerald3ds/ra-checkpoint.request` containing a unique label
+(e.g. `new-game`) on the device before reaching the desired gameplay
+checkpoint. On the next valid diagnostic frame it writes
+`ra-checkpoint-new-game.txt` locally on that SD card. It contains only
+original guest region metadata and deterministic FNV-1a fingerprints
+(case-sensitive comparison hashes, not cryptographic/privacy guarantees),
+not the game state bytes. It does not transmit the file or overwrite
+an existing checkpoint. Do not use personal saves for this test.
+Keep checkpoints private; use a matching state and input script on the
+reference emulator:
+
+```sh
+python tools/ra_gba_reference.py --core /path/to/mgba_libretro.so \
+  --rom /path/to/clean-emerald.gba --map /tmp/emerald-ra-map.h \
+  --script tools/ra_reference_new_game.json \
+  --native-checkpoint /path/to/ra-checkpoint-new-game.txt \
+  --out /tmp/native-comparison.json
+```
+
+Comparisons normalize relocatable save/PC blocks to the live original
+pointer, verify translated pointer fingerprints separately, reject
+incomplete/overlapping/unreviewed regions, and skip inactive minigame
+heap projections rather than comparing unrelated heap bytes. A mismatching
+fingerprint requires investigation: time, RNG, save encryption, trainer
+identity and selected events may differ between sessions. Only equivalent
+checkpoints can substantiate correctness. Extend the script to actual
+battles, save/reload, Pokédex, minigames and Frontier scenarios and compare
+both positive and negative achievement conditions using the same set
+definition revision. No server credit is enabled by the harness.
+
 ## Validation and next steps
 
 - [x] Host address mapping, relative pointer encoding, adjacent ranges,
@@ -328,6 +402,9 @@ modification modes. Live award submission remains disabled.
 - [x] Explicit metadata-only reference verifier; test fixture covers
       incomplete/malformed ELF metadata, changed/missing references and
       separation of diagnostic-only headers from byte-verified headers.
+- [x] Implement offline original-reference and native checkpoint comparison.
+      ROM-free CI tests cover digest, malformed/incomplete regions, pointer
+      relocation, missing ranges and local checkpoint file handling.
 - [ ] Generate a matching original symbol map from a verified original
       ROM/ELF; inspect actual server set, trace and compare every operand at
       identical original GBA/native game transitions. Obtain RA registration

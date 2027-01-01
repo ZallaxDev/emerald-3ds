@@ -103,6 +103,7 @@ jobs:
         run: |
           python 3ds_port/tests/ra_map_generator_test.py
           python 3ds_port/tests/ra_coverage_tools_test.py
+          python 3ds_port/tests/ra_checkpoint_tools_test.py
           gcc -std=c99 -O2 -Wall -Wextra -Werror -I3ds_port/include \
               3ds_port/tests/ra_memory_test.c 3ds_port/src/3ds_ra_memory.c -o /tmp/ra_memory_test
           /tmp/ra_memory_test
@@ -262,15 +263,17 @@ jobs:
           HOST_TOOLS_CACHE: ${{ runner.temp }}/emerald3ds-host-tools
           GEOMETRY_WORKERS: ${{ inputs.geometry_workers || 'auto' }}
         run: |
+          set -o pipefail
+          log="$RUNNER_TEMP/emerald3ds-engine.log"
           mkdir -p "$CACHE_DIR" "$HOST_TOOLS_CACHE"
-          docker run --rm -i --user "$(id -u):$(id -g)" -e HOME=/tmp \
+          if docker run --rm -i --user "$(id -u):$(id -g)" -e HOME=/tmp \
             -e STEREO_BATTLE -e PYTHONHASHSEED=0 -e CI_PROFILE_PATH=/work/ci-profile.tsv \
             -e CI_COMPILER_PROFILE_PATH=/work/ci-compiler-profile.tsv -e GEOMETRY_WORKERS \
             -e CCACHE_DIR=/ccache -e CCACHE_MAXSIZE=256M \
             -e CCACHE_COMPILERCHECK=content -e CCACHE_NODIRECT=1 \
             -e CCACHE_CONFIGPATH=/tmp/emerald-ccache.conf \
             -v "$CACHE_DIR:/ccache" -v "$HOST_TOOLS_CACHE:/host-tools-cache" \
-            -v "$GITHUB_WORKSPACE:/work" -w /work "$RELEASE_IMAGE" bash -eo pipefail <<'BUILD'
+            -v "$GITHUB_WORKSPACE:/work" -w /work "$RELEASE_IMAGE" bash -eo pipefail <<'BUILD' 2>&1 | tee "$log"; then
           touch /tmp/emerald-ccache.conf
           ccache --zero-stats
           install -m 755 tools/ci_ccache_gcc.sh /tmp/emerald-ccache-gcc
@@ -382,6 +385,17 @@ jobs:
           fi
           ccache --show-stats | tee ci-ccache-stats.txt
           BUILD
+            :
+          else
+            status=$?
+            # Preserve the real exit status and surface concise compiler failures
+            # even when the full engine log is too large for API clients.
+            grep -Eai 'error:|fatal:|undefined reference|AssertionError|Traceback|Error [0-9]|patch does not apply' "$log" | tail -n 15 | while IFS= read -r line; do
+              line=${line//%/%25}
+              printf '::error::%s\n' "${line:0:700}"
+            done || true
+            exit "$status"
+          fi
       - name: Summarize engine phase and generator timings
         if: always()
         run: |
