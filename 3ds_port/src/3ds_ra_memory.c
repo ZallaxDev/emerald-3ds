@@ -10,6 +10,49 @@ void CtrRaMemory_Init(CtrRaMemory *map)
     }
 }
 
+bool CtrRaMemory_AddMinigames(CtrRaMemory *map, bool slotActive, uint8_t slotState,
+                              uint16_t slotPayout, bool blenderActive,
+                              uint8_t blenderEndState, uint16_t blenderPlayers)
+{
+    if (!map || !map->valid)
+        return false;
+    if ((slotActive && blenderActive) || map->minigameProjectionEnabled) {
+        map->valid = false;
+        return false;
+    }
+    /* Confirmed by the official Emerald code notes: 0xADE0, 0xADEE,
+     * 0xAE43 and 0xAE5C in the flattened GBA address space. Native heap
+     * placement is irrelevant. No adjacent heap bytes are exposed. */
+    map->slotActive = slotActive;
+    map->blenderActive = blenderActive;
+    map->slotState = slotActive ? slotState : 0;
+    map->slotPayout[0] = slotActive ? (uint8_t)slotPayout : 0;
+    map->slotPayout[1] = slotActive ? (uint8_t)(slotPayout >> 8) : 0;
+    map->blenderEndState = blenderActive ? blenderEndState : 0;
+    map->blenderPlayers[0] = blenderActive ? (uint8_t)blenderPlayers : 0;
+    map->blenderPlayers[1] = blenderActive ? (uint8_t)(blenderPlayers >> 8) : 0;
+    if (!CtrRaMemory_Add(map, CTR_RA_EWRAM_BASE + 0x2DE0, &map->slotState, 1)
+        || !CtrRaMemory_Add(map, CTR_RA_EWRAM_BASE + 0x2DEE, map->slotPayout, 2)
+        || !CtrRaMemory_Add(map, CTR_RA_EWRAM_BASE + 0x2E43, &map->blenderEndState, 1)
+        || !CtrRaMemory_Add(map, CTR_RA_EWRAM_BASE + 0x2E5C, map->blenderPlayers, 2))
+        return false;
+    map->minigameProjectionEnabled = true;
+    return true;
+}
+
+bool CtrRaMemory_PreviewNoticeAllowed(const CtrRaMemory *map, uint32_t achievementId)
+{
+    if (!map || !map->valid)
+        return false;
+    if (!map->minigameProjectionEnabled)
+        return true;
+    if (achievementId == 537229)
+        return map->slotActive;
+    if (achievementId == 537231)
+        return map->blenderActive;
+    return true;
+}
+
 bool CtrRaMemory_Offset(uint32_t gba, uint32_t size, uint32_t *offset)
 {
     uint32_t start, limit, flat;

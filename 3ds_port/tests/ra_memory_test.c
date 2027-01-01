@@ -42,6 +42,46 @@ int main(void)
     for (unsigned i = 0; i < CTR_RA_MAX_REGIONS; ++i)
         assert(CtrRaMemory_Add(&map, 0x03000000 + i, a, 1));
     assert(!CtrRaMemory_Add(&map, 0x03000000 + CTR_RA_MAX_REGIONS, a, 1));
+    /* Only the four documented heap projections exist, never arbitrary
+     * adjacent native heap data. Test inactive -> slots -> blender ->
+     * inactive and deny impossible simultaneous scenes. */
+    CtrRaMemory_Init(&map);
+    assert(CtrRaMemory_AddMinigames(&map, false, 99, 0xffff, false, 99, 0xffff));
+    assert(map.count == 4);
+    assert(CtrRaMemory_Read(&map, 0xade0, result, 1) == 1 && result[0] == 0);
+    assert(CtrRaMemory_Read(&map, 0xadee, result, 2) == 2 && result[0] == 0 && result[1] == 0);
+    assert(CtrRaMemory_Read(&map, 0xae43, result, 1) == 1 && result[0] == 0);
+    assert(CtrRaMemory_Read(&map, 0xae5c, result, 2) == 2 && result[0] == 0 && result[1] == 0);
+    assert(!CtrRaMemory_PreviewNoticeAllowed(&map, 537229));
+    assert(!CtrRaMemory_PreviewNoticeAllowed(&map, 537231));
+    assert(CtrRaMemory_PreviewNoticeAllowed(&map, 1));
+    assert(!CtrRaMemory_Read(&map, 0xade1, result, 1));
+    assert(!CtrRaMemory_Read(&map, 0xade0, result, 2));
+    CtrRaMemory_Init(&map);
+    assert(CtrRaMemory_AddMinigames(&map, true, 0x0f, 0x1234, false, 0xff, 0xffff));
+    assert(CtrRaMemory_Read(&map, 0xade0, result, 1) == 1 && result[0] == 0x0f);
+    assert(CtrRaMemory_Read(&map, 0xadee, result, 2) == 2 && result[0] == 0x34 && result[1] == 0x12);
+    assert(CtrRaMemory_Read(&map, 0xae43, result, 1) == 1 && result[0] == 0);
+    assert(CtrRaMemory_PreviewNoticeAllowed(&map, 537229));
+    assert(!CtrRaMemory_PreviewNoticeAllowed(&map, 537231));
+    CtrRaMemory_Init(&map);
+    assert(CtrRaMemory_AddMinigames(&map, false, 0x0f, 0x1234, true, 5, 4));
+    assert(CtrRaMemory_Read(&map, 0xae43, result, 1) == 1 && result[0] == 5);
+    assert(CtrRaMemory_Read(&map, 0xae5c, result, 2) == 2 && result[0] == 4 && result[1] == 0);
+    assert(CtrRaMemory_Read(&map, 0xadee, result, 2) == 2 && result[0] == 0 && result[1] == 0);
+    assert(!CtrRaMemory_PreviewNoticeAllowed(&map, 537229));
+    assert(CtrRaMemory_PreviewNoticeAllowed(&map, 537231));
+    CtrRaMemory_Init(&map);
+    assert(CtrRaMemory_AddMinigames(&map, false, 0, 0, false, 0, 0));
+    assert(CtrRaMemory_Read(&map, 0xae5c, result, 2) == 2 && result[0] == 0 && result[1] == 0);
+    assert(!CtrRaMemory_PreviewNoticeAllowed(&map, 537231));
+    CtrRaMemory_Init(&map);
+    assert(!CtrRaMemory_AddMinigames(&map, true, 1, 1, true, 1, 1));
+    assert(!map.valid && !CtrRaMemory_PreviewNoticeAllowed(&map, 537229));
+    CtrRaMemory_Init(&map);
+    assert(CtrRaMemory_Add(&map, CTR_RA_EWRAM_BASE + 0x2DE0, a, 1));
+    assert(!CtrRaMemory_AddMinigames(&map, false, 0, 0, false, 0, 0));
+    assert(!map.valid);
     puts("RetroAchievements memory address, bounds, overlap, ASLR and fail-closed tests passed");
     return 0;
 }

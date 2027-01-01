@@ -9,6 +9,9 @@
 #include "fldeff.h"
 #include "play_time.h"
 #include "sound.h"
+#include "main.h"
+#include "slot_machine.h"
+#include "berry_blender.h"
 #include "3ds_ra_game.h"
 #include <stddef.h>
 #include <string.h>
@@ -168,6 +171,15 @@ bool CtrRaGame_Build(CtrRaGameMemory *memory)
         || !CtrRaMemory_Add(&memory->map, RA_ADDR_sCutSquareSide, &memory->cutSquareSide, sizeof(memory->cutSquareSide))
         || !CtrRaMemory_Add(&memory->map, RA_ADDR_sCurrentMapMusic, memory->currentMapMusic, sizeof(memory->currentMapMusic)))
         return false;
+    {
+        u8 slotState = 0, blenderEndState = 0;
+        u16 slotPayout = 0, blenderPlayers = 0;
+        bool slotActive = CtrRaSlotMachineState(&slotState, &slotPayout);
+        bool blenderActive = CtrRaBerryBlenderState(&blenderEndState, &blenderPlayers);
+        if (!CtrRaMemory_AddMinigames(&memory->map, slotActive, slotState, slotPayout,
+                                      blenderActive, blenderEndState, blenderPlayers))
+            return false;
+    }
     ADD_FIELD(gSaveBlock1Ptr, SaveBlock1, pos, save1);
     ADD_FIELD(gSaveBlock1Ptr, SaveBlock1, location, save1);
     ADD_FIELD(gSaveBlock1Ptr, SaveBlock1, playerPartyCount, save1);
@@ -231,6 +243,11 @@ bool CtrRaGame_Build(CtrRaGameMemory *memory)
     return memory->map.valid;
 }
 
+bool CtrRaGame_IsMinigameActive(void)
+{
+    return CtrRaSlotMachineState(NULL, NULL) || CtrRaBerryBlenderState(NULL, NULL);
+}
+
 const char *CtrRaGame_Hash(void) { return RA_ROM_MD5; }
 #else
 bool CtrRaGame_Build(CtrRaGameMemory *memory)
@@ -241,6 +258,7 @@ bool CtrRaGame_Build(CtrRaGameMemory *memory)
     }
     return false;
 }
+bool CtrRaGame_IsMinigameActive(void) { return false; }
 const char *CtrRaGame_Hash(void) { return NULL; }
 #endif
 

@@ -144,7 +144,8 @@ void CtrRaPreview_Frame(CtrRaPreview *preview)
          * Never announce a preview candidate from an incomplete frame. */
         if (!preview->frameDenied && preview->event)
             for (size_t i = 0; i < preview->frameEventCount; ++i)
-                preview->event(preview->frameEvents[i].id, preview->frameEvents[i].title, preview->userdata);
+                if (CtrRaMemory_PreviewNoticeAllowed(preview->map, preview->frameEvents[i].id))
+                    preview->event(preview->frameEvents[i].id, preview->frameEvents[i].title, preview->userdata);
     } else
         rc_client_idle(preview->client);
 }

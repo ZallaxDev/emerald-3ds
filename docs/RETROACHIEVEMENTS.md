@@ -56,11 +56,34 @@ contest category/rank and
 selected save fields (flags, variables, counters, Pokédex, encrypted fields,
 bag, money and location) and PC boxes. 35 additional individually checked Battle Frontier fields cover challenge state,
 selected party, trainer IDs, facility streaks, records, battled brains, prizes
-and battle points. Raw Frontier bitfields, rental/record structures, heap offsets (including two contest/minigame achievements), arbitrary
+and battle points. Raw Frontier bitfields, rental/record structures, unreviewed heap offsets, arbitrary
 native pointers, save RAM and other unmapped variables remain unsupported. The portability assertions guard sizes and selected
 offsets; they do not prove that every bit or runtime transition is equivalent
 to the original game. Indirect reads may need additional auditing even when
 the base pointer is recognised. Do not enable real submissions on this basis.
+
+### Minigame heap-compatible references
+
+The original English achievement set reads four addresses inside a dynamic
+GBA heap allocation. The public RetroAchievements code notes for game 668
+identify them as slot-machine state/payout and berry-blending end state/player
+count. Their offsets were independently checked against the named source
+structures. The native side snapshots those four fields **only** from the
+currently active callback and its non-null scene object. The 16-bit player
+count read includes the adjacent reserved byte as it does in the original.
+No arbitrary native heap bytes or original data are mirrored.
+
+The reference locations remain addressable when inactive to allow the
+read-only runtime to load the set, but expose explicitly inactive semantic
+zeros rather than pretending to reproduce unrelated GBA heap contents.
+Preview notices for the two known heap-dependent achievements are
+suppressed unless their associated scene is active. The game-thread
+evaluation and diagnostic now also include those two minigame callbacks.
+This cannot establish trigger equivalence (including transition and
+inactive behavior); compare the actual definition and gameplay against
+the GBA reference before enabling server credit. The spectator transport
+still refuses every award request.
+
 
 ### Verify a matching original reference
 
@@ -298,7 +321,10 @@ modification modes. Live award submission remains disabled.
       and runtime values remain unverified.
 - [x] Play-time counter accessor covers reset, running, stopped and maxed-out
       states in host tests using the patched source. Six scalar state
-      candidates added; raw heap offsets are deliberately not mapped.
+      candidates added; arbitrary heap offsets are deliberately not mapped.
+- [x] Four reviewed minigame reads now have named semantic projections.
+      Host regression covers both scenes, inactive transition, byte order,
+      inaccessible adjacent bytes and mutually exclusive scene guards.
 - [x] Explicit metadata-only reference verifier; test fixture covers
       incomplete/malformed ELF metadata, changed/missing references and
       separation of diagnostic-only headers from byte-verified headers.

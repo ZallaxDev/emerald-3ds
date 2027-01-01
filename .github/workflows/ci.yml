@@ -312,6 +312,7 @@ jobs:
 
           phase_start "RetroAchievements ARM layout checks (compile-only synthetic map)"
           python3 3ds_port/tests/ra_playtime_state_test.py --tree build/upstream
+          python3 3ds_port/tests/ra_minigame_accessors_test.py --tree build/upstream
           python3 3ds_port/tests/ra_map_generator_test.py --compile-only-fixture /tmp/ra-compile-only.h
           make -C build/upstream/3ds_port verify-ra-layout CTR_RA_MAP=/tmp/ra-compile-only.h \
             PYTHON=python3 PORT_LANG=en STEREO_BATTLE="$STEREO_BATTLE"

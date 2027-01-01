@@ -1767,11 +1767,11 @@ void CtrGame_WaitFrame(void)
     Port_ProfScene((const void *)gMain.callback2);
     ProfBattleFrame();
 #ifdef CTR_RA_DIAGNOSTIC
-    if (sFrames % 120 == 0 && (gMain.callback2 == CB2_Overworld || gMain.inBattle) && !CtrScenario_Active())
+    if (sFrames % 120 == 0 && (gMain.callback2 == CB2_Overworld || gMain.inBattle || CtrRaGame_IsMinigameActive()) && !CtrScenario_Active())
         CtrRaGame_Diagnostic();
 #endif
 #ifdef CTR_RA_PREVIEW
-    CtrRaDevice_Frame((gMain.callback2 == CB2_Overworld || gMain.inBattle) && !CtrScenario_Active());
+    CtrRaDevice_Frame((gMain.callback2 == CB2_Overworld || gMain.inBattle || CtrRaGame_IsMinigameActive()) && !CtrScenario_Active());
 #endif
     /* The battle scene itself, not the bag, party or summary it opens: it has
      * its own speed and keys (3ds_platform.c). */

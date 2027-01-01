@@ -25,6 +25,10 @@ typedef struct {
     CtrRaRegion regions[CTR_RA_MAX_REGIONS];
     size_t count;
     bool valid;
+    /* Semantic projection of four documented English minigame fields;
+     * stable storage even while the corresponding scene is inactive. */
+    bool minigameProjectionEnabled, slotActive, blenderActive;
+    uint8_t slotState, slotPayout[2], blenderEndState, blenderPlayers[2];
 } CtrRaMemory;
 
 void CtrRaMemory_Init(CtrRaMemory *map);
@@ -33,6 +37,14 @@ bool CtrRaMemory_Offset(uint32_t gba, uint32_t size, uint32_t *offset);
 /* Reject aliasing, overlaps, empty ranges, and overflow; failure invalidates
  * the map until Init. Pointers are owned by the caller, not the map. */
 bool CtrRaMemory_Add(CtrRaMemory *map, uint32_t gba, const void *bytes, uint32_t size);
+/* Add only the documented English minigame fields. Inactive fields are
+ * explicitly inactive, not a claim to reproduce arbitrary GBA heap bytes.
+ * A slot and blender scene cannot both be active. */
+bool CtrRaMemory_AddMinigames(CtrRaMemory *map, bool slotActive, uint8_t slotState,
+                              uint16_t slotPayout, bool blenderActive,
+                              uint8_t blenderEndState, uint16_t blenderPlayers);
+/* Guard the two known heap-dependent achievement preview notices. */
+bool CtrRaMemory_PreviewNoticeAllowed(const CtrRaMemory *map, uint32_t achievementId);
 /* Validate the entire request before copying any bytes. Never fill gaps with
  * guessed zero values: this could cause incorrect achievement unlocks. */
 uint32_t CtrRaMemory_Read(const CtrRaMemory *map, uint32_t address, void *out, uint32_t size);

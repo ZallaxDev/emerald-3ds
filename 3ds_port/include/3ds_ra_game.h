@@ -17,6 +17,7 @@ typedef struct {
 /* Caller owns a stable instance on the game thread; rebuild before each
  * frame evaluation and whenever original save-block pointers relocate. */
 bool CtrRaGame_Build(CtrRaGameMemory *memory);
+bool CtrRaGame_IsMinigameActive(void);
 const char *CtrRaGame_Hash(void);
 /* Device diagnostics report only coverage and validity, never player bytes. */
 void CtrRaGame_Diagnostic(void);
