@@ -12,6 +12,7 @@ import tempfile
 HERE = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser()
 parser.add_argument("--tree", type=Path, default=HERE.parent)
+parser.add_argument("--options-only", action="store_true", help="Verify option placement without a prepared upstream tree")
 args = parser.parse_args()
 src = args.tree / "src"
 
@@ -19,12 +20,19 @@ options = (HERE / "src/3ds_bottom_options.inc").read_text(encoding="utf-8")
 extras = (HERE / "src/3ds_extras.c").read_text(encoding="utf-8")
 helps = (HERE / "src/3ds_bottom_options_help.inc").read_text(encoding="utf-8")
 limit = int(re.search(r"#define OPT_ROWS_MAX (\d+)", options)[1])
-for key, group in (("no_field_poison", "sRowsRules"), ("catch_swap", "sRowsRules"), ("bag_sort", "sRowsMenus"),
-                   ("more_registered", "sRowsMenus"), ("rename_mon", "sRowsMenus")):
+for key, group in (("no_field_poison", "sRowsRules"), ("catch_swap", "sRowsRules"), ("bag_sort", "sRowsHeld"),
+                   ("more_registered", "sRowsMenus"), ("rename_mon", "sRowsMenus"),
+                   ("live_party", "sRowsMenus"), ("live_bag", "sRowsMenus"), ("live_nav", "sRowsMenus")):
     rows = re.search(r"%s\[\] = \{(.*?)\n\};" % group, options, re.S)[1]
-    assert 'EXTRA_ROW("%s")' % key in rows and rows.count("_ROW(") <= limit
+    assert rows.count('EXTRA_ROW("%s")' % key) == 1, f"{key} missing or duplicated in {group}"
+    assert rows.count("_ROW(") <= limit, f"{group} exceeds {limit} visible rows"
+    assert options.count('EXTRA_ROW("%s")' % key) == 1, f"{key} appears more than once"
     assert '"%s", 2, 0, gCtrExtrasOffOn' % key in extras
     assert '{"%s", 0, CTR_TEXT(' % key in helps
+
+if args.options_only:
+    print("PASS later comforts: options present exactly once, default-off, help and row limits verified")
+    raise SystemExit(0)
 
 read = lambda name: (src / name).read_text(encoding="utf-8")
 item, battle, field, party = read("item.c"), read("battle_script_commands.c"), read("field_control_avatar.c"), read("party_menu.c")

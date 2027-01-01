@@ -99,6 +99,7 @@ int main(int argc, char **argv) {
     /* Two independent extras enter the same SD serialization path. */
     CtrSettings_SetInt("live_party", 1); CtrSettings_SetInt("live_bag", 1);
     CtrSettings_SetInt("live_bag", 0); /* A genuine toggle back to OFF. */
+    CtrSettings_SetInt("live_nav", 1);
     assert(CtrSettings_GetInt("live_party", 0) == 1);
     assert(CtrSettings_GetInt("live_bag", 1) == 0);
     assert(clockUpdates == 1);
@@ -115,7 +116,7 @@ int main(int argc, char **argv) {
         assert(writes == 2 && strstr(saved, "voxel=1\n") && strstr(saved, "voxel_blur=0\n") && strstr(saved, "fps=1\n"));
         assert(strstr(saved, "day_night=1\n") && strstr(saved, "clock_speed=5\n"));
         assert(strstr(saved, "timed_encounters=1\n") && strstr(saved, "show_clock=1\n"));
-        assert(strstr(saved, "live_party=1\n") && strstr(saved, "live_bag=0\n"));
+        assert(strstr(saved, "live_party=1\n") && strstr(saved, "live_bag=0\n") && strstr(saved, "live_nav=1\n"));
         assert(strstr(saved, "boot_seed=0\n"));
         /* Parse the saved snapshot as if starting the application anew. */
         char reloaded[sizeof(saved)];
@@ -123,11 +124,13 @@ int main(int argc, char **argv) {
         CtrSettings_Defaults();
         assert(CtrSettings_GetInt("live_party", 0) == 0);
         assert(CtrSettings_GetInt("live_bag", 0) == 0);
+        assert(CtrSettings_GetInt("live_nav", 0) == 0);
         char *line = strtok(reloaded, "\n");
         while (line) { CtrSettings_ApplyLine(line); line = strtok(NULL, "\n"); }
         assert(CtrSettings_GetInt("boot_seed", 1) == 0);
         assert(CtrSettings_GetInt("live_party", 0) == 1);
         assert(CtrSettings_GetInt("live_bag", 1) == 0);
+        assert(CtrSettings_GetInt("live_nav", 0) == 1);
         CtrSettings_ApplyLine("live_party=0");
         CtrSettings_ApplyLine("live_bag=1");
         assert(CtrSettings_GetInt("live_party", 1) == 0);

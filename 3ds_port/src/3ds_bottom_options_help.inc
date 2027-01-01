@@ -35,6 +35,14 @@ static const OptHelp sOptHelp[] = {
         "A tela POKéMON mostra a equipe sem pausar o jogo, então você pode continuar andando. As ações de um Pokémon abrem o menu original.",
         "Der POKéMON-Bildschirm zeigt dein Team, ohne das Spiel anzuhalten: Du kannst weiterlaufen. Die Aktionen eines Pokémon öffnen das Originalmenü.",
         "ゲームを とめずに てもちを みられます. あるきながらでも だいじょうぶ. ポケモンの コマンドは もとの メニューで ひらきます.")},
+    {"live_nav", 0, CTR_TEXT(
+        "Browse PokéNav information while walking. ACTIONS opens the original PokéNav once the field is idle. Off by default; Classic Menus takes priority.",
+        "Consulta el PokéNav mientras caminas. ACCIONES abre el original cuando el campo está libre.",
+        "Consultez le PokéNav en marchant. ACTIONS ouvre le menu original à l'arrêt.",
+        "Consulta il PokéNav camminando. AZIONI apre l'originale quando sei fermo.",
+        "Consulte o PokéNav andando. AÇÕES abre o original quando estiver parado.",
+        "PokéNav beim Laufen ansehen. AKTIONEN öffnet das Original im Stillstand.",
+        "あるきながら ポケナビを みます。こうどうで もとの ポケナビを ひらきます。")},
     {"live_bag", 0, CTR_TEXT(
         "The BAG screen shows your items without pausing the game. Using an item opens the original bag.",
         "La pantalla de la MOCHILA muestra tus objetos sin pausar el juego. Usar un objeto abre la mochila original.",

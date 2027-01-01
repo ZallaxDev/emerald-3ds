@@ -2070,6 +2070,7 @@ static void DrawGameView(const ViewState *s)
     case NATIVE_SUMMARY: DrawGameSummary(s); break;
     case NATIVE_BAG: DrawGameBag(s); break;
     case NATIVE_DEX: DrawGameDex(s); break;
+    case NATIVE_LIVE_NAV: DrawLiveNav(s); break;
     case NATIVE_BLANK: DrawSectionWait(s); break;   /* not there yet */
     }
 }

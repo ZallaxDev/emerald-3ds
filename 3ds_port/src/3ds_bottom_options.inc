@@ -58,12 +58,13 @@ static const OptRowDef sRowsMenus[] = {
     EXTRA_ROW("classic_menus"),
     EXTRA_ROW("live_party"),
     EXTRA_ROW("live_bag"),
-    EXTRA_ROW("bag_sort"),
+    EXTRA_ROW("live_nav"),
     EXTRA_ROW("more_registered"),
     EXTRA_ROW("rename_mon"),
 };
 /* The held items and the berries. */
 static const OptRowDef sRowsHeld[] = {
+    EXTRA_ROW("bag_sort"),
     EXTRA_ROW("move_item"),
     EXTRA_ROW("release_item"),
     EXTRA_ROW("pickup_notice"),
