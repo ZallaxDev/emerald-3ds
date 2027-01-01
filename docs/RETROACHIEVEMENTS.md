@@ -1,6 +1,6 @@
 # RetroAchievements feasibility and staged integration (#215)
 
-**Experimental groundwork; not available to players yet.** The immediate
+**Developer-only spectator preview; not available in standard builds.** The immediate
 goal is to establish that the existing GBA set can be evaluated faithfully
 inside the native port. The default game does not make network requests,
 prompt for credentials, submit achievements, change saves, or allocate any
@@ -15,15 +15,15 @@ locally maintained recreation of achievement conditions. Before shipping,
 register the project's own consistent User-Agent with RAdmin; send users to
 this project's issue tracker for port-specific problems.
 
-The host preview uses the official MIT-licensed
+The preview uses the official MIT-licensed
 [rcheevos](https://github.com/RetroAchievements/rcheevos) v12.5.0, pinned to
-`1433173220a7eaede6a9ed7a18e94117be1821e0`. No third-party C source is
-bundled into the regular game in this phase. The CI downloads the immutable
+`1433173220a7eaede6a9ed7a18e94117be1821e0`. No third-party C source is bundled into the regular game. The optional
+developer build links from the explicitly supplied pinned source directory. The CI downloads the immutable
 source archive and verifies SHA-256 before building it. The client is
 initialized casual-only, permanently spectator for a loaded set, and the
 transport boundary independently allows only login and fetching definitions.
 It cannot submit an unlock, leaderboard result, heartbeat or start a session.
-Tests supply synthetic API responses in process, not from the real service.
+Host tests supply synthetic API responses in process, not from the real service.
 
 ## Native address bridge
 
@@ -52,9 +52,10 @@ Unrecognised bytes, gaps, invalid pointers, overlaps and out-of-range requests
 are rejected (a failed read does not overwrite the output buffer). Supported
 ranges include party contents/counts, battle outcome and type, battlers,
 selected save fields (flags, variables, counters, Pokédex, encrypted fields,
-bag, money and location) and PC boxes. Whole arbitrary structs with pointers,
-unverified Frontier data, raw cartridge save RAM and other unmapped variables
-remain unsupported. The portability assertions guard sizes and selected
+bag, money and location) and PC boxes. 35 additional individually checked Battle Frontier fields cover challenge state,
+selected party, trainer IDs, facility streaks, records, battled brains, prizes
+and battle points. Raw Frontier bitfields, rental/record structures, arbitrary
+native pointers, save RAM and other unmapped variables remain unsupported. The portability assertions guard sizes and selected
 offsets; they do not prove that every bit or runtime transition is equivalent
 to the original game. Indirect reads may need additional auditing even when
 the base pointer is recognised. Do not enable real submissions on this basis.
@@ -91,6 +92,65 @@ mapped ranges, including after save pointer relocation. No account or player
 bytes are logged. The release target refuses the diagnostic flag; removing
 the flag rebuilds normal objects. This is not an achievement coverage test.
 
+## Optional hardware spectator preview
+
+This is deliberately separate from the normal game and the memory-only
+diagnostic. The release target refuses the developer map. The developer
+must have the matching verified original map above, the pinned rcheevos
+archive verified against the CI SHA-256, and a **trusted DER root**
+independently verified against a reliable CA source and its SHA-256
+fingerprint. Do not extract a random certificate from an untrusted HTTP
+connection. This is not automatic trust-on-first-use.
+
+```sh
+make -C build/upstream/3ds_port \
+  CTR_RA_DIAGNOSTIC_MAP=/tmp/emerald-ra-map.h \
+  CTR_RA_PREVIEW_DIR=/path/to/verified-rcheevos-source \
+  CTR_RA_ROOT_DER=/path/to/verified-root.der \
+  CTR_RA_ROOT_SHA256=<verified-64-hex-fingerprint>
+```
+
+In the development build, **Options → General → System → RA Preview**
+opens a bottom-screen panel. Explicitly choosing Sign In invokes the
+system keyboard (masked passwords). Close returns to the game; sign out
+stops the client and drains requests. No auto-login, token or password
+file exists. The returned token lives only in the current rcheevos
+session; logging out or exiting discards it. This intentionally avoids
+insecure credential persistence on the homebrew-accessible SD card.
+Account actions and notices are not part of the normal release.
+
+The HTTP worker owns copied, bounded request bytes; only the game thread
+receives responses, evaluates memory and updates the UI. It requires
+HTTPS with certificate verification, never follows redirects, limits
+response size to 4 MiB and refuses non-preview API operations. Interruptions,
+partial responses, oversize bodies and certificate failures do not
+fall back to insecure connections. Set retrieval retries three times
+with backoff when the service is unavailable; credentials are never
+automatically retried. A manually requested retry uses the current
+authenticated session. Pending work is cancelled and drained on logout;
+the game loop is not blocked by pending downloads. Native socket and
+TLS compatibility (including negative certificate/hostname tests) must
+still be tested on hardware. A stable project User-Agent is included;
+registration with RA remains outstanding.
+
+The panel shows achievement titles and measured progress; `[?]` marks a
+disabled/unsupported achievement. In the overworld the transient message
+is explicitly labelled **Preview**; it does not mean server credit.
+A frame with a denied read suppresses candidate notifications. The
+runtime logs unique unmapped address/size pairs (not values), and a
+maintainer can resolve them against the original ELF:
+
+```sh
+python tools/ra_resolve_denied.py /path/to/preview.log /path/to/pokeemerald.elf
+```
+
+A clean log alone cannot establish compatibility: dynamic pointer paths,
+save data and every actual achievement condition must be checked through
+appropriate gameplay scenarios. Test modes, non-English ROMs, imported
+saves, enhancements, cheats and randomizers must not silently receive
+credit. The final submitting client needs an explicit compatibility
+gate for the real server definition revision and game configuration.
+
 ## Validation and next steps
 
 - [x] Host address mapping, relative pointer encoding, adjacent ranges,
@@ -101,29 +161,34 @@ the flag rebuilds normal objects. This is not an achievement coverage test.
       addresses are disabled, invalid mapping pauses evaluation, and no
       real submissions or sessions occur.
 - [x] 32-bit freestanding layout compile against real upstream declarations (local host).
-- [ ] Compile the mapped adapter on the native SDK (CI, compile-only).
-- [ ] Generate a matching original symbol map from a verified ROM/ELF.
-- [ ] Inspect the current server set in spectator mode using a real RA
-      account. Enumerate every memory operand, add verified mappings and
-      check the original game's and native port's values at identical
-      moments, including save relocation, badges, battles, catches,
-      evolution, Dex, maps, facilities, reset, imported saves and language.
-      Unknown or partially validated achievements must remain non-awarding.
-- [ ] Implement an asynchronous, TLS-verified libctru HTTP transport with
-      bounded requests, retries, reconnects, cancellation, and completion
-      on the game thread. Retain only the returned username/token; do not
-      store passwords or write credentials into logs, commits, or CI.
-- [ ] Add opt-in account/settings and bottom-screen notifications with
-      achievement list, explicit connection/status/error UI and logout.
-- [ ] Device testing, memory/performance measurement (including Old 3DS),
-      approval of the coverage evidence, and explicit review before
-      enabling casual award submission. Offline retries using rc_client
-      need tests for disconnect during a session and app exit/restart;
-      never replay unverified or duplicate unlocks.
-- [ ] Document mod/cheat compatibility and separate game/save identities
-      where necessary. Do not misrepresent altered conditions as verified
-      original-game progress.
+- [x] Initial mapped adapter passed both native ARM build configurations
+      (phase-one CI run 53091356345).
+- [x] 35 additional Frontier candidate fields; size/offset checks passed
+      against real 32-bit upstream declarations.
+- [x] Asynchronous queue and session lifecycle host tests with real
+      rcheevos: copied credentials, bounded queue, callback thread,
+      cancellation, interrupted fetch, reconnect, list, preview notice,
+      denied-read reporting and logout. ASan/UBSan passed.
+- [x] Developer-only UI and verified-root HTTP transport implementation
+      (native compile-only CI pending; not hardware validated).
+- [ ] Native TLS/hostname validation, timeout/partial response behavior,
+      HOME/sleep/reconnect and performance on Old/New 3DS.
+- [ ] Generate a matching original symbol map from a verified original
+      ROM/ELF; inspect actual server set, trace and compare every operand at
+      identical original GBA/native game transitions. Obtain RA registration
+      before releasing the integration.
+- [ ] Provide optional **secure persistent** token storage only after
+      validating a suitable device key or passphrase-protected authenticated
+      store; never use plaintext settings or unverified crypto.
+- [ ] Enable actual casual credit only after coverage and gameplay
+      compatibility are approved. Then test in-session rcheevos award
+      retries, account-bound authenticated pending award persistence across
+      restart, server-confirmed deduplication and recovery. Until then the
+      API boundary rejects all awards and no offline candidate becomes an
+      earned/queued server unlock.
+- [ ] Real account and real hardware/emulator equivalence playtest.
 
-This first patch removes a major architectural uncertainty without risking
-players' accounts. A real account, current achievement set and compatible
-clean reference artifacts are necessary to establish actual coverage.
+These limits are intentional: a plausible memory layout is not a verified
+achievement implementation. The user and the maintainers must not risk
+incorrect credit or account penalties. No actual account, clean reference
+ROM/ELF, server set, or hardware has been used in automated testing.

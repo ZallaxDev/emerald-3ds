@@ -9,6 +9,9 @@
 #include "3ds_locale_text.h"
 #include "3ds_locale_chars.h"
 #include "3ds_extras.h"
+#ifdef CTR_RA_PREVIEW
+#include "3ds_ra_device.h"
+#endif
 #include "3ds_status_immunity.h"
 #ifdef CTR_STEREO_BATTLE
 #include "3ds_stereo_mon.h"
@@ -276,6 +279,10 @@ static void StereoEnabledChanged(void)
  * without stereo support. */
 bool CtrExtras_Available(const CtrExtra *extra)
 {
+#ifdef CTR_RA_PREVIEW
+    if (extra && extra->key && !strcmp(extra->key, "ra_preview"))
+        return CtrRaDevice_Available();
+#endif
 #ifdef CTR_STEREO_BATTLE
     if (extra && extra->key
         && strcmp(extra->key, "battle_mon_3d") == 0)
@@ -288,6 +295,10 @@ bool CtrExtras_Available(const CtrExtra *extra)
 
 const CtrExtra gCtrExtras[] =
 {
+#ifdef CTR_RA_PREVIEW
+    /* This action is handled by the read-only options popup, never saved. */
+    {CTR_EXTRAS_OPTIONS, "RA PREVIEW", "ra_preview", 0, 0, NULL, NULL, NULL, NULL},
+#endif
     /* Features add their lines here. */
     {CTR_EXTRAS_SCREEN(CTR_EXTRAS_OPTIONS, 1), CTR_TEXT("3D STEREO", "3D ESTÉREO", "3D STÉRÉO", "3D STEREO", "3D ESTÉREO", "3D-STEREO", "3D りったいし"), "voxel_stereo", 3, 0, sVoxelStereo, NULL, NULL, NULL},
     {CTR_EXTRAS_SCREEN(CTR_EXTRAS_OPTIONS, 1), CTR_TEXT("3D DEPTH", "PROFUNDIDAD 3D", "PROFONDEUR 3D", "PROFOND. 3D", "PROFUNDIDADE 3D", "3D-TIEFE", "3D おくゆき"), "voxel_depth", 7, 3, sVoxelDepths, NULL, NULL, NULL},

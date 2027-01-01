@@ -13,7 +13,7 @@
 #define CTR_RA_IWRAM_SIZE UINT32_C(0x8000)
 #define CTR_RA_EWRAM_SIZE UINT32_C(0x40000)
 #define CTR_RA_MEMORY_SIZE (CTR_RA_IWRAM_SIZE + CTR_RA_EWRAM_SIZE)
-#define CTR_RA_MAX_REGIONS 64
+#define CTR_RA_MAX_REGIONS 128
 
 typedef struct {
     uint32_t address; /* flattened RetroAchievements address */

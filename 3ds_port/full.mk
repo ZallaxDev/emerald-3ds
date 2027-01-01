@@ -85,6 +85,21 @@ verify-ra-layout:
 	@test -n "$(CTR_RA_MAP)" && test -f "$(CTR_RA_MAP)"
 	"$(CC)" $(FULLFLAGS) $(FULLCFLAGS) -DCTR_RA_DIAGNOSTIC=1 -DCTR_RA_COMPILE_ONLY=1 -DCTR_RA_MAP_HEADER='"$(abspath $(CTR_RA_MAP))"' \
 	  -fsyntax-only src/3ds_ra_game.c
+# Check the developer-only client against the pinned SDK and real game UI.
+# Synthetic metadata and CA are compile-only; no executable is produced.
+.PHONY: verify-ra-preview
+verify-ra-preview:
+	@test -f "$(CTR_RA_TEST_RC)/include/rc_client.h"
+	@mkdir -p build
+	@printf '%s\n' 'static const uint8_t sRaRootDer[] = {0};' > build/ra-test-root.h
+	"$(CC)" $(CPPFLAGS) $(CFLAGS) -I"$(CTR_RA_TEST_RC)/include" -DCTR_RA_ROOT_HEADER='"$(abspath build/ra-test-root.h)"' \
+	  -fsyntax-only src/3ds_ra_async.c src/3ds_ra_http.c src/3ds_ra_preview.c src/3ds_ra_session.c src/3ds_ra_device.c
+	"$(CC)" $(FULLFLAGS) $(FULLCFLAGS) -DCTR_RA_PREVIEW=1 -DCTR_APP_VERSION='"$(APP_VERSION)"' \
+	  -fsyntax-only src/3ds_bottom_ui.c src/3ds_extras.c src/3ds_game_full.c
+	"$(CC)" $(ARCH) -std=gnu99 -DRC_NO_THREADS -D__3DS__ -I"$(CTR_RA_TEST_RC)/include" -I"$(CTR_RA_TEST_RC)/src/rcheevos" \
+	  -fsyntax-only "$(CTR_RA_TEST_RC)"/src/rc_client.c "$(CTR_RA_TEST_RC)"/src/rc_compat.c "$(CTR_RA_TEST_RC)"/src/rc_util.c \
+	  "$(CTR_RA_TEST_RC)"/src/rc_version.c "$(CTR_RA_TEST_RC)"/src/rhash/md5.c "$(CTR_RA_TEST_RC)"/src/rcheevos/*.c "$(CTR_RA_TEST_RC)"/src/rapi/*.c
+	@rm -f build/ra-test-root.h
 # The Fly sky scene's supply from the game (include/3ds_fly_sky.h).
 BACKEND_SRCS += src/3ds_fly_sky.c
 BACKEND_SRCS += src/3ds_bottom_ui.c

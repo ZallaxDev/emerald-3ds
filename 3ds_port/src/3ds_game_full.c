@@ -90,6 +90,9 @@
 #ifdef CTR_RA_DIAGNOSTIC
 #include "3ds_ra_game.h"
 #endif
+#ifdef CTR_RA_PREVIEW
+#include "3ds_ra_device.h"
+#endif
 #include "3ds_input.h"
 #include "3ds_video.h"
 #include "3ds_fly_sky.h"
@@ -1766,6 +1769,9 @@ void CtrGame_WaitFrame(void)
 #ifdef CTR_RA_DIAGNOSTIC
     if (sFrames % 120 == 0 && (gMain.callback2 == CB2_Overworld || gMain.inBattle) && !CtrScenario_Active())
         CtrRaGame_Diagnostic();
+#endif
+#ifdef CTR_RA_PREVIEW
+    CtrRaDevice_Frame((gMain.callback2 == CB2_Overworld || gMain.inBattle) && !CtrScenario_Active());
 #endif
     /* The battle scene itself, not the bag, party or summary it opens: it has
      * its own speed and keys (3ds_platform.c). */

@@ -5,20 +5,7 @@
 #include <string.h>
 
 static unsigned loginCalls, setCalls, completed, triggered, unexpected;
-static const char fakeHash[] = "0123456789abcdef0123456789abcdef";
-static const char fakeSet[] =
-    "{\"Success\":true,\"GameId\":999999,\"Title\":\"Fixture\",\"ConsoleId\":5,"
-    "\"ImageIconUrl\":\"https://example.invalid/icon.png\","
-    "\"RichPresenceGameId\":999999,\"RichPresencePatch\":\"\",\"Sets\":[{"
-    "\"AchievementSetId\":111,\"GameId\":999999,\"Title\":null,\"Type\":\"core\","
-    "\"ImageIconUrl\":\"https://example.invalid/icon.png\",\"Achievements\":["
-    "{\"ID\":1,\"Title\":\"Direct fixture\",\"Description\":\"Test\",\"Flags\":3,\"Points\":1,"
-    "\"MemAddr\":\"0xH008010=7\",\"Author\":\"Fixture\",\"BadgeName\":\"00001\",\"Created\":1,\"Modified\":1},"
-    "{\"ID\":2,\"Title\":\"Pointer fixture\",\"Description\":\"Test\",\"Flags\":3,\"Points\":1,"
-    "\"MemAddr\":\"I:0xX000020-33521664_0xH000000=9\",\"Author\":\"Fixture\",\"BadgeName\":\"00002\",\"Created\":1,\"Modified\":1},"
-    "{\"ID\":3,\"Title\":\"Unknown fixture\",\"Description\":\"Test\",\"Flags\":3,\"Points\":1,"
-    "\"MemAddr\":\"0xH048000=0\",\"Author\":\"Fixture\",\"BadgeName\":\"00003\",\"Created\":1,\"Modified\":1}],"
-    "\"Leaderboards\":[]}]}";
+#include "ra_fixture.h"
 
 static void Transport(const rc_api_request_t *req, rc_client_server_callback_t done, void *cbData, void *data)
 {
@@ -76,8 +63,11 @@ int main(void)
     CtrRaPreview_Login(preview, "Fixture", "FakePassword", Done, NULL);
     assert(loginCalls == 1 && completed == 1);
     assert(CtrRaPreview_Load(preview, fakeHash, Done, NULL));
-    assert(setCalls == 1 && completed == 2);
+    assert(setCalls == 1);
     for (unsigned i = 0; i < 3; ++i) CtrRaPreview_Frame(preview);
+    assert(completed == 2);
+    CtrRaDeniedRead denied[8];
+    assert(CtrRaPreview_Denied(preview, denied, 8, NULL) >= 1);
     assert(triggered == 0);
     direct[0] = 7;
     live[0] = 9;

@@ -1,0 +1,14 @@
+#ifndef CTR_RA_DEVICE_H
+#define CTR_RA_DEVICE_H
+#include "3ds_ra_ui_types.h"
+/* Developer-only preview. This API is kept independent of rcheevos and
+ * libctru so the game's GBA-facing UI files can include it. */
+bool CtrRaDevice_Available(void);
+void CtrRaDevice_Frame(bool gameplay);
+void CtrRaDevice_Account(void);
+bool CtrRaDevice_Retry(void);
+const char *CtrRaDevice_Status(void);
+const char *CtrRaDevice_Action(void);
+const char *CtrRaDevice_Notice(void);
+size_t CtrRaDevice_Rows(size_t offset, CtrRaRow *rows, size_t count);
+#endif

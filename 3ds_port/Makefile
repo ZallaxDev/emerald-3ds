@@ -191,6 +191,39 @@ GAMEFLAGS += -DCTR_RA_DIAGNOSTIC=1
 endif
 CPPFLAGS += -DCTR_DATA_BACKEND=$(DATA_BACKEND)
 # Legacy code has existing warnings; platform code remains -Werror.
+# Developer-only spectator client. Both an original map and explicitly
+# fingerprinted root are required. No build or network overhead by default.
+ifneq ($(strip $(CTR_RA_PREVIEW_DIR)),)
+ifeq ($(strip $(CTR_RA_DIAGNOSTIC_MAP)),)
+$(error RetroAchievements preview requires CTR_RA_DIAGNOSTIC_MAP)
+endif
+ifeq ($(strip $(CTR_RA_ROOT_DER)),)
+$(error RetroAchievements preview requires CTR_RA_ROOT_DER)
+endif
+ifeq ($(strip $(CTR_RA_ROOT_SHA256)),)
+$(error RetroAchievements preview requires CTR_RA_ROOT_SHA256)
+endif
+ifneq ($(PORT_LANG),en)
+$(error RetroAchievements preview is English-only)
+endif
+RA_DIR := $(abspath $(CTR_RA_PREVIEW_DIR))
+CPPFLAGS += -DCTR_RA_PREVIEW=1 -I$(RA_DIR)/include
+GAMEFLAGS += -DCTR_RA_PREVIEW=1
+RA_FILES := rc_client.c rc_compat.c rc_util.c rc_version.c rhash/md5.c
+RA_FILES += $(patsubst $(RA_DIR)/src/%,%,$(wildcard $(RA_DIR)/src/rcheevos/*.c $(RA_DIR)/src/rapi/*.c))
+RA_OBJECTS := $(patsubst %.c,build/ra/%.o,$(RA_FILES))
+OBJECTS += build/3ds_ra_async.o build/3ds_ra_http.o build/3ds_ra_preview.o build/3ds_ra_session.o build/3ds_ra_device.o $(RA_OBJECTS)
+build/3ds_ra_device.o: CPPFLAGS += -DCTR_RA_ROOT_HEADER='"$(abspath build/ra-root.h)"'
+build/3ds_ra_device.o: build/ra-root.h
+build/ra-root.h: $(CTR_RA_ROOT_DER) $(ROOT)/tools/gen_ra_root_header.py FORCE
+	@$(PYTHON) $(ROOT)/tools/gen_ra_root_header.py "$(CTR_RA_ROOT_DER)" "$(CTR_RA_ROOT_SHA256)" "$@.new"
+	@cmp -s "$@.new" "$@" || cp "$@.new" "$@"
+	@rm -f "$@.new"
+build/ra/%.o: $(RA_DIR)/src/%.c Makefile
+	@mkdir -p $(dir $@)
+	"$(CC)" $(ARCH) -O2 -std=gnu99 -DRC_NO_THREADS -D__3DS__ -I$(RA_DIR)/include -I$(RA_DIR)/src/rcheevos -MMD -MP -c "$<" -o "$@"
+-include $(RA_OBJECTS:.o=.d)
+endif
 GAMECFLAGS := $(filter-out -Werror,$(CFLAGS)) -fsigned-char -fno-strict-aliasing
 GAMECFLAGS += -Wno-error=incompatible-pointer-types -Wno-error=int-conversion -Wno-error=implicit-function-declaration
 # Optional per-machine settings (e.g. SAMPLE_OVERLAY_DIR), never committed.
@@ -261,7 +294,7 @@ build/buildinfo.o: build/buildinfo.c
 $(OBJECTS): build/config
 build/config: FORCE
 	@mkdir -p build
-	@printf '%s\n' '$(CPPFLAGS) $(CFLAGS) $(GAMEFLAGS) $(GAMECFLAGS) $(LDFLAGS) $(LIBS) RA_DIAGNOSTIC_MAP=$(CTR_RA_DIAGNOSTIC_MAP)' > build/config.new
+	@printf '%s\n' '$(CPPFLAGS) $(CFLAGS) $(GAMEFLAGS) $(GAMECFLAGS) $(LDFLAGS) $(LIBS) RA_DIAGNOSTIC_MAP=$(CTR_RA_DIAGNOSTIC_MAP) RA_ROOT_SHA256=$(CTR_RA_ROOT_SHA256)' > build/config.new
 	@cmp -s build/config.new $@ || cp build/config.new $@
 	@rm -f build/config.new
 

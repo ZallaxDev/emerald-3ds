@@ -9,12 +9,29 @@ struct CtrRaPreview {
     void *transportData;
     CtrRaPreviewEvent event;
     void *userdata;
+    CtrRaDeniedRead denied[128];
+    size_t numDenied;
+    bool deniedOverflow;
+    bool frameDenied;
+    struct { uint32_t id; const char *title; } frameEvents[32];
+    size_t frameEventCount;
 };
 
 static uint32_t RC_CCONV Read(uint32_t address, uint8_t *buffer, uint32_t size, rc_client_t *client)
 {
-    const CtrRaPreview *preview = rc_client_get_userdata(client);
-    return CtrRaMemory_Read(preview->map, address, buffer, size);
+    CtrRaPreview *preview = rc_client_get_userdata(client);
+    uint32_t read = CtrRaMemory_Read(preview->map, address, buffer, size);
+    if (read != size) {
+        preview->frameDenied = true;
+        for (size_t i = 0; i < preview->numDenied; ++i)
+            if (preview->denied[i].address == address && preview->denied[i].size == size)
+                return read;
+        if (preview->numDenied == sizeof(preview->denied) / sizeof(preview->denied[0]))
+            preview->deniedOverflow = true;
+        else
+            preview->denied[preview->numDenied++] = (CtrRaDeniedRead){address, size};
+    }
+    return read;
 }
 
 static bool Allowed(const rc_api_request_t *request)
@@ -44,10 +61,13 @@ static void RC_CCONV Server(const rc_api_request_t *request, rc_client_server_ca
 
 static void RC_CCONV Event(const rc_client_event_t *event, rc_client_t *client)
 {
-    const CtrRaPreview *preview = rc_client_get_userdata(client);
-    if (preview->event && event->type == RC_CLIENT_EVENT_ACHIEVEMENT_TRIGGERED &&
-        event->achievement)
-        preview->event(event->achievement->id, event->achievement->title, preview->userdata);
+    CtrRaPreview *preview = rc_client_get_userdata(client);
+    if (event->type == RC_CLIENT_EVENT_ACHIEVEMENT_TRIGGERED && event->achievement &&
+        preview->frameEventCount < sizeof(preview->frameEvents) / sizeof(preview->frameEvents[0])) {
+        size_t n = preview->frameEventCount++;
+        preview->frameEvents[n].id = event->achievement->id;
+        preview->frameEvents[n].title = event->achievement->title;
+    }
 }
 
 CtrRaPreview *CtrRaPreview_Create(const CtrRaMemory *map, CtrRaTransport transport,
@@ -76,6 +96,7 @@ CtrRaPreview *CtrRaPreview_Create(const CtrRaMemory *map, CtrRaTransport transpo
     preview->userdata = userdata;
     rc_client_set_userdata(preview->client, preview);
     rc_client_set_event_handler(preview->client, Event);
+    rc_client_set_allow_background_memory_reads(preview->client, 0);
     return preview;
 }
 
@@ -115,8 +136,38 @@ void CtrRaPreview_Frame(CtrRaPreview *preview)
 {
     if (!preview)
         return;
-    if (preview->map->valid && preview->map->count)
+    preview->frameDenied = false;
+    preview->frameEventCount = 0;
+    if (preview->map->valid && preview->map->count) {
         rc_client_do_frame(preview->client);
-    else
+        /* A dynamic indirect operand can become unmapped after loading.
+         * Never announce a preview candidate from an incomplete frame. */
+        if (!preview->frameDenied && preview->event)
+            for (size_t i = 0; i < preview->frameEventCount; ++i)
+                preview->event(preview->frameEvents[i].id, preview->frameEvents[i].title, preview->userdata);
+    } else
         rc_client_idle(preview->client);
+}
+
+const rc_client_user_t *CtrRaPreview_User(const CtrRaPreview *preview)
+{
+    return preview ? rc_client_get_user_info(preview->client) : NULL;
+}
+
+rc_client_achievement_list_t *CtrRaPreview_List(CtrRaPreview *preview)
+{
+    return preview ? rc_client_create_achievement_list(preview->client,
+        RC_CLIENT_ACHIEVEMENT_CATEGORY_CORE, RC_CLIENT_ACHIEVEMENT_LIST_GROUPING_PROGRESS) : NULL;
+}
+
+size_t CtrRaPreview_Denied(const CtrRaPreview *preview, CtrRaDeniedRead *out,
+                           size_t capacity, bool *overflow)
+{
+    if (overflow) *overflow = preview && preview->deniedOverflow;
+    if (!preview) return 0;
+    if (out && capacity) {
+        size_t n = preview->numDenied < capacity ? preview->numDenied : capacity;
+        memcpy(out, preview->denied, n * sizeof(*out));
+    }
+    return preview->numDenied;
 }

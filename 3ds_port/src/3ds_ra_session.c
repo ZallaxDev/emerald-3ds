@@ -1,0 +1,198 @@
+#include "3ds_ra_session.h"
+#include "rc_error.h"
+#include <stdlib.h>
+#include <string.h>
+#include <stdio.h>
+
+struct CtrRaSession {
+    CtrRaAsync *network;
+    CtrRaPreview *preview;
+    const CtrRaMemory *map;
+    CtrRaStatus status;
+    char hash[33];
+    char notice[120];
+    uint64_t now, nextRetry, noticeUntil;
+    unsigned retries;
+    bool shouldLoad;
+    int error;
+};
+
+static void RC_CCONV Loaded(int result, const char *message, rc_client_t *client, void *userdata)
+{
+    CtrRaSession *s = userdata;
+    (void)message; (void)client; /* do not show arbitrary server error text */
+    if (s->status == CTR_RA_STOPPING) return;
+    s->error = result;
+    if (result == RC_OK) {
+        s->status = CTR_RA_PREVIEW;
+        s->retries = 0;
+    } else if (result == RC_NO_RESPONSE && s->retries < 3) {
+        s->status = CTR_RA_RECONNECT;
+        s->nextRetry = s->now + (UINT64_C(2000) << s->retries++);
+    } else {
+        s->status = CTR_RA_ERROR;
+    }
+}
+
+static void RC_CCONV LoggedIn(int result, const char *message, rc_client_t *client, void *userdata)
+{
+    CtrRaSession *s = userdata;
+    (void)message; (void)client;
+    if (s->status == CTR_RA_STOPPING) return;
+    s->error = result;
+    if (result == RC_OK) {
+        s->status = CTR_RA_LOADING;
+        s->shouldLoad = true;
+    } else {
+        /* Never automatically retry a password or preserve it on failure. */
+        s->status = CTR_RA_ERROR;
+    }
+}
+
+static void Trigger(uint32_t id, const char *title, void *userdata)
+{
+    CtrRaSession *s = userdata;
+    (void)id;
+    if (s->status != CTR_RA_PREVIEW) return;
+    snprintf(s->notice, sizeof(s->notice), "Preview: %.106s", title);
+    s->noticeUntil = s->now + 4000;
+}
+
+CtrRaSession *CtrRaSession_Create(const CtrRaMemory *map, const char *hash,
+                                  CtrRaHttp http, void *httpData)
+{
+    CtrRaSession *s;
+    if (!map || !hash || strlen(hash) != 32 ||
+        strspn(hash, "0123456789abcdefABCDEF") != 32) return NULL;
+    s = calloc(1, sizeof(*s));
+    if (!s) return NULL;
+    s->network = CtrRaAsync_Create(http, httpData);
+    s->preview = CtrRaPreview_Create(map, CtrRaAsync_Request, s->network, Trigger, s);
+    if (!s->network || !s->preview) {
+        CtrRaPreview_Destroy(s->preview);
+        CtrRaAsync_Destroy(s->network);
+        free(s);
+        return NULL;
+    }
+    s->map = map;
+    memcpy(s->hash, hash, sizeof(s->hash));
+    s->status = CTR_RA_SIGN_IN;
+    return s;
+}
+
+bool CtrRaSession_Login(CtrRaSession *s, const char *username, const char *secret, bool token)
+{
+    if (!s || (s->status != CTR_RA_SIGN_IN && s->status != CTR_RA_ERROR) ||
+        CtrRaPreview_User(s->preview) || CtrRaAsync_Busy(s->network) ||
+        !username || !secret || !*username || !*secret ||
+        strnlen(username, 65) > 64 || strnlen(secret, 257) > 256) return false;
+    s->status = CTR_RA_LOADING;
+    s->error = RC_OK;
+    if (token) CtrRaPreview_LoginToken(s->preview, username, secret, LoggedIn, s);
+    else CtrRaPreview_Login(s->preview, username, secret, LoggedIn, s);
+    return true;
+}
+
+void CtrRaSession_Frame(CtrRaSession *s, uint64_t nowMs)
+{
+    if (!s || s->status == CTR_RA_STOPPING) return;
+    s->now = nowMs;
+    CtrRaAsync_Pump(s->network);
+    if (s->status == CTR_RA_RECONNECT && nowMs >= s->nextRetry) {
+        s->status = CTR_RA_LOADING;
+        s->shouldLoad = true;
+    }
+    if (s->status == CTR_RA_LOADING && s->shouldLoad && s->map->valid && s->map->count) {
+        s->shouldLoad = false;
+        if (!CtrRaPreview_Load(s->preview, s->hash, Loaded, s)) {
+            s->status = CTR_RA_ERROR;
+            s->error = RC_INVALID_STATE;
+        }
+    }
+    /* No evaluation while the set is invalid or the map is unavailable.
+     * Loading completion can require an actual game-thread frame. */
+    if (s->status == CTR_RA_LOADING || s->status == CTR_RA_PREVIEW)
+        CtrRaPreview_Frame(s->preview);
+    if (s->noticeUntil && nowMs >= s->noticeUntil) {
+        s->notice[0] = 0;
+        s->noticeUntil = 0;
+    }
+}
+
+bool CtrRaSession_Retry(CtrRaSession *s)
+{
+    if (!s || (s->status != CTR_RA_ERROR && s->status != CTR_RA_RECONNECT) ||
+        !CtrRaPreview_User(s->preview) || CtrRaAsync_Busy(s->network)) return false;
+    s->retries = 0;
+    s->status = CTR_RA_LOADING;
+    s->shouldLoad = true;
+    return true;
+}
+
+CtrRaStatus CtrRaSession_Status(const CtrRaSession *s)
+{
+    return s ? s->status : CTR_RA_OFF;
+}
+
+const char *CtrRaSession_StatusText(const CtrRaSession *s)
+{
+    if (!s) return "Preview off";
+    switch (s->status) {
+    case CTR_RA_SIGN_IN: return "Sign in to read-only preview";
+    case CTR_RA_LOADING: return s->map->valid ? "Connecting / loading set" : "Waiting for game memory";
+    case CTR_RA_PREVIEW: return s->map->valid ? "Preview only - no points earned" : "Preview paused - memory unavailable";
+    case CTR_RA_RECONNECT: return "Offline - retrying set";
+    case CTR_RA_STOPPING: return "Signing out";
+    case CTR_RA_ERROR:
+        if (s->error == RC_INVALID_CREDENTIALS || s->error == RC_EXPIRED_TOKEN)
+            return "Sign-in rejected";
+        if (s->error == RC_NO_RESPONSE) return "Offline - retry manually";
+        return "Preview unavailable";
+    default: return "Preview off";
+    }
+}
+
+size_t CtrRaSession_Rows(CtrRaSession *s, size_t offset, CtrRaRow *rows, size_t count)
+{
+    rc_client_achievement_list_t *list;
+    size_t total = 0, written = 0;
+    if (!s || s->status != CTR_RA_PREVIEW) return 0;
+    list = CtrRaPreview_List(s->preview);
+    if (!list) return 0;
+    for (uint32_t b = 0; b < list->num_buckets; ++b) {
+        const rc_client_achievement_bucket_t *bucket = &list->buckets[b];
+        for (uint32_t i = 0; i < bucket->num_achievements; ++i, ++total) {
+            const rc_client_achievement_t *a = bucket->achievements[i];
+            if (total < offset || !rows || written == count) continue;
+            CtrRaRow *row = &rows[written++];
+            memset(row, 0, sizeof(*row));
+            row->id = a->id; row->points = a->points;
+            row->unsupported = a->state == RC_CLIENT_ACHIEVEMENT_STATE_DISABLED;
+            row->unlocked = a->unlocked;
+            snprintf(row->title, sizeof(row->title), "%s", a->title ? a->title : "");
+            snprintf(row->progress, sizeof(row->progress), "%s", a->measured_progress);
+        }
+    }
+    rc_client_destroy_achievement_list(list);
+    return total;
+}
+
+const char *CtrRaSession_Notice(const CtrRaSession *s)
+{
+    return s && s->notice[0] ? s->notice : NULL;
+}
+size_t CtrRaSession_Denied(const CtrRaSession *s, CtrRaDeniedRead *out, size_t capacity, bool *overflow)
+{
+    return CtrRaPreview_Denied(s ? s->preview : NULL, out, capacity, overflow);
+}
+
+bool CtrRaSession_Close(CtrRaSession *s)
+{
+    if (!s) return true;
+    s->status = CTR_RA_STOPPING;
+    if (!CtrRaAsync_Destroy(s->network)) return false;
+    CtrRaPreview_Destroy(s->preview);
+    CtrRa_Wipe(s, sizeof(*s));
+    free(s);
+    return true;
+}

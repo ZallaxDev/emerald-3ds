@@ -102,6 +102,7 @@ jobs:
       - name: RetroAchievements read-only preview and memory-map regressions
         run: |
           python 3ds_port/tests/ra_map_generator_test.py
+          python 3ds_port/tests/ra_coverage_tools_test.py
           gcc -std=c99 -O2 -Wall -Wextra -Werror -I3ds_port/include \
               3ds_port/tests/ra_memory_test.c 3ds_port/src/3ds_ra_memory.c -o /tmp/ra_memory_test
           /tmp/ra_memory_test
@@ -116,6 +117,12 @@ jobs:
               "$src"/rc_client.c "$src"/rc_compat.c "$src"/rc_util.c "$src"/rc_version.c \
               "$src"/rhash/md5.c "$src"/rcheevos/*.c "$src"/rapi/*.c -lm -o /tmp/ra_preview_test
           /tmp/ra_preview_test
+          gcc -std=gnu99 -O2 -I3ds_port/include -I"$rc_dir/include" -I"$src/rcheevos" -pthread \
+              3ds_port/src/3ds_ra_memory.c 3ds_port/src/3ds_ra_preview.c 3ds_port/src/3ds_ra_async.c \
+              3ds_port/src/3ds_ra_session.c 3ds_port/tests/ra_async_test.c \
+              "$src"/rc_client.c "$src"/rc_compat.c "$src"/rc_util.c "$src"/rc_version.c \
+              "$src"/rhash/md5.c "$src"/rcheevos/*.c "$src"/rapi/*.c -lm -o /tmp/ra_async_test
+          timeout 20s /tmp/ra_async_test
       - name: Data pack parser against the builder's writer
         run: |
           gcc -std=c99 -O2 -Wall -Wextra -Werror -I3ds_port/include \
@@ -296,6 +303,13 @@ jobs:
           python3 3ds_port/tests/ra_map_generator_test.py --compile-only-fixture /tmp/ra-compile-only.h
           make -C build/upstream/3ds_port verify-ra-layout CTR_RA_MAP=/tmp/ra-compile-only.h \
             PYTHON=python3 PORT_LANG=en STEREO_BATTLE="$STEREO_BATTLE"
+          rc_dir="$(mktemp -d)"
+          curl -fsSL --retry 2 --max-time 90 https://codeload.github.com/RetroAchievements/rcheevos/tar.gz/1433173220a7eaede6a9ed7a18e94117be1821e0 -o "$rc_dir/src.tar.gz"
+          echo "da635153d2dab228f3a3ef672bae56a7a6e5f57f1aacd420133521c5d3768cec  $rc_dir/src.tar.gz" | sha256sum -c -
+          tar xzf "$rc_dir/src.tar.gz" --strip-components=1 -C "$rc_dir"
+          make -C build/upstream/3ds_port verify-ra-preview CTR_RA_TEST_RC="$rc_dir" \
+            PYTHON=python3 PORT_LANG=en STEREO_BATTLE="$STEREO_BATTLE"
+          rm -rf "$rc_dir"
           rm /tmp/ra-compile-only.h
           phase_end
 

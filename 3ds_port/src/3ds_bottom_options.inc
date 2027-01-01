@@ -73,6 +73,9 @@ static const OptRowDef sRowsSystem[] = {
     EXTRA_ROW("speed"),
     EXTRA_ROW("audio_clock"),
     EXTRA_ROW(CTR_BOOT_SEED_KEY),
+#ifdef CTR_RA_PREVIEW
+    EXTRA_ROW("ra_preview"),
+#endif
     GAME_ROW(OPT_FPS, CTR_TEXT("SHOW FPS", "MOSTRAR FPS", "AFFICH. FPS", "MOSTRA FPS", "MOSTRAR FPS", "FPS ZEIGEN", "FPS ひょうじ")),
 };
 /* 3D: everything the voxel world needs, its switch first. */
@@ -405,6 +408,9 @@ static const u8 *OptionValue(int row, u8 value)
 static const u8 *ActionLabel2(const OptRow *r)
 {
     static const struct { const char *key, *label; } labels[] = {
+#ifdef CTR_RA_PREVIEW
+        {"ra_preview", "OPEN"},
+#endif
         {"clock_sync", CTR_TEXT("SYNC", "SINCR.", "SYNCHRO", "SINCR.", "SINCR.", "SYNCHR.", "あわせる")},
         {"rand_new_seed", CTR_TEXT("NEW", "NUEVA", "NOUVELLE", "NUOVO", "NOVA", "NEU", "あたらしく")},
         {"dex_hoenn", CTR_TEXT("SET", "ACTIVAR", "ACTIVER", "ATTIVA", "ATIVAR", "SETZEN", "せってい")},
@@ -593,6 +599,12 @@ static void StepRow(const OptRow *r, bool8 back)
         StepGameOption(r->def->game, back);
         return;
     }
+#ifdef CTR_RA_PREVIEW
+    if (r->def->type == ROW_EXTRA && !strcmp(r->extra->key, "ra_preview")) {
+        if (!back) { sRaPage = 0; sOptPopup = OPT_POPUP_RA; sForceRedraw = TRUE; }
+        return;
+    }
+#endif
     if (RowKind(r) == KIND_ACTION)
     {
         /* It plays its own sound (done, or not possible); one that cannot
@@ -936,6 +948,55 @@ static void PopupButton(int x, int w, Rgb colour, const char *label, u8 hit, boo
     AddHit(x, POP_BUTTON_Y, w, POP_BUTTON_H + 2, hit);
 }
 
+#ifdef CTR_RA_PREVIEW
+#define RA_ROWS 3
+static void DrawRaPopup(const ViewState *s)
+{
+    CtrRaRow rows[RA_ROWS] = {0};
+    char line[160];
+    size_t total = CtrRaDevice_Rows(sRaPage * RA_ROWS, rows, RA_ROWS);
+    int top = POP_Y + 28;
+    int bw = (POP_W - 24) / 3;
+    if (sRaPage && sRaPage * RA_ROWS >= total) {
+        sRaPage = 0;
+        total = CtrRaDevice_Rows(0, rows, RA_ROWS);
+    }
+    Plate(POP_X, POP_Y, POP_W, POP_H, sCreamPlate, PLATE_STATE_NORMAL);
+    TextIn(Ascii("RETROACHIEVEMENTS PREVIEW"), POP_X, POP_Y + 5,
+           POP_W, 18, &sSmall, 'c', STYLE_INK, 6);
+    TextIn(Ascii(CtrRaDevice_Status()), POP_X + 5, top - 4,
+           POP_W - 10, 16, &sSmall, 'c', STYLE_RED, 6);
+    for (size_t i = 0; i < RA_ROWS && sRaPage * RA_ROWS + i < total; ++i) {
+        snprintf(line, sizeof(line), "%s%s  %s", rows[i].unsupported ? "[?] " : "", rows[i].title, rows[i].progress);
+        TextIn(Ascii(line), POP_X + 8, top + 14 + (int)i * 13,
+               POP_W - 16, 13, &sSmall, 'l', STYLE_INK, 6);
+    }
+    if (total) {
+        snprintf(line, sizeof(line), "%lu-%lu of %lu  (L/R page)",
+                 (unsigned long)(sRaPage * RA_ROWS + 1),
+                 (unsigned long)(sRaPage * RA_ROWS + RA_ROWS < total ? sRaPage * RA_ROWS + RA_ROWS : total),
+                 (unsigned long)total);
+        TextIn(Ascii(line), POP_X + 5, POP_BUTTON_Y - 14, POP_W - 10, 13, &sSmall, 'c', STYLE_GRAY, 6);
+    } else {
+        TextIn(Ascii("Read only - no points or leaderboard submissions."),
+               POP_X + 5, top + 17, POP_W - 10, 18, &sSmall, 'c', STYLE_GRAY, 6);
+        TextIn(Ascii("Account stays signed in only until exit."),
+               POP_X + 5, top + 35, POP_W - 10, 18, &sSmall, 'c', STYLE_GRAY, 6);
+    }
+    PopupButton(POP_X + 6, bw, sSlate, CtrRaDevice_Action(), HIT_YES, FALSE, s);
+    PopupButton(POP_X + 12 + bw, bw, sSlate, total ? "NEXT" : "RETRY", HIT_NO, FALSE, s);
+    PopupButton(POP_X + 18 + bw * 2, bw, sCancelGrey, "CLOSE", HIT_OK, FALSE, s);
+}
+static void RaPage(int direction)
+{
+    size_t total = CtrRaDevice_Rows(0, NULL, 0);
+    if (!total) { CtrRaDevice_Retry(); return; }
+    if (direction < 0) sRaPage = sRaPage ? sRaPage - 1 : (total - 1) / RA_ROWS;
+    else sRaPage = (sRaPage + 1) % ((total + RA_ROWS - 1) / RA_ROWS);
+    sForceRedraw = TRUE;
+}
+#endif
+
 static void DrawOptionPopup(const ViewState *s)
 {
     static u8 body[512];
@@ -948,6 +1009,9 @@ static void DrawOptionPopup(const ViewState *s)
 
     switch (s->optPopup)
     {
+#ifdef CTR_RA_PREVIEW
+    case OPT_POPUP_RA: DrawRaPopup(s); return;
+#endif
     case OPT_POPUP_HELP:
         if (s->optPopupRow >= n)
             return;
@@ -1106,6 +1170,15 @@ static void ActivateOption(u8 id)
 
     if (sOptPopup != OPT_POPUP_NONE)
     {
+#ifdef CTR_RA_PREVIEW
+        if (sOptPopup == OPT_POPUP_RA) {
+            if (id == HIT_YES) { CtrRaDevice_Account(); sRaPage = 0; }
+            else if (id == HIT_NO) RaPage(1);
+            else if (id == HIT_OK) ClosePopup();
+            sForceRedraw = TRUE;
+            return;
+        }
+#endif
         if (id == HIT_YES && sOptPopup == OPT_POPUP_CONFIRM)
             AcceptPopup();
         else if (id == HIT_OK || id == HIT_NO)
@@ -1191,6 +1264,15 @@ static void MoveFocus(u8 *focus, u8 to);
  * CANCEL, A presses the marked one or CLOSE, B cancels or closes. */
 static void PopupKeys(u16 down)
 {
+#ifdef CTR_RA_PREVIEW
+    if (sOptPopup == OPT_POPUP_RA) {
+        if (down & (DPAD_LEFT | L_BUTTON)) RaPage(-1);
+        else if (down & (DPAD_RIGHT | R_BUTTON)) RaPage(1);
+        else if (down & A_BUTTON) ActivateOption(HIT_YES);
+        else if (down & B_BUTTON) ActivateOption(HIT_OK);
+        return;
+    }
+#endif
     if (sOptPopup == OPT_POPUP_CONFIRM)
     {
         if (down & (DPAD_LEFT | DPAD_RIGHT))

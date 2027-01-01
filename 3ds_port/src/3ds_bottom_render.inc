@@ -176,6 +176,9 @@ static bool8 sMapShotOk;
 
 static bool8 MapCacheable(const ViewState *s)
 {
+#ifdef CTR_RA_PREVIEW
+    if (CtrRaDevice_Notice() || s->optPopup == OPT_POPUP_RA) return FALSE;
+#endif
     return s->mode == MODE_FIELD && s->dock && !s->fm.count && !s->fl.count
         && (s->screen == SCR_MAP || s->screen == SCR_CARD || s->screen == SCR_SAVE || s->screen == SCR_OPTION
             || s->screen == SCR_NUZLOCKE)
@@ -392,6 +395,14 @@ static void Render(const ViewState *s)
         DrawHeader(s);
         DrawDock(s);
     }
+#ifdef CTR_RA_PREVIEW
+    if (s->mode == MODE_FIELD && s->screen == SCR_MAP && !s->native &&
+        !s->fm.count && !s->fl.count && CtrRaDevice_Notice()) {
+        const char *notice = CtrRaDevice_Notice();
+        FillRect(AREA_X + 4, AREA_Y + 4, AREA_W - 8, 20, sStyle[STYLE_INK].fg);
+        TextIn(Ascii(notice), AREA_X + 8, AREA_Y + 4, AREA_W - 16, 20, &sSmall, 'c', STYLE_WHITE, 6);
+    }
+#endif
     phase[3] = CtrPlatform_Ticks();
     phase[4] = CtrPlatform_Ticks();
     /* The game's window is the compositor's while it draws there, and the

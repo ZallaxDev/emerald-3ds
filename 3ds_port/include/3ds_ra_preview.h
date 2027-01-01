@@ -23,4 +23,12 @@ void CtrRaPreview_LoginToken(CtrRaPreview *preview, const char *username, const 
 bool CtrRaPreview_Load(CtrRaPreview *preview, const char *hash,
                        rc_client_callback_t completed, void *userdata);
 void CtrRaPreview_Frame(CtrRaPreview *preview);
+const rc_client_user_t *CtrRaPreview_User(const CtrRaPreview *preview);
+rc_client_achievement_list_t *CtrRaPreview_List(CtrRaPreview *preview);
+/* Unique denied read locations (address/size only; no save data). Report
+ * these during replay alongside the unsupported achievement list. */
+typedef struct { uint32_t address, size; } CtrRaDeniedRead;
+size_t CtrRaPreview_Denied(const CtrRaPreview *preview, CtrRaDeniedRead *out,
+                           size_t capacity, bool *overflow);
+
 #endif
