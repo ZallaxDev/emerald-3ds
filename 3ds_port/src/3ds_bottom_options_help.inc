@@ -170,13 +170,13 @@ static const OptHelp sOptHelp[] = {
         "NIEDRIG: einfache Schatten. HOCH: Schatten in der genauen Form ihres Werfers, schärfer, aber langsamer. Auf dem New 3DS standardmäßig HOCH.",
         "ひくい は かんたんな かげ. たかい は ものの かたちどおりの かげで きれいですが おもく なります.")},
     {"voxel_sprite_filter", 0, CTR_TEXT(
-        "Smooths the characters and Pokémon of the 3D world so their pixels stay even with the camera tilted. A little softer up close.",
-        "Suaviza los personajes y Pokémon del mundo 3D para que sus píxeles se vean parejos con la cámara inclinada. De cerca se ven algo más suaves.",
-        "Lisse les personnages et Pokémon du monde 3D pour garder des pixels réguliers quand la caméra est inclinée. Un peu plus flous de près.",
-        "Leviga personaggi e Pokémon del mondo 3D perché i pixel restino uniformi con la telecamera inclinata. Da vicino un po' più morbidi.",
-        "Suaviza personagens e Pokémon do mundo 3D para os pixels ficarem uniformes com a câmera inclinada. De perto, um pouco mais suaves.",
-        "Glättet Figuren und Pokémon der 3D-Welt, damit ihre Pixel bei geneigter Kamera gleichmäßig bleiben. Aus der Nähe etwas weicher.",
-        "3D の せかいの キャラクターと ポケモンを なめらかに えがきます. ちかくでは すこし ぼやけます.")},
+        "PIXEL: original crisp art. SMOOTH: softer pixels. SHARP: narrower blending on small sprites, smooth on larger ones.",
+        "PÍXEL: original. SUAVE: mezcla los píxeles. NÍTIDO: mezcla más estrecha en sprites pequeños; suave en los grandes.",
+        "PIXEL : original. LISSE : pixels adoucis. NET : mélange plus étroit sur les petits sprites, lisse sur les grands.",
+        "PIXEL: originale. MORBIDO: pixel levigati. NITIDO: fusione più stretta per sprite piccoli, morbida per i grandi.",
+        "PIXEL: original. SUAVE: mistura pixels. NÍTIDO: mistura mais estreita em sprites pequenos, suave nos grandes.",
+        "PIXEL: Original. WEICH: glatte Pixel. SCHARF: schmalere Übergänge bei kleinen Sprites, weich bei großen.",
+        "ピクセルは もとの え. なめらかは ぼかし. くっきりは ちいさい スプライトの ぼかしを へらします.")},
 
     /* 3D > EFFECTS */
     {NULL, OPT_VOXEL_BATTLE, CTR_TEXT(

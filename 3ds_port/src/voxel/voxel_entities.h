@@ -21,6 +21,7 @@
 
 #include "voxel_camera.h"
 #include "voxel_mesh_builder.h"
+#include "voxel_sprite_slots.h"
 
 /*
  * 32 slots of 64x64 in a 512x256 RGBA5551 texture (256 KiB of linear memory):
@@ -89,9 +90,10 @@ float VoxelEntities_PlayerGround(void);
  * it fits, with its outline's ring bled (VoxelSlots_Bleed) - and the cards
  * keep a picture that fills its cell half a texel off that edge. Taken at
  * the next VoxelEntities_Emit, which then decodes every slot again. Off
- * (the default), the atlas and the cards are as they always were.
+ * (the default), the atlas and the cards are as they always were. Sharp
+ * uses 2x repeated texels where they fit, with no larger atlas.
  */
-void VoxelEntities_SetSmooth(bool smooth);
+void VoxelEntities_SetFilter(VoxelSpriteFilter mode);
 /* First vertex of the emitted player quad, or -1 when invisible/not emitted. */
 int VoxelEntities_PlayerVertexFirst(void);
 
