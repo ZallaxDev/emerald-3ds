@@ -3,7 +3,6 @@ makes more than one), pick the SD card, Install."""
 
 from __future__ import annotations
 
-import os
 import queue
 import sys
 import tempfile
@@ -12,7 +11,7 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
-from . import __version__, followers, update
+from . import __version__, update
 from .build import LANGUAGE_NAMES, Payload, build_pack, default_payload
 from .errors import BuilderError
 from .install import APP_DIR, find_sd_cards, install
@@ -22,7 +21,7 @@ TITLE = "Emerald 3DS Builder"
 
 
 class App:
-    def __init__(self, root: tk.Tk, payload: Payload, *, network: bool = True):
+    def __init__(self, root: tk.Tk, payload: Payload):
         self.root = root
         self.payload = payload
         self.events: queue.Queue = queue.Queue()
@@ -65,14 +64,11 @@ class App:
         self.step = ttk.Label(frame, text="")
         self.step.grid(row=8, column=0, columnspan=2, sticky="w", pady=(2, 10))
 
-        self.network = tk.BooleanVar(value=network)
-        ttk.Checkbutton(frame, text="Download optional follower sprites (internet)",
-                        variable=self.network).grid(row=9, column=0, columnspan=2, sticky="w", pady=(0, 8))
         self.button = ttk.Button(frame, text="Install", command=self.start)
-        self.button.grid(row=10, column=0, columnspan=2)
+        self.button.grid(row=9, column=0, columnspan=2)
         ttk.Label(frame, text="The ROM never leaves this computer and is not copied; only the "
                               "generated data pack is written.", foreground="#555",
-                  wraplength=460).grid(row=11, column=0, columnspan=2, pady=(12, 0))
+                  wraplength=460).grid(row=10, column=0, columnspan=2, pady=(12, 0))
 
         self.rom.trace_add("write", lambda *a: self.check_rom())
         self.sd.trace_add("write", lambda *a: self.check_sd())
@@ -154,19 +150,18 @@ class App:
         self.busy = True
         self.warnings = []
         self.button.state(["disabled"])
-        threading.Thread(target=self.work, args=(Path(rom), Path(sd), self.chosen_language(), self.network.get()),
+        threading.Thread(target=self.work, args=(Path(rom), Path(sd), self.chosen_language()),
                          daemon=True).start()
 
-    def work(self, rom: Path, sd: Path, language: str | None, network: bool = True):
+    def work(self, rom: Path, sd: Path, language: str | None):
         def progress(fraction, message):
             self.events.put(("progress", fraction, message))
         try:
             self.payload.check()
             with tempfile.TemporaryDirectory(prefix="emerald3ds-") as tmp:
                 pak_path = Path(tmp) / "emerald3ds.pak"
-                options = {} if network else {"follower_fetcher": followers.default_fetcher(network=False)}
                 info = build_pack(rom, self.payload, pak_path, lambda f, m: progress(f * 0.9, m),
-                                  need_executables=True, language=language, **options)
+                                  need_executables=True, language=language)
                 files = {exe.name: exe for exe in info["payload"].executables()}
                 files["emerald3ds.pak"] = pak_path
                 dest = install(sd, files, lambda f: progress(0.9 + 0.1 * f, "Copying to the SD card"),
@@ -210,7 +205,10 @@ class App:
 
 
 class StartupUpdate:
-    """Check before collecting ROM/SD inputs; Tk is never used by a worker."""
+    """Look for a newer builder before collecting ROM/SD inputs, and ask.
+
+    Without a click on Update nothing is downloaded, started or replaced.
+    Tk is never used by a worker."""
 
     def __init__(self, root: tk.Tk, payload: Payload):
         self.root, self.payload = root, payload
@@ -227,19 +225,54 @@ class StartupUpdate:
         self.bar = ttk.Progressbar(self.frame, length=420, maximum=1000, mode="indeterminate")
         self.bar.grid(row=1, column=0, pady=(0, 12))
         self.bar.start()
-        self.skip = ttk.Button(self.frame, text="Continue with this version", command=self.continue_current)
-        self.skip.grid(row=2, column=0)
+        buttons = ttk.Frame(self.frame)
+        buttons.grid(row=2, column=0)
+        self.agree = ttk.Button(buttons, text="Update", command=self.accept)
+        self.agree.grid(row=0, column=0, padx=(0, 8))
+        self.agree.grid_remove()     # only once there is something to agree to
+        self.skip = ttk.Button(buttons, text="Continue with this version", command=self.continue_current)
+        self.skip.grid(row=0, column=1)
+        self.offer: update.Offer | None = None
         ttk.Label(self.frame, text="An internet connection is optional. No ROM or SD card is needed to update.",
                   wraplength=440).grid(row=3, column=0, pady=(8, 0))
         root.protocol("WM_DELETE_WINDOW", self.close)
         threading.Thread(target=self.check, daemon=True).start()
         root.after(100, self.poll)
 
+    def progress(self, message, fraction):
+        self.events.put(("progress", message, fraction))
+
     def check(self):
-        result = update.prepare(__version__, update.native_platform(),
-                                lambda msg, fraction: self.events.put(("progress", msg, fraction)),
-                                cancel=self.cancel)
-        self.events.put(("ready", *result))
+        self.events.put(("found", *update.find_update(
+            __version__, update.native_platform(), self.progress, cancel=self.cancel)))
+
+    def ask(self, offer: update.Offer):
+        """Show what would be installed and wait for the player's choice."""
+        self.offer = offer
+        self.bar.stop()
+        self.bar.grid_remove()
+        source = ("It was already downloaded and verified." if offer.from_cache else
+                  "Download: %.0f MB from GitHub." % (offer.asset.size / 1e6))
+        self.status.configure(text=(
+            "Emerald 3DS Builder %s is available (this is %s).\n\n%s The new builder then opens by "
+            "itself and replaces this one; this version is kept in a folder beside it."
+            % (offer.asset.tag.removeprefix("v"), __version__, source)))
+        self.skip.configure(text="Not now")
+        self.agree.grid()
+
+    def accept(self):
+        """The only way into the download: the player pressed Update."""
+        offer, self.offer = self.offer, None
+        if not self.active or offer is None:
+            return
+        self.agree.grid_remove()
+        self.skip.configure(text="Continue with this version")
+        self.bar.grid()
+        self.bar.start()
+        threading.Thread(target=self.fetch, args=(offer,), daemon=True).start()
+
+    def fetch(self, offer: update.Offer):
+        self.events.put(("ready", *update.prepare(offer, self.progress, cancel=self.cancel)))
 
     def close(self):
         self.cancel.set()
@@ -254,13 +287,13 @@ class StartupUpdate:
         self.bar.stop()
         self.frame.destroy()
         self.root.protocol("WM_DELETE_WINDOW", self.root.destroy)
-        app = App(self.root, self.payload, network=status == "Builder is up to date")
+        app = App(self.root, self.payload)
         # Avoid expanding the window on verbose network or filesystem errors.
         app.step.configure(text=status, wraplength=440)
 
-    def restart(self, exe, tag, offline):
+    def restart(self, exe, tag):
         try:
-            ok = update.handoff(exe, tag, offline=offline)
+            ok = update.handoff(exe, tag)
         except Exception:
             ok = False
         self.events.put(("restarted", ok))
@@ -282,6 +315,12 @@ class StartupUpdate:
                     elif str(self.bar["mode"]) != "indeterminate":
                         self.bar.configure(mode="indeterminate")
                         self.bar.start()
+                elif event[0] == "found":
+                    _, offer, status = event
+                    if offer is None:
+                        self.continue_current(status)
+                    else:
+                        self.ask(offer)
                 elif event[0] == "ready":
                     _, exe, tag, status = event
                     if exe is None:
@@ -290,7 +329,7 @@ class StartupUpdate:
                         self.restarting = True
                         self.skip.state(["disabled"])
                         self.status.configure(text=f"Starting the verified {tag} builder…")
-                        threading.Thread(target=self.restart, args=(exe, tag, status == "Cached update ready"), daemon=True).start()
+                        threading.Thread(target=self.restart, args=(exe, tag), daemon=True).start()
                 elif event[0] == "restarted":
                     self.restarting = False
                     if event[1]:
@@ -308,7 +347,7 @@ def main(payload: Path | None = None) -> int:
     bundled = Payload(payload or default_payload())
     marker = update.handoff_marker() if update.enabled() else None
     if marker is not None:
-        app = App(root, bundled, network=os.environ.pop(update.OFFLINE_HANDOFF, "") != "1")
+        app = App(root, bundled)
         request = update.take_replacement_request()
         # A restarted process acknowledges only after the GUI exists and the
         # event loop is ready. It must not recursively check for updates.

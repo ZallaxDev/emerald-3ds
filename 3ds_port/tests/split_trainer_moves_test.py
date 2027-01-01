@@ -103,6 +103,9 @@ def main():
     assert "MOVE_CRUNCH" in audit.facility_eggs(teddiursa)
     ralts=by_name["slateport","SLATEPORT_TENT_MON_RALTS"]
     assert ("slateport",ralts.key+ralts.moves.index("MOVE_PSYCHIC")) not in changes
+    # The Japanese floors' second trainer starts at slot 3, after placeholders.
+    assert changes["hill",4*192+1*24+3*4][0]=="SPECIES_WINGULL"
+    assert changes["hill",4*192+1*24+4*4+2][0]=="SPECIES_NUMEL"
     # No unreviewed or illegal new moves; no duplicated moves, status move
     # replacements or changes to a species/item/level/EV/nature/party size.
     cases=[]

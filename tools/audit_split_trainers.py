@@ -262,7 +262,11 @@ class Audit:
                 for tr,(_,tb) in enumerate(items(braces(b,match.end()-1)[0])):
                     match2=re.search(r"\.mons\s*=\s*\{",tb)
                     if not match2: continue
-                    for i,(_,mb) in enumerate(items(braces(tb,match2.end()-1)[0])):
+                    for i,(label,mb) in enumerate(items(braces(tb,match2.end()-1)[0])):
+                        # Keyed by its real slot: placeholders before it (the
+                        # Japanese floors' DUMMY_HILL_MON) have no braces.
+                        slot=re.search(r"\[(\d+)\]\s*=$",label)
+                        if slot: i=int(slot.group(1))
                         sp=field(mb,"species")
                         if not sp: continue
                         personality=field(mb,"personality","0")

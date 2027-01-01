@@ -1124,6 +1124,15 @@ VERIFY_HOST_CHECKS += verify-split-trainer-moves
 verify-split-trainer-moves:
 	"$(PYTHON)" -B tests/split_trainer_moves_test.py --tree "$(ROOT)" --cc "$(HOSTCC)"
 
+# The CI's runtime regressions, on this tree.
+.PHONY: verify-runtime-regressions
+VERIFY_HOST_CHECKS += verify-runtime-regressions
+verify-runtime-regressions:
+	"$(PYTHON)" -B tests/audio_regression_test.py --cc "$(HOSTCC)"
+	"$(PYTHON)" -B tests/settings_matrix_test.py --cc "$(HOSTCC)" --tree "$(ROOT)"
+	"$(PYTHON)" -B tests/video_transition_regression_test.py --cc "$(HOSTCC)"
+	"$(PYTHON)" -B tests/resource_budget_test.py --cc "$(HOSTCC)"
+
 .PHONY: verify-voxel-sprite-slots
 VERIFY_HOST_CHECKS += verify-voxel-sprite-slots
 verify-voxel-sprite-slots: build/voxel_sprite_slots_test.exe

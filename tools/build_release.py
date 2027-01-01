@@ -256,6 +256,12 @@ def main() -> None:
     if not shown or shown.group(1) != args.version:
         sys.exit("3ds_port/Makefile has APP_VERSION %s, not %s: bump it first"
                  % (shown.group(1) if shown else "(none)", args.version))
+    # The updater refuses a new builder whose own version is not its tag's.
+    builder = re.search(r'^__version__ = "([^"]+)"', (ROOT / "builder/emerald3ds_builder/__init__.py")
+                        .read_text(encoding="utf-8"), re.M)
+    if not builder or builder.group(1) != args.version:
+        sys.exit("builder/emerald3ds_builder/__init__.py has version %s, not %s: bump it first"
+                 % (builder.group(1) if builder else "(none)", args.version))
     tag = "v" + args.version
     release = DIST / ("Emerald3DS-%s-%s" % (tag, args.platform))
     payload = release / "payload"

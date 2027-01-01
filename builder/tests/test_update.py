@@ -292,28 +292,49 @@ class UpdateTests(unittest.TestCase):
         def offline(*_):
             raise OSError("offline")
         status = lambda *_: None
-        self.assertIsNone(u.prepare("0.6.1", "Windows", status, cache=self.cache, opener=offline)[0])
+        find = lambda current, opener: u.find_update(current, "Windows", status, cache=self.cache, opener=opener)[0]
+        self.assertIsNone(find("0.6.1", offline))
         data = zip_bytes()
         a = description(data)
         def opener(url, headers):
             return Response(json.dumps(release(a)).encode() if url == u.LATEST else data)
         with patch.object(u, "_probe", side_effect=lambda root, asset: root / "Emerald3DS-Builder.exe"):
-            first, tag, _ = u.prepare("0.6.1", "Windows", status, cache=self.cache, opener=opener)
+            offer = find("0.6.1", opener)
+            self.assertEqual(offer, u.Offer(a))
+            first, tag, _ = u.prepare(offer, status, cache=self.cache, opener=opener)
             self.assertTrue(first.is_file())
             self.assertEqual(tag, a.tag)
-            cached, tag, _ = u.prepare("0.6.1", "Windows", status, cache=self.cache, opener=offline)
+            offer = find("0.6.1", offline)
+            self.assertEqual(offer, u.Offer(a, from_cache=True))
+            cached, tag, _ = u.prepare(offer, status, cache=self.cache, opener=offline)
             self.assertEqual(cached, first)
-            self.assertIsNone(u.prepare("0.9.0", "Windows", status, cache=self.cache, opener=offline)[0])
+            self.assertIsNone(find("0.9.0", offline))
+            (self.cache / (a.key + ".zip")).write_bytes(b"damaged")
+            self.assertIsNone(find("0.6.1", offline))
+
+    def test_looking_for_an_update_neither_downloads_nor_writes_nor_runs(self):
+        a = description(zip_bytes())
+        asked = []
+        def opener(url, headers):
+            asked.append(url)
+            return Response(json.dumps(release(a)).encode())
+        cache = self.cache / "never-created"
+        with patch.object(u.subprocess, "run") as run, patch.object(u.subprocess, "Popen") as popen:
+            offer, _ = u.find_update("0.6.1", "Windows", lambda *_: None, cache=cache, opener=opener)
+        self.assertEqual(offer, u.Offer(a))
+        self.assertEqual(asked, [u.LATEST])
+        self.assertFalse(cache.exists())
+        run.assert_not_called()
+        popen.assert_not_called()
 
     def test_failed_probe_keeps_current_bundle_and_does_not_publish(self):
         data = zip_bytes()
         a = description(data)
         existing = self.cache / "original"
         existing.write_bytes(b"working")
-        def opener(url, headers):
-            return Response(json.dumps(release(a)).encode() if url == u.LATEST else data)
         with patch.object(u, "_probe", side_effect=u.UpdateError("cannot start")):
-            exe, _, _ = u.prepare("0.6.1", "Windows", lambda *_: None, cache=self.cache, opener=opener)
+            exe, _, _ = u.prepare(u.Offer(a), lambda *_: None, cache=self.cache,
+                                  opener=lambda *_: Response(data))
         self.assertIsNone(exe)
         self.assertEqual(existing.read_bytes(), b"working")
         self.assertFalse((self.cache / "latest.json").exists())
@@ -338,32 +359,74 @@ class UpdateTests(unittest.TestCase):
             app.assert_called_once()
             startup.assert_not_called()
 
-    def test_startup_can_continue_after_offline_check_or_skip(self):
+    def startup(self):
+        """A StartupUpdate without a display: its widgets are mocks."""
         try:
             from emerald3ds_builder import gui
         except ImportError as exc:
             self.skipTest(f"Tk unavailable: {exc}")
         from unittest.mock import Mock
         import queue
+        dialog = object.__new__(gui.StartupUpdate)
+        dialog.root, dialog.payload = Mock(), Mock()
+        dialog.events = queue.Queue()
+        dialog.cancel = threading.Event()
+        dialog.active, dialog.restarting, dialog.offer = True, False, None
+        dialog.bar, dialog.frame, dialog.status = Mock(), Mock(), Mock()
+        dialog.skip, dialog.agree = Mock(), Mock()
+        return gui, dialog
+
+    def test_startup_can_continue_after_offline_check_or_skip(self):
         for manual in (False, True):
             with self.subTest(manual=manual):
-                dialog = object.__new__(gui.StartupUpdate)
-                dialog.root = Mock()
-                dialog.payload = Mock()
-                dialog.events = queue.Queue()
-                dialog.cancel = threading.Event()
-                dialog.active, dialog.restarting = True, False
-                dialog.bar, dialog.frame = Mock(), Mock()
+                gui, dialog = self.startup()
                 with patch.object(gui, "App") as app:
                     if manual:
                         dialog.continue_current()
                         dialog.events.put(("ready", Path("not-launched"), "v0.9.0", ""))
                     else:
-                        dialog.events.put(("ready", None, None, "Offline; using current builder"))
+                        dialog.events.put(("found", None, "Offline; using current builder"))
                     dialog.poll()
-                    app.assert_called_once_with(dialog.root, dialog.payload, network=False)
+                    # The follower sprites stay on whatever the check said.
+                    app.assert_called_once_with(dialog.root, dialog.payload)
                     self.assertTrue(dialog.cancel.is_set())
                     self.assertFalse(dialog.active)
+
+    def test_nothing_happens_to_an_offered_update_without_a_click(self):
+        gui, dialog = self.startup()
+        offer = u.Offer(description(b"zip"))
+        dialog.events.put(("found", offer, "Update available"))
+        with patch.object(gui, "App") as app, patch.object(gui.threading, "Thread") as thread, \
+                patch.object(u, "prepare") as prepare, patch.object(u, "handoff") as handoff:
+            for _ in range(5):
+                dialog.poll()
+            dialog.agree.grid.assert_called_once()
+            dialog.skip.configure.assert_called_with(text="Not now")
+            for never in (app, thread, prepare, handoff):
+                never.assert_not_called()
+            self.assertTrue(dialog.active)
+            # "Not now": this builder, and the offer cannot be accepted later.
+            dialog.continue_current()
+            dialog.accept()
+            app.assert_called_once_with(dialog.root, dialog.payload)
+            for never in (thread, prepare, handoff):
+                never.assert_not_called()
+
+    def test_update_button_prepares_the_offered_asset_once(self):
+        gui, dialog = self.startup()
+        offer = u.Offer(description(b"zip"))
+        dialog.accept()      # nothing offered yet
+        dialog.events.put(("found", offer, "Update available"))
+        with patch.object(gui.threading, "Thread") as thread, \
+                patch.object(u, "prepare", return_value=(None, None, "failed")) as prepare:
+            dialog.poll()
+            dialog.accept()
+            dialog.accept()  # a double click
+            thread.assert_called_once()
+            self.assertEqual(thread.call_args.kwargs["args"], (offer,))
+            prepare.assert_not_called()
+            thread.call_args.kwargs["target"](offer)
+            self.assertIs(prepare.call_args.args[0], offer)
 
     def test_offline_followers_never_use_network_and_cli_accepts_flag(self):
         from emerald3ds_builder import followers, cli

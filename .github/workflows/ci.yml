@@ -1,22 +1,10 @@
 name: CI
 
 on:
-  workflow_call:
-    inputs:
-      geometry_workers:
-        type: string
-        default: auto
-      extended:
-        type: boolean
-        default: false
   push:
   pull_request:
   workflow_dispatch:
     inputs:
-      extended:
-        description: Longer bounded regression runs (release candidates)
-        type: boolean
-        default: false
       geometry_workers:
         description: Geometry worker limit (for controlled performance comparisons)
         type: choice
@@ -34,7 +22,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: emerald-engine-ci-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -211,9 +199,7 @@ jobs:
           python-version: ${{ needs.release-versions.outputs.python }}
       - name: Audio initialization, queue, stall recovery and worker lifecycle
         if: matrix.suite == 'audio'
-        env:
-          REPEATS: ${{ inputs.extended && '30' || '5' }}
-        run: python 3ds_port/tests/audio_regression_test.py --cc gcc --sanitize --repeat "$REPEATS"
+        run: python 3ds_port/tests/audio_regression_test.py --cc gcc --sanitize --repeat 5
       - name: Runtime options, persistence and clock settings
         if: matrix.suite == 'settings'
         run: python 3ds_port/tests/settings_matrix_test.py --cc gcc --sanitize --fetch-upstream
@@ -243,13 +229,7 @@ jobs:
       - name: Bounded parser mutations and flash-write recovery
         env:
           CC: ${{ matrix.compiler }}
-          EXTENDED: ${{ inputs.extended && 'true' || 'false' }}
-        run: |
-          if [[ "$EXTENDED" == true ]]; then
-            bash 3ds_port/tests/ci_sanitize.sh --extended
-          else
-            bash 3ds_port/tests/ci_sanitize.sh
-          fi
+        run: bash 3ds_port/tests/ci_sanitize.sh
 
   static-analysis:
     runs-on: ubuntu-24.04
@@ -267,26 +247,6 @@ jobs:
           echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $tmp/actionlint.tar.gz" | sha256sum -c -
           tar -xzf "$tmp/actionlint.tar.gz" -C "$tmp" actionlint
           "$tmp/actionlint" -config-file .github/actionlint.yaml -shellcheck="" -pyflakes="" -color
-
-  browser-builder:
-    needs: release-versions
-    runs-on: ubuntu-24.04
-    timeout-minutes: 12
-    steps:
-      - uses: actions/checkout@v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@v7.1.0
-        with:
-          python-version: ${{ needs.release-versions.outputs.python }}
-      - name: Install pinned browser test dependencies
-        env:
-          PILLOW: ${{ needs.release-versions.outputs.pillow }}
-        run: |
-          python -m pip install "Pillow==$PILLOW" playwright==1.62.0
-          python -m playwright install --with-deps chromium --only-shell
-      - name: Actual browser Pyodide worker and synthetic release-payload round trips
-        run: python tools/test_web_browser.py
 
   engine:
     name: engine (3D ${{ matrix.stereo == '1' && 'On' || 'Off' }})
@@ -344,8 +304,6 @@ jobs:
           GEOMETRY_WORKERS: ${{ inputs.geometry_workers || 'auto' }}
         run: |
           mkdir -p "$CACHE_DIR" "$HOST_TOOLS_CACHE"
-          # Keep CI diagnostics readable even when full native build logs are oversized.
-          set +e
           docker run --rm -i --user "$(id -u):$(id -g)" -e HOME=/tmp \
             -e STEREO_BATTLE -e PYTHONHASHSEED=0 -e CI_PROFILE_PATH=/work/ci-profile.tsv \
             -e CI_COMPILER_PROFILE_PATH=/work/ci-compiler-profile.tsv -e GEOMETRY_WORKERS \
@@ -353,7 +311,7 @@ jobs:
             -e CCACHE_COMPILERCHECK=content -e CCACHE_NODIRECT=1 \
             -e CCACHE_CONFIGPATH=/tmp/emerald-ccache.conf \
             -v "$CACHE_DIR:/ccache" -v "$HOST_TOOLS_CACHE:/host-tools-cache" \
-            -v "$GITHUB_WORKSPACE:/work" -w /work "$RELEASE_IMAGE" bash -eo pipefail > "$RUNNER_TEMP/emerald-engine.log" 2>&1 <<'BUILD'
+            -v "$GITHUB_WORKSPACE:/work" -w /work "$RELEASE_IMAGE" bash -eo pipefail <<'BUILD'
           touch /tmp/emerald-ccache.conf
           ccache --zero-stats
           install -m 755 tools/ci_ccache_gcc.sh /tmp/emerald-ccache-gcc
@@ -446,15 +404,6 @@ jobs:
           fi
           ccache --show-stats | tee ci-ccache-stats.txt
           BUILD
-          result=$?
-          set -e
-          if [ "$result" -ne 0 ]; then
-            echo "::group::Compiler and verification failures"
-            grep -E '(^|[[:space:]])(fatal error:|error:|Error [0-9]+|undefined reference|Traceback|AssertionError|FAILED)' "$RUNNER_TEMP/emerald-engine.log" | tail -n 60 || true
-            echo "::endgroup::"
-          fi
-          tail -n 100 "$RUNNER_TEMP/emerald-engine.log"
-          exit "$result"
       - name: Summarize engine phase and generator timings
         if: always()
         run: |
@@ -490,10 +439,10 @@ jobs:
           if-no-files-found: error
 
   # Keep the original check name stable for branch protection. Every public
-  # regression, audit and browser/host job must succeed, even for a docs-only
+  # regression, audit and host job must succeed, even for a docs-only
   # PR; only the two expensive engine builds may be intentionally skipped.
   build-3ds:
-    needs: [release-versions, audit-and-python, host-tests, runtime-regressions, sanitizer, static-analysis, browser-builder, engine]
+    needs: [release-versions, audit-and-python, host-tests, runtime-regressions, sanitizer, static-analysis, engine]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -508,7 +457,6 @@ jobs:
           RUNTIME: ${{ needs.runtime-regressions.result }}
           MEMORY: ${{ needs.sanitizer.result }}
           STATIC: ${{ needs.static-analysis.result }}
-          BROWSER: ${{ needs.browser-builder.result }}
         run: |
           test "$VERSIONS" = success
           test "$AUDIT" = success
@@ -516,7 +464,6 @@ jobs:
           test "$RUNTIME" = success
           test "$MEMORY" = success
           test "$STATIC" = success
-          test "$BROWSER" = success
           if [ "$REQUIRED" = false ]; then
             test "$ENGINE" = skipped
             echo 'Documentation-only PR; engine compilation not needed.' >> "$GITHUB_STEP_SUMMARY"

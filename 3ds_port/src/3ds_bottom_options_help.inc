@@ -408,13 +408,13 @@ static const OptHelp sOptHelp[] = {
 
     /* GAME > RULES */
     {"move_split", 0, CTR_TEXT(
-        "Each move is physical or special by itself, as from the fourth generation on, instead of by its type. Adjusts some trainer and rental moves to match.",
-        "Cada movimiento es físico o especial por sí mismo, como desde la cuarta generación, y no según su tipo. Ajusta algunos movimientos de entrenadores y Pokémon de alquiler.",
-        "Chaque capacité est physique ou spéciale en elle-même, comme depuis la 4e génération, et non selon son type. Adapte certaines capacités des dresseurs et des Pokémon de location.",
-        "Ogni mossa è fisica o speciale di per sé, come dalla quarta generazione, e non in base al tipo. Adatta alcune mosse di Allenatori e Pokémon a noleggio.",
-        "Cada golpe é físico ou especial por si mesmo, como a partir da quarta geração, e não pelo tipo. Ajusta alguns golpes de treinadores e Pokémon de aluguel.",
-        "Jede Attacke ist für sich physisch oder speziell, wie ab der vierten Generation, nicht nach ihrem Typ. Passt einige Attacken von Trainern und Leih-Pokémon an.",
-        "わざの ぶつりと とくしゅが タイプでは なく わざごとに きまります. だい4せだいと おなじです. トレーナーと レンタルの わざも いちぶ かわります.")},
+        "Each move is physical or special by itself, as from the fourth generation on, instead of by its type. Changes some trainers' moves and most sets of the Battle Frontier.",
+        "Cada movimiento es físico o especial por sí mismo, como desde la cuarta generación, y no según su tipo. Cambia movimientos de algunos entrenadores y de la mayoría de Pokémon del Frente Batalla.",
+        "Chaque capacité est physique ou spéciale en elle-même, comme depuis la 4e génération, et non selon son type. Change des capacités de certains Dresseurs et de la plupart des Pokémon de la Zone de Combat.",
+        "Ogni mossa è fisica o speciale di per sé, come dalla quarta generazione, e non in base al tipo. Cambia mosse di alcuni Allenatori e di gran parte dei Pokémon del Parco Lotta.",
+        "Cada golpe é físico ou especial por si mesmo, como a partir da quarta geração, e não pelo tipo. Muda golpes de alguns treinadores e da maioria dos Pokémon da Fronteira de Batalha.",
+        "Jede Attacke ist für sich physisch oder speziell, wie ab der vierten Generation, nicht nach ihrem Typ. Ändert Attacken einiger Trainer und der meisten Pokémon der Kampfzone.",
+        "わざの ぶつりと とくしゅが タイプでは なく わざごとに きまります. だい4せだいと おなじです. トレーナーの いちぶと フロンティアの おおくの わざも かわります.")},
     {"status_immunity", 0, CTR_TEXT(
         "Electric types and Lightning Rod prevent paralysis. Original rules in link and Battle Frontier battles and replays.",
         "El tipo Eléctrico y Pararrayos evitan la parálisis. Reglas originales en combates de enlace, Frente Batalla y repeticiones.",

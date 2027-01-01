@@ -1,7 +1,6 @@
 name: macOS builder packaging
 
 on:
-  workflow_call:
   pull_request:
     paths:
       - ".github/workflows/macos-builder.yml"
@@ -16,8 +15,8 @@ on:
       - "upstream.lock"
 
 concurrency:
-  group: macos-builder-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read

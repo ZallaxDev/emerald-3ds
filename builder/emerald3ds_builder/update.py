@@ -1,5 +1,9 @@
 """Best-effort desktop builder updates, independent of the ROM and SD card.
 
+Looking for a release (find_update) only reads its metadata. Downloading,
+starting and replacing (prepare, handoff, promote_original) happen only after
+the player has pressed Update in the window.
+
 A release is one complete, checksum-verified native ZIP. Updates are staged
 side by side in per-user application data. After a successful GUI handoff,
 a dedicated extracted release folder can be replaced, preserving a rollback
@@ -39,9 +43,8 @@ MAX_FILES = 100_000
 CHUNK = 256 * 1024
 TIMEOUT = 8
 ATTEMPTS = 3
-READY_TIMEOUT = 20
+READY_TIMEOUT = 60     # a first start can wait for an antivirus to read it all
 HANDOFF = "EMERALD3DS_UPDATE_HANDOFF"
-OFFLINE_HANDOFF = "EMERALD3DS_UPDATE_OFFLINE"
 REPLACE_HANDOFF = "EMERALD3DS_UPDATE_REPLACE"
 VERSION_RE = re.compile(r"v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)\Z")
 DIGEST_RE = re.compile(r"[0-9a-f]{64}\Z")
@@ -478,7 +481,6 @@ def _environment() -> dict:
     # A new frozen executable must initialise its own PyInstaller runtime.
     env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
     env.pop(HANDOFF, None)
-    env.pop(OFFLINE_HANDOFF, None)
     env.pop(REPLACE_HANDOFF, None)
     return env
 
@@ -595,33 +597,58 @@ def _same_extraction(archive: Path, root: Path, asset: Asset, cancel=None) -> bo
         return False
 
 
-def prepare(current: str, system: str, progress, cancel=None, cache=None, opener=open_url):
+@dataclass(frozen=True)
+class Offer:
+    """A newer builder found by find_update(). Nothing of it is downloaded,
+    started or replaced until the player agrees and it goes to prepare()."""
+    asset: Asset
+    from_cache: bool = False     # offline, but an earlier run verified it
+
+
+def find_update(current: str, system: str, progress, cancel=None, cache=None,
+                opener=open_url) -> tuple[Offer | None, str]:
+    """Only look: read the release's metadata and say whether there is
+    something to offer. Writes nothing and runs nothing; never raises."""
+    cache = cache if cache is not None else cache_root()
+    try:
+        progress("Checking for a newer builder", None)
+        try:
+            asset = latest_asset(current, system, opener)
+        except Exception as exc:
+            _cancel(cancel)
+            asset = _cached_asset(cache, current, system)
+            if asset is None:
+                return None, f"Using the current builder ({exc})"
+            if not _valid_archive(cache / (asset.key + ".zip"), asset, cancel):
+                return None, "Offline or update unavailable; using the current builder"
+            return Offer(asset, from_cache=True), "Update available"
+        if asset is None:
+            return None, "Builder is up to date"
+        return Offer(asset), "Update available"
+    except Cancelled:
+        return None, "Update skipped; using the current builder"
+    except Exception as exc:
+        return None, f"Update unavailable; using the current builder ({exc})"
+
+
+def prepare(offer: Offer, progress, cancel=None, cache=None, opener=open_url):
     """Return (new executable, release tag, status), or (None, None, status).
 
-    No network or archive failure is fatal to the current builder. The caller
-    can skip any check or download; the current package remains untouched.
+    Call it only with an offer the player has accepted: this downloads the
+    package and runs it once. What is installed is exactly the asset that was
+    offered (tag, size and SHA-256). No network or archive failure is fatal to
+    the current builder; the current package remains untouched.
     """
     cache = cache if cache is not None else cache_root()
+    asset, from_cache = offer.asset, offer.from_cache
     try:
         with _lock(cache):
             _cancel(cancel)
-            progress("Checking for a newer builder", None)
-            from_cache = False
-            try:
-                asset = latest_asset(current, system, opener)
-            except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError,
-                    UpdateError) as exc:
-                _cancel(cancel)
-                asset = _cached_asset(cache, current, system)
-                if asset is None:
-                    return None, None, f"Using the current builder ({exc})"
-                from_cache = True
+            if from_cache:
                 archive = cache / (asset.key + ".zip")
                 if not _valid_archive(archive, asset, cancel):
                     return None, None, "Offline or update unavailable; using the current builder"
             else:
-                if asset is None:
-                    return None, None, "Builder is up to date"
                 archive = download(asset, cache, progress, cancel, opener)
             _cancel(cancel)
             progress(f"Preparing {asset.tag}", None)
@@ -655,7 +682,7 @@ def prepare(current: str, system: str, progress, cancel=None, cache=None, opener
         return None, None, f"Update unavailable; using the current builder ({exc})"
 
 
-def handoff(executable: Path, tag: str, cache=None, *, offline: bool = False) -> bool:
+def handoff(executable: Path, tag: str, cache=None) -> bool:
     """Start the verified new GUI and wait for it to report readiness.
 
     If it cannot initialise, terminate only our child and leave the current
@@ -669,8 +696,6 @@ def handoff(executable: Path, tag: str, cache=None, *, offline: bool = False) ->
         request = replacement_request(cache)
         if request is not None:
             env[REPLACE_HANDOFF] = json.dumps(request)
-        if offline:
-            env[OFFLINE_HANDOFF] = "1"
         child = None
         ready = False
         try:

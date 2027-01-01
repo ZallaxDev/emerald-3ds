@@ -79,8 +79,10 @@ also refuses an incompatible pack when it starts.
    card as above. Launch the updated game from the Homebrew Launcher.
 
 The standalone desktop GUI checks the latest stable release at launch and,
-when a matching Windows/macOS ZIP exists, downloads the complete package
-and verifies its SHA-256 and byte length before restarting into it. The new
+when a matching Windows/macOS ZIP exists, asks: **Update** or **Not now**.
+Nothing is downloaded, started or replaced unless you press **Update**. It
+then downloads the complete package and verifies its SHA-256 and byte length
+before restarting into it. The new
 package first runs from the user's local application-data folder. After its
 window successfully opens and the old process exits, the updater replaces the
 original extracted release folder in place if it is a dedicated, writable
@@ -94,11 +96,9 @@ resume on the next attempt or launch. If the check fails (including offline
 or missing/incompatible platform assets), select **Continue with this version**
 or let it fall back to the current builder. A previously verified cached release
 can also be used offline. Source and CLI invocations remain pinned to their
-chosen local payload. The GUI has a checkbox to disable online downloads of
-optional follower sprites (automatically off when the update check is skipped
-or unavailable); CLI `build` and `install` accept `--offline` for the same
-purpose. Locally available followers can still be included. Older installers
-without this updater need one manual download before they can use it.
+chosen local payload. CLI `build` and `install` accept `--offline` to use
+only the follower sprites already on this computer. The builders of
+0.6.1 and older have no updater: download the new release by hand, once.
 
 A full update always needs the builder (or web builder) of the release you are installing: regenerate `emerald3ds.pak` with the
 builder from the release you are installing: a data pack only works with its

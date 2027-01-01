@@ -64,32 +64,35 @@ Updating
 --------
 The standalone Windows/macOS window checks the latest stable GitHub release
 before asking for the ROM. If a newer ZIP for your platform is published,
-it downloads the full package, verifies its size and SHA-256, extracts it
-safely and opens the new builder. Interrupted downloads resume when possible.
+it asks: "Update" or "Not now". Nothing is downloaded, started or replaced
+unless you press "Update". It then downloads the full package, verifies its
+size and SHA-256, extracts it safely and opens the new builder. Interrupted
+downloads resume when possible.
 After the new window opens and the old process exits, a dedicated writable
 release folder is replaced at the same path. A sibling .rollback-* folder
 retains the previous version. If replacement cannot be done safely (e.g. the
 folder contains other files or is locked), the verified cached builder runs
 without touching the original. If offline, the server is down,
 the package is missing/incompatible, or an update fails, the current builder
-still works. Optional online follower downloads are disabled when falling back;
-you can also toggle them on the install screen or use --offline for CLI
-build/install (local and cached sprites are still used). "Continue with this
-version" skips the check at any time before handoff. Previously verified
-packages are cached in local application data and can be reused offline.
+still works. "Continue with this version" stops the check or the download at
+any time before the new builder starts. Previously verified packages are
+cached in local application data and can be offered offline. On the command
+line, --offline makes build/install use only the follower sprites already on
+this computer.
 No ROM or SD card content is sent online.
 
 If you need to roll back an in-place update, close both builders first.
 Move the new dedicated release folder aside, then rename the retained
 sibling folder ending in .rollback-* to the original folder name. Start
-the previous builder and choose "Continue with this version" if it offers
-an update again. Keep the rollback copy until you have verified the updated
+the previous builder and choose "Not now" when it offers the update
+again. Keep the rollback copy until you have verified the updated
 builder works. Do not move or rename your SD card or ROM for this operation.
 
 Command-line and source builds deliberately remain pinned to their local
-release and payload. An older builder without this feature must be upgraded
-manually once. A data pack only works with a compatible game version, so
-always keep the released executable and generated pack together.
+release and payload. The builders of 0.6.1 and older do not have this
+feature: download the new release by hand, once. A data pack only works with
+a compatible game version, so always keep the released executable and
+generated pack together.
 
 Legal
 -----
