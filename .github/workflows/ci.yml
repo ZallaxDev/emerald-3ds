@@ -105,6 +105,7 @@ jobs:
           python 3ds_port/tests/ra_coverage_tools_test.py
           python 3ds_port/tests/ra_checkpoint_tools_test.py
           python 3ds_port/tests/ra_native_probe_test.py
+          python 3ds_port/tests/ra_native_game_runner_test.py
           gcc -std=c99 -O2 -Wall -Wextra -Werror -I3ds_port/include \
               3ds_port/tests/ra_memory_test.c 3ds_port/src/3ds_ra_memory.c -o /tmp/ra_memory_test
           /tmp/ra_memory_test

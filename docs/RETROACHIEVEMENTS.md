@@ -365,6 +365,44 @@ battles, save/reload, Pokédex, minigames and Frontier scenarios and compare
 both positive and negative achievement conditions using the same set
 definition revision. No server credit is enabled by the harness.
 
+### Full-game Azahar checkpoint launcher
+
+Use only an **existing, locally authorized diagnostic 3DSX and matching
+data pack** from that exact build; this launcher does not download,
+assemble, extract, modify or publish game assets. The ordinary CI engine
+is ROM-free but has no checkpoint diagnostic. A previous release's data
+pack may have a different ABI and must not be forced to load. The runner
+checks ROMFS engine/abi.bin, the diagnostic code marker, pack header and
+index bounds/checksums and clean English ROM identity before any launch.
+It does not read the pack's payload. Information-only mode can inspect
+the ABI without a pack:
+
+```sh
+python tools/ra_native_game_runner.py --engine /local/diagnostic.3dsx --info-only
+```
+
+With a matching diagnostic build and existing authorized pack:
+
+```sh
+python tools/ra_native_game_runner.py --engine /local/diagnostic.3dsx \
+  --pack /local/emerald3ds.pak --core /local/azahar_libretro.so \
+  --script /local/native-input-checkpoints.json --outdir /private/native-checkpoints
+```
+
+Input steps use the same `frames`, `buttons`, `release`, `repeat`,
+and optional `checkpoint` label keys as the original-emulator script.
+The runner places the existing pack in disposable virtual SD storage,
+plays the scripted steps without audio/video output or RA login, makes
+an explicit checkpoint request at each label, and retains only the
+checkpoint fingerprint files in the specified private directory. The
+native and original input scripts may require different frame counts
+to reach equivalent gameplay; match semantic states, not wall time. Use
+the original reference comparison command above with each resulting
+native checkpoint. Never commit the installed pack or any private
+reference material. The normal CI engine was checked in Azahar without
+any data pack: it launches but lacks the diagnostic marker. Full-game
+comparisons require the matching authorized diagnostic installation.
+
 ### Standalone ARM32 hardware/emulator probe
 
 The separate `tools/ra_native_probe.c` homebrew program links the

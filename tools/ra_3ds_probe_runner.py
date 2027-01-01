@@ -1,104 +1,142 @@
 #!/usr/bin/env python3
-"""Run only the standalone ROM-free native probe in an offline Azahar core.
-No game image, audio, video, achievement client, or account is required.
+"""Run a supplied standalone native probe in isolated Azahar storage.
+No game image, audio/video output, achievement client or account required.
+The session class also supports an already-authorized diagnostic game.
 """
 import argparse
 import ctypes as C
 from pathlib import Path
 import shutil
 import tempfile
-
-from ra_gba_reference import ENV, VIDEO, AUDIO, BATCH, POLL, INPUT, GameInfo, CoreInfo
+from ra_gba_reference import ENV, VIDEO, AUDIO, BATCH, POLL, INPUT, GameInfo, CoreInfo, BUTTONS
 
 class Variable(C.Structure):
     _fields_=[("key", C.c_char_p),("value", C.c_char_p)]
 
-def run(core, executable, fixture, max_frames):
-    with tempfile.TemporaryDirectory(prefix="ra-azahar-") as tmp:
-        root=Path(tmp)
-        sd=root/"Azahar/sdmc"
-        sd.mkdir(parents=True)
-        shutil.copyfile(fixture,sd/"ra-probe-input.bin")
-        (sd/"ra-probe-input.bin").chmod(0o600)
-        result=sd/"ra-probe-result.txt"
-        directory=str(root).encode()
-        opts={b"citra_graphics_api":b"Software",
-              b"citra_use_virtual_sd":b"enabled",
-              b"citra_use_libretro_save_path":b"LibRetro Default",
-              b"citra_use_audio":b"disabled",
-              b"citra_use_disk_shader_cache":b"disabled"}
-        errors=[]
-        shutdown=False
-        def environment(cmd,data):
-            nonlocal shutdown
-            try:
-                if cmd in (9,31):
-                    C.cast(data,C.POINTER(C.c_char_p))[0]=directory
-                    return True
-                if cmd==15:
-                    v=C.cast(data,C.POINTER(Variable)).contents
-                    if v.key not in opts:return False
-                    v.value=opts[v.key]
-                    return True
-                if cmd in (3,17):
-                    C.cast(data,C.POINTER(C.c_bool))[0]=False
-                    return True
-                if cmd==52:
-                    C.cast(data,C.POINTER(C.c_uint))[0]=0
-                    return True
-                if cmd==(47|0x10000):
-                    C.cast(data,C.POINTER(C.c_uint))[0]=0
-                    return True
-                if cmd==7:
-                    shutdown=True
-                    return True
-                # Ignore software pixel format and timing metadata; never
-                # accept a hardware render context or expose network APIs.
-                return cmd in (10,16,32,37,36|0x10000,42|0x10000)
-            except Exception as exc:
-                errors.append(str(exc))
-                return False
-        lib=C.CDLL(str(core.resolve()))
-        ci=CoreInfo()
-        lib.retro_get_system_info.argtypes=[C.POINTER(CoreInfo)]
-        lib.retro_get_system_info(C.byref(ci))
-        if ci.library_name!=b"Azahar" or not ci.need_fullpath:
-            raise ValueError("expected Azahar libretro core")
-        callbacks=[ENV(environment),VIDEO(lambda *_: None),AUDIO(lambda *_:None),
-                   BATCH(lambda _,n:n),POLL(lambda:None),INPUT(lambda *_:0)]
-        for name,cb in zip(["retro_set_environment","retro_set_video_refresh",
-                            "retro_set_audio_sample","retro_set_audio_sample_batch",
-                            "retro_set_input_poll","retro_set_input_state"],callbacks):
-            fn=getattr(lib,name)
-            fn.argtypes=[type(cb)]
-            fn.restype=None
-            fn(cb)
-        for name in ("retro_init","retro_deinit","retro_run","retro_unload_game"):
-            fn=getattr(lib,name);fn.argtypes=[];fn.restype=None
-        lib.retro_load_game.argtypes=[C.POINTER(GameInfo)]
-        lib.retro_load_game.restype=C.c_bool
-        lib.retro_init()
-        loaded=False
+class AzaharSession:
+    def __init__(self,core):
+        self.temp=tempfile.TemporaryDirectory(prefix="ra-azahar-")
+        self.root=Path(self.temp.name)
+        self.sd=self.root/"Azahar/sdmc"
+        self.sd.mkdir(parents=True)
+        self.directory=str(self.root).encode()
+        self.opts={b"citra_graphics_api":b"Software",
+                   b"citra_use_virtual_sd":b"enabled",
+                   b"citra_use_libretro_save_path":b"LibRetro Default",
+                   b"citra_use_disk_shader_cache":b"disabled"}
+        self.errors=[]
+        self.shutdown=False
+        self.keys=set()
+        self.frames=0
+        self.loaded=False
+        self.initialized=False
         try:
-            info=GameInfo(str(executable.resolve()).encode(),None,0,None)
-            loaded=lib.retro_load_game(C.byref(info))
-            if not loaded:
-                raise ValueError("Azahar refused the standalone homebrew probe")
-            for _ in range(max_frames):
-                if shutdown:
-                    break
-                if result.is_file():
-                    tail=result.read_bytes().splitlines()
-                    if tail and tail[-1].startswith((b"PASS ",b"FAIL ")):
-                        break
-                lib.retro_run()
-                if errors:
-                    raise ValueError(errors[0])
+            self.lib=C.CDLL(str(core.resolve()))
+            ci=CoreInfo()
+            self.lib.retro_get_system_info.argtypes=[C.POINTER(CoreInfo)]
+            self.lib.retro_get_system_info(C.byref(ci))
+            if ci.library_name!=b"Azahar" or not ci.need_fullpath:
+                raise ValueError("expected Azahar libretro core")
+            self.callbacks=[ENV(self.environment),VIDEO(lambda *_: None),AUDIO(lambda *_:None),
+                            BATCH(lambda _,n:n),POLL(lambda:None),INPUT(self.input)]
+            for name,cb in zip(["retro_set_environment","retro_set_video_refresh",
+                                "retro_set_audio_sample","retro_set_audio_sample_batch",
+                                "retro_set_input_poll","retro_set_input_state"],self.callbacks):
+                fn=getattr(self.lib,name)
+                fn.argtypes=[type(cb)]
+                fn.restype=None
+                fn(cb)
+            for name in ("retro_init","retro_deinit","retro_run","retro_unload_game"):
+                fn=getattr(self.lib,name);fn.argtypes=[];fn.restype=None
+            self.lib.retro_load_game.argtypes=[C.POINTER(GameInfo)]
+            self.lib.retro_load_game.restype=C.c_bool
+            self.lib.retro_init()
+            self.initialized=True
+        except BaseException:
+            self.close()
+            raise
+
+    def environment(self,cmd,data):
+        try:
+            if cmd in (9,31):
+                C.cast(data,C.POINTER(C.c_char_p))[0]=self.directory
+                return True
+            if cmd==15:
+                v=C.cast(data,C.POINTER(Variable)).contents
+                if v.key not in self.opts:return False
+                v.value=self.opts[v.key]
+                return True
+            if cmd in (3,17):
+                C.cast(data,C.POINTER(C.c_bool))[0]=False
+                return True
+            if cmd==52:
+                C.cast(data,C.POINTER(C.c_uint))[0]=0
+                return True
+            if cmd==(47|0x10000):
+                C.cast(data,C.POINTER(C.c_uint))[0]=0
+                return True
+            if cmd==7:
+                self.shutdown=True
+                return True
+            return cmd in (10,16,32,37,36|0x10000,42|0x10000)
+        except Exception as exc:
+            self.errors.append(str(exc))
+            return False
+
+    def input(self,port,device,index,button):
+        if port or device!=1 or index:return 0
+        if button==256:return sum(1<<b for b in self.keys)
+        return int(button in self.keys)
+
+    def load(self,executable):
+        if self.loaded:raise ValueError("only one game per isolated session")
+        info=GameInfo(str(executable.resolve()).encode(),None,0,None)
+        self.loaded=self.lib.retro_load_game(C.byref(info))
+        if not self.loaded:raise ValueError("Azahar refused the supplied 3DSX")
+
+    def step(self,frames,buttons=()):
+        if not self.loaded or not 1<=frames<=60000:raise ValueError("invalid native step")
+        self.keys={BUTTONS[b] for b in buttons}
+        try:
+            for _ in range(frames):
+                if self.shutdown:break
+                self.lib.retro_run()
+                self.frames+=1
+                if self.errors:raise ValueError(self.errors[0])
         finally:
-            if loaded:lib.retro_unload_game()
-            lib.retro_deinit()
+            self.keys.clear()
+
+    def close(self):
+        if self.loaded:
+            self.lib.retro_unload_game()
+            self.loaded=False
+        if self.initialized:
+            self.lib.retro_deinit()
+            self.initialized=False
+        self.temp.cleanup()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self,*_):
+        self.close()
+
+
+def run(core,executable,fixture,max_frames):
+    with AzaharSession(core) as session:
+        shutil.copyfile(fixture,session.sd/"ra-probe-input.bin")
+        (session.sd/"ra-probe-input.bin").chmod(0o600)
+        result=session.sd/"ra-probe-result.txt"
+        session.load(executable)
+        for _ in range(max_frames):
+            if session.shutdown:break
+            if result.is_file():
+                tail=result.read_bytes().splitlines()
+                if tail and tail[-1].startswith((b"PASS ",b"FAIL ")):
+                    break
+            session.step(1)
         if not result.exists():
-            found=list(root.rglob("ra-probe-result.txt"))
+            found=list(session.root.rglob("ra-probe-result.txt"))
             if len(found)==1:result=found[0]
             else:raise ValueError("native app did not produce a result")
         text=result.read_text(encoding="ascii")
