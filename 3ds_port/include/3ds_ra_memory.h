@@ -1,0 +1,44 @@
+#ifndef CTR_RA_MEMORY_H
+#define CTR_RA_MEMORY_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+/* RetroAchievements' GBA address space: IWRAM, EWRAM, then save RAM.
+ * The native port has no corresponding contiguous RAM allocation.
+ * Only explicitly reviewed, currently valid regions may be read. */
+#define CTR_RA_IWRAM_BASE UINT32_C(0x03000000)
+#define CTR_RA_EWRAM_BASE UINT32_C(0x02000000)
+#define CTR_RA_IWRAM_SIZE UINT32_C(0x8000)
+#define CTR_RA_EWRAM_SIZE UINT32_C(0x40000)
+#define CTR_RA_MEMORY_SIZE (CTR_RA_IWRAM_SIZE + CTR_RA_EWRAM_SIZE)
+#define CTR_RA_MAX_REGIONS 64
+
+typedef struct {
+    uint32_t address; /* flattened RetroAchievements address */
+    uint32_t size;
+    const uint8_t *bytes;
+} CtrRaRegion;
+
+typedef struct {
+    CtrRaRegion regions[CTR_RA_MAX_REGIONS];
+    size_t count;
+    bool valid;
+} CtrRaMemory;
+
+void CtrRaMemory_Init(CtrRaMemory *map);
+/* Reject unmapped addresses including save RAM (not supported yet). */
+bool CtrRaMemory_Offset(uint32_t gba, uint32_t size, uint32_t *offset);
+/* Reject aliasing, overlaps, empty ranges, and overflow; failure invalidates
+ * the map until Init. Pointers are owned by the caller, not the map. */
+bool CtrRaMemory_Add(CtrRaMemory *map, uint32_t gba, const void *bytes, uint32_t size);
+/* Validate the entire request before copying any bytes. Never fill gaps with
+ * guessed zero values: this could cause incorrect achievement unlocks. */
+uint32_t CtrRaMemory_Read(const CtrRaMemory *map, uint32_t address, void *out, uint32_t size);
+/* Reconstruct an original guest pointer using the live offset within the
+ * corresponding native ASLR allocation; never expose the native address. */
+bool CtrRaMemory_GuestPointer(uint32_t gbaBase, uint32_t nativeBlockSize,
+                            uintptr_t nativeBase, uintptr_t live,
+                            uint32_t allocationSize, uint8_t out[4]);
+#endif

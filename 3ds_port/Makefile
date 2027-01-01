@@ -182,6 +182,13 @@ $(error PORT_LANG must be en or pt_br)
 endif
 CPPFLAGS += -DCTR_LANG_PT_BR=$(CTR_LANG_PT_BR)
 GAMEFLAGS += -DCTR_LANG_PT_BR=$(CTR_LANG_PT_BR)
+# Opt-in device-only memory diagnostic. It cannot be used for a release.
+ifneq ($(strip $(CTR_RA_DIAGNOSTIC_MAP)),)
+ifneq ($(filter release,$(MAKECMDGOALS)),)
+$(error RetroAchievements diagnostic map must not be used for release)
+endif
+GAMEFLAGS += -DCTR_RA_DIAGNOSTIC=1
+endif
 CPPFLAGS += -DCTR_DATA_BACKEND=$(DATA_BACKEND)
 # Legacy code has existing warnings; platform code remains -Werror.
 GAMECFLAGS := $(filter-out -Werror,$(CFLAGS)) -fsigned-char -fno-strict-aliasing
@@ -254,7 +261,7 @@ build/buildinfo.o: build/buildinfo.c
 $(OBJECTS): build/config
 build/config: FORCE
 	@mkdir -p build
-	@printf '%s\n' '$(CPPFLAGS) $(CFLAGS) $(GAMEFLAGS) $(GAMECFLAGS) $(LDFLAGS) $(LIBS)' > build/config.new
+	@printf '%s\n' '$(CPPFLAGS) $(CFLAGS) $(GAMEFLAGS) $(GAMECFLAGS) $(LDFLAGS) $(LIBS) RA_DIAGNOSTIC_MAP=$(CTR_RA_DIAGNOSTIC_MAP)' > build/config.new
 	@cmp -s build/config.new $@ || cp build/config.new $@
 	@rm -f build/config.new
 

@@ -70,6 +70,21 @@ FULL_DATA_OBJS += build/root/3ds_script_blob.o build/root/3ds_script_keep.o
 FULL_DATA_OBJS += build/root/3ds_song_blob.o
 BACKEND_SRCS := src/3ds_assets.c src/3ds_map_loader.c src/3ds_compat.c
 BACKEND_SRCS += src/3ds_game_full.c src/3ds_game_bridge.c src/3ds_script_loader.c
+# RetroAchievements memory feasibility work, no accounts/network in this build.
+# A developer must explicitly provide the header produced from a verified
+# matching English original ELF/ROM. Never use a synthetic test map on hardware.
+BACKEND_SRCS += src/3ds_ra_memory.c src/3ds_ra_game.c
+ifneq ($(strip $(CTR_RA_DIAGNOSTIC_MAP)),)
+build/bridge/3ds_ra_game.o: FULLCFLAGS += -DCTR_RA_MAP_HEADER='"$(abspath $(CTR_RA_DIAGNOSTIC_MAP))"'
+build/bridge/3ds_ra_game.o: $(abspath $(CTR_RA_DIAGNOSTIC_MAP))
+endif
+# Check the optional mapped code against the real ARM game declarations
+# without linking it or adding an unverified map to the release artifact.
+.PHONY: verify-ra-layout
+verify-ra-layout:
+	@test -n "$(CTR_RA_MAP)" && test -f "$(CTR_RA_MAP)"
+	"$(CC)" $(FULLFLAGS) $(FULLCFLAGS) -DCTR_RA_DIAGNOSTIC=1 -DCTR_RA_COMPILE_ONLY=1 -DCTR_RA_MAP_HEADER='"$(abspath $(CTR_RA_MAP))"' \
+	  -fsyntax-only src/3ds_ra_game.c
 # The Fly sky scene's supply from the game (include/3ds_fly_sky.h).
 BACKEND_SRCS += src/3ds_fly_sky.c
 BACKEND_SRCS += src/3ds_bottom_ui.c

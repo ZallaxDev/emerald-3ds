@@ -1,0 +1,116 @@
+#include "3ds_ra_memory.h"
+
+#include <string.h>
+
+void CtrRaMemory_Init(CtrRaMemory *map)
+{
+    if (map != NULL) {
+        memset(map, 0, sizeof(*map));
+        map->valid = true;
+    }
+}
+
+bool CtrRaMemory_Offset(uint32_t gba, uint32_t size, uint32_t *offset)
+{
+    uint32_t start, limit, flat;
+    if (offset == NULL || size == 0)
+        return false;
+    if (gba >= CTR_RA_IWRAM_BASE && gba - CTR_RA_IWRAM_BASE < CTR_RA_IWRAM_SIZE) {
+        start = gba - CTR_RA_IWRAM_BASE;
+        limit = CTR_RA_IWRAM_SIZE;
+        flat = start;
+    } else if (gba >= CTR_RA_EWRAM_BASE && gba - CTR_RA_EWRAM_BASE < CTR_RA_EWRAM_SIZE) {
+        start = gba - CTR_RA_EWRAM_BASE;
+        limit = CTR_RA_EWRAM_SIZE;
+        flat = CTR_RA_IWRAM_SIZE + start;
+    } else {
+        return false;
+    }
+    if (size > limit - start)
+        return false;
+    *offset = flat;
+    return true;
+}
+
+bool CtrRaMemory_Add(CtrRaMemory *map, uint32_t gba, const void *bytes, uint32_t size)
+{
+    uint32_t address;
+    size_t i;
+    if (map == NULL || !map->valid)
+        return false;
+    if (bytes == NULL || map->count >= CTR_RA_MAX_REGIONS ||
+        !CtrRaMemory_Offset(gba, size, &address))
+        goto invalid;
+    for (i = 0; i < map->count; ++i) {
+        const CtrRaRegion *r = &map->regions[i];
+        if (address < r->address + r->size && r->address < address + size)
+            goto invalid;
+    }
+    map->regions[map->count++] = (CtrRaRegion){address, size, bytes};
+    return true;
+invalid:
+    map->valid = false;
+    return false;
+}
+
+static const CtrRaRegion *Find(const CtrRaMemory *map, uint32_t address)
+{
+    size_t i;
+    for (i = 0; i < map->count; ++i) {
+        const CtrRaRegion *r = &map->regions[i];
+        if (address >= r->address && address - r->address < r->size)
+            return r;
+    }
+    return NULL;
+}
+
+uint32_t CtrRaMemory_Read(const CtrRaMemory *map, uint32_t address, void *out, uint32_t size)
+{
+    uint32_t position, left;
+    unsigned pass;
+    uint8_t *dest = out;
+    if (!map || !map->valid || !out || !size || address >= CTR_RA_MEMORY_SIZE ||
+        size > CTR_RA_MEMORY_SIZE - address)
+        return 0;
+    /* First pass validates; second copies. All access is on the game thread. */
+    for (pass = 0; pass < 2; ++pass) {
+        position = address;
+        left = size;
+        while (left) {
+            const CtrRaRegion *r = Find(map, position);
+            uint32_t at, chunk;
+            if (!r)
+                return 0;
+            at = position - r->address;
+            chunk = r->size - at;
+            if (chunk > left)
+                chunk = left;
+            if (pass)
+                memcpy(dest + (position - address), r->bytes + at, chunk);
+            position += chunk;
+            left -= chunk;
+        }
+    }
+    return size;
+}
+
+bool CtrRaMemory_GuestPointer(uint32_t gbaBase, uint32_t nativeBlockSize,
+                            uintptr_t nativeBase, uintptr_t live,
+                            uint32_t allocationSize, uint8_t out[4])
+{
+    uint32_t guest, flat;
+    uintptr_t delta;
+    if (!out || !nativeBase || !live || live < nativeBase ||
+        nativeBlockSize == 0 || allocationSize < nativeBlockSize ||
+        !CtrRaMemory_Offset(gbaBase, allocationSize, &flat))
+        return false;
+    delta = live - nativeBase;
+    if ((delta & 3) || delta > allocationSize - nativeBlockSize)
+        return false;
+    guest = gbaBase + (uint32_t)delta;
+    out[0] = (uint8_t)guest;
+    out[1] = (uint8_t)(guest >> 8);
+    out[2] = (uint8_t)(guest >> 16);
+    out[3] = (uint8_t)(guest >> 24);
+    return true;
+}

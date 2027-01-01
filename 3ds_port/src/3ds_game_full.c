@@ -87,6 +87,9 @@
 
 #include "3ds_battle_hud.h"
 #include "3ds_platform.h"
+#ifdef CTR_RA_DIAGNOSTIC
+#include "3ds_ra_game.h"
+#endif
 #include "3ds_input.h"
 #include "3ds_video.h"
 #include "3ds_fly_sky.h"
@@ -1760,6 +1763,10 @@ void CtrGame_WaitFrame(void)
         CtrLog_Write(CTR_LOG_GAME, "frame %lu: game reached VBlank wait", (unsigned long)sFrames);
     Port_ProfScene((const void *)gMain.callback2);
     ProfBattleFrame();
+#ifdef CTR_RA_DIAGNOSTIC
+    if (sFrames % 120 == 0 && (gMain.callback2 == CB2_Overworld || gMain.inBattle) && !CtrScenario_Active())
+        CtrRaGame_Diagnostic();
+#endif
     /* The battle scene itself, not the bag, party or summary it opens: it has
      * its own speed and keys (3ds_platform.c). */
     CtrPlatform_SetBattleScene(gMain.inBattle && gMain.callback2 == BattleMainCB2);
