@@ -182,6 +182,14 @@ bool CtrRaDevice_Available(void)
     return CtrRaGame_Hash() != NULL;
 }
 
+void CtrRaDevice_GameReset(void)
+{
+    /* Called before native game RAM is restored/reinitialized. */
+    sMemory.map.valid = false;
+    CtrRa_Wipe(sMemory.trainerId, sizeof(sMemory.trainerId));
+    if (!sClosing) CtrRaSession_GameReset(sSession);
+}
+
 void CtrRaDevice_Frame(bool gameplay)
 {
     if (sLocalError != sPriorError) {
@@ -228,8 +236,15 @@ void CtrRaDevice_Frame(bool gameplay)
     bool sample = gameplay && CtrRaSession_Status(sSession) == CTR_RA_VIEWING;
     uint64_t t0 = sample ? svcGetSystemTick() : 0;
 #endif
-    if (gameplay) CtrRaGame_Build(&sMemory);
-    else sMemory.map.valid = false;
+    if (gameplay && CtrRaGame_Build(&sMemory)) {
+        CtrRaGameContext context;
+        memcpy(context.trainer, sMemory.trainerId, sizeof(context.trainer));
+        memcpy(context.save1, sMemory.save1Pointer, sizeof(context.save1));
+        memcpy(context.save2, sMemory.save2Pointer, sizeof(context.save2));
+        memcpy(context.storage, sMemory.storagePointer, sizeof(context.storage));
+        CtrRaSession_ObserveGame(sSession, &context);
+        CtrRa_Wipe(&context, sizeof(context));
+    } else sMemory.map.valid = false;
 #if CTR_RA_PROFILE
     uint64_t t1 = sample ? svcGetSystemTick() : 0;
 #endif
@@ -419,4 +434,5 @@ done:
     VaultClear();
 #endif
 }
+
 

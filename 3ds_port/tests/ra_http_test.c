@@ -16,6 +16,7 @@ static struct {
     unsigned init, open, ssl, root, headers, post, begin, reads, sizes, cancel, close, exit;
     uint64_t ticks;
     bool cancelled;
+    const char *expectedPost;
 } m;
 static const uint8_t dummyRoot[] = {1,2,3,4};
 static const CtrRaTls tls = {dummyRoot, sizeof(dummyRoot)};
@@ -25,6 +26,7 @@ static void Reset(enum Fault fault, u32 code, u32 length)
 {
     memset(&m, 0, sizeof(m));
     m.fault = fault; m.responseStatus = code; m.length = m.advertised = length;
+    m.expectedPost = payload;
 }
 uint64_t svcGetSystemTick(void) { return m.ticks; }
 uint64_t osGetTime(void) { return m.ticks / (SYSCLOCK_ARM11 / 1000); }
@@ -64,7 +66,7 @@ Result httpcAddRequestHeaderField(httpcContext *c, const char *name, const char 
 Result httpcAddPostDataRaw(httpcContext *c, const u32 *data, u32 size)
 {
     (void)c; ++m.post;
-    assert(m.root == 1 && m.headers == 3 && size == strlen(payload) && !memcmp(data,payload,size));
+    assert(m.root == 1 && m.headers == 3 && size == strlen(m.expectedPost) && !memcmp(data,m.expectedPost,size));
     return m.fault == POST ? FAIL : 0;
 }
 Result httpcBeginRequest(httpcContext *c)
@@ -125,17 +127,23 @@ static void Failure(enum Fault fault, u32 length)
     if (fault == SSL || fault == ROOT || fault == HEADER) assert(!m.post && !m.begin);
     if (fault == STALL) assert(m.reads <= 30);
 }
-static void Success(u32 code, u32 length, bool unknownSize)
+static void SuccessPost(const char *post, u32 code, u32 length, bool unknownSize)
 {
     Reset(OK, code, length);
+    m.expectedPost = post;
     if (unknownSize) m.advertised = 0;
     char *body = NULL; size_t size = 0;
-    assert(CtrRaHttp_Post(payload,&body,&size,&m.cancelled,(void *)&tls) == (int)code);
+    assert(CtrRaHttp_Post(post,&body,&size,&m.cancelled,(void *)&tls) == (int)code);
     assert(body && size == length && body[size] == 0);
     for (size_t i = 0; i < size; ++i) assert((u8)body[i] == i % 251);
     assert(m.close == 1 && m.exit == 1 && !m.cancel);
     free(body);
 }
+static void Success(u32 code,u32 length,bool unknownSize)
+{
+    SuccessPost(payload,code,length,unknownSize);
+}
+
 int main(void)
 {
     static const enum Fault faults[] = { INIT, OPEN, SSL, ROOT, HEADER, POST, BEGIN, STATUS,
@@ -152,6 +160,8 @@ int main(void)
     Success(401, 123, false);
     Success(429, 123, false);
     Success(503, 123, false);
+    SuccessPost("r=unlocks&u=Fixture&t=DummyToken&g=123&h=0",200,123,false);
+    SuccessPost("r=unlocks&u=Fixture&t=DummyToken&g=123&h=1",200,123,false);
     for (u32 code = 300; code < 400; ++code) {
         Reset(OK,code,10); char *body = NULL; size_t size = 0;
         assert(CtrRaHttp_Post(payload,&body,&size,&m.cancelled,(void *)&tls) < 0);
@@ -160,7 +170,8 @@ int main(void)
     Reset(OK,200,10);
     char *body = NULL; size_t size = 0;
     static const char *const disallowed[] = {
-        "r=awardachievement&a=1",
+        "r=awardachievement&a=1", "r=startsession&u=Fixture&t=DummyToken&g=123",
+        "r=ping&u=Fixture&t=DummyToken&g=123", "r=submitlbentry&u=Fixture&t=DummyToken",
         "r=login2&u=Fixture&p=FakePassword&r=awardachievement",
         "r=login2&u=Fixture&p=FakePassword&%72=awardachievement",
         "r=login2&u=Fixture&p=FakePassword;r=awardachievement",
@@ -176,7 +187,13 @@ int main(void)
         "r=achievementsets&u=Fixture&t=DummyToken&g=1&g=2",
         "r=achievementsets&u=Fixture&t=DummyToken&m=short",
         "r=achievementsets&u=Fixture&t=DummyToken&g=",
-        "r=achievementsets&u=Fixture&t=DummyToken&g=-1", ""
+        "r=achievementsets&u=Fixture&t=DummyToken&g=-1",
+        "r=unlocks&u=Fixture&t=DummyToken&g=123&h=0&r=awardachievement",
+        "r=unlocks&u=Fixture&t=DummyToken&g=123&h=0&h=1",
+        "r=unlocks&u=Fixture&t=DummyToken&g=123&h=2",
+        "r=unlocks&u=Fixture&t=DummyToken&g=0&h=0",
+        "r=unlocks&u=Fixture&t=DummyToken&g=4294967296&h=0",
+        "r=unlocks&u=Fixture&p=DummyPassword&g=123&h=0", ""
     };
     for (size_t i = 0; i < sizeof(disallowed)/sizeof(disallowed[0]); ++i) {
         assert(!CtrRaProtocol_PostAllowed(disallowed[i]));
@@ -187,6 +204,8 @@ int main(void)
     assert(CtrRaProtocol_PostAllowed("r=login2&u=Fixture&t=DummyToken"));
     assert(CtrRaProtocol_PostAllowed(payload));
     assert(CtrRaProtocol_PostAllowed("r=achievementsets&u=Fixture&t=DummyToken&g=1"));
+    assert(CtrRaProtocol_PostAllowed("r=unlocks&u=Fixture&t=DummyToken&g=123&h=0"));
+    assert(CtrRaProtocol_PostAllowed("r=unlocks&u=Fixture&t=DummyToken&g=123&h=1"));
     assert(CtrRaHttp_Post(payload,&body,&size,&m.cancelled,NULL) < 0 && !m.init);
     m.cancelled = true;
     assert(CtrRaHttp_Post(payload,&body,&size,&m.cancelled,(void *)&tls) < 0 && !m.init);

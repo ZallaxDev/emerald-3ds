@@ -288,6 +288,10 @@ bool CtrRaGame_Build(CtrRaGameMemory *memory)
     ADD_FIELD(&gSaveBlock2Ptr->frontier, BattleFrontier, battlesCount, save2 + 0x64C);
     ADD_FIELD(gPokemonStoragePtr, PokemonStorage, currentBox, storage);
     ADD_FIELD(gPokemonStoragePtr, PokemonStorage, boxes, storage);
+    /* Already a reviewed SaveBlock2 field above. Keep only a transient
+     * identity for state boundaries; never log or expose another address. */
+    CHECK(trainer_identity, sizeof(gSaveBlock2Ptr->playerTrainerId) == sizeof(memory->trainerId));
+    memcpy(memory->trainerId, gSaveBlock2Ptr->playerTrainerId, sizeof(memory->trainerId));
     return memory->map.valid;
 }
 
@@ -531,5 +535,6 @@ void CtrRaGame_Diagnostic(void)
     }
 }
 #endif
+
 
 

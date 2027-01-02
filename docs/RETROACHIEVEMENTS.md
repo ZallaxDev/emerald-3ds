@@ -21,7 +21,7 @@ The preview uses the official MIT-licensed
 developer build links from the explicitly supplied pinned source directory. The CI downloads the immutable
 source archive and verifies SHA-256 before building it. The client is
 initialized casual-only, permanently spectator for a loaded set, and the
-transport boundary independently allows only login and fetching definitions.
+transport boundary independently allows only login, fetching definitions, and fetching prior earned history (read-only).
 It cannot submit an unlock, leaderboard result, heartbeat or start a session.
 Host tests supply synthetic API responses in process, not from the real service.
 
@@ -137,8 +137,8 @@ multi-partner selection transition in the corresponding Battle Tower room.
 Only the required named fields are read, and the monitor skips unrelated
 rooms without scanning Apprentice records. Loading or losing valid context
 resets transition history; each local notice is emitted at most once per
-preview session. Actual account unlock bits are captured from the fetched
-list, never promoted by the local check. The rows are labeled **Local** and
+local game epoch. Actual prior earned bits are supplied only by the separate
+read-only earned-history queries, never promoted by the local check. The rows are labeled **Local** and
 notices explicitly say no RA credit. The monitor never changes a rule,
 returns invented memory, or calls any award API.
 
@@ -182,8 +182,9 @@ The validator is optional with the preview, bounded to 512 entries and
 3 MiB of independent definitions/trigger buffers. A small 2,048-entry
 per-frame address/width cache shares only validated bytes or failure
 results, never stale bytes across frames. The achievement list preserves
-the initial account unlock snapshot; independently validated candidates
-are labeled Preview met. Progress, when available, comes from the same
+the authenticated read-only earned-history snapshot; independently validated candidates
+are labeled Preview met. An unavailable history request leaves unconfirmed
+account status unknown, rather than claiming a previously earned rule is locked. Progress, when available, comes from the same
 clean isolated evaluator. Local-only Apprentice observations remain
 separate, and no actual award API is allowed.
 
@@ -804,3 +805,85 @@ rejection, actual isolated SD save/replace/readback, Forget and folder
 cleanup all passed; no diagnostic directory remained. Emulated
 seal/open were about 3.44 s each. These are smoke-test results for the
 emulator, not real hardware timing or cryptographic certification.
+
+## Game-context discontinuities
+
+The port's actual soft-reset hook and reachable new-game hook explicitly
+reset local preview progress before game RAM is restored/reinitialized.
+Authenticated account/session metadata and fetched definitions remain;
+no re-login, award, ping or session-start request is made by a game reset.
+The first wholly readable frame after reset establishes a fresh rule
+baseline; conditions already true in the loaded save are not new events.
+
+As an additional guard, the game thread copies the already-reviewed
+four-byte trainer identity and three validated guest save/storage pointers
+into a transient session context. It never logs, stores, transmits or adds
+a readable span for those values. A different trainer identity discards
+local verified candidates and Apprentice observations. A normal relocation
+of the same trainer's save blocks instead clears only incomplete trigger
+history (as with unavailable frames or applet/sleep gaps); it does not erase
+already-confirmed local preview candidates. Invalid contexts are ignored.
+
+Account-free regressions cover explicit reset with an already-true
+condition, same-address different trainer, pointer relocation with a
+simultaneous condition change, ordinary unavailable frames, subsequent
+valid transitions, and local Apprentice observation reset. Existing
+authenticated session credentials and request counts remain unchanged.
+These are deterministic mock game-state transitions, not proof of a
+full independently executed native save/load sequence on physical hardware.
+
+## Prior earned achievements without a playing session
+
+The pinned rcheevos spectator path intentionally skips the standard
+`startsession` request. Its set metadata alone therefore cannot establish
+which achievements the account has previously earned. The device session
+now uses the pinned official `rc_api_init_fetch_user_unlocks_request`
+read-only operation, once each for softcore and hardcore, after the user
+explicitly signs in and the verified game set loads. Both requests carry
+the authenticated session token and the game ID returned by the definition
+fetch. They do not create a playing session, award points or submit
+gameplay data.
+
+The canonical transport allowlist is extended only for the exact
+`r=unlocks&u=...&t=...&g=<positive uint32>&h=0|1` shape. Unexpected or
+duplicate fields, invalid modes and out-of-range IDs are rejected.
+The game thread pauses local evaluation until the two bounded requests
+finish. It consumes only valid successful response lists, limits each
+list to 512 IDs, ignores IDs outside the matched core definitions, and
+marks fetched prior credit separately from locally met conditions.
+The first playable frame starts with a fresh baseline. If either history
+request fails or is malformed, confirmed earned IDs remain confirmed and
+unconfirmed account state is shown as unknown. Local read-only preview
+can still proceed, without claiming account credit. No password is
+reused and no defined achievement is awarded.
+
+Existing account credit remains after a soft reset or a different local
+trainer identity; only local preview history is reset. Host tests use
+the pinned encoder and parser with synthetic responses, verify distinct
+softcore/hardcore earned rows, duplicate/foreign IDs, offline and malformed
+responses, cancellation while fetching, no premature notifications,
+continued local-only preview with unknown account state, and no award,
+ping, leaderboard or playing-session traffic. The standalone code-only
+memory benchmark still uses its original two fixture requests, as it
+does not run the device account-history session. A device preview now
+has two additional read-only requests on successful sign-in/set load.
+Actual server responses, real TLS and physical device UX remain
+unverified until explicitly authorized hardware testing; no live account
+was accessed by these regressions.
+
+A standalone, ROM-free ARM11 session probe
+(`tools/ra_native_session_probe.c`) was linked with production
+CtrRaMemory/CtrRaPreview/CtrRaAsync/CtrRaSession and pinned rcheevos.
+It ran in Azahar 2127.1.1 using actual native worker threads and
+in-process mock HTTP responses. In 70 emulated frames the probe passed
+initial interrupted-definition retry, prior-earned display, genuine
+synthetic candidate, explicit reset, different trainer, relocation,
+close and cancellation. Exactly one login, two definition fetches
+(one failed), two history fetches and zero unexpected requests occurred
+in the first session; cancellation in the second issued one login, one
+definition fetch, one history fetch and zero unexpected requests (the
+queued second history fetch was canceled). No ROM/assets, true account,
+network communication or actual award submissions were used.
+Native syntax checking for this developer-only probe is part of
+`verify-ra-preview`. This is actual native session code in an emulator,
+not independent in-game save loading or real-device TLS validation.

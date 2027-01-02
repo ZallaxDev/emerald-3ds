@@ -220,6 +220,9 @@ void CtrGame_SoftReset(void)
     /* Port state that belongs to the running game lives outside the restored
      * sections: the bottom screen's would keep acting as if in the field. */
     CtrBottom_SoftReset();
+#ifdef CTR_RA_PREVIEW
+    CtrRaDevice_GameReset();
+#endif
     /* A Fly under way is dropped with the game it belonged to: its cover,
      * its sky scene and the landing's weather. */
     CtrVideo_FlyCancel();
@@ -933,6 +936,9 @@ u16 Port_RngSeed(u16 fallback)
  * stream untouched. */
 void Port_ReseedForNewGame(void)
 {
+#ifdef CTR_RA_PREVIEW
+    CtrRaDevice_GameReset();
+#endif
     if (!CtrScenario_Active())
         SeedRng(TimingSeed());
 }
@@ -1945,3 +1951,4 @@ void CtrGame_WaitFrame(void)
                      (unsigned long)stats->failures);
     }
 }
+

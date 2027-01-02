@@ -11,7 +11,7 @@
 #include <time.h>
 
 static pthread_t mainThread;
-static unsigned callbacks, status, setCalls, loginCalls;
+static unsigned callbacks, status, setCalls, loginCalls, unlockCalls;
 static bool blocking, started;
 static uint64_t now;
 /* Deliberately synthetic definitions with the locally guarded IDs.
@@ -46,6 +46,10 @@ static int Http(const char *post, char **body, size_t *size, const bool *cancel,
     if (!strncmp(post, "r=login2&", 9)) {
         ++loginCalls;
         *body = strdup("{\"Success\":true,\"User\":\"Fixture\",\"Token\":\"FakeToken\",\"Score\":0,\"Messages\":0}");
+    } else if (!strncmp(post,"r=unlocks&",10)) {
+        ++unlockCalls;
+        assert(strstr(post,"&t=FakeToken&g=999999&h="));
+        *body = strdup("{\"Success\":true,\"UserUnlocks\":[]}");
     } else {
         assert(!strncmp(post, "r=achievementsets&", 18));
         assert(strstr(post, fakeHash));
@@ -72,8 +76,9 @@ static void Pump(CtrRaSession *s, unsigned steps)
     }
 }
 typedef struct {
-    unsigned loginCalls, setCalls;
+    unsigned loginCalls, setCalls, unlockCalls;
     bool failLogin, failSet, holdSet, setStarted, releaseSet;
+    bool earned, malformedSoft, failHard, holdUnlock, unlockStarted;
 } Recovery;
 
 static int RecoveryHttp(const char *post, char **body, size_t *size,
@@ -86,6 +91,21 @@ static int RecoveryHttp(const char *post, char **body, size_t *size,
         ++r->loginCalls;
         if (r->failLogin) return RC_API_SERVER_RESPONSE_RETRYABLE_CLIENT_ERROR;
         *body = strdup("{\"Success\":true,\"User\":\"Fixture\",\"Token\":\"FakeToken\",\"Score\":0,\"Messages\":0}");
+    } else if (!strncmp(post,"r=unlocks&",10)) {
+        ++r->unlockCalls;
+        assert(strstr(post,"&t=FakeToken&g=999999&h=") && !strstr(post,"FakePassword"));
+        bool hard = post[strlen(post)-1] == '1';
+        if (r->holdUnlock) {
+            __atomic_store_n(&r->unlockStarted,true,__ATOMIC_RELEASE);
+            while (!CtrRaAsync_Cancelled(cancel)) Pause();
+            return RC_API_SERVER_RESPONSE_CLIENT_ERROR;
+        }
+        if (hard && r->failHard) return RC_API_SERVER_RESPONSE_RETRYABLE_CLIENT_ERROR;
+        if (!hard && r->malformedSoft) *body = strdup("{\"Success\":true}");
+        else if (r->earned) *body = strdup(hard
+            ? "{\"Success\":true,\"UserUnlocks\":[2,987654]}"
+            : "{\"Success\":true,\"UserUnlocks\":[1,1]}");
+        else *body = strdup("{\"Success\":true,\"UserUnlocks\":[]}");
     } else {
         assert(!strncmp(post, "r=achievementsets&", 18));
         assert(strstr(post,"&t=FakeToken&") && !strstr(post,"FakePassword"));
@@ -145,7 +165,7 @@ static void RecoveryTests(CtrRaMemory *map)
     map->valid = true;
     WaitStatus(s,CTR_RA_VIEWING);
     CtrRaRow rows[3] = {0};
-    assert(r.setCalls == 5 && r.loginCalls == 2 && CtrRaSession_Rows(s,0,rows,3) == 3);
+    assert(r.setCalls == 5 && r.loginCalls == 2 && r.unlockCalls == 2 && CtrRaSession_Rows(s,0,rows,3) == 3);
     bool directAvailable = false;
     for (unsigned i = 0; i < 3; ++i)
         if (rows[i].id == 1) directAvailable = !rows[i].unsupported && !rows[i].unlocked;
@@ -161,7 +181,7 @@ static void RecoveryTests(CtrRaMemory *map)
     assert(__atomic_load_n(&r.setStarted,__ATOMIC_ACQUIRE));
     unsigned n;
     for (n = 0; n < 300 && !CtrRaSession_Close(s); ++n) Pause();
-    assert(n < 300 && r.loginCalls == 1 && r.setCalls == 1);
+    assert(n < 300 && r.loginCalls == 1 && r.setCalls == 1 && r.unlockCalls == 0);
 }
 
 static void ProtocolTests(void)
@@ -189,6 +209,142 @@ static void ProtocolTests(void)
     assert(rc_api_init_fetch_game_sets_request(&request,&set) == RC_OK);
     assert(CtrRaProtocol_PostAllowed(request.post_data));
     rc_api_destroy_request(&request);
+    rc_api_fetch_user_unlocks_request_t unlocks = {.username="Fixture",.api_token="DummyToken",.game_id=123};
+    for (unsigned mode=0;mode<2;++mode) {
+        unlocks.hardcore=mode;
+        assert(rc_api_init_fetch_user_unlocks_request(&request,&unlocks)==RC_OK);
+        assert(CtrRaProtocol_PostAllowed(request.post_data));
+        rc_api_destroy_request(&request);
+    }
+    assert(!CtrRaProtocol_PostAllowed("r=unlocks&u=Fixture&t=DummyToken&g=123&h=1&r=awardachievement"));
+    assert(!CtrRaProtocol_PostAllowed("r=unlocks&u=Fixture&t=DummyToken&g=123&h=2"));
+    assert(!CtrRaProtocol_PostAllowed("r=unlocks&u=Fixture&t=DummyToken&g=4294967296&h=0"));
+}
+
+static void AccountSnapshotTests(CtrRaMemory *map,uint8_t *direct)
+{
+    Recovery r={.earned=true};
+    CtrRaSession *s=CtrRaSession_Create(map,fakeHash,RecoveryHttp,&r);
+    assert(s && CtrRaSession_Login(s,"Fixture","FakePassword",false));
+    WaitStatus(s,CTR_RA_VIEWING);
+    assert(r.loginCalls==1 && r.setCalls==1 && r.unlockCalls==2);
+    CtrRaRow rows[3];
+    assert(CtrRaSession_Rows(s,0,rows,3)==3);
+    for (unsigned i=0;i<3;++i) {
+        if(rows[i].id==1) assert(rows[i].unlocked==RC_CLIENT_ACHIEVEMENT_UNLOCKED_SOFTCORE && !strcmp(rows[i].progress,"Earned"));
+        if(rows[i].id==2) assert(rows[i].unlocked==RC_CLIENT_ACHIEVEMENT_UNLOCKED_HARDCORE && !strcmp(rows[i].progress,"Earned"));
+        if(rows[i].id==3) assert(!rows[i].unlocked);
+    }
+    *direct=0; Pump(s,2); *direct=7; Pump(s,2);
+    assert(!CtrRaSession_Notice(s)); /* already earned, not a candidate */
+    CtrRaSession_GameReset(s); Pump(s,3);
+    assert(CtrRaSession_Rows(s,0,rows,3)==3);
+    for (unsigned i=0;i<3;++i)
+        if(rows[i].id==1 || rows[i].id==2) assert(rows[i].unlocked && !strcmp(rows[i].progress,"Earned"));
+    assert(r.unlockCalls==2 && r.loginCalls==1 && r.setCalls==1);
+    assert(CtrRaSession_Close(s));
+
+    *direct=0;
+    memset(&r,0,sizeof(r)); r.earned=true; r.failHard=true;
+    s=CtrRaSession_Create(map,fakeHash,RecoveryHttp,&r);
+    assert(s && CtrRaSession_Login(s,"Fixture","FakePassword",false));
+    WaitStatus(s,CTR_RA_VIEWING);
+    assert(strstr(CtrRaSession_StatusText(s),"unknown"));
+    assert(CtrRaSession_Rows(s,0,rows,3)==3);
+    for(unsigned i=0;i<3;++i) {
+        if(rows[i].id==1) assert(rows[i].unlocked && !strcmp(rows[i].progress,"Earned"));
+        if(rows[i].id==2) assert(!rows[i].unlocked && !strcmp(rows[i].progress,"Account unknown"));
+    }
+    assert(CtrRaSession_Close(s));
+
+    memset(&r,0,sizeof(r)); r.malformedSoft=true; r.failHard=true;
+    s=CtrRaSession_Create(map,fakeHash,RecoveryHttp,&r);
+    assert(s && CtrRaSession_Login(s,"Fixture","FakePassword",false));
+    WaitStatus(s,CTR_RA_VIEWING);
+    assert(strstr(CtrRaSession_StatusText(s),"unknown"));
+    assert(CtrRaSession_Rows(s,0,rows,3)==3);
+    for(unsigned i=0;i<3;++i) assert(!rows[i].unlocked);
+    *direct=7; Pump(s,2); /* an actual future transition still previews */
+    assert(CtrRaSession_Notice(s));
+    assert(CtrRaSession_Close(s));
+    *direct=0;
+
+    memset(&r,0,sizeof(r)); r.holdUnlock=true;
+    s=CtrRaSession_Create(map,fakeHash,RecoveryHttp,&r);
+    assert(s && CtrRaSession_Login(s,"Fixture","FakeToken",true));
+    for(unsigned i=0;i<300&&!__atomic_load_n(&r.unlockStarted,__ATOMIC_ACQUIRE);++i) Pump(s,1);
+    assert(__atomic_load_n(&r.unlockStarted,__ATOMIC_ACQUIRE));
+    assert(CtrRaSession_Status(s)==CTR_RA_LOADING && !CtrRaSession_Rows(s,0,NULL,0));
+    *direct=7; Pump(s,10); assert(!CtrRaSession_Notice(s));
+    unsigned n;
+    for(n=0;n<300&&!CtrRaSession_Close(s);++n) Pause();
+    assert(n<300 && r.unlockCalls==1); /* queued second read canceled */
+    *direct=0;
+}
+
+static bool PreviewMet(CtrRaSession *s, uint32_t id)
+{
+    CtrRaRow rows[3];
+    size_t count = CtrRaSession_Rows(s,0,rows,3);
+    for (size_t i = 0; i < count && i < 3; ++i)
+        if (rows[i].id == id) return !strcmp(rows[i].progress,"Preview met");
+    assert(!"missing synthetic row");
+    return false;
+}
+
+static void ContextTests(CtrRaSession *s, CtrRaMemory *map, uint8_t *direct)
+{
+    CtrRaGameContext game = {{1,2,3,4},{1,0,0,2},{2,0,0,2},{3,0,0,2}};
+    const unsigned networkLogin = loginCalls, networkSets = setCalls, networkUnlocks = unlockCalls;
+    char user[65], token[257];
+    assert(CtrRaSession_Credentials(s,user,sizeof(user),token,sizeof(token)));
+    assert(!strcmp(user,"Fixture") && !strcmp(token,"FakeToken"));
+    CtrRaSession_ObserveGame(s,&game);
+    assert(PreviewMet(s,1));
+
+    /* Ordinary menus/unreadable frames and relocation do not erase a
+     * completed preview, but must discard unfinished condition history. */
+    map->valid=false; Pump(s,3); map->valid=true;
+    CtrRaSession_ObserveGame(s,&game); Pump(s,1);
+    assert(PreviewMet(s,1));
+    game.save1[0]=8;
+    CtrRaSession_ObserveGame(s,&game); Pump(s,1);
+    assert(PreviewMet(s,1) && !CtrRaSession_Notice(s));
+
+    /* Explicit reset before memory replacement, same identity and value:
+     * old "Preview met" disappears, no immediate synthetic candidate. */
+    CtrRaSession_GameReset(s);
+    assert(!PreviewMet(s,1));
+    CtrRaSession_ObserveGame(s,&game); Pump(s,4);
+    assert(!PreviewMet(s,1) && !CtrRaSession_Notice(s));
+    *direct=0; Pump(s,2); *direct=7; Pump(s,2);
+    assert(PreviewMet(s,1) && CtrRaSession_Notice(s));
+
+    /* Different game identity at identical addresses clears local
+     * progress even if the new save has the same condition bytes. */
+    game.trainer[0]=9;
+    CtrRaSession_ObserveGame(s,&game); Pump(s,3);
+    assert(!PreviewMet(s,1) && !CtrRaSession_Notice(s));
+
+    /* A change occurring during pointer relocation (or invalid memory)
+     * cannot be inferred as a new achievement transition. */
+    *direct=0; Pump(s,2);
+    game.storage[0]=7; *direct=7;
+    CtrRaSession_ObserveGame(s,&game); Pump(s,3);
+    assert(!PreviewMet(s,1) && !CtrRaSession_Notice(s));
+    *direct=0; Pump(s,2); *direct=7; Pump(s,3);
+    assert(PreviewMet(s,1) && CtrRaSession_Notice(s));
+
+    map->valid=false;
+    CtrRaGameContext foreign=game; foreign.trainer[0]=11;
+    CtrRaSession_ObserveGame(s,&foreign); /* ignore unreviewed context */
+    map->valid=true;
+    CtrRaSession_ObserveGame(s,&game); Pump(s,1);
+    assert(PreviewMet(s,1));
+    assert(loginCalls==networkLogin && setCalls==networkSets && unlockCalls==networkUnlocks);
+    assert(CtrRaSession_Credentials(s,user,sizeof(user),token,sizeof(token)));
+    assert(!strcmp(user,"Fixture") && !strcmp(token,"FakeToken"));
+    CtrRa_Wipe(user,sizeof(user)); CtrRa_Wipe(token,sizeof(token));
 }
 
 int main(void)
@@ -264,9 +420,11 @@ int main(void)
     Pump(s, 50);
     assert(!CtrRaSession_Notice(s));
     assert(CtrRaSession_Denied(s, NULL, 0, NULL) > 0);
+    ContextTests(s,&map,direct);
     assert(CtrRaSession_Close(s));
     direct[0] = 0;
     RecoveryTests(&map);
+    AccountSnapshotTests(&map,direct);
     /* A valid, checksum-correct local record may yield a clearly labeled
      * local observation. The synthetic official rule deliberately triggers
      * even without ownership, so verify that an unrelated record stays quiet
@@ -317,8 +475,17 @@ int main(void)
     assert(CtrRaSession_Rows(s, 0, rows, 3) == 2);
     for (unsigned k = 0; k < 2; ++k)
         assert(!rows[k].unlocked && !strcmp(rows[k].progress, "Local met; no credit"));
+    /* A genuine game reset also clears the two local-only observations,
+     * without changing fetched account metadata or triggering on recovery. */
+    CtrRaSession_GameReset(s);
+    Pump(s,25);
+    assert(!CtrRaSession_Notice(s));
+    assert(CtrRaSession_Rows(s,0,rows,3)==2);
+    for (unsigned i=0;i<2;++i)
+        assert(!rows[i].unlocked && !strcmp(rows[i].progress,"No RA credit"));
     assert(CtrRaSession_Close(s));
-    puts("RA async queue, protocol, reconnect/backoff, suspended activation, cancellation, and local-only Apprentice previews passed");
+    puts("RA async queue, protocol, reconnect/backoff, suspended activation, cancellation, game context, read-only earned history and local Apprentice reset passed");
     return 0;
 }
+
 

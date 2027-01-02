@@ -5,6 +5,7 @@
  * libctru so the game's GBA-facing UI files can include it. */
 bool CtrRaDevice_Available(void);
 void CtrRaDevice_Frame(bool gameplay);
+void CtrRaDevice_GameReset(void);
 void CtrRaDevice_Account(void);
 /* When a saved vault exists, allow explicit session-only credential entry
  * without modifying that vault. */

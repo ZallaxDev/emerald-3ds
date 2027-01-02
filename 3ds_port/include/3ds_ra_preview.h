@@ -25,11 +25,19 @@ bool CtrRaPreview_Load(CtrRaPreview *preview, const char *hash,
 /* Invalidate unobserved gameplay history before the next readable frame.
  * Already verified preview candidates and account state remain unchanged. */
 void CtrRaPreview_Discontinuity(CtrRaPreview *preview);
+/* Actual game reset/new save: discard local candidates, not server metadata.
+ * The next valid frame establishes a new baseline without a notification. */
+void CtrRaPreview_ResetProgress(CtrRaPreview *preview);
+/* Briefly pause local evaluation while read-only earned history loads.
+ * Only successful authenticated history responses may mark prior credit. */
+void CtrRaPreview_PauseEvaluation(CtrRaPreview *preview, bool paused);
+void CtrRaPreview_MarkEarned(CtrRaPreview *preview, uint32_t id, uint8_t mode);
 void CtrRaPreview_Frame(CtrRaPreview *preview);
 const rc_client_user_t *CtrRaPreview_User(const CtrRaPreview *preview);
 rc_client_achievement_list_t *CtrRaPreview_List(CtrRaPreview *preview);
-/* Fetched account state is separate from independently verified preview
- * candidates. No unvalidated rc_client candidate changes this snapshot. */
+/* Prior earned history is separate from independently verified preview
+ * candidates. A true return identifies a matched definition row; the
+ * session separately reports whether history queries were successful. */
 typedef struct {
     uint8_t accountUnlocked;
     bool available, verified;
@@ -43,4 +51,5 @@ size_t CtrRaPreview_Denied(const CtrRaPreview *preview, CtrRaDeniedRead *out,
                            size_t capacity, bool *overflow);
 
 #endif
+
 

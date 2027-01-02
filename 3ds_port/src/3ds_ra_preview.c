@@ -50,7 +50,7 @@ struct CtrRaPreview {
     size_t validatorCount, validatorBytes;
     FrameRead cache[CACHE_COUNT];
     uint32_t generation, epoch;
-    bool cacheActive, loaded, loading;
+    bool cacheActive, loaded, loading, paused;
     PendingDefinitionResponse *pending;
     rc_client_callback_t loadCompleted;
     void *loadData;
@@ -132,6 +132,7 @@ static void ClearValidators(CtrRaPreview *p)
     memset(p->validators, 0, sizeof(p->validators));
     p->validatorCount = p->validatorBytes = 0;
     p->loaded = false;
+    p->paused = false;
 }
 
 static Validator *FindValidator(CtrRaPreview *p, uint32_t id, bool create)
@@ -271,9 +272,11 @@ static void RC_CCONV Loaded(int result, const char *message, rc_client_t *client
                     Validator *v = FindValidator(p, a->id, true);
                     if (!v) continue;
                     v->accountKnown = true;
-                    v->accountUnlocked = a->unlocked;
-                    v->active = v->trigger && !a->unlocked
-                        && a->state != RC_CLIENT_ACHIEVEMENT_STATE_DISABLED;
+                    /* Spectator metadata is not authenticated earned history.
+                     * Only the session's explicit read-only history response
+                     * may set verified prior credit. */
+                    v->accountUnlocked = 0;
+                    v->active = v->trigger && a->state != RC_CLIENT_ACHIEVEMENT_STATE_DISABLED;
                 }
             }
             rc_client_destroy_achievement_list(list);
@@ -394,6 +397,31 @@ void CtrRaPreview_Discontinuity(CtrRaPreview *p)
     }
 }
 
+void CtrRaPreview_ResetProgress(CtrRaPreview *p)
+{
+    if (!p) return;
+    CtrRaPreview_Discontinuity(p);
+    for (size_t i = 0; i < p->validatorCount; ++i)
+        p->validators[i].verified = false;
+}
+
+void CtrRaPreview_PauseEvaluation(CtrRaPreview *p, bool paused)
+{
+    if (!p || p->paused == paused) return;
+    p->paused = paused;
+    CtrRaPreview_Discontinuity(p);
+}
+
+void CtrRaPreview_MarkEarned(CtrRaPreview *p, uint32_t id, uint8_t mode)
+{
+    if (!p || !p->loaded || !mode ||
+        (mode & ~RC_CLIENT_ACHIEVEMENT_UNLOCKED_BOTH)) return;
+    Validator *v = FindValidator(p,id,false);
+    if (!v || !v->accountKnown) return;
+    v->accountUnlocked |= mode;
+    v->active = v->verified = v->clean = false;
+}
+
 void CtrRaPreview_Frame(CtrRaPreview *p)
 {
     if (!p) return;
@@ -413,7 +441,7 @@ void CtrRaPreview_Frame(CtrRaPreview *p)
             rc_client_idle(p->client);
         else
             rc_client_do_frame(p->client);
-        if (p->loaded) ValidateFrame(p);
+        if (p->loaded && !p->paused) ValidateFrame(p);
         p->cacheActive = false;
     } else {
         /* No rule may carry partial trigger history across an unreadable
@@ -472,3 +500,4 @@ size_t CtrRaPreview_Denied(const CtrRaPreview *p, CtrRaDeniedRead *out,
     }
     return p->numDenied;
 }
+

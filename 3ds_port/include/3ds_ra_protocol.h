@@ -5,6 +5,7 @@
  * Match the full shape at each preview/queue/HTTP boundary. */
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 #include <string.h>
 #define CTR_RA_POST_MAX 8192u
 #define CTR_RA_URL "https://retroachievements.org/dorequest.php"
@@ -37,6 +38,23 @@ static inline bool CtrRaProtocol_Value(const char **cursor, char key)
     return true;
 }
 
+static inline bool CtrRaProtocol_GameId(const char **cursor)
+{
+    const char *p = *cursor;
+    if (strncmp(p,"&g=",3)) return false;
+    p += 3;
+    uint32_t value = 0;
+    unsigned digits = 0;
+    while (*p >= '0' && *p <= '9') {
+        unsigned digit = (unsigned)(*p++ - '0');
+        if (++digits > 10 || value > (UINT32_MAX - digit) / 10u) return false;
+        value = value * 10u + digit;
+    }
+    if (!digits || !value) return false;
+    *cursor = p;
+    return true;
+}
+
 static inline bool CtrRaProtocol_PostAllowed(const char *post)
 {
     if (!post || !*post || strnlen(post, CTR_RA_POST_MAX + 1) > CTR_RA_POST_MAX)
@@ -54,11 +72,14 @@ static inline bool CtrRaProtocol_PostAllowed(const char *post)
             p += 3;
             return strlen(p) == 32 && strspn(p,"0123456789abcdefABCDEF") == 32;
         }
-        if (!strncmp(p,"&g=",3)) {
-            p += 3;
-            size_t len = strlen(p);
-            return len && len <= 10 && strspn(p,"0123456789") == len;
-        }
+        return CtrRaProtocol_GameId(&p) && !*p;
+    }
+    /* Explicit read-only user unlock history. Exactly one game and one
+     * mode from the pinned encoder; never a play session or award. */
+    if (!strncmp(post,"r=unlocks&",10)) {
+        p = post + 9;
+        return CtrRaProtocol_Value(&p,'u') && CtrRaProtocol_Value(&p,'t') &&
+            CtrRaProtocol_GameId(&p) && (!strcmp(p,"&h=0") || !strcmp(p,"&h=1"));
     }
     return false;
 }
