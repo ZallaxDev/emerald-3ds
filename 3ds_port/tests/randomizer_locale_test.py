@@ -35,6 +35,7 @@ def already_localized(tree):
         return False
     return marker.read_text(encoding="utf-8").strip() in {
         "BPES experimental", "BPEF experimental", "BPEI experimental",
+        "BPED experimental", "BPEJ experimental", "PT-BR",
     }
 
 
@@ -44,7 +45,8 @@ class LocaleTreeSelectionTests(unittest.TestCase):
             tree = Path(temporary)
             marker = tree / ".emerald3ds-locale"
             self.assertFalse(already_localized(tree))
-            for value in ("BPES experimental", "BPEF experimental", "BPEI experimental"):
+            for value in ("BPES experimental", "BPEF experimental", "BPEI experimental",
+                          "BPED experimental", "BPEJ experimental", "PT-BR"):
                 with self.subTest(marker=value):
                     marker.write_text(value + "\n")
                     self.assertTrue(already_localized(tree))
@@ -63,7 +65,7 @@ class RandomizerLocaleTests(unittest.TestCase):
                 "English bootstrap tree before localization")
 
     def test_full_patched_source_hashes_and_edit_bounds(self):
-        for language in ("spanish", "french", "italian"):
+        for language in ("spanish", "french", "italian", "german", "japanese"):
             manifest = self.manifest(language)
             for relative, file in manifest["files"].items():
                 with self.subTest(language=language, file=relative):
@@ -71,6 +73,16 @@ class RandomizerLocaleTests(unittest.TestCase):
                     self.assertEqual(digest(text.encode()), file["sha256"])
                     previous_end = 0
                     for start, end, *_ in sorted(file["edits"]):
+                        self.assertTrue(previous_end <= start < end <= len(text))
+                        previous_end = end
+            for relative, file in manifest.get("untranslated", {}).items():
+                with self.subTest(language=language, untranslated=relative):
+                    text = (TREE / relative).read_text(encoding="utf-8")
+                    self.assertEqual(digest(text.encode()), file["sha256"])
+                    spans = list(file["spans"])
+                    spans += [e[:2] for e in manifest["files"].get(relative, {}).get("edits", [])]
+                    previous_end = 0
+                    for start, end in sorted(spans):
                         self.assertTrue(previous_end <= start < end <= len(text))
                         previous_end = end
 

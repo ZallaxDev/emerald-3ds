@@ -6,6 +6,10 @@
 bool CtrRaDevice_Available(void);
 void CtrRaDevice_Frame(bool gameplay);
 void CtrRaDevice_Account(void);
+/* When a saved vault exists, allow explicit session-only credential entry
+ * without modifying that vault. */
+bool CtrRaDevice_CanSessionLogin(void);
+void CtrRaDevice_SessionLogin(void);
 bool CtrRaDevice_Retry(void);
 bool CtrRaDevice_VaultAvailable(void);
 void CtrRaDevice_Vault(void);
@@ -15,3 +19,4 @@ const char *CtrRaDevice_Action(void);
 const char *CtrRaDevice_Notice(void);
 size_t CtrRaDevice_Rows(size_t offset, CtrRaRow *rows, size_t count);
 #endif
+

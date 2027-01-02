@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.6.2 — 2027-01-01
+## Unreleased
 
 - Voxel: the outdoor world comes ready made in the data pack. The console used
   to build every piece of land as you came near it; now it reads it from the SD
@@ -22,6 +22,26 @@
   Pokémon with Lightning Rod cannot be paralysed, as in later games. Link
   battles, the Battle Frontier and replays keep the original rule. By
   @mkrieger95 (pull request #369).
+- Windows and macOS builder: on start it looks for a newer release and, if
+  there is one, asks. UPDATE downloads it from GitHub, checks it and replaces
+  the builder, keeping the old one beside it; NOT NOW goes on with this
+  version. Nothing is downloaded or replaced without that click. The builders
+  of 0.6.1 and older cannot do it: download this one by hand, once. By
+  @mkrieger95 (pull request #373).
+- PHYS/SPEC SPLIT also changes the opponents' moves while it is on: 81
+  trainers' Pokémon whose attacks had lost their point, and most sets of the
+  Battle Frontier (its rental Pokémon and Brains too), the Battle Tents and
+  many of Trainer Hill's, retuned for it. Only moves the Pokémon can learn in this
+  generation; species, levels, items and stats stay. With the option off, and
+  in link battles, every set is the original one. By @mkrieger95 (pull request
+  #379).
+- SPRITE FILTER (OPTIONS > 3D) has a third choice, SHARP: smooth edges with
+  less blur, for the small characters and Pokémon of the 3D world. PIXEL, the
+  default, and SMOOTH draw as before. By @mkrieger95 (pull request #378).
+- Settings: a damaged or overlong line of settings.txt is skipped whole, not
+  read as another setting. With it, regression tests of the sound, the
+  settings, the screen transitions and the memory that run on every change. By
+  @mkrieger95 (pull request #382).
 - MOVE EFFECT (OPTIONS > WORLD > MOVES, off by default): in battle each
   move's plate tells how it does against the foe, in the words the games have
   used since the seventh generation (SUPER EFFECTIVE, EFFECTIVE, NOT VERY

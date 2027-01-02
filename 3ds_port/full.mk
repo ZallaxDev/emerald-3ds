@@ -1155,10 +1155,27 @@ build/voxel_swoop_test.exe: tests/voxel_swoop_test.c src/voxel/voxel_swoop.c src
 	@mkdir -p $(@D)
 	$(HOSTCC) -std=c99 -O2 -Wall -Wextra -Werror -Isrc/voxel tests/voxel_swoop_test.c src/voxel/voxel_swoop.c -o $@
 
+# This verifies the English pinned source data before the optional localization
+# stage, as in the native CI verification jobs.
+.PHONY: verify-split-trainer-moves
+VERIFY_HOST_CHECKS += verify-split-trainer-moves
+verify-split-trainer-moves:
+	"$(PYTHON)" -B tests/split_trainer_moves_test.py --tree "$(ROOT)" --cc "$(HOSTCC)"
+
+# The CI's runtime regressions, on this tree.
+.PHONY: verify-runtime-regressions
+VERIFY_HOST_CHECKS += verify-runtime-regressions
+verify-runtime-regressions:
+	"$(PYTHON)" -B tests/audio_regression_test.py --cc "$(HOSTCC)"
+	"$(PYTHON)" -B tests/settings_matrix_test.py --cc "$(HOSTCC)" --tree "$(ROOT)"
+	"$(PYTHON)" -B tests/video_transition_regression_test.py --cc "$(HOSTCC)"
+	"$(PYTHON)" -B tests/resource_budget_test.py --cc "$(HOSTCC)"
+
 .PHONY: verify-voxel-sprite-slots
 VERIFY_HOST_CHECKS += verify-voxel-sprite-slots
 verify-voxel-sprite-slots: build/voxel_sprite_slots_test.exe
 	./build/voxel_sprite_slots_test.exe
+	"$(PYTHON)" -B tests/voxel_sprite_filter_test.py --cc "$(HOSTCC)"
 
 build/voxel_sprite_slots_test.exe: tests/voxel_sprite_slots_test.c src/voxel/voxel_sprite_slots.c src/voxel/voxel_sprite_slots.h
 	@mkdir -p $(@D)

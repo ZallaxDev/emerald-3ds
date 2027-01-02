@@ -339,14 +339,14 @@ class Fetcher:
         return None
 
 
-def default_fetcher() -> Fetcher:
+def default_fetcher(network: bool = True) -> Fetcher:
     """Local copies first (EMERALD3DS_FOLLOWERS_DIR, the private workspace's
     private_assets/hgss_followers), then the cache, then the network."""
     local = [Path(p) for p in os.environ.get("EMERALD3DS_FOLLOWERS_DIR", "").split(os.pathsep) if p]
     workspace = Path(__file__).resolve().parents[2] / "private_assets" / "hgss_followers"
     if workspace.is_dir():
         local.append(workspace)
-    return Fetcher(load_sources(), local, default_cache())
+    return Fetcher(load_sources(), local, default_cache(), network=network)
 
 
 def build_section(fetcher: Fetcher, progress=None, languages=LANGUAGES) -> tuple[dict[str, bytes], dict]:

@@ -73,10 +73,6 @@ static void ProfileFrame(bool valid, uint64_t mapTicks, uint64_t sessionTicks)
 
 
 #ifdef CTR_RA_VAULT
-#define VAULT_FILE "ra-token.vault"
-#define VAULT_TEMP "ra-token.vault.tmp"
-#define VAULT_BACKUP "ra-token.vault.bak"
-static const char *const sVaultNames[] = {VAULT_FILE, VAULT_TEMP, VAULT_BACKUP};
 static struct {
     Thread worker;
     bool done, success, saving;
@@ -89,26 +85,15 @@ static bool sVaultChecked, sVaultExists;
 static bool VaultExists(void)
 {
     if (!sVaultChecked) {
-        for (size_t i = 0; i < sizeof(sVaultNames)/sizeof(sVaultNames[0]); ++i) {
-            FILE *f = CtrFs_OpenData(sVaultNames[i], "rb");
-            if (f) { fclose(f); sVaultExists = true; break; }
-            if (errno != ENOENT) { sVaultExists = true; break; }
-        }
+        sVaultExists = CtrRaVaultStore_Exists(CTR_DATA_DIR);
         sVaultChecked = true;
     }
     return sVaultExists;
 }
+
 static bool VaultRead(void)
 {
-    for (size_t i = 0; i < sizeof(sVaultNames)/sizeof(sVaultNames[0]); ++i) {
-        FILE *f = CtrFs_OpenData(sVaultNames[i], "rb");
-        if (!f) { if (errno == ENOENT) continue; return false; }
-        bool ok = fread(sVault.file, 1, sizeof(sVault.file), f) == sizeof(sVault.file) &&
-                  fgetc(f) == EOF && !ferror(f);
-        if (fclose(f) != 0) ok = false;
-        return ok; /* do not fall back to an older credential if main is corrupt */
-    }
-    return false;
+    return CtrRaVaultStore_Read(CTR_DATA_DIR, sVault.file);
 }
 static bool VaultRandom(void *out, size_t size, void *userdata)
 {
@@ -212,13 +197,19 @@ void CtrRaDevice_Frame(bool gameplay)
         sVault.worker = NULL;
         if (!sVault.success) sLocalError = "Vault locked or memory unavailable";
         else if (sVault.saving) {
-            if (CtrSave_Replace(VAULT_FILE, VAULT_TEMP, VAULT_BACKUP, sVault.file, sizeof(sVault.file))) {
-                sVaultExists = sVaultChecked = true;
+            /* The SD may have changed while the crypto worker was busy.
+             * Never replace a newly appeared credential, and only claim
+             * success when the exact encrypted primary reads back. */
+            if (CtrRaVaultStore_Exists(CTR_DATA_DIR)) {
+                sLocalError = "Vault already exists; not overwritten";
+            } else if (CtrSave_Replace(CTR_RA_VAULT_FILE, CTR_RA_VAULT_TEMP,
+                                       CTR_RA_VAULT_BACKUP, sVault.file, sizeof(sVault.file)) &&
+                       CtrRaVaultStore_VerifyPrimary(CTR_DATA_DIR, sVault.file)) {
                 sLocalError = "Encrypted token saved";
             } else {
-                sVaultChecked = false;
-                sLocalError = "Token vault write failed";
+                sLocalError = "Token vault write not verified";
             }
+            sVaultChecked = false;
         } else {
             Begin(sVault.credentials.username, sVault.credentials.token, true);
         }
@@ -281,9 +272,37 @@ static bool Prompt(char *out, size_t size, const char *hint, bool password)
     return button == SWKBD_BUTTON_CONFIRM && *out;
 }
 
-void CtrRaDevice_Account(void)
+static void PasswordLogin(void)
 {
     char user[65] = {0}, password[257] = {0};
+    RegisterStop();
+    if (Prompt(user, sizeof(user), "RA preview username", false) &&
+        Prompt(password, sizeof(password), "RA password (not stored)", true))
+        Begin(user, password, false);
+    CtrRa_Wipe(password, sizeof(password));
+    CtrRa_Wipe(user, sizeof(user));
+}
+
+bool CtrRaDevice_CanSessionLogin(void)
+{
+#ifdef CTR_RA_VAULT
+    return CtrRaDevice_Available() && !sSession && !sClosing && !sVault.worker && VaultExists();
+#else
+    return false;
+#endif
+}
+
+void CtrRaDevice_SessionLogin(void)
+{
+    /* Explicit alternative when the encrypted vault cannot be unlocked.
+     * This does not delete or overwrite any saved token. */
+    if (!CtrRaDevice_CanSessionLogin()) return;
+    sLocalError = NULL;
+    PasswordLogin();
+}
+
+void CtrRaDevice_Account(void)
+{
     if (!CtrRaDevice_Available() || sClosing) return;
 #ifdef CTR_RA_VAULT
     if (sVault.worker) return;
@@ -299,6 +318,7 @@ void CtrRaDevice_Account(void)
      * password files, and never award to a real account. */
     RegisterStop();
 #ifdef CTR_RA_VAULT
+    sVaultChecked = false; /* explicit action: refresh after SD changes */
     if (VaultExists()) {
         if (VaultRead() && Prompt(sVault.pass, sizeof(sVault.pass), "Unlock RA token vault", true)
             && VaultStart(false)) return;
@@ -307,12 +327,7 @@ void CtrRaDevice_Account(void)
         return;
     }
 #endif
-    if (!Prompt(user, sizeof(user), "RA preview username", false) ||
-        !Prompt(password, sizeof(password), "RA password (not stored)", true)) goto done;
-    Begin(user, password, false);
-done:
-    CtrRa_Wipe(password, sizeof(password));
-    CtrRa_Wipe(user, sizeof(user));
+    PasswordLogin();
 }
 
 const char *CtrRaDevice_Status(void)
@@ -366,16 +381,21 @@ void CtrRaDevice_Vault(void)
     char repeat[CTR_RA_VAULT_PASS_MAX + 1] = {0};
     if (sVault.worker || sClosing) return;
     sLocalError = NULL;
-    if (VaultExists()) {
-        /* Explicit Forget action removes all encrypted recovery candidates.
+    /* Respect what the button showed when tapped, not an unexpected new
+     * state after SD changes. Re-evaluate before doing a destructive action. */
+    bool wasPresent = VaultExists();
+    sVaultChecked = false;
+    bool present = VaultExists();
+    if (wasPresent != present) {
+        sLocalError = "Vault changed; check action and try again";
+        return;
+    }
+    if (present) {
+        /* Explicit Forget removes recovery files before the primary.
          * Never remove game saves or revoke a remote account. */
-        for (size_t i = 0; i < sizeof(sVaultNames)/sizeof(sVaultNames[0]); ++i) {
-            char path[128];
-            snprintf(path, sizeof(path), "%s%s", CTR_DATA_DIR, sVaultNames[i]);
-            if (remove(path) != 0 && errno != ENOENT) sLocalError = "Could not forget token";
-        }
-        sVaultExists = sVaultChecked = false;
-        if (!sLocalError) sLocalError = "Saved token forgotten";
+        bool forgotten = CtrRaVaultStore_Forget(CTR_DATA_DIR);
+        sVaultChecked = false;
+        sLocalError = forgotten ? "Saved token forgotten" : "Could not forget token";
         return;
     }
     if (!CtrRaSession_Credentials(sSession, sVault.credentials.username, sizeof(sVault.credentials.username),
@@ -399,3 +419,4 @@ done:
     VaultClear();
 #endif
 }
+

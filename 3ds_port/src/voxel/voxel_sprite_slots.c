@@ -57,6 +57,55 @@ unsigned VoxelSlots_TilePixel(const uint8_t *tiles, unsigned width, unsigned x, 
     return (tiles[tile * 32u + py * 4u + px / 2u] >> ((px & 1u) * 4u)) & 0xFu;
 }
 
+VoxelSpriteFilter VoxelSlots_FilterMode(int value)
+{
+    return value == VOXEL_SPRITE_FILTER_SHARP ? VOXEL_SPRITE_FILTER_SHARP
+        : value == VOXEL_SPRITE_FILTER_SMOOTH ? VOXEL_SPRITE_FILTER_SMOOTH
+        : VOXEL_SPRITE_FILTER_NEAREST;
+}
+
+unsigned VoxelSlots_FilterScale(VoxelSpriteFilter mode, unsigned width,
+                                unsigned atlasWidth, unsigned height, unsigned slotDim)
+{
+    return mode == VOXEL_SPRITE_FILTER_SHARP && width == atlasWidth
+        && width != 0 && height != 0 && width <= slotDim / 2u && height <= slotDim / 2u
+        ? 2u : 1u;
+}
+
+void VoxelSlots_DecodeSharp(uint16_t *pixels, unsigned stride, const uint8_t *tiles,
+                            const uint16_t *palette, unsigned width, unsigned height,
+                            bool color256, bool flipX, bool flipY)
+{
+    /* Each original pixel is a 2x2 block: a single hardware bilinear sample
+     * keeps the interior flat and narrows the transition to half a source
+     * texel. No interpolated colour is baked into the artwork. */
+    unsigned tilesX = width / 8u, tilesY = height / 8u;
+    unsigned bytesPerTile = color256 ? 64u : 32u;
+    unsigned xMask = flipX ? 7u : 0u, yMask = flipY ? 7u : 0u;
+
+    for (unsigned ty = 0; ty < tilesY; ++ty)
+        for (unsigned tx = 0; tx < tilesX; ++tx)
+        {
+            const uint8_t *tile = tiles + (ty * tilesX + tx) * bytesPerTile;
+            unsigned ox = (flipX ? tilesX - 1u - tx : tx) * 16u;
+            unsigned oy = (flipY ? tilesY - 1u - ty : ty) * 16u;
+            for (unsigned y = 0; y < 8u; ++y)
+            {
+                uint16_t *row = pixels + (oy + 2u * (y ^ yMask)) * stride + ox;
+                for (unsigned x = 0; x < 8u; ++x)
+                {
+                    unsigned source = y * 8u + x;
+                    unsigned index = color256 ? tile[source]
+                        : (tile[source / 2u] >> ((x & 1u) * 4u)) & 15u;
+                    unsigned col = 2u * (x ^ xMask);
+                    uint16_t texel = index ? palette[index] : 0;
+                    row[col] = row[col + 1u] = texel;
+                    row[stride + col] = row[stride + col + 1u] = texel;
+                }
+            }
+        }
+}
+
 /* A row's opaque texels spread one across, either way. */
 static uint64_t SpreadRow(uint64_t row)
 {

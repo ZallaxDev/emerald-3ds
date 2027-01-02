@@ -70,6 +70,11 @@ static const char *const sTauntModes[] = {
     CTR_TEXT("BOTH", "AMBOS", "LES DEUX", "ENTRAMBI", "AMBOS", "BEIDE", "りょうほう")
 };
 #endif
+static const char *const sVoxelSpriteFilter[] = {
+    CTR_TEXT("PIXEL", "PÍXEL", "PIXEL", "PIXEL", "PIXEL", "PIXEL", "ピクセル"),
+    CTR_TEXT("SMOOTH", "SUAVE", "LISSE", "MORBIDO", "SUAVE", "WEICH", "なめらか"),
+    CTR_TEXT("SHARP", "NÍTIDO", "NET", "NITIDO", "NÍTIDO", "SCHARF", "くっきり")
+};
 static const char *const sVoxelStereo[] = {CTR_TEXT("AUTO", "AUTO", "AUTO", "AUTO", "AUTO", "AUTO", "オート"), CTR_TEXT("ON", "SÍ", "OUI", "SÌ", "SIM", "AN", "オン"), CTR_TEXT("OFF", "NO", "NON", "NO", "NENHUM", "AUS", "オフ")};
 static const char *const sVoxelDepths[] = {"25%", "50%", "75%", "100%", "125%", "150%", "200%"};
 /*
@@ -309,8 +314,8 @@ const CtrExtra gCtrExtras[] =
     {CTR_EXTRAS_SCREEN(CTR_EXTRAS_OPTIONS, 1), CTR_TEXT("3D DEPTH", "PROFUNDIDAD 3D", "PROFONDEUR 3D", "PROFOND. 3D", "PROFUNDIDADE 3D", "3D-TIEFE", "3D おくゆき"), "voxel_depth", 7, 3, sVoxelDepths, NULL, NULL, NULL},
     {CTR_EXTRAS_SCREEN(CTR_EXTRAS_OPTIONS, 1), CTR_TEXT("SHADOW QUALITY", "CALIDAD DE SOMBRAS", "QUALITÉ OMBRES", "QUALITÀ OMBRE", "QUALID. SOMBRAS", "SCHATTENQUALITÄT", "かげの ひんしつ"), "voxel_shadows", 0, 0, sVoxelShadows, NULL, VoxelShadowsStep, VoxelShadowsText},
     /* The voxel world's sprites sampled smoothly (ctr_voxel.c, voxel_entities.c,
-     * SPRITE FILTER): even pixels with the camera tilted, a little soft up close. */
-    {CTR_EXTRAS_SCREEN(CTR_EXTRAS_OPTIONS, 1), CTR_TEXT("SPRITE FILTER", "FILTRO DE SPRITES", "FILTRE SPRITES", "FILTRO SPRITE", "FILTRO SPRITES", "SPRITE-FILTER", "スプライト フィルター"), "voxel_sprite_filter", 2, 0, gCtrExtrasOffOn, NULL, NULL, NULL},
+     * SPRITE FILTER): legacy nearest, smooth bilinear, or narrower sharp blending. */
+    {CTR_EXTRAS_SCREEN(CTR_EXTRAS_OPTIONS, 1), CTR_TEXT("SPRITE FILTER", "FILTRO DE SPRITES", "FILTRE SPRITES", "FILTRO SPRITE", "FILTRO SPRITES", "SPRITE-FILTER", "スプライト フィルター"), "voxel_sprite_filter", 3, 0, sVoxelSpriteFilter, NULL, NULL, NULL},
 #ifdef CTR_BATTLE_TAUNT
     {CTR_EXTRAS_OPTIONS, CTR_TEXT("IDLE TAUNTS", "PROVOCACIONES", "PROVOCATIONS", "PROVOCAZIONI", "PROVOCAÇÕES", "PROVOKATION", "ちょうはつ"), "battle_taunt", 4, 1, sTauntModes, NULL, NULL, NULL},
     /* A fainting Pokémon's picture winds down during its cry (3ds_battle_taunt.c). */

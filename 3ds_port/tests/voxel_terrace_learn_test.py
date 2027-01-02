@@ -6,7 +6,10 @@ moved, and a map read as before while it is off.
 --report RELIEF: each marked group read from the marks of all the others,
 against its own marks (RELIEF: a relief.bin before the terraces, the
 editor's cache/relief_export.bin) - the edges beside a marked cell the
-drawing's reading has wrong, and this."""
+drawing's reading has wrong, and this.
+
+--synthetic: run the six synthetic fixtures without game data or art. The
+real-map integration test remains available with the original invocation."""
 
 import collections
 import os
@@ -18,7 +21,30 @@ PORT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PORT / "scripts"))
 
 import voxel_terrace_learn as vtl  # noqa: E402
-import voxel_terraces as vt  # noqa: E402
+
+# The real terraces module imports the tileset/graphics pipeline at import
+# time. For the synthetic tests, compile its exact pure piece helpers instead
+# of requiring a decomp-layout game tree. learned_marks imports the module
+# by name, so expose those production helpers under that name in this process.
+SYNTHETIC = len(sys.argv) == 2 and sys.argv[1] == "--synthetic"
+if SYNTHETIC:
+    import ast
+    import types
+
+    source = PORT / "scripts" / "voxel_terraces.py"
+    tree = ast.parse(source.read_text(encoding="utf-8"), str(source))
+    vt = types.ModuleType("voxel_terraces")
+    functions = {"split_kind", "auto_piece", "_named"}
+    nodes = [node for node in tree.body
+             if (isinstance(node, ast.FunctionDef) and node.name in functions)
+             or (isinstance(node, ast.Assign)
+                 and any(isinstance(target, ast.Name) and target.id == "LEVEL"
+                         for target in node.targets))]
+    exec(compile(ast.Module(body=nodes, type_ignores=[]), str(source), "exec"), vars(vt))
+    sys.modules["voxel_terraces"] = vt
+else:
+    import voxel_terraces as vt  # noqa: E402
+
 
 
 class FakeCells:
@@ -195,5 +221,7 @@ if __name__ == "__main__":
     else:
         for name, fn in list(globals().items()):
             if name.startswith("test_"):
+                if SYNTHETIC and name == "test_off_reads_as_before":
+                    continue  # needs actual game map and tile assets
                 fn()
                 print("ok", name)

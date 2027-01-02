@@ -35,7 +35,9 @@ static void *hostThread(void *p) { Thread t = p; t->fn(t->arg); return NULL; }
 static Thread threadCreate(void (*fn)(void *), void *arg, size_t stack, int priority, int cpu, bool detached) {
     (void)stack; (void)priority; (void)cpu;
     if (detached) abort();
-    Thread t = malloc(sizeof(*t)); t->fn = fn; t->arg = arg;
+    Thread t = malloc(sizeof(*t));
+    if (t == NULL) return NULL;
+    t->fn = fn; t->arg = arg;
     if (pthread_create(&t->thread, NULL, hostThread, t) != 0) { free(t); return NULL; }
     return t;
 }

@@ -997,14 +997,17 @@ static void DrawRaPopup(const ViewState *s)
         TextIn(Ascii("Read only - no points or leaderboard submissions."),
                POP_X + 5, top + 17, POP_W - 10, 18, &sSmall, 'c', STYLE_GRAY, 6);
 #ifdef CTR_RA_VAULT
-        TextIn(Ascii("Optional passphrase-protected token vault."),
+        TextIn(Ascii(CtrRaDevice_CanSessionLogin()
+                   ? "Unlock vault or sign in for this session only."
+                   : "Optional passphrase-protected token vault."),
 #else
         TextIn(Ascii("Account stays signed in only until exit."),
 #endif
                POP_X + 5, top + 35, POP_W - 10, 18, &sSmall, 'c', STYLE_GRAY, 6);
     }
     PopupButton(POP_X + 6, bw, sSlate, CtrRaDevice_Action(), HIT_YES, FALSE, s);
-    PopupButton(POP_X + 12 + bw, bw, sSlate, total ? "NEXT" : "RETRY", HIT_NO, FALSE, s);
+    PopupButton(POP_X + 12 + bw, bw, sSlate,
+                total ? "NEXT" : CtrRaDevice_CanSessionLogin() ? "SIGN IN" : "RETRY", HIT_NO, FALSE, s);
     PopupButton(POP_X + 18 + bw * 2, bw, sCancelGrey, "CLOSE", HIT_OK, FALSE, s);
 }
 static void RaPage(int direction)
@@ -1193,7 +1196,10 @@ static void ActivateOption(u8 id)
 #ifdef CTR_RA_PREVIEW
         if (sOptPopup == OPT_POPUP_RA) {
             if (id == HIT_YES) { CtrRaDevice_Account(); sRaPage = 0; }
-            else if (id == HIT_NO) RaPage(1);
+            else if (id == HIT_NO) {
+                if (CtrRaDevice_CanSessionLogin()) { CtrRaDevice_SessionLogin(); sRaPage = 0; }
+                else RaPage(1);
+            }
             else if (id == HIT_OK) ClosePopup();
             sForceRedraw = TRUE;
             return;
@@ -1356,3 +1362,4 @@ static void OptionKeys(u16 down)
     else if (sOptFocus < n && (down & A_BUTTON))
         StepRow(&rows[sOptFocus], FALSE);
 }
+

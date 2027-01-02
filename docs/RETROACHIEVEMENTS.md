@@ -732,3 +732,32 @@ service, sleep lifecycle, TLS handshake or certificate hostname validation
 works on a physical device. New 3DS testing is available from the contributor;
 Old 3DS performance and real network behavior remain separate release gates
 for maintainers or another hardware tester. Actual awards remain disabled.
+
+## Encrypted vault storage recovery
+
+The optional token vault uses the same v1 authenticated format and KDF.
+A successful save now requires byte-for-byte readback of the primary
+encrypted file. A complete temporary/backup candidate can be read only
+when each newer candidate is genuinely absent; a corrupt, truncated or
+unreadable newer file never silently selects an older account's token.
+The primary is never replaced if a vault appeared during background
+encryption. Explicit actions refresh the storage state after SD changes.
+
+The account popup offers both **UNLOCK** and **SIGN IN** when a vault exists.
+Sign in is explicitly session-only and does not delete, change or overwrite
+the vault; this remains an escape hatch when a passphrase is wrong, an
+SD read fails, or the device cannot allocate the KDF workspace. The stored
+token is never automatically used without the user's passphrase.
+
+Forget removes older recovery candidates first, and leaves the primary
+intact if any recovery removal fails. It reports success only when all
+three known files are absent. It does not touch game saves or revoke the
+account's remote token; deleting a file on FAT is not guaranteed secure
+physical erasure. Any copies elsewhere must be managed separately.
+
+Host tests exercise actual file operations in a disposable temporary
+directory, all 386 shorter file lengths plus extra trailing data, wrong
+passphrases and tampering of salt, nonce, MAC and ciphertext, interrupted
+rename states (primary/temp/backup), failed removal, exact primary readback,
+and preservation of unrelated save files. The real SD service, crypto
+workspace limits and bottom-screen controls still require physical testing.
