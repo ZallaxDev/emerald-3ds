@@ -437,6 +437,8 @@ static u8 NativeKind(const ViewState *s)
         return NATIVE_BAG;
     if (s->mode == MODE_PARTY_MENU && s->dock)
         return NATIVE_PARTY;
+    if (s->mode == MODE_SHOP)
+        return NATIVE_SHOP;
     return NATIVE_NONE;
 }
 
@@ -517,6 +519,11 @@ static void SnapshotNative(ViewState *s)
         if (got && s->bv.state == CTR_BAG_VIEW_MESSAGE && gBagMenu->windowIds[ITEMWIN_MESSAGE] != WINDOW_NONE)
             BagMessagePage(s->bv.msg, CtrText_PrinterPage(gBagMenu->windowIds[ITEMWIN_MESSAGE], gStringVar4));
         break;
+    case NATIVE_SHOP:
+        got = CtrShop_GetView(&s->shop);
+        if (got && s->shop.state == CTR_SHOP_VIEW_MESSAGE)
+            BagMessagePage(s->shop.msg, CtrText_PrinterPage(CtrShop_MessageWindow(), gStringVar4));
+        break;
     case NATIVE_PARTY:
         got = CtrParty_GetView(&s->pv) && s->pv.state != CTR_PARTY_VIEW_NONE;
         break;
@@ -530,6 +537,7 @@ static void SnapshotNative(ViewState *s)
         s->pv = sShown.pv;
         s->sv = sShown.sv;
         s->bv = sShown.bv;
+        s->shop = sShown.shop;
         s->dx = sShown.dx;
     }
     else
@@ -537,6 +545,7 @@ static void SnapshotNative(ViewState *s)
         memset(&s->pv, 0, sizeof(s->pv));
         memset(&s->sv, 0, sizeof(s->sv));
         memset(&s->bv, 0, sizeof(s->bv));
+        memset(&s->shop, 0, sizeof(s->shop));
         memset(&s->dx, 0, sizeof(s->dx));
         s->native = NATIVE_BLANK;
     }
@@ -1234,6 +1243,8 @@ static void Snapshot(ViewState *s, u8 mode, u8 pressed)
         s->screen = SCR_POKENAV;
     else if (mode == MODE_CARD)
         s->screen = SCR_CARD;
+    else if (mode == MODE_SHOP)
+        s->screen = SCR_BAG;
     else if (mode == MODE_POKEDEX)
         s->screen = SCR_POKEDEX;
     else if (mode == MODE_SUMMARY)
@@ -1251,7 +1262,7 @@ static void Snapshot(ViewState *s, u8 mode, u8 pressed)
     s->mapFly = sMapFly && mode == MODE_FIELD && s->screen == SCR_MAP && s->dock;
     /* A summary from the boxes goes back to them only: as in a battle, the
      * dock has only its own button, which is back. */
-    s->dockLocked = s->dock && (s->inBattle || s->mapFly || BagReturnsToMenu(mode) || ChoosesForScript(mode)
+    s->dockLocked = s->dock && (s->inBattle || s->mapFly || BagReturnsToMenu(mode) || ShopShown(mode) || ChoosesForScript(mode)
                                 || (mode == MODE_SUMMARY && CtrSummary_FromBoxes()));
     StringCopy(s->name, gSaveBlock2Ptr->playerName);
     /* The header's Y and RUN, and the focus on the dock or the header; in a
@@ -1487,6 +1498,11 @@ static bool8 Prefetch(const ViewState *s)
             BagPic(s->bv.female, s->bv.bagFrame);
         if (sIconBudget)
             ItemIcon(s->bv.item != ITEM_NONE ? s->bv.item : ITEM_LIST_END);
+    }
+    if (s->native == NATIVE_SHOP)
+    {
+        if (sIconBudget && (!s->shop.decor || s->shop.item == ITEM_NONE))
+            ItemIcon(s->shop.item != ITEM_NONE ? s->shop.item : ITEM_LIST_END);
     }
     if (sIconBudget)
     {

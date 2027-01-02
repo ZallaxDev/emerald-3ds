@@ -8,6 +8,10 @@ A release is one complete, checksum-verified native ZIP. Updates are staged
 side by side in per-user application data. After a successful GUI handoff,
 a dedicated extracted release folder can be replaced, preserving a rollback
 copy. Neither a running bundle nor an installed game is modified.
+
+Each package is some 300 MB, so nothing outlives its use: clean_up() empties the
+cache of what the running builder has overtaken, and a new replacement drops
+the rollback copies of earlier ones, leaving one.
 """
 from __future__ import annotations
 
@@ -529,6 +533,114 @@ def _lock(cache: Path):
         yield
 
 
+IN_USE = ".in-use"
+# Names that only this module creates, for directories it may always delete.
+STAGE = ".stage-"                           # in the cache
+SIDE_STAGE = ".emerald3ds-update-"          # beside a replaced folder
+KEY_RE = re.compile(r"Emerald3DS-(v\d+\.\d+\.\d+)-(?:Windows|macOS)-[0-9a-f]{20}")
+_held = []      # open for as long as this process runs
+
+
+def _slot(executable: Path, cache: Path) -> Path | None:
+    """The cache slot this executable runs from, if it runs from one."""
+    installs = (cache / "installed").resolve()
+    path = executable.resolve()
+    return installs / path.relative_to(installs).parts[0] if path.is_relative_to(installs) else None
+
+
+def hold_slot(executable: Path, cache: Path):
+    """Keep other builders from deleting the slot this one runs from. Windows
+    already refuses to move a directory with open programs; macOS does not."""
+    slot = _slot(executable, cache)
+    if slot is None or os.name == "nt":
+        return
+    import fcntl
+    f = (slot / IN_USE).open("a+b")
+    try:
+        fcntl.flock(f.fileno(), fcntl.LOCK_SH | fcntl.LOCK_NB)
+    except OSError:
+        f.close()
+        raise
+    _held.append(f)
+
+
+def _retire(path: Path, prefix: str) -> Path | None:
+    """Move a directory aside in one step, so that it is never half deleted
+    under a program using it. None if it is in use or cannot be moved."""
+    trash = path.with_name(prefix + uuid.uuid4().hex)
+    try:
+        if os.name != "nt" and (path / IN_USE).is_file():
+            import fcntl
+            with (path / IN_USE).open("a+b") as f:
+                fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                os.rename(path, trash)
+        else:
+            os.rename(path, trash)
+        return trash
+    except OSError:
+        return None
+
+
+def clean_up(executable: Path, current: str, cache: Path):
+    """Delete the cached packages this builder no longer needs; never raises.
+
+    Newer ones stay: an old builder that could not be replaced starts them
+    offline. This version's own stay only while it runs from the cache.
+    """
+    trash = []
+    try:
+        installs = cache / "installed"
+        if not cache.is_dir() or cache.is_symlink() or installs.is_symlink():
+            return
+        own = _slot(executable, cache)
+
+        def overtaken(name: str) -> bool:
+            match = KEY_RE.match(name)
+            if match is None:
+                return False
+            found, mine = version(match[1]), version(current)
+            return found < mine or (found == mine and own is None)
+
+        with _lock(cache):
+            for path in cache.iterdir():
+                if path.suffix in (".zip", ".part") and overtaken(path.name):
+                    try:
+                        path.unlink()
+                    except OSError:
+                        pass
+            for path in installs.iterdir() if installs.is_dir() else ():
+                if path.is_symlink() or not path.is_dir():
+                    continue
+                if path.name.startswith(STAGE):
+                    # Left by an interrupted run: a live one holds the lock.
+                    trash.append(path)
+                elif overtaken(path.name) and path.resolve() != own:
+                    trash.append(_retire(path, STAGE))
+    except (OSError, ValueError, UpdateError):
+        pass
+    # Outside the lock: this is the slow part, and Update must not wait for it.
+    for path in trash:
+        if path is not None:
+            shutil.rmtree(path, ignore_errors=True)
+
+
+def _drop_older_rollbacks(root: Path, newest: Path, system: str):
+    """After a replacement, keep only the copy it has just made. One holding
+    anything that no release has is somebody's, and stays."""
+    suffix = ".exe" if system == "Windows" else ""
+    name = re.compile(re.escape(root.name) + r"\.rollback-[0-9a-f]{12}")
+    for path in list(root.parent.iterdir()):
+        if path.is_symlink() or not path.is_dir() or path == newest:
+            continue
+        if re.fullmatch(re.escape(SIDE_STAGE) + r"[0-9a-z_]+", path.name):
+            shutil.rmtree(path, ignore_errors=True)
+        elif (name.fullmatch(path.name) and _only_release_files(path, suffix)
+                and not any(p.suffix.lower() in (".gba", ".sav", ".zip") for p in path.rglob("*"))):
+            trash = _retire(path, SIDE_STAGE)
+            if trash is not None:
+                shutil.rmtree(trash, ignore_errors=True)
+
+
 def _remember(cache: Path, asset: Asset):
     temp = cache / ("latest-" + uuid.uuid4().hex + ".tmp")
     try:
@@ -661,7 +773,7 @@ def prepare(offer: Offer, progress, cancel=None, cache=None, opener=open_url):
                     gui = _probe(slot / asset.folder, asset)
                     _remember(cache, asset)
                     return gui, asset.tag, "Cached update ready" if from_cache else "Update ready"
-            stage = Path(tempfile.mkdtemp(prefix=".stage-", dir=installs))
+            stage = Path(tempfile.mkdtemp(prefix=STAGE, dir=installs))
             try:
                 root = extract_archive(archive, stage, asset, cancel)
                 _cancel(cancel)
@@ -743,6 +855,12 @@ def signal_ready(marker: Path, current: str):
 # In-place promotion is deliberately restricted to a dedicated extracted
 # release directory. Never rename Desktop, Downloads, an arbitrary directory,
 # a symlink, a mounted volume, or a cache slot. Keep the old package intact.
+def _only_release_files(root: Path, suffix: str) -> bool:
+    permitted = {"Emerald3DS-Builder" + suffix, "emerald3ds-builder-cli" + suffix, "_internal",
+                 "payload", "README.txt", "LICENSES", ".DS_Store", "desktop.ini"}
+    return set(p.name for p in root.iterdir()) <= permitted
+
+
 def _release_directory(executable: Path, system: str, cache: Path) -> Path | None:
     suffix = ".exe" if system == "Windows" else ""
     root = executable.parent
@@ -752,9 +870,7 @@ def _release_directory(executable: Path, system: str, cache: Path) -> Path | Non
             or root.resolve() != root.absolute()
             or root.resolve().is_relative_to(cache.resolve()) or root.is_mount()):
         return None
-    permitted = {executable.name, "emerald3ds-builder-cli" + suffix, "_internal",
-                 "payload", "README.txt", "LICENSES", ".DS_Store", "desktop.ini"}
-    if not set(p.name for p in root.iterdir()) <= permitted:
+    if not _only_release_files(root, suffix):
         return None
     if not (executable.is_file()
             and (root / ("emerald3ds-builder-cli" + suffix)).is_file()
@@ -828,7 +944,8 @@ def promote_original(request, running: Path, current: str, system: str, cache: P
 
     A verified cache copy remains usable regardless of the outcome. Stage the
     complete new folder on the original volume, then swap only with the old
-    process gone. A sibling rollback copy is retained even on successful swaps.
+    process gone. A sibling rollback copy is retained even on successful swaps;
+    the copies of earlier swaps are then deleted.
     """
     fallback = "Updated builder is running from the cache; original folder unchanged."
     try:
@@ -857,7 +974,7 @@ def promote_original(request, running: Path, current: str, system: str, cache: P
                     or not _same_extraction(archive, source, asset)):
                 return fallback
             # Staging beside the target avoids cross-volume rename failures.
-            stage = Path(tempfile.mkdtemp(prefix=".emerald3ds-update-", dir=root.parent))
+            stage = Path(tempfile.mkdtemp(prefix=SIDE_STAGE, dir=root.parent))
             backup = root.with_name(root.name + ".rollback-" + uuid.uuid4().hex[:12])
             try:
                 replacement = extract_archive(archive, stage, asset)
@@ -874,6 +991,10 @@ def promote_original(request, running: Path, current: str, system: str, cache: P
                     except OSError:
                         return f"Updated builder is running. Original retained at {backup}."
                     return fallback
+                try:
+                    _drop_older_rollbacks(root, backup, system)
+                except OSError:
+                    pass
                 return "Builder updated in place. Previous version retained beside it for rollback."
             finally:
                 shutil.rmtree(stage, ignore_errors=True)

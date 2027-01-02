@@ -617,11 +617,14 @@ class Strip:
     `wrap` = (lo, hi) samples u from that column range only, cyclically, for
     art whose edges are not the material (a verge, a neighbour). Keep hi - lo a
     multiple of the pattern's period so the phase is unchanged. `offset`
-    shifts u instead.
+    shifts u instead. `column` holds u on one column: for art that does not
+    change along the face, the same picture as repeating that column with a
+    triangle pair for the whole course instead of one a pixel.
     """
 
     def __init__(self, fixed, repeat=None, start=None, wrap=None, offset=0.0,
-                 from_end=False, tail=None, repeat_offset=None):
+                 from_end=False, tail=None, repeat_offset=None, column=None):
+        self.column = column
         self.fixed, self.repeat = fixed, repeat
         self.start = (repeat[1] - 1) if (repeat and start is None) else start
         self.wrap, self.offset, self.from_end = wrap, offset, from_end
@@ -662,7 +665,7 @@ class Strip:
 
     def u_pieces(self, s0, s1):
         """(s0, s1, du) spans: u = s + du inside each."""
-        if self.wrap is None:
+        if self.wrap is None or self.column is not None:
             return [(s0, s1, self.offset)]
         lo, hi = self.wrap
         period = hi - lo
@@ -706,8 +709,9 @@ def strip_face(mesh, pts, origin, sdir, tdir, strip, shade, tag):
             out = []
             for q in piece:
                 v = v0 if const else v0 - (q[1] - t0)
-                out.append((q[2], q[3], q[4], q[0] + du, v))
-            mesh.poly(out, shade, tag + ("~clamp" if const else ""))
+                u = q[0] + du if strip.column is None else strip.column + 0.5
+                out.append((q[2], q[3], q[4], u, v))
+            mesh.poly(out, shade, tag + ("~clamp" if const or strip.column is not None else ""))
 
 
 def _unit(v):
@@ -836,24 +840,34 @@ def inset_plan(plan, d):
     return out
 
 
+def inset_to_rectangle(plan, d):
+    """The plan's bounding rectangle moved inwards by d, as one corner per
+    vertex of `plan`: where each ends up when its walls lean in by d. A cut
+    corner no longer than d closes to a point (the Pokemon Center's roof: an
+    octagon at the eave, a rectangle on top)."""
+    x0, x1 = min(p[0] for p in plan) + d, max(p[0] for p in plan) - d
+    z0, z1 = min(p[1] for p in plan) + d, max(p[1] for p in plan) - d
+    return [(max(x0, min(x1, x)), max(z0, min(z1, z))) for x, z in plan]
+
+
 class Frustum:
     """Walls on a convex plan, a roof band sloping in, and a flat top.
 
     The shape of a Pokemon Center or a Mart: octagonal walls, a band of roof
-    at `band_pitch` rising `band_rise`, and a plateau. Every face the drawing
-    shows (its plan edge faces south or diagonally south) takes the GBA
-    projection, so the front, the chamfers and the band reproduce the art
-    exactly at 45 degrees; the chamfers are tagged "~proj" because a face
-    drawn at 45 degrees in plan has no 1:1 reading. The sides and the back
-    take `wall_side` / `band_side` strips, and the plateau is laid from its
-    front edge northwards by `top`, so it grows by repeated rows to whatever
-    depth the plan has.
+    at 45 degrees rising `band_rise` to a rectangle, and a plateau. Every face
+    the drawing shows (the walls whose plan edge faces south or diagonally
+    south, and the band over them and over the sides) takes the GBA
+    projection, so it reproduces the art exactly at 45 degrees; what is not
+    square to the view is tagged "~proj" because it has no 1:1 reading. The
+    side and back walls take the `wall_side` strip, the band's back
+    `band_rear`, and the plateau is laid from its front edge northwards by
+    `top`, so it grows by repeated rows to whatever depth the plan has.
     """
 
-    def __init__(self, name, plan, wall_top, wall_side, band_rise, band_side, top):
+    def __init__(self, name, plan, wall_top, wall_side, band_rise, band_rear, top):
         self.name, self.plan = name, plan
         self.wall_top, self.wall_side = wall_top, wall_side
-        self.band_rise, self.band_side = band_rise, band_side
+        self.band_rise, self.band_rear = band_rise, band_rear
         self.top = top
 
     def _proj_face(self, mesh, quad, tag):
@@ -865,7 +879,7 @@ class Frustum:
         # plinth one pixel outside the footprint, and the ground hides the rest.
         y0, y1 = -1.0, float(self.wall_top)
         y2 = y1 + self.band_rise
-        top = inset_plan(plan, self.band_rise)
+        top = inset_to_rectangle(plan, self.band_rise)
         count = len(plan)
         for i in range(count):
             p, q = plan[i], plan[(i + 1) % count]
@@ -873,22 +887,26 @@ class Frustum:
             nx, nz = _plan_normal(p, q)
             drawn = nz > 0.1
             diag = abs(nx) > 1e-6
-            shade = SHADE_ART if drawn else (SHADE_WEST if nx < -0.3 else
-                                             SHADE_EAST if nx > 0.3 else SHADE_BACK)
+            shade = SHADE_WEST if nx < -0.3 else SHADE_EAST if nx > 0.3 else SHADE_BACK
             wall = [(p[0], y0, p[1]), (q[0], y0, q[1]), (q[0], y1, q[1]), (p[0], y1, p[1])]
             band = [(p[0], y1, p[1]), (q[0], y1, q[1]), (qi[0], y2, qi[1]), (pi[0], y2, pi[1])]
             sdir = _unit((q[0] - p[0], 0.0, q[1] - p[1]))
             if drawn:
                 self._proj_face(mesh, wall, n + ".wall" + ("~proj" if diag else ""))
-                self._proj_face(mesh, band, n + ".band" + ("~proj" if diag else ""))
             else:
                 strip_face(mesh, wall, (p[0], y0, p[1]), sdir, (0.0, 1.0, 0.0),
                            self.wall_side, shade, n + ".wall")
+            if pi == qi:
+                band = band[:3]         # a cut corner closed to a point
+            if nz > -0.1:
+                self._proj_face(mesh, band, n + ".band" + ("~proj" if diag else ""))
+            else:
                 tdir = _unit((-nx, 1.0, -nz))
                 strip_face(mesh, band, (p[0], y1, p[1]), sdir, tdir,
-                           self.band_side, shade, n + ".band")
+                           self.band_rear, shade, n + ".band")
         zfront = max(z for _, z in top)
-        strip_face(mesh, [(x, y2, z) for x, z in reversed(top)], (0.0, y2, zfront),
+        corners = [c for i, c in enumerate(top) if c != top[i - 1]]
+        strip_face(mesh, [(x, y2, z) for x, z in reversed(corners)], (0.0, y2, zfront),
                    (1.0, 0.0, 0.0), (0.0, 0.0, -1.0), self.top, SHADE_ART, n + ".top")
 
 
@@ -2821,7 +2839,8 @@ class PlatePrism:
     slope at one end (a cable car station) - run back from z1 to z0. The
     front, the roof and the slopes (every face turned up or south) take the
     drawing projected onto them; an upright end, the back and the bottom
-    are dressed with `side` = (u0, u1, foot) as Oldale's sides are."""
+    are dressed with `side` = (u0, u1, foot) as Oldale's sides are. A `side`
+    one column wide is held across the face: a facade the same all along."""
 
     def __init__(self, name, poly, z0, z1, side):
         self.name, self.poly = name, [tuple(map(float, p)) for p in poly]
@@ -2833,6 +2852,14 @@ class PlatePrism:
         area = sum(pl[i][0] * pl[(i + 1) % n][1] - pl[(i + 1) % n][0] * pl[i][1] for i in range(n))
         u0, u1, foot = self.side
         ytop = max(p[1] for p in pl)
+
+        held = "~clamp" if u1 - u0 == 1 else ""
+
+        def pieces(poly):
+            if held:
+                return [[(s, t, u0 + 0.5, foot - ytop + t) for s, t in poly]]
+            return tile_pieces(poly, Tile(u0, foot - ytop, u1, foot), None, None)
+
         front = [(x, y, z1, x, z1 - y) for (x, y) in pl]
         for k in range(1, n - 1):
             PlanPrism._tri(mesh, (front[0], front[k], front[k + 1]), (0.0, 0.0, 1.0), SHADE_ART,
@@ -2854,26 +2881,24 @@ class PlatePrism:
             if ny < -0.5:
                 continue        # the bottom, on the ground
             # an upright end: the strip along its depth, each height its row
-            tile = Tile(u0, foot - ytop, u1, foot)
             shade = SHADE_EAST if nx > 0 else SHADE_WEST
             ylo, yhi = min(ya, yb), max(ya, yb)
             face = [(0.0, ytop - yhi), (z1 - z0, ytop - yhi), (z1 - z0, ytop - ylo), (0.0, ytop - ylo)]
             x = xa
-            for piece in tile_pieces(face, tile, None, None):
+            for piece in pieces(face):
                 pts = [(x, ytop - t, z1 - s, u, v) for s, t, u, v in piece]
                 for k in range(1, len(pts) - 1):
                     PlanPrism._tri(mesh, (pts[0], pts[k], pts[k + 1]), (nx, 0.0, 0.0), shade,
-                                   self.name + ".side~behind")
+                                   self.name + ".side~behind" + held)
         # the back: the strip across it
-        tile = Tile(u0, foot - ytop, u1, foot)
         back = pl
         for k in range(1, n - 1):
             tri = [back[0], back[k], back[k + 1]]
-            for piece in tile_pieces([(x, ytop - y) for (x, y) in tri], tile, None, None):
+            for piece in pieces([(x, ytop - y) for (x, y) in tri]):
                 pts = [(s, ytop - t, z0, u, v) for s, t, u, v in piece]
                 for j in range(1, len(pts) - 1):
                     PlanPrism._tri(mesh, (pts[0], pts[j], pts[j + 1]), (0.0, 0.0, -1.0), SHADE_BACK,
-                                   self.name + ".back~behind")
+                                   self.name + ".back~behind" + held)
 
 
 class SectionPrism:
@@ -2951,6 +2976,62 @@ class Grown:
             if "~behind" in tag:
                 tri = tuple((x, y, z, u, v + self.offset) for (x, y, z, u, v) in tri)
             mesh.tri(tri[0], tri[1], tri[2], shade, tag)
+
+
+class Lengthened:
+    """Parts as drawn, made `by` px longer to the back: a drawing often shows
+    a building shorter than its collision is deep. What stands south of `z1`
+    stays, what stands north of `z0` moves back whole - its rear corners and
+    outlines as drawn - and the stretch between, where nothing the drawing
+    shows changes from front to back (ribs, a plain eave), is held over the
+    gap (tag "~clamp": no density of its own)."""
+
+    def __init__(self, part, z0, z1, by):
+        self.part, self.z0, self.z1, self.by = part, float(z0), float(z1), float(by)
+        self.name = getattr(part, "name", "lengthened")
+
+    def _back(self, p):
+        x, y, z, u, v = p
+        t = min(1.0, max(0.0, (self.z1 - z) / (self.z1 - self.z0)))
+        return (x, y, z - t * self.by, u, v)
+
+    def emit(self, mesh):
+        outer = self
+
+        class Cut(Mesh):
+            def poly(self, pts, shade, tag):
+                outer._poly(mesh, pts, shade, tag)
+
+            def tri(self, a, b, c, shade, tag):
+                outer._poly(mesh, (a, b, c), shade, tag)
+
+        self.part.emit(Cut())
+
+    def _poly(self, mesh, pts, shade, tag):
+        zs = [p[2] for p in pts]
+        if max(zs) <= self.z0 + EPS or min(zs) >= self.z1 - EPS or _held_along_z(pts):
+            mesh.poly([self._back(p) for p in pts], shade, tag)
+            return
+        for lo, hi, held in ((self.z1, None, False), (self.z0, self.z1, True), (None, self.z0, False)):
+            piece = list(pts)
+            if lo is not None:
+                piece = clip(piece, 2, lo, True)
+            if hi is not None and len(piece) >= 3:
+                piece = clip(piece, 2, hi, False)
+            if len(piece) >= 3 and max(p[2] for p in piece) - min(p[2] for p in piece) > EPS:
+                mesh.poly([self._back(p) for p in piece], shade,
+                          tag + ("~clamp" if held and "~clamp" not in tag else ""))
+
+
+def _held_along_z(pts):
+    """Whether a face that runs due north is a quad whose two ends carry the
+    same texels: moving one end back changes nothing in between."""
+    if len(pts) != 4:
+        return False
+    for a, b in zip(pts, pts[1:] + pts[:1]):
+        if abs(a[2] - b[2]) > EPS and any(abs(a[k] - b[k]) > EPS for k in (0, 1, 3, 4)):
+            return False
+    return True
 
 
 class Banded:

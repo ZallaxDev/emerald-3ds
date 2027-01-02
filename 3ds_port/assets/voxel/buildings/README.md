@@ -22,6 +22,9 @@ at `u = X, v = Z − Y`, which is what an orthographic camera sees at 45°. So:
    rows of collision drawn in 5 rows of art would be 2 cells deep). The model
    takes the real footprint and fills the missing depth with **more courses
    of the same tiles** or more of the same plaster column — never stretching.
+   A building whose drawing already shows its whole roof, back edge included
+   (the Pokémon Center, the Mart, the gatehouses), keeps to it or close: deeper
+   than drawn it stands too bulky and hides what is behind it.
 4. **Sides and backs from the art itself**: hip roofs with courses laid
    parallel to each eave; side walls with the clean plaster column and the
    facade's corner posts.
@@ -46,7 +49,13 @@ at `u = X, v = Z − Y`, which is what an orthographic camera sees at 45°. So:
 
    It writes `*_ortho.png` (art | 45° render | differences) and perspective
    views from several cameras (`game`, `left`, `right`, `yaw35`, `yaw-50`,
-   `high`) framed like the voxel renderer.
+   `high`, `rear`) framed like the voxel renderer.
+
+   While working on one building, `--units --only name,name` builds just the
+   models whose names start so and leaves the rooms, hedge runs and bridges
+   out: seconds instead of minutes. `--obj build/obj` also writes each one as
+   OBJ, MTL and PNG, to turn it round in Blender (the PNG is the game's art:
+   never commit it).
 5. The generator finds every appearance of the same drawing in every layout
    with the same tilesets, so a building is modelled once.
 6. Check the ground under it: the generator's `ground:` lines, then `gba`
@@ -108,7 +117,7 @@ Details that decide whether a shape reads right:
 
 **Look from the sides, every time.** After any change to a model or prop:
 `gen_voxel_buildings.py --verify` (every model), `--preview` views from the
-side cameras (`left`, `right`, `yaw35`, `yaw-50`) on one sheet,
+side cameras (`left`, `right`, `yaw35`, `yaw-50`, `rear`) on one sheet,
 `voxel_defect_scan.py LAYOUT` on the town, and `voxel_engine_view.py view`
 for what the console builds.
 

@@ -336,6 +336,7 @@ bool CtrVideo_TopHeld(void);
 /* The top screen darkened under an arrow to the bottom screen, which has the
  * player's attention (a held top is darkened anyway, a few frames in). */
 void CtrVideo_LookDown(bool on);
+void CtrVideo_LookDownNow(void);
 /* OAM entries belonging to field weather, tagged while BuildOamBuffer sorts sprites. */
 /*
  * The true y of the sprite that wrote OAM entries [first, end). OAM keeps 8
@@ -504,9 +505,10 @@ enum
     CTR_CENTRED_PARTY,
     CTR_CENTRED_PARTY_WHOLE,
     /*
-     * The shop's BUY screen, over the whole bottom screen on its light green
-     * as the bag from a shop is, without the GBA screen's copy of the map
-     * and of the people in it (shop.c): the top screen keeps the world.
+     * The shop's BUY screen: with the classic menus, in the window as the bag
+     * is, without the GBA screen's copy of the map and of the people in it
+     * (shop.c); otherwise the bottom screen draws it itself. The top screen
+     * keeps the world.
      */
     CTR_CENTRED_SHOP,
     /*

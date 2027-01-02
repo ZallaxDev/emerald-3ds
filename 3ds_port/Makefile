@@ -740,6 +740,7 @@ verify-pak-bounds: build/pak_test.exe
 verify-bottom-live:
 	HOSTCC="$(HOSTCC)" "$(PYTHON)" -B tests/bottom_live_bag_test.py
 	HOSTCC="$(HOSTCC)" "$(PYTHON)" -B tests/bottom_live_party_test.py
+	HOSTCC="$(HOSTCC)" "$(PYTHON)" -B tests/bottom_shop_test.py
 
 verify-stereo-tools:
 	"$(PYTHON)" -B tests/stereo_anatomy_test.py

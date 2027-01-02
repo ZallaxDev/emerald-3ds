@@ -2,12 +2,29 @@
 
 ## Unreleased
 
+- Shops: BUY has the new interface. It is laid out as the BAG, on the touch
+  screen: the goods with their prices, the picture and the description of the
+  one chosen, your money and how many you already have, then how many to buy
+  with the total, and YES or NO. It works by touch or with the buttons alone,
+  in Poké Marts, the department store and its sales, the herb shop and the
+  decoration shops, which show each decoration.
+- Shops: with CLASSIC MENUS on, the original BUY screen is in the same framed
+  window as the bag and the party menu instead of over the whole bottom screen.
+  Behind it is the bag's striped background.
+- In the BAG and the shops, Left and Right also choose between YES and NO, and
+  the answer the buttons are on is outlined.
 - Voxel: the outdoor world comes ready made in the data pack. The console used
   to build every piece of land as you came near it; now it reads it from the SD
   card, so less of the world is seen being made as you walk, ride or fly, above
   all on an Old 3DS. Interiors, and land that differs from what was
   prepared, are still built on the console. The data pack must be built again,
   and is about 17 MB larger.
+- Voxel: the Pokémon Centers and the Marts, the cycling road's gatehouses, the
+  Winstrates' house and the two cable car stations have the shape their
+  drawing shows. The Center's and the Mart's corners are cut as drawn, their
+  roof slopes in on every side and the Center's arch runs the whole of it; the
+  gatehouses' parapet lies flat on the roof; the stations have their eaves and
+  the whole of their slope. Their models are by nintynuts.
 - Voxel: smoother in 3D and with SHADOW QUALITY HIGH. The land is recorded once
   for both eyes and for many frames, the console's graphics chip starts on it
   sooner, and what is out of the picture is not drawn: fewer late frames on an
@@ -25,7 +42,8 @@
 - Windows and macOS builder: on start it looks for a newer release and, if
   there is one, asks. UPDATE downloads it from GitHub, checks it and replaces
   the builder, keeping the old one beside it; NOT NOW goes on with this
-  version. Nothing is downloaded or replaced without that click. The builders
+  version. Nothing is downloaded or replaced without that click. It deletes
+  its old downloads and keeps one earlier copy at most. The builders
   of 0.6.1 and older cannot do it: download this one by hand, once. By
   @mkrieger95 (pull request #373).
 - PHYS/SPEC SPLIT also changes the opponents' moves while it is on: 81

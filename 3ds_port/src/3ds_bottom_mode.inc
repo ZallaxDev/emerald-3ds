@@ -451,6 +451,8 @@ static u8 CurrentMode(void)
     /* Before the boxes: the bag can be opened from them, whole screen too. */
     if (gMain.callback2 == CB2_BagMenuRun && gBagMenu)
         return MODE_BAG_MENU;
+    if (CtrShop_IsOpen())
+        return MODE_SHOP;
     /* A summary opened from the boxes is on the whole screen too. */
     if (CtrStorage_IsOpen() || CtrVideo_BottomWhole())
         return MODE_STORAGE;
@@ -540,7 +542,7 @@ static bool8 UpdateSession(u8 mode, bool8 planRunning)
 {
     bool8 inMenu = mode == MODE_PARTY_MENU || mode == MODE_BAG_MENU || mode == MODE_POKENAV
                 || mode == MODE_STORAGE || mode == MODE_POKEDEX || mode == MODE_SUMMARY || mode == MODE_CARD
-                || mode == MODE_NAMING || mode == MODE_DEX_CAUGHT;
+                || mode == MODE_NAMING || mode == MODE_DEX_CAUGHT || mode == MODE_SHOP;
     bool8 home = gMain.callback2 == CB2_Overworld || gMain.callback2 == BattleMainCB2;
 
     if (inMenu && !sSession.active)

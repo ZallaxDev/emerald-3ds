@@ -342,7 +342,16 @@ class StartupUpdate:
             self.root.after(100, self.poll)
 
 
+def clean_up_updates():
+    update.clean_up(Path(sys.executable), __version__, update.cache_root())
+
+
 def main(payload: Path | None = None) -> int:
+    if update.enabled():
+        try:
+            update.hold_slot(Path(sys.executable), update.cache_root())
+        except OSError:
+            pass
     root = tk.Tk()
     bundled = Payload(payload or default_payload())
     marker = update.handoff_marker() if update.enabled() else None
@@ -364,6 +373,7 @@ def main(payload: Path | None = None) -> int:
                         except Exception:
                             message = "Updated builder is running from the cache; see the original folder for rollback."
                         outcomes.put(message)
+                        clean_up_updates()
                     # Do not interrupt a directory transaction when the GUI closes.
                     threading.Thread(target=promote, daemon=False).start()
                     def show_outcome():
@@ -375,10 +385,13 @@ def main(payload: Path | None = None) -> int:
                         if not app.busy:
                             app.step.configure(text=message, wraplength=440)
                     root.after(200, show_outcome)
+                else:
+                    threading.Thread(target=clean_up_updates, daemon=True).start()
             except OSError:
                 root.destroy()
         root.after_idle(ready)
     elif payload is None and update.enabled():
+        threading.Thread(target=clean_up_updates, daemon=True).start()
         StartupUpdate(root, bundled)
     else:
         App(root, bundled)

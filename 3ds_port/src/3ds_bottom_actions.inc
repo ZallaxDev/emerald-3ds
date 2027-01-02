@@ -357,6 +357,12 @@ static void ActivateDock(u8 screen, u8 mode)
             LeaveForScreen(screen);
         return;
     }
+    /* The shop's BUY screen: the dock is locked to BAG, its B. */
+    if (mode == MODE_SHOP)
+    {
+        CtrShop_Back();
+        return;
+    }
     /* The Pokédex's is its B; any other leaves it for that screen, B
      * after B, as the PokéNav's do. */
     if (mode == MODE_POKEDEX)
@@ -601,24 +607,32 @@ static bool8 InGameWindow(int x, int y)
  * shop, the bag, the Pokédex): TRUE when it was taken there. */
 static bool8 TouchToGamePicture(const CtrInput *in, u8 mode)
 {
-    /* The shop's BUY screen: its picture in the middle of the whole screen,
-     * the touch in pixels of it, as it goes (drags scroll its list). */
-    if ((in->touchDown && ShopShown(mode)) || (sTouch.bag && sTouch.active && ShopShown(mode)))
+    /* The shop's BUY screen: drawn here, a touch on its list's rows goes to
+     * the shop's own list touch, as the bag's below; its picture in its
+     * window (classic menus), anywhere on it, in pixels of it. */
+    if (ShopShown(mode) && (in->touchDown || (sTouch.bag && sTouch.active)))
     {
-        int ox = CTR_BOTTOM_WIN_X, oy = CTR_BOTTOM_WIN_Y;
+        bool8 native = sShown.native != NATIVE_NONE;
+        int gx = in->touchX - CTR_BOTTOM_WIN_X, gy = in->touchY - CTR_BOTTOM_WIN_Y;
 
         if (in->touchDown)
         {
+            if (native ? !ShopListTouch(&sShown, BAG_TOUCH_DOWN, in->touchX, in->touchY, TRUE)
+                       : !InGameWindow(in->touchX, in->touchY))
+                return FALSE;
             sTouch.active = sTouch.bag = TRUE;
-            CtrShop_Touch(BAG_TOUCH_DOWN, in->touchX - ox, in->touchY - oy);
+            if (!native)
+                CtrShop_Touch(BAG_TOUCH_DOWN, gx, gy);
         }
-        else if (in->touchActive)
-            CtrShop_Touch(BAG_TOUCH_MOVE, in->touchX - ox, in->touchY - oy);
-        else
+        else if (!in->touchActive)
         {
             sTouch.active = sTouch.bag = FALSE;
             CtrShop_Touch(BAG_TOUCH_UP, 0, 0);
         }
+        else if (native)
+            ShopListTouch(&sShown, BAG_TOUCH_MOVE, in->touchX, in->touchY, FALSE);
+        else
+            CtrShop_Touch(BAG_TOUCH_MOVE, gx, gy);
         return TRUE;
     }
     /* The bag drawn here: a touch on its list's rows goes to the bag's own

@@ -87,7 +87,10 @@ package first runs from the user's local application-data folder. After its
 window successfully opens and the old process exits, the updater replaces the
 original extracted release folder in place if it is a dedicated, writable
 release directory; existing launch shortcuts keep working. The previous folder
-is retained beside it with a `.rollback-…` suffix. If the directory was renamed,
+is retained beside it with a `.rollback-…` suffix, and the next update deletes
+it once it has made its own, so there is never more than one. Downloads the
+builder no longer needs are deleted from the application-data folder the next
+time it starts. If the directory was renamed,
 contains unrelated files, is locked or is read-only, the verified cached builder
 continues instead. The original ZIP is never modified. To restore manually, close
 the builder, move the current folder aside, and rename the rollback folder

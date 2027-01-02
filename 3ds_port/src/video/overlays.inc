@@ -1511,6 +1511,9 @@ static bool sLookDown, sTopDark;
 static unsigned sHeldFrames;
 
 void CtrVideo_LookDown(bool on) { sLookDown = on; }
+/* A hold that begins now for a screen sure to come: dark from its first frame,
+ * however soon the screen is there (the shop's BUY and SELL). */
+void CtrVideo_LookDownNow(void) { sHeldFrames = LOOK_DOWN_AFTER; }
 
 static void DrawLookDown(C3D_RenderTarget *target)
 {
