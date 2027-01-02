@@ -17,7 +17,8 @@ static const struct { const char *key; uint32_t flags; } rules[] = {
     /* Presentation, navigation and inert controls. Normal RNG boot timing
      * and fast forward are not evidence of an unmodified original save. */
     {"ra_preview",N}, {"ra_vault",N},
-    {"voxel_stereo",N}, {"voxel_depth",N}, {"voxel_shadows",N}, {"voxel_sprite_filter",N},
+    /* 2D zoom magnifies/crops the rendered world; it does not change gameplay. */
+    {"field_zoom",N}, {"voxel_stereo",N}, {"voxel_depth",N}, {"voxel_shadows",N}, {"voxel_sprite_filter",N},
     {"battle_taunt",N}, {"battle_slow_faint",N}, {"battle_speed_fx",N}, {"battle_mon_3d",N},
     {"boot_seed",N}, {"speed",N}, {"battle_speed",N}, {"audio_clock",N}, {"cheats_tab",N},
     {"give_open",N}, {"give_back",N}, {"give_pocket",N}, {"give_item",N}, {"give_count",N},

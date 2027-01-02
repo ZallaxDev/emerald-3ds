@@ -256,19 +256,19 @@ static bool OpenPak(void)
         break;
     case CTR_PAK_BAD_MAGIC:
         snprintf(detail, sizeof(detail),
-                 CTR_TEXT_CONSOLE("%s is not a\n"
+                 CTR_TEXT_CONSOLE("%s%sis not a\n"
                              "data pack. Run the builder again.",
-                             "%s no es un\n"
+                             "%s%sno es un\n"
                              "paquete de datos. Ejecuta otra vez el\n"
                              "builder.",
-                             "%s n'est pas\n"
+                             "%s%sn'est pas\n"
                              "un pack de donnees. Relance le builder.",
-                             "%s non e' un\n"
+                             "%s%snon e' un\n"
                              "pacchetto di dati. Riavvia il builder.",
-                             "%s nao e um\n"
+                             "%s%snao e um\n"
                              "pacote de dados. Rode o builder de novo.",
-                             "%s ist kein\n"
-                             "Datenpaket. Starte den Builder erneut."), CTR_DATA_DISPLAY_PAK);
+                             "%s%sist kein\n"
+                             "Datenpaket. Starte den Builder erneut."), CTR_DATA_DISPLAY_PAK, CTR_DATA_PACK_HINT_SEPARATOR);
         SetError(CTR_TEXT("This is not a game data pack.", "Esto no es un paquete de datos.", "Ce fichier n'est pas un pack de donnees.", "Questo non e' un pacchetto di dati.", "Isto nao e um pacote de dados.", "Das ist kein Datenpaket des Spiels.", "This is not a game data pack."), detail);
         goto fail;
     case CTR_PAK_BAD_SCHEMA:

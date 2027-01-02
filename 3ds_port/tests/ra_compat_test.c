@@ -9,6 +9,7 @@ static int split, exp, randomWild, help, demo;
 static unsigned reads;
 const CtrExtra gCtrExtras[] = {
     {.key="voxel_sprite_filter",.count=3},
+    {.key="field_zoom",.count=2,.fallback=1},
     {.key="boot_seed",.count=2,.fallback=1},
     {.key="wild_chase",.count=3,.fallback=1},
     {.key="move_split",.count=2},
@@ -48,6 +49,8 @@ int main(void)
     CtrRaCompat_SettingChanged("cheats_tab",1);
     CtrRaCompat_SettingChanged("rand_seed",12345);
     CtrRaCompat_SettingChanged("battle_speed",8);
+    CtrRaCompat_SettingChanged("field_zoom",1);
+    assert(CtrRaCompat_Classify("field_zoom")==CTR_RA_COMPAT_NEUTRAL);
     assert(CtrRaCompat_Observed()==0); /* navigation, inert seed and speed */
     help=1; CtrRaCompat_SettingChanged("map_encounters",1);
     assert(CtrRaCompat_Active()==CTR_RA_COMPAT_REVIEW);
