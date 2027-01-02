@@ -1,6 +1,11 @@
 /* Modern TLS transport for the developer-only RetroAchievements preview.
  * No URL negotiation, redirects, system/SD CA fallback or award traffic. */
 #include <curl/curl.h>
+#ifdef CTR_RA_TLS_PINNED
+#if LIBCURL_VERSION_NUM != 0x081800
+#error "Pinned curl 8.24.0 required"
+#endif
+#endif
 #include <stdlib.h>
 #include <string.h>
 #include <limits.h>
@@ -139,8 +144,17 @@ static int Perform(const char *url,const char *post,char **body,size_t *size,
     SET(CURLOPT_REDIR_PROTOCOLS_STR,"https");
     SET(CURLOPT_FOLLOWLOCATION,0L);
     SET(CURLOPT_MAXREDIRS,0L);
+#ifdef CTR_RA_TLS_PINNED
+    /* The pinned static build removes proxy and netrc support entirely.
+     * Explicitly disable them too if the library accepts these options. */
+    CURLcode proxyOption=curl_easy_setopt(curl,CURLOPT_PROXY,"");
+    CURLcode netrcOption=curl_easy_setopt(curl,CURLOPT_NETRC,(long)CURL_NETRC_IGNORED);
+    if((proxyOption!=CURLE_OK&&proxyOption!=CURLE_UNKNOWN_OPTION&&proxyOption!=CURLE_NOT_BUILT_IN)||
+       (netrcOption!=CURLE_OK&&netrcOption!=CURLE_UNKNOWN_OPTION&&netrcOption!=CURLE_NOT_BUILT_IN))goto done;
+#else
     SET(CURLOPT_PROXY,"");
     SET(CURLOPT_NETRC,(long)CURL_NETRC_IGNORED);
+#endif
     SET(CURLOPT_SSL_VERIFYPEER,1L);
     SET(CURLOPT_SSL_VERIFYHOST,2L);
     SET(CURLOPT_SSLVERSION,(long)CURL_SSLVERSION_TLSv1_2);

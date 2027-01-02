@@ -28,10 +28,13 @@ Remove isolated test folder: PASS
 Vault hardware smoke: PASS
 END PASS
 """
-tls = """RA native TLS probe v1
+tls = """RA native TLS probe v2
 libcurl Mbed TLS backend: PASS
 System RNG through linked Mbed TLS: PASS
 RNG failure propagated: PASS
+Curl init rejects RNG failure: PASS
+Curl init recovery: PASS
+Proxy/netrc compiled out: PASS
 Award rejected before network: PASS
 END PASS
 """
@@ -39,6 +42,8 @@ verify_report("tls",tls)
 verify_report("session",session)
 verify_report("vault",vault)
 bad = [
+    ("tls",tls.replace("Curl init recovery: PASS","Curl init recovery: FAIL")),
+    ("tls",tls.replace("Proxy/netrc compiled out: PASS\n","")),
     ("tls",tls.replace("RNG failure propagated: PASS","RNG failure propagated: FAIL")),
     ("tls",tls.replace("Award rejected before network: PASS\n","")),
     ("tls",tls.replace("END PASS","Award rejected before network: PASS\nEND PASS")),

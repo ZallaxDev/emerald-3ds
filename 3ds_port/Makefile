@@ -207,19 +207,16 @@ ifneq ($(PORT_LANG),en)
 $(error RetroAchievements preview is English-only)
 endif
 RA_DIR := $(abspath $(CTR_RA_PREVIEW_DIR))
-RA_TLS_PORTLIBS := $(DEVKITPRO)/portlibs/3ds
-CPPFLAGS += -I$(RA_TLS_PORTLIBS)/include
-LDFLAGS += -L$(RA_TLS_PORTLIBS)/lib
-RA_LINK_DEPS := build/ra/libmbedcrypto-checked.a
-LIBS := -lcurl -lmbedtls -lmbedx509 $(RA_LINK_DEPS) -lz $(LIBS)
-# The locked devkitPro mbedTLS 2.28.8 hardware entropy implementation
-# ignores sslcGenerateRandomData's result. Weaken exactly that symbol
-# in the copied archive and link the checked PS-based strong replacement.
-build/ra/libmbedcrypto-checked.a: $(RA_TLS_PORTLIBS)/lib/libmbedcrypto.a Makefile
-	@mkdir -p $(dir $@)
-	"$(DEVKITARM)/bin/arm-none-eabi-objcopy" --weaken-symbol=mbedtls_hardware_poll "$<" "$@.new"
-	@"$(DEVKITARM)/bin/arm-none-eabi-nm" "$@.new" | grep -E ' [Ww] mbedtls_hardware_poll$$' >/dev/null
-	@mv "$@.new" "$@"
+ifeq ($(strip $(CTR_RA_TLS_PREFIX)),)
+$(error RetroAchievements preview requires CTR_RA_TLS_PREFIX from tools/build_ra_tls_portlibs.sh)
+endif
+RA_TLS_PORTLIBS := $(abspath $(CTR_RA_TLS_PREFIX))
+ifeq ($(shell grep -x "target=3ds" "$(RA_TLS_PORTLIBS)/ra-tls-versions.txt" 2>/dev/null),)
+$(error Missing pinned ARM11 TLS build manifest)
+endif
+CPPFLAGS := -DCTR_RA_TLS_PINNED=1 -I$(RA_TLS_PORTLIBS)/include $(CPPFLAGS)
+RA_LINK_DEPS := $(addprefix $(RA_TLS_PORTLIBS)/lib/,libcurl.a libmbedtls.a libmbedx509.a libtfpsacrypto.a)
+LIBS := $(RA_LINK_DEPS) $(LIBS)
 CPPFLAGS += -DCTR_RA_PREVIEW=1 -I$(RA_DIR)/include
 GAMEFLAGS += -DCTR_RA_PREVIEW=1
 # Explicit developer-only timing report; no timing overhead in normal preview.

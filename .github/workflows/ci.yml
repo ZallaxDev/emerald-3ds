@@ -341,6 +341,22 @@ jobs:
           echo "f04dd1dacaeed833bff0c97b29a2bc92a31b66b740e04cf0c55c432cd5fdc020  $tmp/azahar.zip" | sha256sum -c -
           unzip -p "$tmp/azahar.zip" azahar_libretro.so > "$tmp/azahar_libretro.so"
           test -s "$tmp/azahar_libretro.so"
+          curl -fsSL --retry 3 --max-time 120 https://github.com/curl/curl/releases/download/curl-8_24_0/curl-8.24.0.tar.xz -o "$tmp/curl.tar.xz"
+          curl -fsSL --retry 3 --max-time 120 https://github.com/Mbed-TLS/mbedtls/releases/download/mbedtls-4.3.0/mbedtls-4.3.0.tar.bz2 -o "$tmp/mbedtls.tar.bz2"
+          echo "fc2186817a3966cc99567da5d7284bcd5ed0538d654a634f666ebeeeebe4b174  $tmp/curl.tar.xz" | sha256sum -c -
+          echo "1c87cba094cb40f097ebe0eba440a74939b71dab4e1d0d566bc90749ff381d18  $tmp/mbedtls.tar.bz2" | sha256sum -c -
+      - name: Test pinned TLS backend with private loopback certificates
+        run: |
+          set -euo pipefail
+          tmp="$RUNNER_TEMP/ra-native-smoke"
+          RA_TLS_TARGET=host RA_BUILD_JOBS=4 bash tools/build_ra_tls_portlibs.sh "$tmp/curl.tar.xz" "$tmp/mbedtls.tar.bz2" "$tmp/host-tls"
+          prefix="$tmp/host-tls"
+          gcc -std=gnu99 -O2 -Wall -Wextra -Werror -DCTR_RA_HTTP_LOCAL_TEST -DCTR_RA_TLS_PINNED=1 \
+            -I3ds_port/include -I"$tmp/rcheevos/include" -I"$prefix/include" -pthread \
+            3ds_port/src/3ds_ra_http.c 3ds_port/src/3ds_ra_async.c 3ds_port/tests/ra_http_test.c \
+            "$prefix/lib/libcurl.a" "$prefix/lib/libmbedtls.a" "$prefix/lib/libmbedx509.a" "$prefix/lib/libtfpsacrypto.a" -o "$tmp/host-http"
+          "$tmp/host-http"
+          timeout 90s python3 3ds_port/tests/ra_tls_local_test.py "$tmp/host-http"
       - name: Build isolated ARM11 session, vault and TLS probes
         run: |
           set -euo pipefail
@@ -351,7 +367,7 @@ jobs:
           docker run --rm --network none --user "$(id -u):$(id -g)" \
             -e HOME=/tmp -e DEVKITPRO=/opt/devkitpro -e DEVKITARM=/opt/devkitpro/devkitARM \
             -v "$GITHUB_WORKSPACE:/work:ro" -v "$tmp:/probe" -w /work "$DEVKIT_IMAGE" \
-            bash tools/ci_ra_native_smoke.sh /probe/rcheevos /probe/monocypher /probe/bin
+            bash -c 'bash tools/build_ra_tls_portlibs.sh /probe/curl.tar.xz /probe/mbedtls.tar.bz2 /probe/tls && bash tools/ci_ra_native_smoke.sh /probe/rcheevos /probe/monocypher /probe/tls /probe/bin'
       - name: Execute native session, vault and TLS probes in isolated emulated storage
         run: |
           set -euo pipefail
@@ -361,6 +377,7 @@ jobs:
           timeout 180s python3 tools/ra_native_smoke_runner.py --core "$tmp/azahar_libretro.so" --probe "$tmp/bin/session.3dsx" --kind session | tee -a "$GITHUB_STEP_SUMMARY"
           timeout 180s python3 tools/ra_native_smoke_runner.py --core "$tmp/azahar_libretro.so" --probe "$tmp/bin/vault.3dsx" --kind vault | tee -a "$GITHUB_STEP_SUMMARY"
           timeout 180s python3 tools/ra_native_smoke_runner.py --core "$tmp/azahar_libretro.so" --probe "$tmp/bin/tls.3dsx" --kind tls | tee -a "$GITHUB_STEP_SUMMARY"
+          timeout 120s python3 tools/ra_native_tls_loopback.py --core "$tmp/azahar_libretro.so" --probe "$tmp/bin/tls-loopback.3dsx" | tee -a "$GITHUB_STEP_SUMMARY"
 
   engine:
     name: engine (3D ${{ matrix.stereo == '1' && 'On' || 'Off' }})

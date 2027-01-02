@@ -2,16 +2,17 @@
 # Build three ROM-free ARM11 probes with the pinned SDK and supplied vendor
 # sources. No dependency downloads, ROM/assets, network, or account access.
 set -euo pipefail
-if [ "$#" != 3 ]; then
-    echo "usage: $0 RCHEEVOS MONOCYPHER OUTPUT_DIRECTORY" >&2
+if [ "$#" != 4 ]; then
+    echo "usage: $0 RCHEEVOS MONOCYPHER TLS_PREFIX OUTPUT_DIRECTORY" >&2
     exit 2
 fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
 rc=$(cd "$1" && pwd)
 mono=$(cd "$2" && pwd)/src
-mkdir -p "$3"
-out=$(cd "$3" && pwd)
+portlibs=$(cd "$3" && pwd)
+mkdir -p "$4"
+out=$(cd "$4" && pwd)
 sdk=${DEVKITPRO:-/opt/devkitpro}
 cc="$sdk/devkitARM/bin/arm-none-eabi-gcc"
 tool="$sdk/tools/bin/3dsxtool"
@@ -41,20 +42,29 @@ vaultflags=(-Itools/ra_hardware_vault_stub "${flags[@]}" -I"$mono")
 "$tool" "$out/session.elf" "$out/session.3dsx"
 "$cc" "${vaultflags[@]}" -specs=3dsx.specs "${vault[@]}" "$mono/monocypher.c" "${libs[@]}" -o "$out/vault.elf"
 "$tool" "$out/vault.elf" "$out/vault.3dsx"
-# Native modern TLS probe: compile the exact transport and use the
-# checked entropy strong symbol against the SDK's weakened archive.
-portlibs="$sdk/portlibs/3ds"
-crypto="$out/libmbedcrypto-checked.a"
-"$sdk/devkitARM/bin/arm-none-eabi-objcopy" --weaken-symbol=mbedtls_hardware_poll     "$portlibs/lib/libmbedcrypto.a" "$crypto"
-"$sdk/devkitARM/bin/arm-none-eabi-nm" "$crypto" | grep ' [Ww] mbedtls_hardware_poll$' >/dev/null
+# Native modern TLS probe, exact separately pinned static libraries.
+grep -qx "target=3ds" "$portlibs/ra-tls-versions.txt"
 tls=(tools/ra_native_tls_probe.c 3ds_port/src/3ds_ra_http.c
      3ds_port/src/3ds_ra_entropy.c 3ds_port/src/3ds_ra_async.c)
-tlsflags=("${flags[@]}" "${rcflags[@]}" -DCTR_RA_PREVIEW=1 -I"$portlibs/include")
-"$cc" "${tlsflags[@]}" -Wall -Wextra -Werror -specs=3dsx.specs     -Wl,--wrap=PS_GenerateRandomBytes "${tls[@]}" -L"$portlibs/lib"     -lcurl -lmbedtls -lmbedx509 "$crypto" -lz "${libs[@]}" -o "$out/tls.elf"
-"$sdk/devkitARM/bin/arm-none-eabi-nm" "$out/tls.elf" | grep ' T mbedtls_hardware_poll$' >/dev/null
+tlsflags=("${flags[@]}" "${rcflags[@]}" -DCTR_RA_PREVIEW=1 -DCTR_RA_TLS_PINNED=1 -I"$portlibs/include")
+"$cc" "${tlsflags[@]}" -Wall -Wextra -Werror -specs=3dsx.specs \
+    -Wl,--wrap=PS_GenerateRandomBytes "${tls[@]}" \
+    "$portlibs/lib/libcurl.a" "$portlibs/lib/libmbedtls.a" \
+    "$portlibs/lib/libmbedx509.a" "$portlibs/lib/libtfpsacrypto.a" "${libs[@]}" -o "$out/tls.elf"
+"$sdk/devkitARM/bin/arm-none-eabi-nm" "$out/tls.elf" | grep ' T mbedtls_platform_get_entropy$' >/dev/null
 "$tool" "$out/tls.elf" "$out/tls.3dsx"
 test -s "$out/tls.3dsx"
-rm "$out/tls.elf" "$crypto"
+rm "$out/tls.elf"
+# Private loopback fixture uses synthetic SD trust/ports supplied by the
+# host runner; no public endpoint or real account.
+"$cc" "${tlsflags[@]}" -DCTR_RA_HTTP_LOCAL_TEST=1 -Wall -Wextra -Werror -specs=3dsx.specs \
+    tools/ra_native_tls_loopback.c 3ds_port/src/3ds_ra_http.c \
+    3ds_port/src/3ds_ra_entropy.c 3ds_port/src/3ds_ra_async.c \
+    "$portlibs/lib/libcurl.a" "$portlibs/lib/libmbedtls.a" \
+    "$portlibs/lib/libmbedx509.a" "$portlibs/lib/libtfpsacrypto.a" "${libs[@]}" -o "$out/tls-loopback.elf"
+"$tool" "$out/tls-loopback.elf" "$out/tls-loopback.3dsx"
+test -s "$out/tls-loopback.3dsx"
+rm "$out/tls-loopback.elf"
 test -s "$out/session.3dsx"
 test -s "$out/vault.3dsx"
 rm "$out/session.elf" "$out/vault.elf"

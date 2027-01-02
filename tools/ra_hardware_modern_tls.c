@@ -1,5 +1,6 @@
 /* Standalone opt-in public HTTPS HEAD, no game or account. */
 #include <3ds.h>
+#include <curl/curl.h>
 #include <malloc.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -23,7 +24,8 @@ int main(void)
     }
     FILE *f=fopen("sdmc:/ra-modern-tls.txt.tmp","wb");
     if(!f){printf("Cannot write SD report.\n");goto end;}
-    fprintf(f,"RA modern TLS hardware v1\n");
+    const curl_version_info_data *v=curl_version_info(CURLVERSION_NOW);
+    fprintf(f,"RA modern TLS hardware v2\nBackend: %s / %s\n",v&&v->version?v->version:"unknown",v&&v->ssl_version?v->ssl_version:"unknown");
     if(run){
         printf("Connecting to public homepage...\n");gfxFlushBuffers();gfxSwapBuffers();
         bool cancel=false;

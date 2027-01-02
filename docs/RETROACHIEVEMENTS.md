@@ -268,6 +268,7 @@ connection. This is not automatic trust-on-first-use.
 make -C build/upstream/3ds_port \
   CTR_RA_DIAGNOSTIC_MAP=/tmp/emerald-ra-map.h \
   CTR_RA_PREVIEW_DIR=/path/to/verified-rcheevos-source \
+  CTR_RA_TLS_PREFIX=/path/to/verified-ra-tls-prefix \
   CTR_RA_ROOT_DER=/path/to/verified-root-or-ca-bundle.pem \
   CTR_RA_ROOT_SHA256=<verified-64-hex-fingerprint>
 ```
@@ -987,7 +988,7 @@ To run the identical source-only checks locally with the locked toolchain
 and supplied pinned dependencies:
 
 ```sh
-bash tools/ci_ra_native_smoke.sh /path/to/rcheevos /path/to/monocypher /tmp/ra-native-smoke
+bash tools/ci_ra_native_smoke.sh /path/to/rcheevos /path/to/monocypher /path/to/verified-ra-tls-prefix /tmp/ra-native-smoke
 python tools/ra_native_smoke_runner.py --core /path/to/azahar_libretro.so \
   --probe /tmp/ra-native-smoke/session.3dsx --kind session
 python tools/ra_native_smoke_runner.py --core /path/to/azahar_libretro.so \
@@ -1082,7 +1083,7 @@ verification with five candidate roots on the built-in HTTP service
 limitation caused the failure. It does establish that we cannot safely
 send an account secret through that legacy connection.
 
-The developer-only build now links devkitPro's libcurl/Mbed TLS portlibs
+The first modern developer-only build linked devkitPro's libcurl/Mbed TLS portlibs
 instead of HTTPC. Standard game builds do not link these libraries or
 initialize a socket. The currently locked SDK contains curl 8.4.0 and
 Mbed TLS 2.28.8; these provide TLS 1.2, but are not current upstream
@@ -1106,7 +1107,7 @@ library allocations. DNS cancellation on a blocking native resolver
 remains to be verified physically; shutdown still has a bounded wait.
 
 The locked Mbed TLS port's hardware entropy function ignored its RNG
-service result. The preview build weakens just that symbol in a local
+service result. That initial preview build weakened just that symbol in a local
 copy of the locked archive and links a strong PS-based entropy routine
 that reports failure and wipes failed output. The new native smoke
 links the actual archive and checks both successful entropy and injected
@@ -1127,12 +1128,52 @@ A separate ROM-free public HEAD diagnostic can be built with the same
 transport and known trusted CA input:
 
 ```sh
-DEVKITPRO=/opt/devkitpro bash tools/build_ra_modern_tls_diagnostic.sh   /path/to/pinned/rcheevos /path/to/verified-ca-bundle.pem   <verified-ca-bundle-sha256> /tmp/RA_Modern_TLS.3dsx
+DEVKITPRO=/opt/devkitpro bash tools/build_ra_modern_tls_diagnostic.sh   /path/to/pinned/rcheevos /path/to/verified-ca-bundle.pem   <verified-ca-bundle-sha256> /path/to/verified-ra-tls-prefix /tmp/RA_Modern_TLS.3dsx
 ```
 
 Press A only to initiate the unauthenticated public website HEAD, or B
 to skip. The native emulator verified the skip path. No password,
-token, account history, game data or award is sent. Physical modern
-TLS test remains outstanding, along with actual gameplay/Old 3DS and
+token, account history, game data or award is sent. That initial public-only physical modern
+TLS test passed (HTTP 200); the pinned upgrade below needs separate confirmation, along with actual gameplay/Old 3DS and
 owner registration. Actual award submissions are still prohibited by
 the preview transport.
+
+### Pinned preview TLS upgrade
+
+The previous locked SDK curl 8.4.0/Mbed TLS 2.28.8 public-only diagnostic
+passed on a physical New 3DS (HTTP 200, no credentials). That result does
+not certify the newer stack or authenticated requests. The opt-in build now
+requires a separately built curl 8.24.0 and Mbed TLS 4.3.0 (including its
+release-bundled TF-PSA-Crypto) prefix. No default SDK TLS fallback remains.
+The ordinary game build is unchanged. Download the exact official release
+archives and build them offline with the locked devkitARM compiler:
+
+```sh
+DEVKITPRO=/opt/devkitpro bash tools/build_ra_tls_portlibs.sh \
+  /path/to/curl-8.24.0.tar.xz /path/to/mbedtls-4.3.0.tar.bz2 \
+  /path/to/new-verified-ra-tls-prefix
+```
+
+The builder validates both pinned SHA-256 values before extracting and
+removes proxy, netrc, cookies and unused protocols from curl; the TLS
+certificate date checks remain enabled. TF-PSA-Crypto uses a checked PS
+service entropy callback and monotonic system ticks, without filesystem
+key persistence. The SDK lacks TCP keepalive; curl disables that option
+only when the symbol is absent. A native loopback test also exposed
+unsupported Unix close-on-exec socket flags; that operation is omitted
+only on 3DS, where sockets cannot be inherited across exec. Actual
+socket connection checking and TLS verification remain intact. A ROM-free ARM11 negative control exposed
+a curl initialization latch after a transient backend RNG failure; the
+pinned build applies a narrowly scoped retry correction and requires the
+next init and real PSA generation to succeed. No certificate, hostname,
+randomness or account-policy checks are relaxed. The native CI job verifies
+the exact library versions, entropy failure/recovery, stripped proxy and
+netrc options, and award rejection. It also builds the exact released
+TLS stack for the host (using host OS entropy) and runs the 116 private
+HTTPS certificate, hostname, expiry, response and cancellation cases.
+A second actual ARM11 probe uses disposable, local-only certificate
+fixtures and verifies trusted HTTPS, invalid hostname, expiration,
+unknown CA and subsequent recovery, requiring exactly two HTTP hits
+and no requests reaching invalid-certificate servers. Authentication, physical HTTPS with
+this new build, full in-game profiling, Old 3DS and independent achievement
+coverage remain separate release gates.
