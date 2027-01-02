@@ -268,7 +268,7 @@ connection. This is not automatic trust-on-first-use.
 make -C build/upstream/3ds_port \
   CTR_RA_DIAGNOSTIC_MAP=/tmp/emerald-ra-map.h \
   CTR_RA_PREVIEW_DIR=/path/to/verified-rcheevos-source \
-  CTR_RA_ROOT_DER=/path/to/verified-root.der \
+  CTR_RA_ROOT_DER=/path/to/verified-root-or-ca-bundle.pem \
   CTR_RA_ROOT_SHA256=<verified-64-hex-fingerprint>
 ```
 
@@ -1069,3 +1069,70 @@ prompt timed out safely without opening a network connection. Real
 gameplay budget (ideally under 4 ms/frame), Old 3DS testing and
 service registration are still outstanding. Actual achievement
 submissions remain disabled.
+
+
+## Modern HTTPS transport (developer preview)
+
+Physical New 3DS v3 confirmed the speedup-mode synthetic workload at
+6.960 ms per frame (previous 15.226 ms; p95 7.035 ms, peak 7.066 ms;
+zero samples over 8 ms). Vault worker and encrypted SD roundtrip passed;
+seal/open were 1.419/1.433 s. The optional public HEAD failed certificate
+verification with five candidate roots on the built-in HTTP service
+(result 0xD8A0A03C). This does not establish which CA or handshake
+limitation caused the failure. It does establish that we cannot safely
+send an account secret through that legacy connection.
+
+The developer-only build now links devkitPro's libcurl/Mbed TLS portlibs
+instead of HTTPC. Standard game builds do not link these libraries or
+initialize a socket. The currently locked SDK contains curl 8.4.0 and
+Mbed TLS 2.28.8; these provide TLS 1.2, but are not current upstream
+security releases. Updating/auditing the portlibs against maintained
+security versions is a release prerequisite, separate from this draft
+transport proof. No certificate bypass, legacy TLS fallback or hosted
+relay is used.
+
+The existing root SHA-256 build gate accepts DER or a verified PEM CA
+bundle (maximum 256 KiB). Keep the bundle from an independent trusted
+CA distribution, not a live unverified handshake or mutable SD file.
+The backend converts DER to memory-only PEM, clears default CA file/path,
+requires certificate-chain and hostname verification, TLS 1.2 or newer,
+HTTPS-only, no redirects/proxies/netrc, fixed project User-Agent and
+the same independently allowlisted login/definition/history forms.
+It bounds responses to 4 MiB, rejects incomplete responses, applies
+connection/transfer/stall deadlines and discards cancelled responses
+even after cleanup. On native builds a single existing worker owns
+socket services and suppresses game-cache eviction during network
+library allocations. DNS cancellation on a blocking native resolver
+remains to be verified physically; shutdown still has a bounded wait.
+
+The locked Mbed TLS port's hardware entropy function ignored its RNG
+service result. The preview build weakens just that symbol in a local
+copy of the locked archive and links a strong PS-based entropy routine
+that reports failure and wipes failed output. The new native smoke
+links the actual archive and checks both successful entropy and injected
+RNG failure through Mbed TLS itself, as well as the no-award boundary.
+No real socket is opened in that native CI probe.
+
+The host integration test uses actual libcurl and generated local TLS
+certificates, not a mocked certificate checker. It covers all 100 3xx
+codes (never follows them), trusted PEM/DER, wrong CA, wrong hostname,
+expired cert, HTTP error status, interrupted and truncated responses,
+cancellation, empty/chunked/exact-limit/oversize bodies, and recovery.
+116 cases passed both optimized and ASan/UBSan locally. Native ARM11
+TLS smoke passed in Azahar, as did the pre-existing session/vault
+probes. The host TLS tests use a host backend, not proof of physical
+Mbed TLS connectivity.
+
+A separate ROM-free public HEAD diagnostic can be built with the same
+transport and known trusted CA input:
+
+```sh
+DEVKITPRO=/opt/devkitpro bash tools/build_ra_modern_tls_diagnostic.sh   /path/to/pinned/rcheevos /path/to/verified-ca-bundle.pem   <verified-ca-bundle-sha256> /tmp/RA_Modern_TLS.3dsx
+```
+
+Press A only to initiate the unauthenticated public website HEAD, or B
+to skip. The native emulator verified the skip path. No password,
+token, account history, game data or award is sent. Physical modern
+TLS test remains outstanding, along with actual gameplay/Old 3DS and
+owner registration. Actual award submissions are still prohibited by
+the preview transport.

@@ -56,6 +56,10 @@ void CtrPlatform_ReportMemory(const char *stage);
 enum { CTR_HEAP_VOXEL, CTR_HEAP_ASSETS, CTR_HEAP_YIELDS };
 size_t CtrPlatform_HeapRoom(void);
 void CtrPlatform_SetHeapYield(unsigned cache, bool (*yield)(void));
+#ifdef CTR_RA_PREVIEW
+/* Only the single RA worker can use this per-thread suppression. */
+void CtrPlatform_SuppressHeapYield(bool suppressed);
+#endif
 /*
  * Threads and locks for the port's own workers, usable from game translation
  * units. A CtrLock is a libctru LightLock. A thread is started detached, one
@@ -260,3 +264,4 @@ bool CtrGame_FieldPoison(void);
 #define CTR_UNIMPLEMENTED(id) CtrPlatform_Fatal("[3DS_UNIMPLEMENTED] " id)
 
 #endif
+

@@ -164,7 +164,7 @@ static void Stop(void)
     }
 #endif
     /* Normal gameplay polls non-blockingly. At process exit wait only a
-     * bounded time. If HTTPC is stuck, keep its objects alive for OS cleanup. */
+     * bounded time. If a native network call is stuck, keep its objects alive for OS cleanup. */
     const uint64_t until = osGetTime() + 2000;
     while (sSession) {
         if (CtrRaSession_Close(sSession)) { sSession = NULL; break; }

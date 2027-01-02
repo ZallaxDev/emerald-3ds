@@ -146,11 +146,14 @@ jobs:
               "$src"/rc_client.c "$src"/rc_compat.c "$src"/rc_util.c "$src"/rc_version.c \
               "$src"/rhash/md5.c "$src"/rcheevos/*.c "$src"/rapi/*.c -lm -o /tmp/ra_async_test
           timeout 20s /tmp/ra_async_test
-          gcc -std=gnu99 -O2 -Wall -Wextra -Werror -I3ds_port/tests/ra_http_stub \
+          # Real TLS on loopback: generated certificates, no external/account traffic.
+          pkg-config --exists libcurl
+          gcc -std=gnu99 -O2 -Wall -Wextra -Werror -DCTR_RA_HTTP_LOCAL_TEST \
               -I3ds_port/include -I"$rc_dir/include" -pthread \
               3ds_port/src/3ds_ra_http.c 3ds_port/src/3ds_ra_async.c \
-              3ds_port/tests/ra_http_test.c -o /tmp/ra_http_test
-          timeout 20s /tmp/ra_http_test
+              3ds_port/tests/ra_http_test.c $(pkg-config --cflags --libs libcurl) -o /tmp/ra_http_test
+          /tmp/ra_http_test
+          timeout 60s python 3ds_port/tests/ra_tls_local_test.py /tmp/ra_http_test
           mono_dir="$(mktemp -d)"
           curl -fsSL --retry 2 --max-time 90 https://codeload.github.com/LoupVaillant/Monocypher/tar.gz/ab2b16dd619ad5f6979a4fbe69cfa324a6fcc35f -o "$mono_dir/src.tar.gz"
           echo "60dda1114a817826a0c753275190968e1b4a2d9f7e31e3d6daa09272c4746f5f  $mono_dir/src.tar.gz" | sha256sum -c -
@@ -334,7 +337,7 @@ jobs:
           echo "f04dd1dacaeed833bff0c97b29a2bc92a31b66b740e04cf0c55c432cd5fdc020  $tmp/azahar.zip" | sha256sum -c -
           unzip -p "$tmp/azahar.zip" azahar_libretro.so > "$tmp/azahar_libretro.so"
           test -s "$tmp/azahar_libretro.so"
-      - name: Build isolated ARM11 session and vault probes
+      - name: Build isolated ARM11 session, vault and TLS probes
         run: |
           set -euo pipefail
           tmp="$RUNNER_TEMP/ra-native-smoke"
@@ -345,14 +348,15 @@ jobs:
             -e HOME=/tmp -e DEVKITPRO=/opt/devkitpro -e DEVKITARM=/opt/devkitpro/devkitARM \
             -v "$GITHUB_WORKSPACE:/work:ro" -v "$tmp:/probe" -w /work "$DEVKIT_IMAGE" \
             bash tools/ci_ra_native_smoke.sh /probe/rcheevos /probe/monocypher /probe/bin
-      - name: Execute native session and vault probes in isolated emulated storage
+      - name: Execute native session, vault and TLS probes in isolated emulated storage
         run: |
           set -euo pipefail
           tmp="$RUNNER_TEMP/ra-native-smoke"
           # Separate processes and temp virtual SDs. No real ROM, account,
-          # authentic achievement definitions or HTTP client in either probe.
+          # authentic achievement definitions or external network access.
           timeout 180s python3 tools/ra_native_smoke_runner.py --core "$tmp/azahar_libretro.so" --probe "$tmp/bin/session.3dsx" --kind session | tee -a "$GITHUB_STEP_SUMMARY"
           timeout 180s python3 tools/ra_native_smoke_runner.py --core "$tmp/azahar_libretro.so" --probe "$tmp/bin/vault.3dsx" --kind vault | tee -a "$GITHUB_STEP_SUMMARY"
+          timeout 180s python3 tools/ra_native_smoke_runner.py --core "$tmp/azahar_libretro.so" --probe "$tmp/bin/tls.3dsx" --kind tls | tee -a "$GITHUB_STEP_SUMMARY"
 
   engine:
     name: engine (3D ${{ matrix.stereo == '1' && 'On' || 'Off' }})

@@ -172,9 +172,25 @@ void CtrPlatform_SetHeapYield(unsigned cache, bool (*yield)(void))
 }
 
 #define HEAP_ASSETS_MAX (256u * 1024u)
+#ifdef CTR_RA_PREVIEW
+/* TLS vendor libraries allocate internally. The single RA worker must
+ * not evict game-owned caches on an allocation failure. */
+static Thread sHeapYieldSuppressedThread;
+void CtrPlatform_SuppressHeapYield(bool suppressed)
+{
+    Thread current=threadGetCurrent();
+    if (current)
+        __atomic_store_n(&sHeapYieldSuppressedThread,suppressed?current:NULL,__ATOMIC_RELEASE);
+}
+#endif
+
 
 static bool HeapYield(unsigned cache, size_t size)
 {
+#ifdef CTR_RA_PREVIEW
+    Thread suppressed=__atomic_load_n(&sHeapYieldSuppressedThread,__ATOMIC_ACQUIRE);
+    if(suppressed && threadGetCurrent()==suppressed)return false;
+#endif
     bool (*yield)(void) = sHeapYield[cache];
 
     /* The game's files only for the game's thread, which reads them again,

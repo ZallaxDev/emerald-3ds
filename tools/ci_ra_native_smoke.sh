@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build two ROM-free ARM11 probes with the pinned SDK and supplied vendor
+# Build three ROM-free ARM11 probes with the pinned SDK and supplied vendor
 # sources. No dependency downloads, ROM/assets, network, or account access.
 set -euo pipefail
 if [ "$#" != 3 ]; then
@@ -41,6 +41,20 @@ vaultflags=(-Itools/ra_hardware_vault_stub "${flags[@]}" -I"$mono")
 "$tool" "$out/session.elf" "$out/session.3dsx"
 "$cc" "${vaultflags[@]}" -specs=3dsx.specs "${vault[@]}" "$mono/monocypher.c" "${libs[@]}" -o "$out/vault.elf"
 "$tool" "$out/vault.elf" "$out/vault.3dsx"
+# Native modern TLS probe: compile the exact transport and use the
+# checked entropy strong symbol against the SDK's weakened archive.
+portlibs="$sdk/portlibs/3ds"
+crypto="$out/libmbedcrypto-checked.a"
+"$sdk/devkitARM/bin/arm-none-eabi-objcopy" --weaken-symbol=mbedtls_hardware_poll     "$portlibs/lib/libmbedcrypto.a" "$crypto"
+"$sdk/devkitARM/bin/arm-none-eabi-nm" "$crypto" | grep ' [Ww] mbedtls_hardware_poll$' >/dev/null
+tls=(tools/ra_native_tls_probe.c 3ds_port/src/3ds_ra_http.c
+     3ds_port/src/3ds_ra_entropy.c 3ds_port/src/3ds_ra_async.c)
+tlsflags=("${flags[@]}" "${rcflags[@]}" -DCTR_RA_PREVIEW=1 -I"$portlibs/include")
+"$cc" "${tlsflags[@]}" -Wall -Wextra -Werror -specs=3dsx.specs     -Wl,--wrap=PS_GenerateRandomBytes "${tls[@]}" -L"$portlibs/lib"     -lcurl -lmbedtls -lmbedx509 "$crypto" -lz "${libs[@]}" -o "$out/tls.elf"
+"$sdk/devkitARM/bin/arm-none-eabi-nm" "$out/tls.elf" | grep ' T mbedtls_hardware_poll$' >/dev/null
+"$tool" "$out/tls.elf" "$out/tls.3dsx"
+test -s "$out/tls.3dsx"
+rm "$out/tls.elf" "$crypto"
 test -s "$out/session.3dsx"
 test -s "$out/vault.3dsx"
 rm "$out/session.elf" "$out/vault.elf"

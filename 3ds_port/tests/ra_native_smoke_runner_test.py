@@ -28,9 +28,20 @@ Remove isolated test folder: PASS
 Vault hardware smoke: PASS
 END PASS
 """
+tls = """RA native TLS probe v1
+libcurl Mbed TLS backend: PASS
+System RNG through linked Mbed TLS: PASS
+RNG failure propagated: PASS
+Award rejected before network: PASS
+END PASS
+"""
+verify_report("tls",tls)
 verify_report("session",session)
 verify_report("vault",vault)
 bad = [
+    ("tls",tls.replace("RNG failure propagated: PASS","RNG failure propagated: FAIL")),
+    ("tls",tls.replace("Award rejected before network: PASS\n","")),
+    ("tls",tls.replace("END PASS","Award rejected before network: PASS\nEND PASS")),
     ("session",session.replace("END PASS","END FAIL")),
     ("session",session.replace("END PASS\n","")),
     ("session",session.replace("history=2 unexpected=0","history=2 unexpected=1")),
@@ -52,4 +63,4 @@ for kind,text in bad:
     except ValueError:
         continue
     raise AssertionError("Native smoke report accepted an invalid result")
-print("Native smoke report parser: both valid reports and",len(bad),"negative controls passed")
+print("Native smoke report parser: all three valid reports and",len(bad),"negative controls passed")

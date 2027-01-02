@@ -198,7 +198,7 @@ ifeq ($(strip $(CTR_RA_DIAGNOSTIC_MAP)),)
 $(error RetroAchievements preview requires CTR_RA_DIAGNOSTIC_MAP)
 endif
 ifeq ($(strip $(CTR_RA_ROOT_DER)),)
-$(error RetroAchievements preview requires CTR_RA_ROOT_DER)
+$(error RetroAchievements preview requires CTR_RA_ROOT_DER (DER or PEM CA bundle))
 endif
 ifeq ($(strip $(CTR_RA_ROOT_SHA256)),)
 $(error RetroAchievements preview requires CTR_RA_ROOT_SHA256)
@@ -207,6 +207,19 @@ ifneq ($(PORT_LANG),en)
 $(error RetroAchievements preview is English-only)
 endif
 RA_DIR := $(abspath $(CTR_RA_PREVIEW_DIR))
+RA_TLS_PORTLIBS := $(DEVKITPRO)/portlibs/3ds
+CPPFLAGS += -I$(RA_TLS_PORTLIBS)/include
+LDFLAGS += -L$(RA_TLS_PORTLIBS)/lib
+RA_LINK_DEPS := build/ra/libmbedcrypto-checked.a
+LIBS := -lcurl -lmbedtls -lmbedx509 $(RA_LINK_DEPS) -lz $(LIBS)
+# The locked devkitPro mbedTLS 2.28.8 hardware entropy implementation
+# ignores sslcGenerateRandomData's result. Weaken exactly that symbol
+# in the copied archive and link the checked PS-based strong replacement.
+build/ra/libmbedcrypto-checked.a: $(RA_TLS_PORTLIBS)/lib/libmbedcrypto.a Makefile
+	@mkdir -p $(dir $@)
+	"$(DEVKITARM)/bin/arm-none-eabi-objcopy" --weaken-symbol=mbedtls_hardware_poll "$<" "$@.new"
+	@"$(DEVKITARM)/bin/arm-none-eabi-nm" "$@.new" | grep -E ' [Ww] mbedtls_hardware_poll$$' >/dev/null
+	@mv "$@.new" "$@"
 CPPFLAGS += -DCTR_RA_PREVIEW=1 -I$(RA_DIR)/include
 GAMEFLAGS += -DCTR_RA_PREVIEW=1
 # Explicit developer-only timing report; no timing overhead in normal preview.
@@ -223,7 +236,7 @@ RA_FILES += $(patsubst $(RA_DIR)/src/%,%,$(wildcard $(RA_DIR)/src/rcheevos/*.c $
 # and assumes uint32_t is unsigned int, unlike devkitARM's newlib.
 RA_FILES := $(filter-out rcheevos/rc_validate.c,$(RA_FILES))
 RA_OBJECTS := $(patsubst %.c,build/ra/%.o,$(RA_FILES))
-OBJECTS += build/3ds_ra_async.o build/3ds_ra_http.o build/3ds_ra_preview.o build/3ds_ra_session.o build/3ds_ra_device.o build/3ds_ra_compat.o $(RA_OBJECTS)
+OBJECTS += build/3ds_ra_async.o build/3ds_ra_http.o build/3ds_ra_entropy.o build/3ds_ra_preview.o build/3ds_ra_session.o build/3ds_ra_device.o build/3ds_ra_compat.o $(RA_OBJECTS)
 build/3ds_ra_device.o: CPPFLAGS += -DCTR_RA_ROOT_HEADER='"$(abspath build/ra-root.h)"'
 build/3ds_ra_device.o: build/ra-root.h
 build/ra-root.h: $(CTR_RA_ROOT_DER) $(ROOT)/tools/gen_ra_root_header.py FORCE
@@ -370,12 +383,12 @@ build/linkid.c: $(OBJECTS)
 build/linkid.o: build/linkid.c
 	$(CC) $(CFLAGS) -c $< -o $@
 
-$(TARGET).elf: $(OBJECTS) build/linkid.o build/emerald3ds_release.specs
+$(TARGET).elf: $(OBJECTS) $(RA_LINK_DEPS) build/linkid.o build/emerald3ds_release.specs
 	@mkdir -p build
 	$(file >build/link.rsp,$(OBJECTS) build/linkid.o)
 	$(CC) $(LDFLAGS) -specs=build/emerald3ds_release.specs -Wl,-Map,build/$(TARGET).map @build/link.rsp $(LIBS) -o $@
 
-build/gamedata_image.elf: $(OBJECTS) build/linkid.o build/emerald3ds_image.specs
+build/gamedata_image.elf: $(OBJECTS) $(RA_LINK_DEPS) build/linkid.o build/emerald3ds_image.specs
 	@mkdir -p build
 	$(file >build/link.rsp,$(OBJECTS) build/linkid.o)
 	$(CC) $(LDFLAGS) -specs=build/emerald3ds_image.specs -Wl,-Map,build/gamedata_image.map @build/link.rsp $(LIBS) -o $@

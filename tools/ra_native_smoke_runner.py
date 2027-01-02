@@ -21,7 +21,14 @@ VAULT_LINES = {
     "Read saved ciphertext: PASS", "Forget all synthetic files: PASS",
     "Remove isolated test folder: PASS", "Vault hardware smoke: PASS",
 }
+TLS_LINES = {
+    "libcurl Mbed TLS backend: PASS",
+    "System RNG through linked Mbed TLS: PASS",
+    "RNG failure propagated: PASS",
+    "Award rejected before network: PASS",
+}
 SPECS = {
+    "tls": ("ra-native-tls-probe.txt", "RA native TLS probe v1", TLS_LINES, 1200),
     "session": ("ra-native-session-probe.txt", "RA native synthetic session probe v1", SESSION_LINES, 1200),
     "vault": ("ra-native-vault-probe.txt", "RA native synthetic vault probe v1", VAULT_LINES, 5400),
 }
