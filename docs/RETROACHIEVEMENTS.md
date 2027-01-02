@@ -1002,3 +1002,70 @@ parallel, not on the engine jobs' dependency path. These checks
 continuously catch native runtime regressions that a compile-only
 test misses, but do not certify real console timing, device TLS,
 physical SD reliability or actual game completion.
+
+## Physical New 3DS results and next performance iteration
+
+A contributor's physical New 3DS passed the first two code-only benchmark
+versions. V2 evaluated all 195 synthetic rules for four 600-frame phases:
+old evaluator average 120.847 ms and then-current optimized evaluator
+58.672 ms (51.45% lower elapsed time); no denied reads or unexpected
+events. V2 also passed the background worker, system RNG, Argon2id seal
+and authenticated open (4.44 and 4.41 seconds), wrong-passphrase and
+tamper rejection, exact encrypted SD save/replace/readback, Forget and
+isolated-folder cleanup. It did not start a real game or connect to RA.
+
+The original set's 197 gameplay definitions contain 18,205 conditions
+and 1,078 groups when counted by pinned rcheevos, so the generic
+17,149-condition stress fixture is of comparable order, not a model of
+the exact game's per-frame cost. The v1/v2 standalone app did not request
+the New 3DS speedup that production enables. Timing reports cannot be
+translated directly into real gameplay FPS.
+
+The new frame-local page index stores one reviewed span per 256-byte
+guest page with a bounded offset interval. Where regions share a page,
+a read crosses approved regions, or the requested bytes fall outside
+the interval, the original checked reader remains authoritative. The
+index is rebuilt on each game-thread evaluation; no raw game memory is
+copied into a permanent snapshot, no rule is skipped, no addresses are
+added, no failure is converted into a successful zero read and no
+trigger semantics are changed. An exhaustive ROM-free test compares
+3,538,968 1–4 byte reads across complete, fragmented and relocated maps
+against the original reader, including invalid ranges and 535,908 direct
+hits. The real rcheevos fixture tests exercise a cross-page gap,
+relocation, an unaligned word and recovery without false candidates.
+
+V3 compares the previous optimized evaluator against the page-index
+implementation on identical synthetic workloads, requesting normal CPU
+mode and then the New 3DS speedup if available. The speedup API is a
+request, not a clock-frequency measurement. It performs the same vault
+and SD validation. The optional, explicitly selected TLS diagnostic
+sends only an unauthenticated HEAD to the public RetroAchievements
+homepage; no login, game data, accounts, redirects or award operation.
+It uses candidate independently installed public CA certificates
+verified by SHA-256 and the same certificate-verification flags as
+production. The TLS result is separate from the offline report, and
+only demonstrates that a public HTTPS response was received; real
+authenticated transport and negative hostname tests are still separate
+release gates. Skip it if the device is offline.
+
+To build the diagnostic with the locked SDK, pinned vendor checkouts
+and a verified local CA bundle:
+
+```sh
+python tools/gen_ra_hardware_tls_roots.py /etc/ssl/certs /tmp/ra_tls_roots.h
+python tools/build_ra_hardware_benchmark.py --v3 \
+  --baseline-ref fa5fd4b7362d9d67f07d6c0a6c789315545d7fb5 \
+  --rcheevos /path/to/rcheevos --monocypher /path/to/monocypher \
+  --tls-roots /tmp/ra_tls_roots.h --out /tmp/RA_Hardware_Validation.3dsx
+```
+
+In the pinned Azahar native emulator, the same 300-frame stress phases
+took 28.976 ms before and 13.402 ms after (53.75% lower emulated time),
+with 195/195 active rules, all counters clean and no samples over 16 ms
+in either optimized phase. Azahar did not show a timing difference
+between its requested CPU modes; physical v3 timing remains unknown.
+The v3 offline worker/vault/SD checks passed and the optional TLS
+prompt timed out safely without opening a network connection. Real
+gameplay budget (ideally under 4 ms/frame), Old 3DS testing and
+service registration are still outstanding. Actual achievement
+submissions remain disabled.

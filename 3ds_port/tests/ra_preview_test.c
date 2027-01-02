@@ -115,6 +115,58 @@ static void TestIsolation(uint32_t invalid)
     CtrRaPreview_Destroy(p);
 }
 
+static const char pageSet[] =
+    "{\"Success\":true,\"GameId\":999999,\"Title\":\"Fixture\",\"ConsoleId\":5,"
+    "\"ImageIconUrl\":\"https://example.invalid/icon.png\","
+    "\"RichPresenceGameId\":999999,\"RichPresencePatch\":\"\",\"Sets\":[{"
+    "\"AchievementSetId\":111,\"GameId\":999999,\"Title\":null,\"Type\":\"core\","
+    "\"ImageIconUrl\":\"https://example.invalid/icon.png\",\"Achievements\":["
+    "{\"ID\":1,\"Title\":\"Cross-page fixture\",\"Description\":\"Test\",\"Flags\":3,\"Points\":1,"
+    "\"MemAddr\":\"0xX0080fe=67305985\",\"Author\":\"Fixture\",\"BadgeName\":\"00001\",\"Created\":1,\"Modified\":1},"
+    "{\"ID\":2,\"Title\":\"Unaligned fixture\",\"Description\":\"Test\",\"Flags\":3,\"Points\":1,"
+    "\"MemAddr\":\"0xX008201=67305985\",\"Author\":\"Fixture\",\"BadgeName\":\"00001\",\"Created\":1,\"Modified\":1}],"
+    "\"Leaderboards\":[]}]}";
+
+static void PageMap(CtrRaMemory *map, uint8_t *first, uint8_t *next, uint8_t *direct, bool gap)
+{
+    CtrRaMemory_Init(map);
+    assert(CtrRaMemory_Add(map, 0x020000f0, first, 16));
+    assert(CtrRaMemory_Add(map, gap ? 0x02000101 : 0x02000100, next, 4));
+    /* The second cross-page span forces a complex page; the direct
+     * unaligned read stays in a single approved region. */
+    assert(CtrRaMemory_Add(map, 0x02000180, next, 4));
+    assert(CtrRaMemory_Add(map, 0x02000200, direct, 8));
+}
+
+static void TestPageIndex(void)
+{
+    CtrRaMemory map;
+    uint8_t first[16] = {0}, next[4] = {0}, direct[8] = {0}, relocated[8] = {0};
+    PageMap(&map, first, next, direct, false);
+    completed = triggered = 0;
+    memset(triggerCounts, 0, sizeof(triggerCounts));
+    CtrRaPreview *p = CtrRaPreview_Create(&map, Transport, (void *)pageSet, Trigger, NULL);
+    assert(p);
+    CtrRaPreview_Login(p, "Fixture", "FakePassword", DoneIsolation, NULL);
+    assert(CtrRaPreview_Load(p, fakeHash, DoneIsolation, NULL));
+    for (unsigned i=0;i<5;++i) CtrRaPreview_Frame(p);
+    assert(completed==2 && !triggered);
+    first[14]=1;first[15]=2;next[0]=3;next[1]=4;
+    PageMap(&map, first, next, relocated, true);
+    Put32(relocated+1,67305985);
+    CtrRaPreview_Frame(p);
+    assert(triggerCounts[1]==0 && triggerCounts[2]==1);
+    assert(CtrRaPreview_Denied(p,NULL,0,NULL)>0);
+    /* A newly readable cross-page value is not a valid trigger history. */
+    PageMap(&map, first, next, relocated, false);
+    for (unsigned i=0;i<3;++i) CtrRaPreview_Frame(p);
+    assert(triggerCounts[1]==0);
+    first[14]=0; CtrRaPreview_Frame(p);
+    first[14]=1; CtrRaPreview_Frame(p);
+    assert(triggerCounts[1]==1 && triggerCounts[2]==1);
+    CtrRaPreview_Destroy(p);
+}
+
 int main(void)
 {
     uint8_t direct[4] = {0}, live[4] = {0}, pointer[4] = {0};
@@ -158,9 +210,11 @@ int main(void)
     assert(loginCalls == 2 && completed == 1);
     CtrRaPreview_Destroy(preview);
     TestIsolation(0x02001000); /* inside GBA RAM but not a reviewed span */
+    TestPageIndex();
     TestIsolation(0x50000000); /* outside the RA client max valid address */
     assert(!unexpected);
     puts("Actual rcheevos preview, per-rule invalid-read isolation and no award/session submission passed");
     return 0;
 }
+
 

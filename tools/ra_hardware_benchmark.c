@@ -6,6 +6,9 @@
 #include "ra_hardware_vault.h"
 #endif
 #include <3ds.h>
+#ifdef RA_BENCH_TLS
+#include "ra_hardware_tls.h"
+#endif
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -81,10 +84,14 @@ int main(void)
     bool newer=false;
     Result model=APT_CheckNew3DS(&newer);
     const char *name=R_FAILED(model)?"unknown":newer?"New 3DS":"Old 3DS";
-    printf("RA offline stress benchmark\nModel: %s\nNo ROM/account/network.\nFour phases may take minutes.\n",name);
+    printf("RA stress benchmark\nModel: %s\nNo ROM or account.\nFour phases may take minutes.\n",name);
 #ifdef RA_BENCH_VAULT
     const char *reportName="ra-hardware-validation.txt";
+#ifdef RA_BENCH_V3
+    const unsigned version=3;
+#else
     const unsigned version=2;
+#endif
 #else
     const char *reportName="ra-hardware-benchmark.txt";
     const unsigned version=1;
@@ -96,6 +103,26 @@ int main(void)
     char *set=RaBenchMakeSet();
     bool ok=false;
     if(set){
+#ifdef RA_BENCH_V3
+        /* Request the same normal/fast modes on New 3DS as libctru and
+         * production use. This API does not measure actual clock speed. */
+        if (newer && R_SUCCEEDED(model)) osSetSpeedupEnable(false);
+        printf("Normal CPU: previous build...\n");gfxFlushBuffers();gfxSwapBuffers();
+        RaBenchResult a=RaBenchBaseline(set);Print(file,"Normal previous",a);
+        printf("Normal CPU: page index...\n");gfxFlushBuffers();gfxSwapBuffers();
+        RaBenchResult b=RaBenchOptimized(set);Print(file,"Normal optimized",b);
+        if (newer && R_SUCCEEDED(model)) osSetSpeedupEnable(true);
+        if (file) { fprintf(file,"Second CPU mode: %s\n",newer&&R_SUCCEEDED(model)?"New 3DS speedup requested":"normal (Old 3DS or unknown)"); fflush(file); }
+        printf("Second mode: page index...\n");gfxFlushBuffers();gfxSwapBuffers();
+        RaBenchResult c=RaBenchOptimized(set);Print(file,"Second optimized",c);
+        printf("Second mode: previous build...\n");gfxFlushBuffers();gfxSwapBuffers();
+        RaBenchResult d=RaBenchBaseline(set);Print(file,"Second previous",d);
+        ok=a.ok&&b.ok&&c.ok&&d.ok;
+        consoleClear();
+        printf("RA safety checks: %s\n%s\nNormal: %lu -> %lu us\nSecond: %lu -> %lu us\n",
+               ok?"PASS":"FAIL",name,(unsigned long)a.totalAvgUs,(unsigned long)b.totalAvgUs,
+               (unsigned long)d.totalAvgUs,(unsigned long)c.totalAvgUs);
+#else
         /* Counterbalance run order. No clock mode changes or background
          * network; each variant gets the identical deterministic workload. */
         printf("Baseline 1 running...\n");gfxFlushBuffers();gfxSwapBuffers();
@@ -111,12 +138,19 @@ int main(void)
         printf("RA safety checks: %s\n%s\nBaseline avg %lu us\nOptimized avg %lu us\n",
                ok?"PASS":"FAIL",name,(unsigned long)((a.totalAvgUs+d.totalAvgUs)/2),
                (unsigned long)((b.totalAvgUs+c.totalAvgUs)/2));
+#endif
     }else printf("Could not allocate fixture.\n");
     free(set);
 #ifdef RA_BENCH_VAULT
     if(file){fprintf(file,"Memory benchmark: %s\n",ok?"PASS":"FAIL");fflush(file);}
     bool vaultOk=RaHardwareVault_Run(file);
     ok=ok&&vaultOk;
+#endif
+#ifdef RA_BENCH_TLS
+    RaHardwareTls_Offer(file);
+#endif
+#ifdef RA_BENCH_V3
+    if (newer && R_SUCCEEDED(model)) osSetSpeedupEnable(false);
 #endif
     if(file){fprintf(file,"END %s\n",ok?"PASS":"FAIL");fclose(file);}
     printf("\n%s\nPress START to exit.\n",file?reportName:"SD report unavailable.");

@@ -2,7 +2,10 @@
 #define RA_HARDWARE_BENCHMARK_H
 #include <stdbool.h>
 #include <stdint.h>
-enum { RA_BENCH_RULES = 195, RA_BENCH_REGIONS = 99, RA_BENCH_FRAMES = 600 };
+#ifndef RA_BENCH_FRAMES
+#define RA_BENCH_FRAMES 600
+#endif
+enum { RA_BENCH_RULES = 195, RA_BENCH_REGIONS = 99 };
 typedef struct {
     unsigned rows, active, requests, events, denied, frames, over4ms, over8ms, over16ms;
     uint32_t mapAvgUs, evalAvgUs, totalAvgUs, p95Us, peakUs;
@@ -13,3 +16,4 @@ char *RaBenchMakeSet(void);
 RaBenchResult RaBenchBaseline(const char *set);
 RaBenchResult RaBenchOptimized(const char *set);
 #endif
+

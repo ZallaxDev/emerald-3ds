@@ -18,10 +18,16 @@ def main():
     parser.add_argument("--rcheevos",type=Path,required=True)
     parser.add_argument("--baseline-ref",required=True)
     parser.add_argument("--monocypher",type=Path,help="Optional pinned Monocypher checkout for synthetic RNG/storage validation")
+    parser.add_argument("--v3",action="store_true",help="Compare requested normal and fast CPU modes; include vault and optional TLS smoke")
+    parser.add_argument("--tls-roots",type=Path,help="Header of independently verified public CA DER roots for opt-in TLS HEAD smoke")
     parser.add_argument("--source-repo",type=Path,help="Git checkout for baseline source; defaults to project root")
     parser.add_argument("--devkitpro",type=Path,default=Path(os.environ.get("DEVKITPRO","/opt/devkitpro")))
     parser.add_argument("--out",type=Path,required=True)
     args=parser.parse_args()
+    if args.v3 and not args.monocypher:
+        parser.error("--v3 requires --monocypher")
+    if args.tls_roots and (not args.v3 or not args.tls_roots.is_file()):
+        parser.error("--tls-roots requires --v3 and a verified generated header")
     root=Path(__file__).resolve().parents[1]
     port=root/"3ds_port"
     rc=args.rcheevos.resolve()
@@ -33,6 +39,8 @@ def main():
            "-O2","-g","-std=gnu99","-D__3DS__","-DRC_NO_THREADS",
            "-I"+str(port/"include"),"-I"+str(root/"tools"),"-I"+str(rc/"include"),
            "-I"+str(rc/"src/rcheevos"),"-I"+str(sdk/"libctru/include")]
+    if args.v3:
+        flags += ["-DRA_BENCH_V3=1","-DRA_BENCH_FRAMES=300"]
     symbols=set()
     for name in ("3ds_ra_memory.h","3ds_ra_preview.h"):
         symbols.update(re.findall(r"\b(CtrRa(?:Memory|Preview)_[A-Za-z0-9_]+)\s*\(",
@@ -71,8 +79,13 @@ def main():
             compile_one(port/"src/3ds_save_io.c","save-io",strict,
                         ["-I"+str(root/"tools/ra_hardware_vault_stub")])
             compile_one(root/"tools/ra_hardware_vault.c","hardware-vault",["-I"+str(mono),*strict])
-        compile_one(root/"tools/ra_hardware_benchmark.c","main",
-                    ["-DRA_BENCH_VAULT=1"] if args.monocypher else [])
+        main_flags=["-DRA_BENCH_VAULT=1"] if args.monocypher else []
+        if args.tls_roots:
+            (work/"ra_tls_roots.h").write_bytes(args.tls_roots.read_bytes())
+            main_flags += ["-DRA_BENCH_TLS=1"]
+            compile_one(root/"tools/ra_hardware_tls.c","hardware-tls",
+                        ["-I"+str(work),"-Wall","-Wextra","-Werror"])
+        compile_one(root/"tools/ra_hardware_benchmark.c","main",main_flags)
         elf=work/"ra-hardware.elf"
         subprocess.run([str(cc),*flags,"-specs=3dsx.specs",*[str(p) for p in objects],
             "-L"+str(sdk/"libctru/lib"),"-lctru","-lm","-o",str(elf)],check=True)

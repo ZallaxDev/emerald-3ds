@@ -13,6 +13,13 @@
 #define VALIDATOR_RULE_BYTES 65536u
 #define CACHE_COUNT 2048u
 #define CACHE_PROBES 8u
+#define PAGE_SHIFT 8u
+#define PAGE_COUNT (CTR_RA_MEMORY_SIZE >> PAGE_SHIFT)
+#define PAGE_BYTES (1u << PAGE_SHIFT)
+typedef struct {
+    const uint8_t *bytes; /* first reviewed byte in this page */
+    uint16_t first, end; /* half-open local offsets; end may span next page */
+} FramePage;
 
 typedef struct {
     uint32_t id;
@@ -49,6 +56,8 @@ struct CtrRaPreview {
     Validator validators[VALIDATOR_COUNT];
     size_t validatorCount, validatorBytes;
     FrameRead cache[CACHE_COUNT];
+    FramePage pages[PAGE_COUNT];
+    bool pageIndexValid;
     uint32_t generation, epoch;
     bool cacheActive, loaded, loading, paused;
     PendingDefinitionResponse *pending;
@@ -67,12 +76,65 @@ static void RecordDenied(CtrRaPreview *p, uint32_t address, uint32_t size)
         p->denied[p->numDenied++] = (CtrRaDeniedRead){address, size};
 }
 
+/* Index reviewed regions by 256-byte guest page, rebuilt from the
+ * current game-thread map before each evaluation. An entry identifies
+ * exactly one region, or is marked complex if multiple regions share
+ * the page. Bounds checks remain per read; gaps and cross-region reads
+ * still go through the original checked memory API. No guest RAM is
+ * copied or invented. */
+static void BuildPageIndex(CtrRaPreview *p)
+{
+    p->pageIndexValid = false;
+    memset(p->pages, 0, sizeof(p->pages));
+    if (p->map->count > CTR_RA_MAX_REGIONS) return;
+    for (size_t i = 0; i < p->map->count; ++i) {
+        const CtrRaRegion *r = &p->map->regions[i];
+        if (!r->bytes || !r->size || r->address >= CTR_RA_MEMORY_SIZE
+            || r->size > CTR_RA_MEMORY_SIZE - r->address) return;
+        uint32_t first = r->address >> PAGE_SHIFT;
+        uint32_t last = (r->address + r->size - 1) >> PAGE_SHIFT;
+        for (uint32_t page = first; page <= last; ++page) {
+            FramePage *entry = &p->pages[page];
+            if (entry->end) {
+                /* Any overlap in a guest page requires the checked path.
+                 * A nonzero end with NULL bytes remains complex. */
+                entry->bytes = NULL;
+                continue;
+            }
+            uint32_t base = page << PAGE_SHIFT;
+            uint32_t firstByte = r->address > base ? r->address : base;
+            uint32_t end = r->address + r->size - base;
+            entry->bytes = r->bytes + (firstByte - r->address);
+            entry->first = (uint16_t)(firstByte - base);
+            entry->end = (uint16_t)(end > PAGE_BYTES + 3u ? PAGE_BYTES + 3u : end);
+        }
+    }
+    p->pageIndexValid = true;
+}
+
+static const uint8_t *FramePointer(const CtrRaPreview *p, uint32_t address, uint32_t size)
+{
+    if (!p->cacheActive || !p->pageIndexValid || !size || size > 4
+        || address >= CTR_RA_MEMORY_SIZE
+        || size > CTR_RA_MEMORY_SIZE - address) return NULL;
+    const FramePage *entry = &p->pages[address >> PAGE_SHIFT];
+    uint32_t offset = address & (PAGE_BYTES - 1u);
+    if (!entry->bytes || offset < entry->first || offset >= entry->end
+        || size > entry->end - offset) return NULL;
+    return entry->bytes + (offset - entry->first);
+}
+
 /* A game-thread frame has a stable map. Sharing bounded raw read results
  * across the spectator client and all isolated evaluators avoids repeatedly
  * searching the reviewed spans for the same address. Failed reads cache only
  * a failure, never invented bytes. No result is retained across frames. */
 static uint32_t CachedRead(CtrRaPreview *p, uint32_t address, uint8_t *buffer, uint32_t size)
 {
+    const uint8_t *direct = FramePointer(p, address, size);
+    if (direct) {
+        memcpy(buffer, direct, size);
+        return size;
+    }
     FrameRead *empty = NULL;
     if (p->cacheActive && size > 0 && size <= 4) {
         uint32_t index = (address * UINT32_C(2654435761) ^ size) & (CACHE_COUNT - 1);
@@ -112,6 +174,18 @@ static uint32_t RC_CCONV RulePeek(uint32_t address, uint32_t size, void *userdat
 {
     RuleRead *r = userdata;
     uint8_t bytes[4];
+    const uint8_t *direct = FramePointer(r->preview, address, size);
+    if (direct) {
+        /* Guest byte order is little endian; no unaligned word loads. */
+        switch (size) {
+        case 1: return direct[0];
+        case 2: return (uint32_t)direct[0] | (uint32_t)direct[1] << 8;
+        case 3: return (uint32_t)direct[0] | (uint32_t)direct[1] << 8 | (uint32_t)direct[2] << 16;
+        case 4: return (uint32_t)direct[0] | (uint32_t)direct[1] << 8 |
+                       (uint32_t)direct[2] << 16 | (uint32_t)direct[3] << 24;
+        default: break;
+        }
+    }
     uint32_t value = 0;
     if (!size || size > sizeof(bytes)
         || CachedRead(r->preview, address, bytes, size) != size) {
@@ -430,6 +504,7 @@ void CtrRaPreview_Frame(CtrRaPreview *p)
             memset(p->cache, 0, sizeof(p->cache));
             p->generation = 1;
         }
+        BuildPageIndex(p);
         p->cacheActive = true;
         /* The spectator client is needed for authenticated fetch, initial
          * memory validation and account/list metadata. After load, one
