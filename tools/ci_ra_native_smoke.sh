@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build three ROM-free ARM11 probes with the pinned SDK and supplied vendor
+# Build ROM-free ARM11 probes with the pinned SDK and supplied vendor
 # sources. No dependency downloads, ROM/assets, network, or account access.
 set -euo pipefail
 if [ "$#" != 4 ]; then
@@ -68,3 +68,18 @@ rm "$out/tls-loopback.elf"
 test -s "$out/session.3dsx"
 test -s "$out/vault.3dsx"
 rm "$out/session.elf" "$out/vault.elf"
+
+# Real native account lifecycle uses the same async/session code and pinned
+# TLS as production, but a strictly local test-only transport endpoint.
+account=(tools/ra_native_account_tls.c "${session[@]:1}"
+         3ds_port/src/3ds_ra_http.c 3ds_port/src/3ds_ra_entropy.c)
+"$cc" "${tlsflags[@]}" -DCTR_RA_HTTP_LOCAL_TEST=1 -Wall -Wextra -Werror \
+    -fsyntax-only "${account[@]}"
+"$cc" "${tlsflags[@]}" -DCTR_RA_HTTP_LOCAL_TEST=1 -specs=3dsx.specs \
+    "${account[@]}" "${rcsrc[@]}" \
+    "$portlibs/lib/libcurl.a" "$portlibs/lib/libmbedtls.a" \
+    "$portlibs/lib/libmbedx509.a" "$portlibs/lib/libtfpsacrypto.a" "${libs[@]}" \
+    -o "$out/account-tls.elf"
+"$tool" "$out/account-tls.elf" "$out/account-tls.3dsx"
+test -s "$out/account-tls.3dsx"
+rm "$out/account-tls.elf"
