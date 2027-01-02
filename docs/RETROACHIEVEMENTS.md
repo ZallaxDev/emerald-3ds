@@ -1177,3 +1177,41 @@ unknown CA and subsequent recovery, requiring exactly two HTTP hits
 and no requests reaching invalid-certificate servers. Authentication, physical HTTPS with
 this new build, full in-game profiling, Old 3DS and independent achievement
 coverage remain separate release gates.
+
+
+## Consolidated physical preview acceptance session
+
+Do not ask a tester to remove and reinstall the microSD card for individual
+diagnostics. Run the ROM-free native CI checks first, then prepare one
+private developer preview with the matching English reference map, pinned
+TLS dependencies, verified CA, rcheevos, vault and `CTR_RA_PROFILE=1`.
+A full game package requires the tester's own legally supplied ROM and
+matching, privately verified build inputs; CI's synthetic map is **not**
+suitable for an actual gameplay build. Never publish the ROM, generated
+assets, private saves, authentic achievement definitions or raw memory.
+Use a separate test data/save location or an SD backup; do not overwrite a
+working game installation or its saved token. Keep the original card data
+intact. The native device integration probe uses an isolated synthetic
+scratch directory and mocked keyboard/HTTP/game state; it does not prove
+physical keyboard behavior, visual rendering, or actual game equivalence.
+
+| Check | Expected result |
+| --- | --- |
+| Launch, open Options → General → System → RA Preview | Non-preview game behavior unchanged; sign-in is explicit, and password entry is masked. No automatic account traffic. |
+| Sign in privately while connected to Wi-Fi | Current verified TLS stack and real read-only login load the original game's achievement list; previously earned entries are identified as Earned, no new points or achievements submitted. |
+| Scroll list and close/reopen panel | Readable titles/status and navigation; no stuck touch or input after the keyboard. |
+| Play a short disposable game session, pause/resume, save/reload | Preview stays local; no false notice after a reset or resume. Observe field, battle and menu responsiveness, including 3D on/off where applicable. |
+| Save token, sign out, test wrong vault passphrase | Encrypted storage succeeds, sign-out drains requests, incorrect passphrase does not log in or overwrite the vault. Use a unique test passphrase, never share it. |
+| Correct vault unlock, then offline/online recovery | Explicit sign-in restores the account history, successful return to gameplay; network loss must not freeze or generate earned status. Restore Wi-Fi and use the available retry/sign-in action. |
+| Forget test token and exit | Only the preview vault is removed; no game save removed or modified by the Forget action. |
+| Compare performance before/after read-only preview | Capture aggregate `RA profile:` lines for the test build; no raw memory values, credentials, account details, save files or rule definitions in the report. |
+
+Record pass/fail or not tested for each row and the 3DS model, build commit
+and observed symptoms. Share only aggregate profile lines and a short
+checklist (no raw `port.log`, vault files, credentials or screenshots of
+private account fields). No achievement submission or leaderboard testing
+is part of this session. On a passing New 3DS session, request separate
+Old 3DS validation from maintainers with that hardware; any hardware-specific
+failure may still require a narrowly targeted follow-up. Do not claim
+complete achievement equivalence or authorize real award submission from
+this checklist.

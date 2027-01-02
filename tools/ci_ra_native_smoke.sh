@@ -83,3 +83,27 @@ account=(tools/ra_native_account_tls.c "${session[@]:1}"
 "$tool" "$out/account-tls.elf" "$out/account-tls.3dsx"
 test -s "$out/account-tls.3dsx"
 rm "$out/account-tls.elf"
+
+# Link the actual device controller, native vault, profile path, and new TLS
+# libraries in one ROM-free executable. Only the game memory, keyboard and
+# HTTP responses are supplied by fixtures; no production vault paths.
+mkdir -p "$out/device-include"
+cp tools/ra_hardware_vault_stub/3ds_data.h "$out/device-include/3ds_data.h"
+printf '%s\n' 'static const unsigned char sRaRootDer[]={0};' > "$out/device-include/ra-device-root.h"
+deviceflags=(-I"$out/device-include" "${tlsflags[@]}" -I"$mono"
+             -DCTR_RA_VAULT=1 -DCTR_RA_PROFILE=1
+             "-DCTR_RA_ROOT_HEADER=\"ra-device-root.h\"")
+device=(tools/ra_native_device_probe.c "${session[@]:1}"
+        3ds_port/src/3ds_ra_device.c 3ds_port/src/3ds_ra_vault.c
+        3ds_port/src/3ds_save_io.c 3ds_port/src/3ds_ra_http.c
+        3ds_port/src/3ds_ra_entropy.c)
+"$cc" "${deviceflags[@]}" -Wall -Wextra -Werror -fsyntax-only "${device[@]}"
+"$cc" "${deviceflags[@]}" -specs=3dsx.specs \
+    -Wl,--wrap=swkbdInputText -Wl,--wrap=CtrRaHttp_Post \
+    "${device[@]}" "${rcsrc[@]}" "$mono/monocypher.c" \
+    "$portlibs/lib/libcurl.a" "$portlibs/lib/libmbedtls.a" \
+    "$portlibs/lib/libmbedx509.a" "$portlibs/lib/libtfpsacrypto.a" "${libs[@]}" \
+    -o "$out/device.elf"
+"$tool" "$out/device.elf" "$out/device.3dsx"
+test -s "$out/device.3dsx"
+rm "$out/device.elf"

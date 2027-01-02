@@ -38,10 +38,22 @@ Proxy/netrc compiled out: PASS
 Award rejected before network: PASS
 END PASS
 """
+device = """RA native device integration v1
+initial=PASS cancel=PASS signin=PASS candidate=PASS paused_reset=PASS
+mismatch=PASS encrypted_save=PASS signed_out=PASS wrong_passphrase=PASS session_only=PASS token_unlock=PASS forget=PASS cleanup=PASS
+requests login=3 password=2 token=1 definitions=3 history=6 unexpected=0 prompts=11
+END PASS
+"""
+verify_report("device",device)
 verify_report("tls",tls)
 verify_report("session",session)
 verify_report("vault",vault)
 bad = [
+    ("device",device.replace("wrong_passphrase=PASS","wrong_passphrase=FAIL")),
+    ("device",device.replace("unexpected=0","unexpected=1")),
+    ("device",device.replace("prompts=11","prompts=10")),
+    ("device",device.replace("cleanup=PASS","cleanup=FAIL")),
+    ("device",device.replace("END PASS","END FAIL")),
     ("tls",tls.replace("Curl init recovery: PASS","Curl init recovery: FAIL")),
     ("tls",tls.replace("Proxy/netrc compiled out: PASS\n","")),
     ("tls",tls.replace("RNG failure propagated: PASS","RNG failure propagated: FAIL")),
@@ -68,4 +80,4 @@ for kind,text in bad:
     except ValueError:
         continue
     raise AssertionError("Native smoke report accepted an invalid result")
-print("Native smoke report parser: all three valid reports and",len(bad),"negative controls passed")
+print("Native smoke report parser: all four valid reports and",len(bad),"negative controls passed")

@@ -379,6 +379,7 @@ jobs:
           timeout 180s python3 tools/ra_native_smoke_runner.py --core "$tmp/azahar_libretro.so" --probe "$tmp/bin/tls.3dsx" --kind tls | tee -a "$GITHUB_STEP_SUMMARY"
           timeout 120s python3 tools/ra_native_tls_loopback.py --core "$tmp/azahar_libretro.so" --probe "$tmp/bin/tls-loopback.3dsx" | tee -a "$GITHUB_STEP_SUMMARY"
           timeout 180s python3 tools/ra_native_account_tls.py --core "$tmp/azahar_libretro.so" --probe "$tmp/bin/account-tls.3dsx" | tee -a "$GITHUB_STEP_SUMMARY"
+          timeout 180s python3 tools/ra_native_smoke_runner.py --core "$tmp/azahar_libretro.so" --probe "$tmp/bin/device.3dsx" --kind device | tee -a "$GITHUB_STEP_SUMMARY"
 
   engine:
     name: engine (3D ${{ matrix.stereo == '1' && 'On' || 'Off' }})

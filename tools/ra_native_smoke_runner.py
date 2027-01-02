@@ -30,7 +30,13 @@ TLS_LINES = {
     "Proxy/netrc compiled out: PASS",
     "Award rejected before network: PASS",
 }
+DEVICE_LINES = {
+    "initial=PASS cancel=PASS signin=PASS candidate=PASS paused_reset=PASS",
+    "mismatch=PASS encrypted_save=PASS signed_out=PASS wrong_passphrase=PASS session_only=PASS token_unlock=PASS forget=PASS cleanup=PASS",
+    "requests login=3 password=2 token=1 definitions=3 history=6 unexpected=0 prompts=11",
+}
 SPECS = {
+    "device": ("ra-native-device-probe.txt", "RA native device integration v1", DEVICE_LINES, 15000),
     "tls": ("ra-native-tls-probe.txt", "RA native TLS probe v2", TLS_LINES, 1200),
     "session": ("ra-native-session-probe.txt", "RA native synthetic session probe v1", SESSION_LINES, 1200),
     "vault": ("ra-native-vault-probe.txt", "RA native synthetic vault probe v1", VAULT_LINES, 5400),
@@ -75,7 +81,7 @@ def run(core, probe, kind):
             if session.shutdown:
                 break
         verify_report(kind, last)
-        if kind == "vault" and list(session.sd.glob("ra-vault-test-*")):
+        if (kind == "vault" and list(session.sd.glob("ra-vault-test-*"))) or (kind == "device" and list(session.sd.glob("ra-device-test-*"))):
             raise ValueError("vault: synthetic scratch directory was not removed")
         print(f"Native {kind}: PASS ({session.frames} emulator frames; not physical timing)", flush=True)
 
