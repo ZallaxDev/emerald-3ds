@@ -534,6 +534,93 @@ class UpdateTests(unittest.TestCase):
             self.assertIn("unchanged", u.promote_original(request, running, "0.9.0", "Windows", cache))
         self.assertEqual((old / running.name).read_bytes(), b"old gui")
 
+    def test_promotion_leaves_one_rollback_and_nobody_elses_files(self):
+        cache, running, old, request = self.promotion_fixture()
+        def rollback(tail, extra=None):
+            path = old.with_name(old.name + ".rollback-" + tail)
+            (path / "payload").mkdir(parents=True)
+            (path / running.name).write_bytes(b"older gui")
+            if extra:
+                (path / extra).write_bytes(b"mine")
+            return path
+        older = rollback("0123456789ab")
+        kept = [rollback("aaaaaaaaaaaa", "notes.txt"), rollback("bbbbbbbbbbbb", "payload/my.gba"),
+                rollback("my-own-copy")]
+        other = old.with_name("Emerald3DS-v0.7.0-Windows.rollback-0123456789ab")
+        other.mkdir()
+        abandoned = old.with_name(u.SIDE_STAGE + "x1_y2z3a")
+        abandoned.mkdir()
+        with patch.object(u, "_wait_for_exit", return_value=True):
+            self.assertIn("in place", u.promote_original(request, running, "0.9.0", "Windows", cache))
+        self.assertFalse(older.exists() or abandoned.exists())
+        self.assertTrue(all(p.is_dir() for p in [*kept, other]))
+        new = set(old.parent.glob(old.name + ".rollback-*")) - set(kept)
+        self.assertEqual([(p / running.name).read_bytes() for p in new], [b"old gui"])
+        self.assertFalse(list(old.parent.glob(u.SIDE_STAGE + "*")))
+
+    def test_failed_promotion_keeps_earlier_rollbacks(self):
+        cache, running, old, request = self.promotion_fixture()
+        older = old.with_name(old.name + ".rollback-0123456789ab")
+        older.mkdir()
+        with patch.object(u, "_wait_for_exit", return_value=False):
+            u.promote_original(request, running, "0.9.0", "Windows", cache)
+        self.assertTrue(older.is_dir())
+
+    def cached_versions(self):
+        cache = self.cache / "cache"
+        slots = {}
+        for tag in ("v0.8.0", "v0.9.0", "v0.10.0"):
+            key = f"Emerald3DS-{tag}-Windows-" + "a" * 20
+            slots[tag] = cache / "installed" / (key + "-test")
+            (slots[tag] / "builder").mkdir(parents=True)
+            (slots[tag] / "builder" / "gui").write_bytes(b"gui")
+            (cache / (key + ".zip")).write_bytes(b"zip")
+            (cache / (key + ".part")).write_bytes(b"part")
+        (cache / "installed" / ".stage-crash").mkdir()
+        (cache / "installed" / "unrelated").mkdir()
+        (cache / "latest.json").write_text("{}")
+        return cache, slots
+
+    def left(self, cache):
+        return {tag for tag in ("v0.8.0", "v0.9.0", "v0.10.0")
+                if list(cache.glob(f"Emerald3DS-{tag}-*")) or list(cache.glob(f"installed/Emerald3DS-{tag}-*"))}
+
+    def test_clean_up_keeps_only_what_can_still_be_used(self):
+        cache, slots = self.cached_versions()
+        u.clean_up(slots["v0.9.0"] / "builder" / "gui", "0.9.0", cache)
+        self.assertEqual(self.left(cache), {"v0.9.0", "v0.10.0"})
+        # The same version, started from its own folder: its cache is a duplicate.
+        u.clean_up(self.cache / "elsewhere" / "gui", "0.9.0", cache)
+        self.assertEqual(self.left(cache), {"v0.10.0"})
+        self.assertEqual({p.name for p in (cache / "installed").iterdir()},
+                         {"unrelated", slots["v0.10.0"].name})
+        self.assertTrue((cache / "latest.json").is_file())
+
+    def test_clean_up_without_a_cache_or_under_another_updater(self):
+        u.clean_up(self.cache / "gui", "0.9.0", self.cache / "none")
+        self.assertFalse((self.cache / "none").exists())
+        cache, _ = self.cached_versions()
+        with u._lock(cache):
+            u.clean_up(self.cache / "gui", "0.9.0", cache)
+        self.assertEqual(self.left(cache), {"v0.8.0", "v0.9.0", "v0.10.0"})
+
+    @unittest.skipIf(os.name == "nt", "Windows refuses the rename by itself")
+    def test_clean_up_leaves_a_slot_another_builder_runs_from(self):
+        cache, slots = self.cached_versions()
+        with patch.object(u, "_held", []) as held:
+            u.hold_slot(slots["v0.8.0"] / "builder" / "gui", cache)
+            u.clean_up(self.cache / "gui", "0.9.0", cache)
+            self.assertTrue((slots["v0.8.0"] / "builder" / "gui").is_file())
+            held.pop().close()
+        u.clean_up(self.cache / "gui", "0.9.0", cache)
+        self.assertEqual(self.left(cache), {"v0.10.0"})
+
+    def test_clean_up_leaves_a_slot_that_cannot_be_moved_whole(self):
+        cache, slots = self.cached_versions()
+        with patch.object(u.os, "rename", side_effect=PermissionError("in use")):
+            u.clean_up(self.cache / "gui", "0.9.0", cache)
+        self.assertTrue((slots["v0.8.0"] / "builder" / "gui").is_file())
+
     def test_promotion_rolls_back_if_second_rename_fails(self):
         cache, running, old, request = self.promotion_fixture()
         real_rename = os.rename

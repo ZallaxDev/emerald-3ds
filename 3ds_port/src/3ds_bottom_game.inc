@@ -1075,6 +1075,23 @@ static void DrawBagPocket(const ViewState *s)
         EntryDot(x + BAG_LEFT_W / 2 + (2 * k - (POCKETS_COUNT - 1)) * 5, AREA_Y + 100, k == v->pocket ? sEmerald : sLight);
 }
 
+/* The list's scroll bar: the rows shown out of those there are, the thumb as
+ * long as the page is of the whole. */
+static void DrawListBar(int scroll, int rows, int total)
+{
+    Plate(BAG_BAR_X, AREA_Y, 10, BAG_LIST_H, sGroupOff, PLATE_STATE_NORMAL);
+    if (total > rows && rows > 0)
+    {
+        int th = BAG_LIST_H * rows / total, room;
+
+        if (th < 18)
+            th = 18;
+        room = BAG_LIST_H - th;
+        Plate(BAG_BAR_X, AREA_Y + room * min(scroll, total - rows) / (total - rows), 10, th, sEmerald,
+              PLATE_STATE_NORMAL);
+    }
+}
+
 static void DrawBagList(const ViewState *s)
 {
     const struct CtrBagView *v = &s->bv;
@@ -1111,19 +1128,7 @@ static void DrawBagList(const ViewState *s)
         if (v->state == CTR_BAG_VIEW_SWAP && i == v->cursor && !moving)
             FillRect(x + 4, ry - 1, w - 8, 2, PackRgb(sEmerald.r, sEmerald.g, sEmerald.b));
     }
-    /* The scroll bar: the rows shown out of those the pocket has, the thumb
-     * as long as the page is of the whole. */
-    Plate(BAG_BAR_X, AREA_Y, 10, BAG_LIST_H, sGroupOff, PLATE_STATE_NORMAL);
-    if (v->total > v->numRows && v->numRows > 0)
-    {
-        int th = BAG_LIST_H * v->numRows / v->total, room;
-
-        if (th < 18)
-            th = 18;
-        room = BAG_LIST_H - th;
-        Plate(BAG_BAR_X, AREA_Y + room * min(v->scroll, v->total - v->numRows) / (v->total - v->numRows), 10, th,
-              sEmerald, PLATE_STATE_NORMAL);
-    }
+    DrawListBar(v->scroll, v->numRows, v->total);
 }
 
 /* The description: the item's icon and what the game's window says. */
@@ -1186,12 +1191,14 @@ static void DrawBagActions(const ViewState *s)
     }
 }
 
-/* A plate of the foot's row: its text centred, its hit. */
-static void BagFootButton(const ViewState *s, int x, int w, Rgb colour, const u8 *text, const Font *font, u8 id)
+/* A plate of the foot's row: its text centred, its hit, lit with the game's
+ * cursor on it. */
+static void BagFootButton(const ViewState *s, int x, int w, Rgb colour, const u8 *text, const Font *font, u8 id,
+                          bool8 cursor)
 {
     bool8 pressed = s->pressed == id;
     int oy = Plate(x, BAG_FOOT_Y, w, BAG_FOOT_H, pressed ? sEmerald : colour,
-                   pressed ? PLATE_STATE_PRESSED : PLATE_STATE_NORMAL);
+                   pressed ? PLATE_STATE_PRESSED : cursor ? PLATE_STATE_FOCUS : PLATE_STATE_NORMAL);
 
     TextIn(text, x, oy, w, BAG_FOOT_H, font, 'c', STYLE_WHITE, 2);
     AddHit(x, BAG_FOOT_Y, w, BAG_FOOT_H, id);
@@ -1206,13 +1213,14 @@ static void BagPrompt(const u8 *text, int w)
     TextLines(text, AREA_X + 6, oy + (BAG_FOOT_H - 4 - lines * 12) / 2, w - 12, 12, 3, &sSmall, STYLE_INK, TRUE);
 }
 
-static void DrawBagQuantity(const ViewState *s)
+/* How many (the bag's, the shop's): what of on the left, B; the steps, the
+ * number and OK. */
+static void FootQuantity(const ViewState *s, const u8 *text, s16 number, s16 max)
 {
-    const struct CtrBagView *v = &s->bv;
     int bx = AREA_X + 100, oy;
     u8 count[8] = {CHAR_MULT_SIGN};
 
-    BagPrompt(v->text, 96);
+    BagPrompt(text, 96);
     AddHit(AREA_X, BAG_FOOT_Y, 96, BAG_FOOT_H, HIT_CANCEL);
     for (int k = 0; k < 4; ++k)
     {
@@ -1220,7 +1228,7 @@ static void DrawBagQuantity(const ViewState *s)
 
         if (k == 2)
         {
-            ConvertIntToDecimalStringN(count + 1, v->count, STR_CONV_MODE_LEADING_ZEROS, v->max >= 100 ? 3 : 2);
+            ConvertIntToDecimalStringN(count + 1, number, STR_CONV_MODE_LEADING_ZEROS, max >= 100 ? 3 : 2);
             oy = Plate(bx, BAG_FOOT_Y, 40, BAG_FOOT_H, sLight, PLATE_STATE_NORMAL);
             TextIn(count, bx, oy, 40, BAG_FOOT_H, &sNormal, 'c', STYLE_INK, 2);
             AddHit(bx, BAG_FOOT_Y, 40, BAG_FOOT_H, HIT_OK);
@@ -1231,27 +1239,29 @@ static void DrawBagQuantity(const ViewState *s)
         else
             end = CtrChars_Plus(end);
         ConvertIntToDecimalStringN(end, sBagSteps[k] < 0 ? -sBagSteps[k] : sBagSteps[k], STR_CONV_MODE_LEFT_ALIGN, 2);
-        BagFootButton(s, bx, 28, sSlate, label, &sSmall, HIT_BAG_COUNT + k);
+        BagFootButton(s, bx, 28, sSlate, label, &sSmall, HIT_BAG_COUNT + k, FALSE);
         bx += 30;
     }
-    BagFootButton(s, bx, AREA_X + AREA_W - bx, sEmerald, Ascii("OK"), &sNormal, HIT_OK);
+    BagFootButton(s, bx, AREA_X + AREA_W - bx, sEmerald, Ascii("OK"), &sNormal, HIT_OK, FALSE);
 }
 
-static void DrawBagYesNo(const ViewState *s)
+/* A question, YES and NO, bw wide, the game's cursor on one (0, 1). */
+static void FootYesNo(const ViewState *s, const u8 *text, int bw, s8 cursor)
 {
-    int bw = 72, bx = AREA_X + AREA_W - 2 * bw - 2;
+    int bx = AREA_X + AREA_W - 2 * bw - 2;
 
-    BagPrompt(s->bv.text, bx - AREA_X - 2);
-    BagFootButton(s, bx, bw, sSlate, gText_Yes, &sNormal, HIT_YES);
-    BagFootButton(s, bx + bw + 2, bw, sCancelGrey, gText_No, &sNormal, HIT_NO);
+    BagPrompt(text, bx - AREA_X - 2);
+    BagFootButton(s, bx, bw, sSlate, gText_Yes, &sNormal, HIT_YES, cursor == 0);
+    BagFootButton(s, bx + bw + 2, bw, sCancelGrey, gText_No, &sNormal, HIT_NO, cursor == 1);
 }
 
-static void DrawBagMessage(const ViewState *s)
+/* A message across the foot: a tap on it goes on. */
+static void FootMessage(const u8 *msg)
 {
     int oy = Plate(AREA_X, BAG_FOOT_Y, AREA_W, BAG_FOOT_H, sCreamPlate, PLATE_STATE_NORMAL);
     u8 joined[CTR_VIEW_TEXT];
 
-    TextLinesFit(Rewrapped(joined, sizeof(joined), s->bv.msg), AREA_X + 10, oy + 2, AREA_W - 20, 13, 3, &sNormal,
+    TextLinesFit(Rewrapped(joined, sizeof(joined), msg), AREA_X + 10, oy + 2, AREA_W - 20, 13, 3, &sNormal,
                  STYLE_INK, TRUE);
     AddHit(AREA_X, BAG_FOOT_Y, AREA_W, BAG_FOOT_H, HIT_NAT_MSG);
 }
@@ -1263,9 +1273,9 @@ static void DrawGameBag(const ViewState *s)
     switch (s->bv.state)
     {
     case CTR_BAG_VIEW_ACTIONS: DrawBagActions(s); break;
-    case CTR_BAG_VIEW_QUANTITY: DrawBagQuantity(s); break;
-    case CTR_BAG_VIEW_YESNO: DrawBagYesNo(s); break;
-    case CTR_BAG_VIEW_MESSAGE: DrawBagMessage(s); break;
+    case CTR_BAG_VIEW_QUANTITY: FootQuantity(s, s->bv.text, s->bv.count, s->bv.max); break;
+    case CTR_BAG_VIEW_YESNO: FootYesNo(s, s->bv.text, 72, s->bv.entryCursor); break;
+    case CTR_BAG_VIEW_MESSAGE: FootMessage(s->bv.msg); break;
     default: DrawBagDesc(s); break;
     }
 }
@@ -1304,6 +1314,142 @@ static bool8 BagListTouch(const ViewState *s, u8 phase, int x, int y, bool8 star
         return FALSE;
     CtrBag_ListPoint(row256, &gx, &gy);
     CtrBag_Touch(phase, gx, gy);
+    return TRUE;
+}
+
+/* ------------------------------------------------------------------------ */
+/* SHOP                                                                     */
+/* ------------------------------------------------------------------------ */
+
+/*
+ * The shop's BUY screen, laid out as the bag: the money where the bag has its
+ * pocket's name; under it the item's icon, as in the game's menu, or the
+ * decoration's picture; under that, how many the player has. The list has
+ * each thing's price; its foot is the description, then how many, the price
+ * asked with YES and NO, and the messages, as the bag's are (FootQuantity,
+ * FootYesNo, FootMessage, with the bag's own hits).
+ */
+#define SHOP_OWNED_Y (AREA_Y + 98)
+#define SHOP_OWNED_H (AREA_Y + BAG_LIST_H - SHOP_OWNED_Y)
+
+static void DrawShopLeft(const struct CtrShopView *v)
+{
+    int x = AREA_X, oy = Plate(x, AREA_Y, BAG_LEFT_W, 20, sEmerald, PLATE_STATE_NORMAL);
+    int amountW = StrWidth(&sSmall, v->money) + 8;
+    u8 owned[48], number[8], *end = owned;
+    const u8 *src = gText_InBagVar1;
+
+    TextIn(gText_TrainerCardMoney, x, oy, BAG_LEFT_W - amountW, 20, &sSmall, 'l', STYLE_WHITE, 7);
+    TextIn(v->money, x + BAG_LEFT_W - amountW - 4, oy, amountW, 20, &sSmall, 'r', STYLE_WHITE, 4);
+    if (v->picTiles)
+    {
+        Pal pal;
+
+        ToPals(&pal, v->picPal, 1);
+        /* The small ones (icons, most dolls) twice their size, as the items' icons. */
+        if (v->picW <= 4 && v->picH <= 4)
+            DrawSpriteDouble(v->picTiles, v->picW, v->picH, x + BAG_LEFT_W / 2 - v->picW * 8,
+                             AREA_Y + 58 - v->picH * 8, pal.c);
+        else
+            DrawSprite(v->picTiles, v->picW, v->picH, x + (BAG_LEFT_W - v->picW * 8) / 2, AREA_Y + 58 - v->picH * 4,
+                       pal.c);
+    }
+    else if (!v->decor || v->item == ITEM_NONE)
+    {
+        int slot = ItemIcon(v->item != ITEM_NONE ? v->item : ITEM_LIST_END);
+
+        if (slot >= 0)
+            DrawSpriteDouble(sItemIcons[slot].tiles, 3, 3, x + BAG_LEFT_W / 2 - 24, AREA_Y + 34, sItemIcons[slot].pal.c);
+    }
+    /* How many there are of it: nothing to count with the cursor on CANCEL. */
+    oy = Plate(x, SHOP_OWNED_Y, BAG_LEFT_W, SHOP_OWNED_H, sLight, PLATE_STATE_NORMAL);
+    if (v->item == ITEM_NONE)
+        return;
+    ConvertIntToDecimalStringN(number, v->owned, STR_CONV_MODE_LEFT_ALIGN, 4);
+    if (v->decor)
+        src = Ascii(CTR_TEXT("OWNED: ", "TIENES: ", "EN STOCK: ", "POSSEDUTI: ", "VOCÊ TEM: ", "BESITZ: ", "もっているかず "));
+    while (*src != EOS && end < owned + sizeof(owned) - sizeof(number))
+    {
+        if (src[0] == PLACEHOLDER_BEGIN)
+        {
+            end = StringCopy(end, number);
+            src += 2;
+        }
+        else
+            *end++ = *src++;
+    }
+    *end = EOS;
+    if (v->decor)
+        StringCopy(end, number);
+    TextIn(owned, x, oy, BAG_LEFT_W, SHOP_OWNED_H, &sSmall, 'c', STYLE_INK, 4);
+}
+
+static void DrawShopList(const struct CtrShopView *v)
+{
+    int x = BAG_LIST_X, w = BAG_LIST_W;
+
+    FlatPlate(x, AREA_Y, w, BAG_LIST_H);
+    for (int i = 0; i < v->numRows; ++i)
+    {
+        int ry = BAG_LIST_TOP + i * BAG_ROW_H, oy = ry, priceW = StrWidth(&sSmall, v->prices[i]) + 8;
+        u8 style = i == v->cursor ? STYLE_WHITE : STYLE_INK;
+
+        if (i == v->cursor)
+            oy = PlateEx(x + 4, ry, w - 8, BAG_ROW_H, sEmerald, PLATE_STATE_NORMAL, 0, 30, 3, 0);
+        else if (i & 1)
+            FillRect(x + 4, ry, w - 8, BAG_ROW_H, PackRgb(sOddRow.r, sOddRow.g, sOddRow.b));
+        oy -= 2; /* as the bag's rows */
+        TextIn(v->names[i], x + 3, oy, w - 6 - priceW, BAG_ROW_H, &sSmall, 'l', style, 6);
+        TextIn(v->prices[i], x + w - 6 - priceW, oy, priceW, BAG_ROW_H, &sSmall, 'r', style, 4);
+    }
+    DrawListBar(v->scroll, v->numRows, v->total);
+}
+
+static void DrawGameShop(const ViewState *s)
+{
+    const struct CtrShopView *v = &s->shop;
+    u8 joined[CTR_VIEW_TEXT];
+    int oy;
+
+    DrawShopLeft(v);
+    DrawShopList(v);
+    switch (v->state)
+    {
+    case CTR_SHOP_VIEW_QUANTITY: FootQuantity(s, v->text, v->count, v->max); break;
+    case CTR_SHOP_VIEW_YESNO: FootYesNo(s, v->text, 56, v->answer); break;
+    case CTR_SHOP_VIEW_MESSAGE: FootMessage(v->msg); break;
+    default:
+        oy = PlateEx(AREA_X, BAG_FOOT_Y, AREA_W, BAG_FOOT_H, sCreamPlate, PLATE_STATE_NORMAL, 0, 25, 4, 0);
+        TextLinesFit(Rewrapped(joined, sizeof(joined), v->text), AREA_X + 10, oy + 2, AREA_W - 20, 13, 3, &sNormal,
+                     STYLE_INK, TRUE);
+        break;
+    }
+}
+
+static void ShopTap(u8 id)
+{
+    if (id >= HIT_BAG_COUNT && id < HIT_BAG_COUNT + 4)
+        CtrShop_AddCount(sBagSteps[id - HIT_BAG_COUNT]);
+    else if (id == HIT_OK || id == HIT_CANCEL)
+        CtrShop_TapCount(id == HIT_OK);
+    else if (id == HIT_YES || id == HIT_NO)
+        CtrMenu_PostEntry(id == HIT_YES ? 0 : 1);
+    else if (id == HIT_NAT_MSG)
+        CtrMenu_PostAck();
+}
+
+/* A touch on the list's rows, as the bag's (BagListTouch). */
+static bool8 ShopListTouch(const ViewState *s, u8 phase, int x, int y, bool8 start)
+{
+    s32 row256 = (y - BAG_LIST_TOP) * 256 / BAG_ROW_H;
+    s16 gx, gy;
+
+    if (start && (s->native != NATIVE_SHOP || sNativeStale || s->shop.state != CTR_SHOP_VIEW_LIST
+                  || x < BAG_LIST_X || x >= BAG_LIST_X + BAG_LIST_W || y < AREA_Y || y >= AREA_Y + BAG_LIST_H
+                  || row256 < 0 || row256 >= s->shop.numRows * 256))
+        return FALSE;
+    CtrShop_ListPoint(row256, &gx, &gy);
+    CtrShop_Touch(phase, gx, gy);
     return TRUE;
 }
 
@@ -2070,6 +2216,7 @@ static void DrawGameView(const ViewState *s)
     case NATIVE_SUMMARY: DrawGameSummary(s); break;
     case NATIVE_BAG: DrawGameBag(s); break;
     case NATIVE_DEX: DrawGameDex(s); break;
+    case NATIVE_SHOP: DrawGameShop(s); break;
     case NATIVE_BLANK: DrawSectionWait(s); break;   /* not there yet */
     }
 }
@@ -2082,5 +2229,6 @@ static void GameViewTap(const ViewState *s, u8 id)
     case NATIVE_SUMMARY: SummaryTap(s, id); break;
     case NATIVE_BAG: BagTap(s, id); break;
     case NATIVE_DEX: DexTap(s, id); break;
+    case NATIVE_SHOP: ShopTap(id); break;
     }
 }

@@ -43,7 +43,7 @@ from PIL import Image
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import voxel_fortree  # noqa: E402
 
-from voxel_building import (Band, Banded, ProjCanopy, ProjDome, ProjHull, ProjLathe, ProjSection, ProjSpindle, BakedLathe, VoxelLathe, Card, Grown, PlanHip, PlanPrism, PlanPyramid, PlatePrism, SectionPrism, Cylinder, Frustum, HeightSolid, HipRoof, Mound, PlainWall, Prism, Proj,
+from voxel_building import (Band, Banded, ProjCanopy, ProjDome, ProjHull, ProjLathe, ProjSection, ProjSpindle, BakedLathe, VoxelLathe, Card, Grown, PlanHip, PlanPrism, PlanPyramid, Lengthened, PlatePrism, SectionPrism, Cylinder, Frustum, HeightSolid, HipRoof, Mound, PlainWall, Prism, Proj,
                             Strip, Tile, Vault, Volume, Walls, clip, own_bands, _unit, strip_face,
                             LayoutArt, anim_frame,
                             SHADE_ART, SHADE_BACK, SHADE_EAST, SHADE_WEST)
@@ -186,33 +186,40 @@ def center_or_mart(rib_repeat, crown=False):
     corners. The drawing says so itself - the plinth runs diagonally from
     (8, 63) to (0, 56) and the eave from (8, 38) to (0, 30), which is what a
     45-degree chamfer looks like at 45 degrees. The emblem is drawn round, so
-    the band faces the camera square on: it pitches at 45 degrees, rising 7.
+    the band faces the camera square on: it pitches at 45 degrees, rising 8
+    on every side to a rectangle, and so each chamfer's band is a triangle.
 
-    Real depth: three collision rows, Z 16-64. The top grows backwards by rows
-    of its own ribs, which run front to back and so repeat without a seam.
+    Real depth: three collision rows, Z 16-64. The drawing shows a building
+    of two, Z 32-64, which is modelled whole and then lengthened by a row
+    where its ribs and its eaves run plain from front to back.
     """
-    front, back = 64, 16
-    # the front chamfers a pixel out: the plinth's outline is drawn on the
-    # diagonal's outer side, and on it stood on the ground
-    plan = [(7, front), (57, front), (64, front - 7), (64, back + 8),
-            (56, back), (8, back), (0, back + 8), (0, front - 7)]
+    width, chamfer = 64, 8
+    front, back = 64, 32
+    plan = [(chamfer, front), (width - chamfer, front),     # clockwise from the front
+            (width, front - chamfer), (width, back + chamfer),
+            (width - chamfer, back), (chamfer, back),
+            (0, back + chamfer), (0, front - chamfer)]
+    wall_top, band_rise = 24, 8
+    # the sides and the back: the plain column beside the door, which is the
+    # same all along the facade
     parts = [Frustum(
-        "body", plan, wall_top=26,
-        wall_side=Strip((38, 64), wrap=(8, 16)),
-        band_rise=7,
-        band_side=Strip((24, 38), wrap=(8, 16)),
-        top=Strip((9, 24), repeat=rib_repeat, wrap=(8, 56)))]
+        "body", plan, wall_top=wall_top,
+        wall_side=Strip((front - wall_top, front + 1), column=chamfer),
+        band_rise=band_rise,
+        band_rear=Strip((24, 36), column=chamfer),
+        top=Strip((8, 24), repeat=rib_repeat, wrap=(chamfer, width - chamfer)))]
     if crown:
-        # on the flat top (y 33), from its front edge (z 57) back 16
-        parts.append(Vault("crown", CENTER_ARCH, zf=57, zb=41, y0=33))
-    return parts
+        # on the flat top, from its front edge to its back one: the 16 px the
+        # drawn arches are apart
+        parts.append(Vault("crown", CENTER_ARCH, zf=front - band_rise, zb=back + band_rise,
+                           y0=wall_top + band_rise))
+    return [Lengthened(p, 44, 52, by=16) for p in parts]
 
 
-# The walls, the chamfers, the band and the top as drawn; the corners above
-# the chamfers are the band's sides, which the real depth moves.
-CENTER_EXACT = [(8, 30, 56, 64), (0, 38, 64, 64), (12, 9, 52, 30)]
-# The Center adds its crown, whole: both arches and the ribs between them.
-CROWN_EXACT = CENTER_EXACT + [(16, 0, 48, 24, True)]
+# The drawing down from its roof's straight sides, and the roof itself; the
+# rear corners and the crown's back arch stand a row further back than drawn.
+CENTER_EXACT = [(0, 16, 64, 64), (8, 9, 56, 30)]
+
 
 def oldale_house():
     """Oldale's two houses, cells 4..7 x 4..7 and 14..17 x 13..16.
@@ -457,7 +464,7 @@ def gym():
 GYM_EXACT = [(2, 45, 40, 72), (72, 45, 94, 72), (3, 5, 93, 45), (40, 41, 72, 80)]
 
 def flat_block(width, height, roof, cornice, facade_top, unit=None, brick=None, rim=None,
-               x0=0, x1=None, pilaster=None):
+               x0=0, x1=None, pilaster=None, back=16):
     """A flat-roofed block: parapeted roof, cornice, facade (any size).
 
     `roof` = (fixed, repeat, tail): the roof's rows as the drawing lays them
@@ -468,7 +475,7 @@ def flat_block(width, height, roof, cornice, facade_top, unit=None, brick=None, 
     row `top`, whose front from `face` to its foot on the roof at `foot`.
 
     Real depth: the collision starts one row below the drawing's top, so the
-    back wall stands at Z 16 and the front at the drawing's foot.
+    back wall stands at Z 16 (`back`) and the front at the drawing's foot.
 
     The sides and the back are dressed with `brick` (u0, v0, u1, v1: a clean
     stretch of the facade, by default the 8 x 16 next to its west corner)
@@ -484,7 +491,7 @@ def flat_block(width, height, roof, cornice, facade_top, unit=None, brick=None, 
     clear columns had them as slits up its corners and along its roof.
     """
     x1 = width if x1 is None else x1
-    front, back = height, 16
+    front = height
     wall = height - facade_top
     c0, c1 = cornice
     top = wall + (c1 - c0)
@@ -525,6 +532,17 @@ def flat_block(width, height, roof, cornice, facade_top, unit=None, brick=None, 
             edges={0: Proj(t1, t2), 1: Proj(t0, t1), 2: side}, skip=(3,),
             caps=[Band(top - 1, top + (t2 - t1) + 1, side, zu)]))
     return parts
+
+
+def gatehouse(width):
+    """The cycling road's gatehouses and the Winstrates' house, 4 to 6 cells
+    wide and 80 rows high: a flat roof in 8-row courses with a parapet lying
+    flat round it, 11 rows deep at the front (rows 27-37) and at the back
+    (rows 0-10) as its drawn sides say, a 2-row edge under it (rows 38-39)
+    and the yellow facade below. Five courses between them fill the depth of
+    its four collision rows, Z 16-80, to 2 px. The drawing starts a column
+    in and its last column is its shadow."""
+    return flat_block(width, 80, ((27, 38), (11, 19), (0, 11)), (38, 40), 40, x0=1, x1=width - 1, back=18)
 
 
 def stone_block(width, height, meta):
@@ -6652,7 +6670,7 @@ SPECS = [
         "match_rows": (1, 4),
         "ground": [GRASS],
         "parts": lambda: center_or_mart((9, 16), crown=True),
-        "exact": CROWN_EXACT,
+        "exact": CENTER_EXACT,
     },
     {
         # Oldale's copy has a tree's crown over its top-right corner.
@@ -7082,9 +7100,7 @@ SPECS = [
         "exact": TRICK_EXACT,
     },
     {
-        # Route 110's cycling road gatehouses: a flat-roofed block, its roof
-        # in 8-row courses (rows 10-32) behind a parapet (back rows 0-10,
-        # front 32-40), the yellow facade below with its two doors
+        # Route 110's cycling road gatehouses, with their two doors
         "name": "cycling_gate",
         "layout": "LAYOUT_ROUTE110",
         "rect": (14, 12, 6, 5),
@@ -7092,8 +7108,7 @@ SPECS = [
         # the southern gate's east column, one pixel of the sea beside it
         # (the ground under it is the lawn round it)
         "cell_ground_at": {("LAYOUT_ROUTE110", 15, 84): {(5, 1): 0x170}},
-        # drawn over columns 1-94 (95: its shadow)
-        "parts": lambda: flat_block(96, 80, ((10, 32), (10, 18), (0, 10)), (32, 40), 40, x0=1, x1=95),
+        "parts": lambda: gatehouse(96),
         "exact": [(1, 10, 95, 80)],
     },
     {
@@ -7136,7 +7151,7 @@ SPECS = [
         "layout": "LAYOUT_MAUVILLE_CITY",
         "rect": (36, 11, 4, 5),
         "ground": [GRASS, 0x00E],
-        "parts": lambda: flat_block(64, 80, ((10, 32), (10, 18), (0, 10)), (32, 40), 40, x0=1, x1=63),
+        "parts": lambda: gatehouse(64),
         "exact": [(1, 10, 63, 80)],
     },
     {
@@ -7276,25 +7291,29 @@ SPECS = [
         "exact": [(0, 0, 48, 96)],
     },
     {
-        # Route 112's cable car station (80 x 80): a block 34 high, its flat
-        # roof drawn rows 0-46 (z 34-80), its east end a slope falling 24 to
-        # the east - the drawing's diagonal edges at the top right and along
-        # the facade's right end
+        # Route 112's cable car station (88 x 80, in 6 cells): a block 36
+        # high, its flat roof drawn rows 0-44 (z 36-80), its west eave cut
+        # and 2 out from the wall, its east end a slope falling 31 to the
+        # east - the drawing's diagonal edges at the top right and along the
+        # facade's right end. The tree at its back corner is not its own.
         "name": "cable_car_station",
         "layout": "LAYOUT_ROUTE112",
-        "rect": (27, 23, 5, 5),
+        "rect": (27, 23, 6, 5),
+        "owned": {(i, j) for i in range(6) for j in range(5)} - {(5, 0)},
         "ground": [0x271, 0x210, 0x218, 0x21A],
-        "parts_art": flat(lambda: [PlatePrism("station", [(0, 0), (0, 34), (56, 34), (80.5, 9.5), (80.5, 0)], 34, 80, (2, 10, 80))]),
-        "exact": [(0, 0, 80, 80)],
+        "parts_art": flat(lambda: [PlatePrism("station", [
+            (2, 0), (2, 28), (0, 30), (7, 36), (57, 36), (88, 5), (87, 4), (87, 0)], 36, 80, (7, 8, 80))]),
+        "exact": [(0, 0, 96, 80)],
     },
     {
         # Mt Chimney's cable car station: Route 112's drawn the other way
-        # round (96 x 80), its slope falling 31 to the west
+        # round
         "name": "cable_car_station_top",
         "layout": "LAYOUT_MT_CHIMNEY",
         "rect": (14, 32, 6, 5),
         "ground": [0x271],
-        "parts_art": flat(lambda: [PlatePrism("station", [(96, 0), (96, 34), (40, 34), (8.5, 2.5), (8.5, 0)], 34, 80, (86, 94, 80))]),
+        "parts_art": flat(lambda: [PlatePrism("station", [
+            (94, 0), (94, 28), (96, 30), (89, 36), (39, 36), (8, 5), (9, 4), (9, 0)], 36, 80, (87, 88, 80))]),
         "exact": [(0, 0, 96, 80)],
     },
     {
@@ -7303,7 +7322,7 @@ SPECS = [
         "layout": "LAYOUT_ROUTE111",
         "rect": (11, 109, 5, 5),
         "ground": [GRASS, 0x149],
-        "parts": lambda: flat_block(80, 80, ((10, 32), (10, 18), (0, 10)), (32, 40), 40, x0=1, x1=79),
+        "parts": lambda: gatehouse(80),
         "exact": [(1, 10, 79, 80)],
     },
     {

@@ -171,10 +171,11 @@ unsigned char CtrBattle_Sandstorm(void)
 }
 void CtrVideo_SetBottomNative(bool native) { sBottomNative = native; }
 
-/* Without the classic menus the bottom screen draws the Pokédex, the bag and
- * the party menu opened from the field itself, and the page of a mon just
- * caught: their pictures are never composed, not even the frames they open
- * or close in while it has no view of them (the old screen flashed there). */
+/* Without the classic menus the bottom screen draws the Pokédex, the bag, the
+ * shop's BUY screen and the party menu opened from the field itself, and the
+ * page of a mon just caught: their pictures are never composed, not even the
+ * frames they open or close in while it has no view of them (the old screen
+ * flashed there). */
 static bool sNativeMenus;
 
 void CtrVideo_SetNativeMenus(bool on) { sNativeMenus = on; }
@@ -183,14 +184,15 @@ static bool BottomNative(unsigned screen)
 {
     return sBottomNative
         || (sNativeMenus && (screen == CTR_CENTRED_POKEDEX || screen == CTR_CENTRED_BAG
-                             || screen == CTR_CENTRED_PARTY || screen == CTR_CENTRED_POKEDEX_CAUGHT));
+                             || screen == CTR_CENTRED_PARTY || screen == CTR_CENTRED_POKEDEX_CAUGHT
+                             || screen == CTR_CENTRED_SHOP));
 }
 
 /* The screens drawn over the whole bottom screen, rather than in its window. */
 static bool BottomWhole(unsigned screen)
 {
     return screen == CTR_CENTRED_STORAGE || screen == CTR_CENTRED_SUMMARY || screen == CTR_CENTRED_BAG_WHOLE
-        || screen == CTR_CENTRED_PARTY_WHOLE || screen == CTR_CENTRED_SHOP || screen == CTR_CENTRED_TRADE_MENU
+        || screen == CTR_CENTRED_PARTY_WHOLE || screen == CTR_CENTRED_TRADE_MENU
         || screen == CTR_CENTRED_TRADE;
 }
 
@@ -199,6 +201,7 @@ static bool BottomScreen(unsigned screen)
 {
     return screen == CTR_CENTRED_POKENAV || screen == CTR_CENTRED_BAG || screen == CTR_CENTRED_POKEDEX
         || screen == CTR_CENTRED_PARTY || screen == CTR_CENTRED_CARD || screen == CTR_CENTRED_POKEDEX_CAUGHT
+        || screen == CTR_CENTRED_SHOP
         || BottomWhole(screen);
 }
 

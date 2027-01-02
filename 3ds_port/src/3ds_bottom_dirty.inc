@@ -316,6 +316,7 @@ static bool8 DirtyRect(const ViewState *now, const ViewState *shown, Rect *r)
         probe.pv = shown->pv;
         probe.sv = shown->sv;
         probe.bv = shown->bv;
+        probe.shop = shown->shop;
         probe.dx = shown->dx;
         memcpy(probe.party, shown->party, sizeof(probe.party));
     }
@@ -353,6 +354,7 @@ static bool8 DirtyRect(const ViewState *now, const ViewState *shown, Rect *r)
     else if (now->native && (memcmp(&now->pv, &shown->pv, sizeof(now->pv)) != 0
                         || memcmp(&now->sv, &shown->sv, sizeof(now->sv)) != 0
                         || memcmp(&now->bv, &shown->bv, sizeof(now->bv)) != 0
+                        || memcmp(&now->shop, &shown->shop, sizeof(now->shop)) != 0
                         || memcmp(&now->dx, &shown->dx, sizeof(now->dx)) != 0
                         || memcmp(now->party, shown->party, sizeof(now->party)) != 0))
         AreaRect(r);

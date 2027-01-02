@@ -227,8 +227,7 @@ bool8 CtrBag_Close(void);
 bool8 CtrPokedex_IsOpen(void);
 void CtrPokedex_Touch(u8 phase, s16 x, s16 y);
 bool8 CtrPokedex_Close(bool8 leave);
-/* shop.c: the BUY screen's touches, in pixels of its picture, as the bag's.
- * It has the whole screen (CTR_CENTRED_SHOP), so it runs as MODE_STORAGE. */
+/* shop.c: the BUY screen's touches, in pixels of its picture, as the bag's. */
 bool8 CtrShop_IsOpen(void);
 void CtrShop_Touch(u8 phase, s16 x, s16 y);
 void SetPokemonCryStereo(u32 val);
@@ -372,6 +371,9 @@ enum
     /* The game's trainer card (classic menus), drawn by the compositor in
      * the game screen's window. */
     MODE_CARD,
+    /* The shop's BUY screen: drawn here as the bag is, or (classic menus) by
+     * the compositor in the game screen's window. */
+    MODE_SHOP,
     /* The Pokédex page of a mon just caught, over a battle: drawn here over
      * the whole screen, or (classic menus) the game's in its window. */
     MODE_DEX_CAUGHT,
@@ -640,6 +642,7 @@ typedef struct
     struct CtrPartyView pv;
     struct CtrSummaryView sv;
     struct CtrBagView bv;
+    struct CtrShopView shop;
     struct CtrDexView dx;
     /* MODE_NAMING: the naming screen, whole (3ds_bottom_naming.inc). */
     struct CtrNamingView nm;
@@ -670,7 +673,8 @@ typedef struct
 
 /* NATIVE_BLANK: one of those whose view is not there yet: the section's
  * backdrop alone, never the game's picture. */
-enum { NATIVE_NONE, NATIVE_PARTY, NATIVE_SUMMARY, NATIVE_BAG, NATIVE_DEX, NATIVE_BLANK, NATIVE_STORAGE };
+enum { NATIVE_NONE, NATIVE_PARTY, NATIVE_SUMMARY, NATIVE_BAG, NATIVE_DEX, NATIVE_BLANK, NATIVE_STORAGE,
+       NATIVE_SHOP };
 
 /* The PC's boxes drawn here (3ds_bottom_storage.inc, _storage_top.inc), for
  * the pieces before them. */
@@ -706,10 +710,12 @@ static bool8 ChoosesForScript(u8 mode)
         && gPartyMenu.menuType != PARTY_MENU_TYPE_FIELD;
 }
 
-/* Whether the shop's BUY screen is what the whole screen shows. */
+/* Whether the shop's BUY screen is what the area shows. It goes back to the
+ * shop's menu, as the bag to sell from does (BagReturnsToMenu): the dock is
+ * locked to BAG, whose scheme it has, and that is its B. */
 static bool8 ShopShown(u8 mode)
 {
-    return mode == MODE_STORAGE && CtrShop_IsOpen();
+    return mode == MODE_SHOP;
 }
 
 /* Whether the game's own Pokédex is what the area shows. */
@@ -1441,7 +1447,7 @@ void CtrBottom_Frame(void)
     CtrAudio_DuckMusic(hold || look);
     if (hold && mode != MODE_POKENAV && mode != MODE_STORAGE && mode != MODE_PARTY_MENU && mode != MODE_SUMMARY
      && mode != MODE_CARD && mode != MODE_DEX_CAUGHT
-     && !BagShown(mode)
+     && !BagShown(mode) && !ShopShown(mode)
      && !DexShown(mode))   /* on show */
         FastForward();
 
@@ -1620,6 +1626,9 @@ void CtrBottom_Frame(void)
         memset(sWarmBattleDone, 0, sizeof(sWarmBattleDone));
         WarmScreens(FALSE, 0, WARM_COUNT - 1);
     }
+    else if (mode == MODE_SHOP && sShown.native == NATIVE_SHOP && !sNativeStale && !sJob.t && !sRefineLabels)
+        /* Its feet that are not up yet, while the one that is waits. */
+        WarmScreens(FALSE, WARM_SHOP, WARM_SHOP);
     else if (mode == MODE_OFF && sShown.dim && !sShown.fm.count && !sJob.t && !sRefineLabels)
     {
         /* From the main menu to the field: the keyboard the player's name is typed on, made in the

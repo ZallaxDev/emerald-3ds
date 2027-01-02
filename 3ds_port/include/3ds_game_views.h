@@ -166,7 +166,7 @@ struct CtrBagView
     u16 item;               /* the item described or acted on */
     u8 sort;                /* SORT BAG's button: 0 none, 1 by kind, 2 by name */
     u8 numEntries;
-    s8 entryCursor;         /* among the entries shown */
+    s8 entryCursor;         /* among the entries shown; YESNO: 0 YES, 1 NO */
     u8 entryPos[CTR_BAG_ENTRIES];  /* each one's place in the game's menu */
     const u8 *entries[CTR_BAG_ENTRIES];
     s16 count, max;
@@ -195,6 +195,62 @@ void CtrBag_TapCount(bool8 ok);
 /* Moving an item: left where it was. */
 void CtrBag_CancelSwap(void);
 u8 CtrBag_SpriteFrame(u8 pocket);
+/* A text of the game's expanded, an amount as the game writes it, and what a
+ * message shows last (after its last \\p), each into CTR_VIEW_TEXT at most:
+ * for the shop's view too. */
+void CtrBag_CopyText(u8 *dst, const u8 *src);
+void CtrBag_Money(u8 *dst, s32 amount);
+void CtrBag_LastPage(u8 *dst, const u8 *src);
+
+/* ------------------------------------------------------------ shop */
+
+enum
+{
+    CTR_SHOP_VIEW_NONE,
+    CTR_SHOP_VIEW_LIST,     /* choosing what to buy */
+    CTR_SHOP_VIEW_QUANTITY, /* how many */
+    CTR_SHOP_VIEW_YESNO,    /* the price asked (text) and YES/NO */
+    CTR_SHOP_VIEW_MESSAGE,  /* a message (msg) */
+};
+
+#define CTR_SHOP_PRICE 12
+
+/* The shop's BUY screen: a mart's items or a decoration shop's. Its list is
+ * as long as the bag's (CTR_BAG_ROWS). */
+struct CtrShopView
+{
+    u8 state;
+    bool8 decor;            /* decorations, not items */
+    u8 numRows, cursor;     /* the rows shown and the cursor's among them */
+    s8 answer;              /* YESNO: the game's cursor, 0 YES, 1 NO */
+    u16 scroll, total;      /* the first row shown, the rows there are */
+    u8 names[CTR_BAG_ROWS][CTR_BAG_NAME];
+    u8 prices[CTR_BAG_ROWS][CTR_SHOP_PRICE]; /* empty: CANCEL */
+    u16 item;               /* the item (or decoration) described; 0 CANCEL */
+    s16 owned;              /* how many the player has */
+    s16 count, max;
+    u8 money[CTR_SHOP_PRICE];
+    u8 text[CTR_VIEW_TEXT]; /* the description, or what is asked */
+    u8 msg[CTR_VIEW_TEXT];  /* the message printed */
+    /* A decoration's picture, as the game's sprite has it: picW by picH tiles
+     * in rows, a copy; NULL with none. */
+    const u8 *picTiles;
+    const u16 *picPal;
+    u32 picSum;
+    u8 picW, picH;
+};
+
+bool8 CtrShop_GetView(struct CtrShopView *view);
+/* As the bag's: a point of the list for CtrShop_Touch, so many more or fewer,
+ * the number taken (as A) or not (as B). */
+void CtrShop_ListPoint(s32 row256, s16 *x, s16 *y);
+void CtrShop_AddCount(s16 delta);
+void CtrShop_TapCount(bool8 ok);
+/* B, whatever is up: the list closes, a number or a question is left, a
+ * message goes on. */
+void CtrShop_Back(void);
+/* The window a message is printed in, for its page (CtrText_PrinterPage). */
+u8 CtrShop_MessageWindow(void);
 
 /* ------------------------------------------------------------ Pokédex */
 

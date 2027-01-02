@@ -105,6 +105,7 @@ struct ChooseMoveStruct { u8 data[64]; };
 struct CtrPartyView { u8 state, cursor, data[350]; u8 iconFrame[6]; s8 iconLift[6]; };
 struct CtrSummaryView { u8 state, page, data[400]; const u8 *picTiles; u32 picSum; };
 struct CtrBagView { u8 state, pocket, data[700]; };
+struct CtrShopView { u8 state, item, data[700]; };
 struct CtrDexView { u8 state, national, data[300]; };
 /* The PC's boxes drawn natively (3ds_bottom_storage.inc): only compared here. */
 struct StorageState { u8 data[1200]; };

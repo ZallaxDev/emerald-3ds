@@ -431,7 +431,7 @@ def main():
         "POSTACK": block(menu, r'^void CtrMenu_PostAck\(void\)'),
         "TAKEACK": block(menu, r'^bool8 CtrMenu_TakeAck\(void\)'),
         "PRINTERPAGE": block(text, r'^s16 CtrText_PrinterPage\(u8 windowId, const u8 \*str\)'),
-        "LASTPAGE": block(item_menu, r'^static void CtrBag_LastPage\(u8 \*dst, const u8 \*src\)'),
+        "LASTPAGE": block(item_menu, r'^void CtrBag_LastPage\(u8 \*dst, const u8 \*src\)'),
         "MSGSIZE": msg_size,
         "MESSAGEPAGE": message_page,
     }

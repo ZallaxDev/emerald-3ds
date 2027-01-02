@@ -25,21 +25,58 @@
 #define PLATE_WARM_MS 4.0f
 static ViewState sWarmSeen[NATIVE_BLANK], sWarmSeenBattle[NATIVE_BLANK];
 static bool8 sWarmSeenOk[NATIVE_BLANK], sWarmSeenBattleOk[NATIVE_BLANK];
-enum { WARM_POKEMON, WARM_BAG, WARM_SUMMARY, WARM_DEX, WARM_CARD, WARM_SAVE, WARM_OPTION, WARM_NUZLOCKE, WARM_NAMING, WARM_CHAT,
-       WARM_COUNT };
+enum { WARM_POKEMON, WARM_BAG, WARM_SUMMARY, WARM_DEX, WARM_CARD, WARM_SAVE, WARM_OPTION, WARM_NUZLOCKE, WARM_SHOP,
+       WARM_NAMING, WARM_CHAT, WARM_COUNT };
 static bool8 sWarmScreenDone[WARM_COUNT], sWarmBattleDone[WARM_COUNT];
 /* Walks in a row of a screen that overran their slice and made nothing (WarmScreens). */
 #define WARM_FRUITLESS_MAX 8
 static u8 sWarmFruitless[WARM_COUNT];
 static u8 sWarmNext;
+/* The shop's BUY screen is walked a foot at a time, as the keyboards are a view at a time. */
+#define WARM_SHOP_VIEWS 6
+static u8 sWarmShopAt;
 static u32 sWarmEvicted = 0xFFFFFFFF;
+
+/* The shop's BUY screen from no shop open: its plates are the same in every
+ * one (most of them the bag's too) but for the scroll bar's thumb. Each of
+ * its feet, every button of it once plain, with the cursor and held. */
+static void WarmShopView(ViewState *v)
+{
+    static const struct { u8 state; s8 answer; u8 pressed; } views[WARM_SHOP_VIEWS] = {
+        {CTR_SHOP_VIEW_LIST, 0, HIT_NONE},
+        {CTR_SHOP_VIEW_QUANTITY, 0, HIT_BAG_COUNT},
+        {CTR_SHOP_VIEW_YESNO, 0, HIT_NO},
+        {CTR_SHOP_VIEW_MESSAGE, 0, HIT_NONE},
+        {CTR_SHOP_VIEW_QUANTITY, 0, HIT_OK},
+        {CTR_SHOP_VIEW_YESNO, 1, HIT_YES},
+    };
+    struct CtrShopView *shop = &v->shop;
+
+    v->mode = MODE_SHOP;
+    v->native = NATIVE_SHOP;
+    v->focus = FOCUS_NONE;
+    v->screen = SCR_BAG;
+    v->dock = v->dockLocked = TRUE;
+    v->registered = ITEM_NONE;
+    v->run = 0;
+    v->pressed = views[sWarmShopAt].pressed;
+    memset(shop, 0, sizeof(*shop));
+    shop->state = views[sWarmShopAt].state;
+    shop->answer = views[sWarmShopAt].answer;
+    shop->numRows = shop->total = CTR_BAG_ROWS;
+    shop->count = shop->max = 1;
+    /* Every text ended (EOS): zero is the game's space. */
+    shop->money[0] = shop->text[0] = shop->msg[0] = EOS;
+    for (int i = 0; i < CTR_BAG_ROWS; ++i)
+        shop->names[i][0] = shop->prices[i][0] = EOS;
+}
 
 /* What the screen `which` would show, opened now (in a battle, from its
  * menu); FALSE for none to walk. */
 static bool8 WarmScreenView(u8 which, ViewState *v, bool8 battle)
 {
     static const u8 screens[WARM_COUNT] = {SCR_POKEMON, SCR_BAG, SCR_POKEMON, SCR_POKEDEX, SCR_CARD, SCR_SAVE,
-                                           SCR_OPTION, SCR_NUZLOCKE};
+                                           SCR_OPTION, SCR_NUZLOCKE, SCR_BAG};
     static const u8 natives[WARM_COUNT] = {NATIVE_PARTY, NATIVE_BAG, NATIVE_SUMMARY, NATIVE_DEX};
     u8 screen, keep = sScreen;
 
@@ -89,6 +126,18 @@ static bool8 WarmScreenView(u8 which, ViewState *v, bool8 battle)
         return TRUE;
     }
 
+    if (which == WARM_SHOP)
+    {
+        if (sClassicMenus)
+            return FALSE;
+        /* In the shop the dock's screens are off: from what is shown there. */
+        if (sShown.native == NATIVE_SHOP)
+            *v = sShown;
+        else
+            Snapshot(v, MODE_FIELD, HIT_NONE);
+        WarmShopView(v);
+        return TRUE;
+    }
     if (!(EnabledScreens() & (1 << screen)) || screen == sScreen)
         return FALSE;
     if (which <= WARM_DEX)
@@ -153,6 +202,7 @@ static void WarmCheckEvicted(void)
     memset(sWarmBattleDone, 0, sizeof(sWarmBattleDone));
     sWarmMenuDone = sWarmContestDone = FALSE;
     WarmKeyboardRestart();
+    sWarmShopAt = 0;
 }
 
 /*
@@ -283,6 +333,12 @@ static void WarmScreens(bool8 battle, u8 first, u8 last)
         /* The keyboards are walked a view at a time: ready with the last (WarmKeyboardView). */
         if (ready && v.mode == MODE_NAMING && WarmKeyboardAdvance(v.chat))
             done[which] = FALSE;
+        /* The shop's likewise, a foot at a time (WarmShopView). */
+        if (ready && which == WARM_SHOP)
+        {
+            sWarmShopAt = (sWarmShopAt + 1) % WARM_SHOP_VIEWS;
+            done[which] = sWarmShopAt == 0;
+        }
         break;
     }
 }

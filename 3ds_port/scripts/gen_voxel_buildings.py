@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build the voxel building models, prove them, and preview them.
 
-    python gen_voxel_buildings.py [--verify] [--diagnostics {all,failures}] [--output BIN] [--preview DIR] [--only NAME] [--jobs N]
+    python gen_voxel_buildings.py [--verify] [--diagnostics {all,failures}] [--output BIN] [--preview DIR] [--only NAME,NAME] [--units] [--obj DIR] [--jobs N]
 
 For every spec in voxel_building_specs.py:
   * extracts the art with the ground made transparent;
@@ -46,6 +46,7 @@ import voxel_cable  # noqa: E402
 import voxel_relief_fixes  # noqa: E402
 import voxel_night
 import voxel_windows  # noqa: E402
+import voxel_model_obj  # noqa: E402
 from voxel_floor import match_floor_pixels  # noqa: E402
 
 PORT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
@@ -2443,9 +2444,9 @@ def interior_specs(spec, prepared=None):
                     cpx[x, y] = ((o * 97) % 200 + 55, (o * 57) % 200 + 55, (o * 151) % 200 + 55)
                 else:
                     cpx[x, y] = (30, 30, 36) if ground[y][x] else (255, 255, 255)
-        os.makedirs(DIAGNOSTICS, exist_ok=True)
-        claims.resize((W * 3, H * 3), Image.NEAREST).save(
-            os.path.join(DIAGNOSTICS, spec["name"] + "_claims.png"))
+        folder = os.path.join(DIAGNOSTICS, "claims")
+        os.makedirs(folder, exist_ok=True)
+        claims.resize((W * 3, H * 3), Image.NEAREST).save(os.path.join(folder, spec["name"] + ".png"))
     # each piece's pixels (row by row, as one pass over the room finds
     # them), and what of it is hidden behind earlier pieces
     owned_by = [set() for _ in pieces]
@@ -3128,9 +3129,13 @@ def anim_table(anims, offset):
     return table + struct.pack("<I", offset) + b"ANIM"
 
 
-def expand_model_specs(layouts, prepared_rooms=None):
+def expand_model_specs(layouts, prepared_rooms=None, *, units=False):
+    """Every model's spec. With `units`, only the things modelled one by one:
+    no room, hedge run or bridge, which take most of the time."""
     expanded = []
     for spec in specs.SPECS:
+        if units and any(k in spec for k in ("components", "interior", "bridge")):
+            continue
         if "components" in spec:
             expanded += component_specs(spec, layouts)
         elif "kit" in spec:
@@ -3383,11 +3388,12 @@ def _build_models_parallel(expanded, selected, layouts, jobs):
         _MODEL_BUILD_STATE = None
 
 
-def build_models(only=None, *, jobs=1, model_jobs=1):
+def build_models(only=None, *, units=False, jobs=1, model_jobs=1):
+    """`only`: the models whose name starts with one of these, by commas."""
     layouts = {}
     with profile("buildings spec expansion"):
-        if jobs == 1:
-            expanded = expand_model_specs(layouts)
+        if jobs == 1 or units:
+            expanded = expand_model_specs(layouts, units=units)
         else:
             # The browser builder uses the serial path without multiprocessing.
             from concurrent.futures import ProcessPoolExecutor
@@ -3396,9 +3402,11 @@ def build_models(only=None, *, jobs=1, model_jobs=1):
             indices = [i for i, spec in enumerate(specs.SPECS) if "interior" in spec]
             with ProcessPoolExecutor(max_workers=jobs, mp_context=get_context("spawn")) as pool:
                 expanded = expand_model_specs(layouts, prepare_interiors(indices, pool, jobs))
-    with profile("buildings furniture reuse"):
-        reuse_everywhere()
-    selected = [i for i, spec in enumerate(expanded) if not only or spec["name"].startswith(only)]
+    if not units:
+        with profile("buildings furniture reuse"):
+            reuse_everywhere()
+    prefixes = tuple(p.strip() for p in only.split(",") if p.strip()) if only else ("",)
+    selected = [i for i, spec in enumerate(expanded) if spec["name"].startswith(prefixes)]
     with profile("buildings mesh construction"):
         if model_jobs > 1 and sys.platform.startswith("linux"):
             return _build_models_parallel(expanded, selected, layouts, model_jobs)
@@ -3412,6 +3420,7 @@ CAMERAS = [
     ("yaw35", dict(pitch=35.0, yaw=35.0, distance=9.0)),
     ("yaw-50", dict(pitch=30.0, yaw=-50.0, distance=8.0)),
     ("high", dict(pitch=62.0, yaw=15.0, distance=8.0)),
+    ("rear", dict(pitch=30.0, yaw=180.0, distance=8.0)),
 ]
 
 
@@ -3419,7 +3428,11 @@ def preview(model, out_dir, cams=None):
     layout = model.layout
     x, y, w, h = model.spec["rect"]
     override = {(x + i, y + j): model.ground_metatile for i in range(w) for j in range(h)}
-    ground, gtex = vb.ground_tris(layout, x - 8, y - 6, x + w + 8, y + h + 8, override, None)
+    # a building of five cells fills the picture; a larger one (Devon's ten,
+    # the Battle Frontier's) is looked at from as much further away
+    far = max(1.0, max(w, h) / 5.0)
+    margin = int(math.ceil(8 * far))
+    ground, gtex = vb.ground_tris(layout, x - margin, y - margin, x + w + margin, y + h + margin, override, None)
     house = vb.model_world_tris(model, x, y)
     art = model.art
     paths = []
@@ -3428,7 +3441,7 @@ def preview(model, out_dir, cams=None):
             continue
         sx, sz = c.get("shift", (0, 0))
         target = (x + w / 2.0 + sx, 0.0, y + h - 1.0 + sz)
-        cam = vb.Camera(target, pitch=c["pitch"], yaw=c["yaw"], distance=c["distance"])
+        cam = vb.Camera(target, pitch=c["pitch"], yaw=c["yaw"], distance=c["distance"] * far)
         img = vb.render_scene(cam, [(ground, gtex), (house, art)], scale=2)
         path = os.path.join(out_dir, "%s_%s.png" % (model.name, name))
         img.save(path)
@@ -5467,7 +5480,11 @@ def interior_lint(models, rooms, out, complete=True):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--preview", default=None)
-    ap.add_argument("--only", default=None)
+    ap.add_argument("--only", default=None, help="only the models whose name starts so; several by commas")
+    ap.add_argument("--units", action="store_true",
+                    help="leave out rooms, hedge runs and bridges: a building's preview in seconds "
+                         "(not with --output)")
+    ap.add_argument("--obj", default=None, metavar="DIR", help="write each model as OBJ, MTL and PNG into DIR")
     ap.add_argument("--cams", default=None)
     ap.add_argument("--output", default=None)
     ap.add_argument("--verify", action="store_true",
@@ -5482,6 +5499,8 @@ def main():
         ap.error("--jobs must be positive")
     if args.model_jobs < 1:
         ap.error("--model-jobs must be positive")
+    if args.units and args.output:
+        ap.error("--units leaves models out: not for --output")
     out = args.preview or os.path.join(PORT, "build", "buildings")
     checks = args.verify or not (args.output or args.town)
     if checks or args.preview or args.town:
@@ -5489,14 +5508,17 @@ def main():
         global DIAGNOSTICS
         DIAGNOSTICS = out
     with profile("buildings model preparation"):
-        models = build_models(args.only, jobs=args.jobs, model_jobs=args.model_jobs)
+        models = build_models(args.only, units=args.units, jobs=args.jobs, model_jobs=args.model_jobs)
+    if args.obj:
+        for model in models:
+            print("obj:", voxel_model_obj.export(model, args.obj))
     if args.preview:
         for model in models:
             preview(model, out, args.cams.split(",") if args.cams else None)
     placement_cache = {} if checks and args.output else None
     if checks:
         with profile("buildings pixel and room proofs"):
-            if not verify(models, out, complete=not args.only,
+            if not verify(models, out, complete=not (args.only or args.units),
                           all_diagnostics=args.diagnostics == "all",
                           placement_cache=placement_cache):
                 raise SystemExit("a model does not reproduce its drawing, or a room fails its "
