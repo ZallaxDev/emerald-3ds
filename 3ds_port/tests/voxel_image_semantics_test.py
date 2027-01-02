@@ -480,7 +480,21 @@ def main():
         got = under(owners, ground, opened, art, y)
         want = [old_under(owners, ground, opened, art, y, x)
                 for x in range(width)]
-        assert got == want, ("under-floor mark", y)
+        assert all(w is None or g == w for g, w in zip(got, want)), ("under-floor mark", y)
+    # a rug of two colours by cells of 16, a chair's shadow on it, the bare
+    # floor past it: under the furniture the rug goes on with its pattern
+    row = [(9 if x % 16 < 5 else 7, 0, 0, 255) for x in range(64)]
+    art = Image.new("RGBA", (64, 1))
+    for x, colour in enumerate(row):
+        art.putpixel((x, 0), (3, 0, 0, 255) if x == 30 else colour)
+    owners = [0 if 18 <= x < 30 else None for x in range(64)]
+    bare = [x >= 50 for x in range(64)]
+    got = under(owners, bare, [False] * 64, art.load(), 0)
+    assert got[18:30] == row[18:30], "a patterned rug under furniture"
+    assert got[30:] == [None if x >= 50 else art.getpixel((x, 0)) for x in range(30, 64)]
+    owners[17:30] = [0] * 13
+    got = under(owners, [x < 17 for x in range(64)], [False] * 64, art.load(), 0)
+    assert got[17:30] == [None] * 13, "bare floor on one side"
 
     print("PASS image composition, raster depth/pixels, exact/behind comparisons, and cached floor marks")
 

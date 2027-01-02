@@ -14,9 +14,22 @@ textured:
            (engine space: z south, h up) shows the drawing's pixel
            (16 x, 16 (z - h)) - whatever the model's shape, it is the drawing
            at 45 degrees. Its UVs are ignored.
+  art_whileXXX, art_unlessXXX
+           art that is there only while its cell holds metatile 0xXXX, or only
+           while it does not: what a script changes with setmetatile (the
+           stairs of Sootopolis's gym over the ice before them). On the
+           console every art face shows what its cell holds at the moment.
+  art_bareXXX
+           art that shows metatile 0xXXX, the clean floor, where a model stands
+           on its cell (a gym's statue) instead of that model's own drawing.
   tXXX     metatile 0xXXX repeated: the face's UVs count tiles (one unit a
            metatile), for what the drawing never shows (side walls, under a
            bridge).
+  tXXX_lit the same with no shade of its own: a face beside the drawing's own
+           that must match it (what a wall goes on as behind a ladder).
+  any of them + _upN
+           stands upright on ground N px high (a multiple of 8, to 240), as
+           the models of furniture do, instead of leaning with the ground.
 
 Every face is cut along the tile grid of its texture, since the console's
 atlas holds each metatile once and cannot repeat it inside a triangle. The
@@ -25,19 +38,24 @@ it leans the relief), each tied to the cell of the drawing it shows, so the
 chunk that owns that cell draws it.
 
 Format (little endian):
-  "VXM1" u16 layouts u16 0
+  "VXM2" u16 layouts u16 0
   per layout, 16 bytes: u16 layoutId (1-based, as gMapLayouts) u16 width
       u16 height u16 0 u32 index offset u32 triangles offset
   index: width*height+1 u32, the first triangle of each cell (row major)
   triangle, 28 bytes: 3 x (s16 x, y, z) in 1/16 px from the map's corner
       (y up from its base, z south), 3 x (u8 s, t) inside the metatile
-      (0..255, from its top left), u16 metatile, u8 shade (255 = 1.0),
-      u8 flags (bit 0: drawn by the drawing)
+      (15 a px, 0..240, from its top left: a whole px is exact, so a
+      straight line of the drawing stays straight), u16 metatile, u8 shade (255 = 1.0),
+      u8 flags (bit 0: drawn by the drawing; with it, bit 1: there only while
+      its cell holds `metatile`, bit 2: only while it does not,
+      both: always, and `metatile` is the floor under a model standing there; bits 3-7: 0
+      leans with the ground, n upright on ground (n - 1) * 8 px high)
 """
 import argparse
 import glob
 import math
 import os
+import re
 import struct
 import sys
 
@@ -48,6 +66,9 @@ import voxel_relief_fixes as vrf  # noqa: E402
 
 MESH_DIR = os.path.join(PORT, "assets", "voxel", "meshes")
 EPS = 1e-6
+DRAWN, WHILE, UNLESS, BARE = 1, 2, 4, 6     # voxel_relief.h VOXEL_MESH_*
+CONDITION = re.compile(r"art_(while|unless|bare)([0-9a-f]{3})(\.|$)")
+UPRIGHT = re.compile(r"_up(\d+)(?=\.|$)")
 
 # Shades of the faces the drawing does not paint, by where they face; the
 # drawn ones carry their own light (1.0), as the relief's do.
@@ -244,7 +265,15 @@ def build_layout(layout_id, path):
     for mat, idx in faces:
         if mat is None:
             raise SystemExit("%s: a face without a material" % path)
-        drawn = mat == "art" or mat.startswith("art.")
+        stands = UPRIGHT.search(mat)
+        if stands and (int(stands.group(1)) % 8 or int(stands.group(1)) > 240):
+            raise SystemExit("%s: material %r: a multiple of 8 up to 240" % (path, mat))
+        stands = int(stands.group(1)) // 8 + 1 if stands else 0
+        mat = UPRIGHT.sub("", mat)
+        cond = CONDITION.match(mat)
+        drawn = mat == "art" or mat.startswith("art.") or cond is not None
+        flags = (DRAWN | ({"while": WHILE, "unless": UNLESS, "bare": BARE}[cond.group(1)] if cond else 0)) if drawn else 0
+        flags |= stands << 3
         if not drawn:
             if not (mat[0] == "t" and len(mat) >= 4):
                 raise SystemExit("%s: material %r is neither art nor tXXX" % (path, mat))
@@ -263,13 +292,13 @@ def build_layout(layout_id, path):
                 if any(t is None for _, t in tri):
                     raise SystemExit("%s: tiled face (%s) without UVs" % (path, mat))
                 par = [(vts[t][0], -vts[t][1]) for _, t in tri]  # rows count down
-            shade = 1.0 if drawn else shade_of(n)
+            shade = 1.0 if drawn or mat.startswith("_lit", 4) else shade_of(n)
             for ka, kb, piece in grid_pieces(list(zip(pos, par))):
                 if drawn:
                     if not (0 <= ka < w and 0 <= kb < h):
                         stats["skipped"] += 1
                         continue
-                    mt = blocks[kb * w + ka] & 0x3FF
+                    mt = int(cond.group(2), 16) if cond else blocks[kb * w + ka] & 0x3FF
                     cx, cy = ka, kb
                 else:
                     mt = metatile
@@ -277,7 +306,7 @@ def build_layout(layout_id, path):
                     cx = min(w - 1, max(0, int(math.floor(c[0]))))
                     cy = min(h - 1, max(0, int(math.floor(c[2] - c[1]))))
                 pieces.append(([(q(p), (a - ka, b - kb)) for p, (a, b) in piece], mt, shade,
-                               1 if drawn else 0, cy * w + cx))
+                               flags, cy * w + cx))
     # A corner of one piece in the middle of another's edge (a T-junction)
     # leaves a crack the console's rasteriser shows as a line of background:
     # every such corner becomes a corner of that edge too.
@@ -297,7 +326,7 @@ def build_layout(layout_id, path):
         for p, _ in verts:
             blob_tris += struct.pack("<3h", *(int(round(v * 256)) for v in p))
         for _, (s, t) in verts:
-            blob_tris += struct.pack("<2B", q8(s), q8(t))
+            blob_tris += struct.pack("<2B", *(max(0, min(240, int(round(k * 240)))) for k in (s, t)))
         blob_tris += struct.pack("<HBB", mt, q8(shade), flags)
     assert len(blob_tris) == 28 * len(tris)
     return (vrf.layout_index(layout_id), w, h, index, bytes(blob_tris), stats)
@@ -305,7 +334,7 @@ def build_layout(layout_id, path):
 
 def pack(layouts):
     head = 8 + 16 * len(layouts)
-    out = bytearray(b"VXM1" + struct.pack("<HH", len(layouts), 0))
+    out = bytearray(b"VXM2" + struct.pack("<HH", len(layouts), 0))
     body = bytearray()
     for lid, w, h, index, tris, _ in layouts:
         ioff = head + len(body)
@@ -318,16 +347,34 @@ def pack(layouts):
     return bytes(out + body)
 
 
-def gba_check(layout_id, built, out_png=None):
+def states(layout_id, built):
+    """The map as it is drawn, {}, and once for each metatile the mesh has
+    faces waiting for (art_whileXXX): {cell: metatile} with them laid."""
+    _, w, h, index, tris, _ = built
+    out = [{}]
+    wait = {}
+    for c in range(w * h):
+        for k in range(index[c], index[c + 1]):
+            mt, _, flags = struct.unpack_from("<HBB", tris, 28 * k + 24)
+            if flags & BARE == WHILE:
+                wait.setdefault(mt, set()).add((c % w, c // w))
+    return out + [{c: mt for c in sorted(cells)} for mt, cells in sorted(wait.items())]
+
+
+def gba_check(layout_id, built, out_png=None, state=None):
     """The mesh seen as the GBA sees the map (orthographic, 45 degrees: a
     point (x, h, z) lands on the drawing's pixel (16 x, 16 (z - h))), each
-    triangle sampling its metatile as the console does, against the 2D map.
+    triangle sampling its metatile as the console does, against the 2D map
+    (with the metatiles of `state` laid on it, {cell: metatile}).
     Returns (pixels differing, pixels left uncovered)."""
     from PIL import Image
     import voxel_building as vb
     art = vb.LayoutArt(layout_id)
     _, w, h, index, tris, _ = built
     W, H = w * 16, h * 16
+    state = state or {}
+    now = {(x, y): state.get((x, y), art.metatile(x, y)) for y in range(h) for x in range(w)}
+    cell_of = [(c % w, c // w) for c in range(w * h) for _ in range(index[c], index[c + 1])]
     ref = Image.new("RGBA", (W, H))
     tiles = {}
 
@@ -338,7 +385,7 @@ def gba_check(layout_id, built, out_png=None):
 
     for y in range(h):
         for x in range(w):
-            ref.paste(art.cell_image(art.metatile(x, y)), (x * 16, y * 16))
+            ref.paste(art.cell_image(now[(x, y)]), (x * 16, y * 16))
     got = Image.new("RGBA", (W, H), (255, 0, 255, 255))
     px = got.load()
     depth = [[-1e9] * W for _ in range(H)]
@@ -346,8 +393,14 @@ def gba_check(layout_id, built, out_png=None):
     for k in range(len(tris) // 28):
         rec = struct.unpack_from("<9h6BHBB", tris, 28 * k)
         P = [(rec[3 * i] / 256.0, rec[3 * i + 1] / 256.0, rec[3 * i + 2] / 256.0) for i in range(3)]
-        S = [(rec[9 + 2 * i] / 255.0, rec[10 + 2 * i] / 255.0) for i in range(3)]
+        S = [(rec[9 + 2 * i] / 240.0, rec[10 + 2 * i] / 240.0) for i in range(3)]
         mt = rec[15]
+        if rec[17] & DRAWN:
+            here = now[cell_of[k]]
+            when = rec[17] & BARE
+            if (when == WHILE and here != mt) or (when == UNLESS and here == mt):
+                continue
+            mt = here
         A = [(p[0] * 16, (p[2] - p[1]) * 16) for p in P]
         area = (A[1][0] - A[0][0]) * (A[2][1] - A[0][1]) - (A[2][0] - A[0][0]) * (A[1][1] - A[0][1])
         if abs(area) <= 1e-6:       # edge on to the GBA's eye
@@ -428,10 +481,12 @@ def main():
                                glob.glob(os.path.join(MESH_DIR, "LAYOUT_*.obj")))
                    if vrf.layout_index(n) == built[0])
         os.makedirs(args.check, exist_ok=True)
-        diff, hole = gba_check(lid, built, os.path.join(args.check, lid + "_gba.png"))
-        print("  %s at 45 degrees: %d pixels differ from the 2D map, %d uncovered" % (lid, diff, hole))
-        if diff or hole:
-            failed.append(lid)
+        for state in states(lid, built):
+            name = lid + "".join("_%03x" % m for m in sorted(set(state.values())))
+            diff, hole = gba_check(lid, built, os.path.join(args.check, name + "_gba.png"), state)
+            print("  %s at 45 degrees: %d pixels differ from the 2D map, %d uncovered" % (name, diff, hole))
+            if (diff or hole) and lid not in failed:
+                failed.append(lid)
     blob = pack(found)
     if failed:
         # kept beside it for a look, never where the build takes it from

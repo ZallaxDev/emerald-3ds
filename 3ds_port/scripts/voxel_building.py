@@ -390,30 +390,35 @@ def triangulate(poly):
     def cross(o, a, b):
         return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
 
-    guard = 0
-    while len(pts) > 3 and guard < 10000:
-        guard += 1
-        for k in range(len(pts)):
-            i0, i1, i2 = pts[k - 1], pts[k], pts[(k + 1) % len(pts)]
-            a, b, c = poly[i0], poly[i1], poly[i2]
-            if cross(a, b, c) * sign <= EPS:
+    def ear(k, edge):
+        """Whether corner k can be cut off: it turns outward and no other
+        point is in its triangle - nor, with `edge`, on its sides."""
+        i0, i1, i2 = pts[k - 1], pts[k], pts[(k + 1) % len(pts)]
+        a, b, c = poly[i0], poly[i1], poly[i2]
+        if cross(a, b, c) * sign <= EPS:
+            return None
+        least = -EPS if edge else EPS
+        for j in pts:
+            p = poly[j]
+            if j in (i0, i1, i2) or (edge and p in (a, b, c)):
                 continue
-            inside = False
-            for j in pts:
-                if j in (i0, i1, i2):
-                    continue
-                p = poly[j]
-                if (cross(a, b, p) * sign > EPS and cross(b, c, p) * sign > EPS
-                        and cross(c, a, p) * sign > EPS):
-                    inside = True
-                    break
-            if inside:
-                continue
-            tris.append((i0, i1, i2))
-            del pts[k]
+            if (cross(a, b, p) * sign > least and cross(b, c, p) * sign > least
+                    and cross(c, a, p) * sign > least):
+                return None
+        return (i0, i1, i2)
+
+    while len(pts) > 3:
+        # a point on the cut's line is an ear's only when there is no other:
+        # past it the cut can cross a hollow (a C of counter, whose top came
+        # out with a triangle over the clerk's floor)
+        for edge in (True, False):
+            found = next(((k, t) for k in range(len(pts)) for t in [ear(k, edge)] if t), None)
+            if found:
+                break
+        if not found:
             break
-        else:
-            break
+        tris.append(found[1])
+        del pts[found[0]]
     if len(pts) == 3:
         tris.append(tuple(pts))
     return tris
@@ -1041,6 +1046,10 @@ class Relief:
         # empty columns, so the solid is the railing's envelope and the
         # texture's own transparency cuts the bars out of it.
         self.hull, self.bridge = hull, bridge
+        # stretches of its sides a wall of its own dresses, (x, z0, z1,
+        # height, facing): no flank is laid there, where it would stand in
+        # the wall's very plane (the Museum's partitions' ends, speckled)
+        self.dressed = ()
 
     def runs(self):
         W, H = self.art.size
@@ -1180,7 +1189,9 @@ class Relief:
             right = covered(solid(cols[u])) if u < W else []
             for pieces, others, facing in ((left, right, 1.0), (right, left, -1.0)):
                 for (a, b, t) in pieces:
-                    for (za, zb) in _subtract((a, b), [(c, d) for (c, d, s) in others if s >= t]):
+                    for (za, zb) in _subtract((a, b), [(c, d) for (c, d, s) in others if s >= t]
+                                              + [(c, d) for (x, c, d, s, f) in self.dressed
+                                                 if x == u and f == facing and s >= t]):
                         x = float(u)
                         edge = self.seam_x[0] if u == 0 else self.seam_x[1] if u == W else None
                         if edge and all(r in edge for r in range(int(za) // 16,
@@ -1716,10 +1727,17 @@ class ProjRun:
     the underside and the ends, edge on to that view, read it too (an end
     the column just inside it), darker: from the console's camera they
     are the same glass and steps, not a hole. A face lying on the floor
-    is left out: nothing sees it."""
+    is left out: nothing sees it. `shift`: (dx, dy), the whole of it moved
+    with its texels: the next turn of a stair past the drawing's edge.
+    `rows`, `back_rows`: rows of the drawing further down that all of it, and
+    its back, read: where what stands before them hides their own (a stair's
+    treads behind its rail, the inner side of that rail). `end`: the one
+    texel (x, row) its ends are (a stair's risers)."""
 
-    def __init__(self, name, section, z0, z1):
-        self.name, self.sec = name, [tuple(map(float, p)) for p in section]
+    def __init__(self, name, section, z0, z1, shift=(0, 0), rows=0, back_rows=0,
+                 end=None):
+        self.name, self.sec, self.shift = name, [tuple(map(float, p)) for p in section], shift
+        self.rows, self.back_rows, self.end = rows, back_rows, end
         self.z0, self.z1 = float(z0), float(z1)
 
     def emit(self, mesh):
@@ -1728,8 +1746,9 @@ class ProjRun:
         area = sum(sec[i][0] * sec[(i + 1) % n][1] - sec[(i + 1) % n][0] * sec[i][1]
                    for i in range(n))
 
-        def P(x, y, z, u=None):
-            return (x, y, z, x if u is None else u, z - y)
+        def P(x, y, z, u=None, rows=0):
+            return (x + self.shift[0], y + self.shift[1], z, x if u is None else u,
+                    z - y + self.rows + rows)
         for i in range(n):
             (xa, ya), (xb, yb) = sec[i], sec[(i + 1) % n]
             L = math.hypot(xb - xa, yb - ya)
@@ -1740,7 +1759,7 @@ class ProjRun:
             nx, ny = (yb - ya) / L, -(xb - xa) / L
             if area < 0:
                 nx, ny = -nx, -ny
-            if ny < -0.5 and max(ya, yb) <= 1e-6:
+            if ny < -0.5 and max(ya, yb) + self.shift[1] <= 1e-6:
                 continue        # its foot, on the floor
             if ny > 1e-6:
                 shade, tag, u = SHADE_ART, self.name + "~proj", None
@@ -1752,13 +1771,17 @@ class ProjRun:
                 shade = SHADE_EAST if nx > 0 else SHADE_WEST
                 tag, u = self.name + ".end~behind~proj", xa - 0.5 * (1 if nx > 0 else -1)
             q = [P(xa, ya, z0, u), P(xb, yb, z0, u), P(xb, yb, z1, u), P(xa, ya, z1, u)]
+            if self.end is not None and u is not None:
+                q = [p[:3] + (self.end[0] + 0.5, self.end[1] + 0.5) for p in q]
             PlanPrism._tri(mesh, (q[0], q[1], q[2]), (nx, ny, 0.0), shade, tag)
             PlanPrism._tri(mesh, (q[0], q[2], q[3]), (nx, ny, 0.0), shade, tag)
         for z, nz in ((z1, 1.0), (z0, -1.0)):
             shade = SHADE_ART if nz > 0 else SHADE_BACK
             tag = self.name + ("~proj" if nz > 0 else ".back~behind~proj")
             for (a, b, c) in triangulate(sec):
-                PlanPrism._tri(mesh, tuple(P(sec[k][0], sec[k][1], z) for k in (a, b, c)),
+                PlanPrism._tri(mesh, tuple(P(sec[k][0], sec[k][1], z,
+                                                rows=0 if nz > 0 else self.back_rows)
+                                              for k in (a, b, c)),
                                (0.0, 0.0, nz), shade, tag)
 
 
@@ -2618,7 +2641,7 @@ class PlanPrism:
     taking the facade's row at that height."""
 
     def __init__(self, name, plan, y0, y1, side, top=None, shrink=1.0, open_top=False,
-                 inward=False, art=None, repeat_up=None, side_repeat=None):
+                 inward=False, art=None, repeat_up=None, side_repeat=None, level=False):
         self.name, self.plan = name, [tuple(map(float, p)) for p in plan]
         # `repeat_up`: a block standing past the map's top edge (a tower) -
         # on the faces the view sees, the drawing's first `repeat_up` rows
@@ -2649,6 +2672,12 @@ class PlanPrism:
         # was a pair of triangles every 2 px - and every triangle a chunk
         # holds is built, lit and packed on the console)
         self.art = art
+        # `level`: a corner cut on the slant is laid a column of the drawing
+        # at a time, each by the row its middle stands on. Projected in
+        # one it is as exact at 45 degrees, but the drawing steps down a
+        # slant a pixel at a time and the face does not: from anywhere else
+        # every line along it - a counter's lip, its foot - was a saw
+        self.level = level
 
     def _plain_texel(self, tile):
         """The (u, v) of a texel of the tile when all of its rectangle is one
@@ -2709,6 +2738,19 @@ class PlanPrism:
                 pts = [(xa, y0, za), (xb, y0, zb), (up[(i + 1) % n][0], y1, up[(i + 1) % n][1]),
                        (up[i][0], y1, up[i][1])]
                 q = [p + (p[0], p[2] - p[1]) for p in pts]
+                if self.level and abs(za - zb) > EPS and self.shrink == 1.0 and not self.repeat_up:
+                    lo, hi = min(xa, xb), max(xa, xb)
+                    cuts = [lo] + [float(c) for c in range(int(math.floor(lo + EPS)) + 1,
+                                                           int(math.ceil(hi - EPS)))] + [hi]
+                    for (ca, cb) in zip(cuts, cuts[1:]):
+                        ga, gb = ((c - xa) / (xb - xa) for c in (ca, cb))
+                        fa, fb = za + (zb - za) * ga, za + (zb - za) * gb
+                        mid = math.floor((ca + cb) / 2.0) + 0.5
+                        row = za + (zb - za) * (mid - xa) / (xb - xa)
+                        self._quad(mesh, [(ca, y0, fa, ca, row - y0), (cb, y0, fb, cb, row - y0),
+                                          (cb, y1, fb, cb, row - y1), (ca, y1, fa, ca, row - y1)],
+                                   (nx, 0.0, nz), SHADE_ART, self.name + "~proj")
+                    continue
                 period = self.repeat_up
                 if isinstance(period, (list, tuple)):
                     period = period[i]
@@ -3148,21 +3190,65 @@ class Ribbon:
                   self.name + ".ribbon~proj")
 
 
-class Facet:
-    """A vertical wall along a line of the plan, its drawing projected: a
-    room's chamfered corner, drawn as a band between two parallel diagonals.
+class Corner:
+    """A room's chamfered corner: an upright wall on the slant between the
+    back wall and a side wall, from `a` to `b` (x, foot), the drawing's foot
+    a row further down (or up) each column.
 
-    `a` and `b` are its foot's ends (x, z) and `ha`, `hb` its heights there.
-    """
+    `strip` is the texture's top left: the corner's columns brought level,
+    each column's rows over its own foot (corner_strip), with the next
+    column of the back wall after the last. The drawing steps a row a column
+    along it; laid level its bands run straight, and every pixel's centre
+    still reads its own texel at 45 degrees. Projected, each band was a row
+    of teeth. The rows drawn over its `height` are the top of its thickness,
+    lying behind it."""
 
-    def __init__(self, name, a, b, ha, hb):
-        self.name, self.a, self.b, self.ha, self.hb = name, a, b, float(ha), float(hb)
+    def __init__(self, name, a, b, height, tall, strip):
+        self.name, self.a, self.b = name, a, b
+        self.h, self.over, self.strip = float(height), float(tall - height), strip
 
     def emit(self, mesh):
-        (xa, za), (xb, zb) = self.a, self.b
-        quad = [(xa, -1.0, za), (xb, -1.0, zb), (xb, self.hb, zb), (xa, self.ha, za)]
-        mesh.poly([(x, y, z, x, z - y) for (x, y, z) in quad], SHADE_ART,
-                  self.name + ".facet~proj")
+        (xa, fa), (xb, fb) = self.a, self.b
+        u0, v0 = self.strip
+        # its line through the middle of each column's foot, run on under
+        # the back wall's first column, just short of that wall's plane
+        if fb < fa:
+            ends = [(xa, fa + 0.5), (xb + 0.45, fb + 0.05)]
+        else:
+            ends = [(xa - 0.45, fa + 0.05), (xb, fb + 0.5)]
+        (x0, z0), (x1, z1) = ends
+        slope = (z1 - z0) / (x1 - x0)
+        h, over = self.h, self.over
+
+        def at(x, y, back):
+            return (x, y, z0 + slope * (x - x0) - back, u0 + x - xa + 1, v0 + over + h - y - back)
+        mesh.poly([at(x0, 0.0, 0.0), at(x1, 0.0, 0.0), at(x1, h, 0.0), at(x0, h, 0.0)],
+                  SHADE_ART, self.name + ".facet~proj")
+        if over <= 0:
+            return
+        # the top, cut where the map's edge cuts it: nothing is drawn past it
+        lid = clip([at(x0, h, over), at(x1, h, over), at(x1, h, 0.0), at(x0, h, 0.0)], 2, h, True)
+        mesh.poly(lid, SHADE_ART, self.name + ".lid~proj")
+
+
+def corner_strip(pixels, a, b, height, tall):
+    """The texture of a Corner: a column of `pixels` (the room's) a column,
+    from one before its first to one after its last, each `tall` rows up
+    from its own foot."""
+    (xa, fa), (xb, fb) = a, b
+    out = Image.new("RGBA", (xb - xa + 2, tall), (0, 0, 0, 0))
+    px = out.load()
+    wall = min(fa, fb)
+    for i, x in enumerate(range(xa - 1, xb + 1)):
+        if fb < fa:
+            foot = min(fa, max(wall, fa - (x - xa)))
+        else:
+            foot = min(fb, max(wall, fa + 1 + (x - xa)))
+        x = min(max(x, 0), pixels.width - 1)
+        for v in range(tall):
+            y = max(0, foot - tall + v)
+            px[i, v] = pixels.getpixel((x, y))
+    return out
 
 
 class PlainWall:
@@ -3186,6 +3272,17 @@ class PlainWall:
             mesh.poly(pts, SHADE_WEST, self.name + ".plain")
 
 
+class Flat:
+    """A plain face no drawing shows, one colour: `corners` (x, y, z) wound
+    about its normal (right-handed), `texel` the (u, v) of the art it is."""
+
+    def __init__(self, name, corners, texel):
+        self.name, self.corners, self.texel = name, corners, texel
+
+    def emit(self, mesh):
+        mesh.poly([tuple(map(float, c)) + self.texel for c in self.corners], SHADE_ART, self.name)
+
+
 class Decal:
     """What a room paints on its floor in the cells a model covers: a flat
     quad per cell, drawn from the floor-only copy of the drawing that the
@@ -3193,9 +3290,13 @@ class Decal:
     (u0, v0, u1, v1)}, pixels of the cell) a cell's quad covers only that
     box - what it paints: the export crops a texture to what its faces
     read, and a cell's quad over a few marks would keep a cell of clear
-    texels on the page."""
+    texels on the page. `sunk`: lifted straight up, not along the line of
+    sight, so what lies under a thing never comes out before its foot.
+    `loose`: {cell: the sides, of "wens", past which the floor is the map's
+    own}."""
 
-    def __init__(self, name, cells, v_offset, lift=0.5, boxes=None):
+    def __init__(self, name, cells, v_offset, lift=0.5, boxes=None, sunk=False, loose=None):
+        self.sunk, self.loose = sunk, loose or {}
         self.name, self.cells, self.v_offset, self.lift = name, cells, v_offset, lift
         self.boxes = boxes or {}
 
@@ -3209,8 +3310,24 @@ class Decal:
             # console's depth buffer cannot tell them apart up close - and
             # lifted along the GBA's line of sight (as the terrain's relief
             # lifts a cell), so at 45 degrees it covers its own rows exactly.
-            mesh.poly([(x, yy, z + y, x, z + o) for (x, yy, z) in quad], SHADE_ART,
-                      self.name + ".decal")
+            # A side on the cell's edge runs a little past it, where the
+            # floor beyond is the map's own, its texels kept ("~clamp": a hair wider than 1:1): what is lifted stands
+            # off the mark going on in the next cell's own floor, and a line
+            # of bare floor showed between them. Not as far as a pixel's
+            # middle: at 45 degrees its rows stay its own. (One sunk stands
+            # off to the south alone.)
+            e = min(1.8 * y, 0.45)
+            west_east, north = (0.2, 0.0) if self.sunk else (e, e)
+            loose = self.loose.get((i, j), "")
+            reach = [(-west_east if u == 0 and "w" in loose
+                      else west_east if u == 16 and "e" in loose else 0.0,
+                      -north if v == 0 and "n" in loose
+                      else e if v == 16 and "s" in loose else 0.0)
+                     for u, v in ((u0, v0), (u1, v0), (u1, v1), (u0, v1))]
+            south = 0.0 if self.sunk else y
+            mesh.poly([(x + dx, yy, z + south + dz, x, z + o)
+                       for (x, yy, z), (dx, dz) in zip(quad, reach)], SHADE_ART,
+                      self.name + ".decal~clamp")
 
 
 class Cylinder:

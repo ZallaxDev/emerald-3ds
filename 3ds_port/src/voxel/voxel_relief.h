@@ -44,7 +44,7 @@ void VoxelRelief_Shutdown(void);
  * Triangles in the relief's unleaned space, tied to the cell of the drawing
  * they show: positions in 1/16 px from the map's corner (y over its base, z
  * south, a point of the drawing (u, v) lifted by h at (u, h, v + h)), and
- * where in their metatile they sample (0..255 from its top left).
+ * where in their metatile they sample (15 a px, 0..240, from its top left).
  */
 typedef struct
 {
@@ -56,6 +56,17 @@ typedef struct
 } VoxelMeshTri;
 
 #define VOXEL_MESH_DRAWN 1u
+/* A drawn triangle that is there only while its cell holds `metatile`, or only
+ * while it does not: the stairs a script lays over the ice. */
+#define VOXEL_MESH_WHILE 2u
+#define VOXEL_MESH_UNLESS 4u
+/* Both: always there, and where a model stands on its cell (a gym's statue) it
+ * shows `metatile`, the floor under that model. */
+#define VOXEL_MESH_BARE (VOXEL_MESH_WHILE | VOXEL_MESH_UNLESS)
+/* Bits 3-7: 0 leans with the ground, each point by its own height; n stands
+ * upright, as the models of buildings and furniture do, on ground (n - 1) * 8
+ * px high. */
+#define VOXEL_MESH_UPRIGHT_SHIFT 3
 
 /* Is this map drawn from its own mesh? */
 bool VoxelRelief_HasMesh(const VoxelMapInstance *inst);

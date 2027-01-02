@@ -290,7 +290,7 @@ static void MeshesInit(void)
     fseek(file, 0, SEEK_SET);
     sMeshBlob = size >= 8 ? malloc((size_t)size) : NULL;
     if (sMeshBlob == NULL || fread(sMeshBlob, 1, (size_t)size, file) != (size_t)size
-     || memcmp(sMeshBlob, "VXM1", 4) != 0)
+     || memcmp(sMeshBlob, "VXM2", 4) != 0)
         goto fail;
     fclose(file);
     file = NULL;

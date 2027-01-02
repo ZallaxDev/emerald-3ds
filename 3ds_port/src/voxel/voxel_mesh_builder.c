@@ -3079,6 +3079,15 @@ static bool EmitSteps(VoxelBuilder *b, const VoxelMapInstance *inst, int x, int 
  * does. They are in the relief's own space and are leant as it is
  * (`slope`, each vertex by its own height), so the south faces lean as the
  * mountains' do; the drawing's own light is in the drawn ones.
+ * A drawn triangle shows what the map draws in its cell now, not when the
+ * mesh was made: a script's setmetatile (Sootopolis's gym: the ice that
+ * cracks, its stairs) is seen as on a map with no mesh. Under a model that
+ * stands on the map (a gym's statue) it is the ground the model stands on
+ * (the mesh's own word for it, VOXEL_MESH_BARE, else the model's),
+ * or the model's own drawing lay painted on the floor round it. And a
+ * triangle may be there only while its cell holds a metatile, or only while
+ * it does not (the steps and the ice they replace). A piece of furniture of
+ * the mesh (a column, a rock) stands upright on its ground instead of leaning.
  */
 static void EmitMeshRow(VoxelBuilder *b, const VoxelMapInstance *inst, int x0, int x1, int y)
 {
@@ -3093,25 +3102,44 @@ static void EmitMeshRow(VoxelBuilder *b, const VoxelMapInstance *inst, int x0, i
     {
         unsigned count;
         const VoxelMeshTri *t = VoxelRelief_MeshCell(inst, x, y, &count);
+        const int here = count != 0 ? VoxelWorld_GetMetatileId(x, y) : -1;
+        int shown = here, ground;
+        bool model = false;
 
+        if (count != 0 && (VoxelBuildings_BareVariant(inst, x, y, &ground)
+                        || VoxelBuildings_CellAt(inst, x, y, &ground, NULL)) && ground >= 0)
+        {
+            shown = ground;
+            model = true;
+        }
         for (unsigned k = 0; k < count; ++k, ++t)
         {
+            const bool drawn = (t->flags & VOXEL_MESH_DRAWN) != 0;
+            const unsigned when = t->flags & VOXEL_MESH_BARE;
+            const int stands = t->flags >> VOXEL_MESH_UPRIGHT_SHIFT;
             float u0, v0, u1, v1;
             VoxelVertex v[3];
 
-            if (!MetatileUV(b, t->metatile, &u0, &v0, &u1, &v1))
+            if ((when == VOXEL_MESH_WHILE && here != t->metatile)
+             || (when == VOXEL_MESH_UNLESS && here == t->metatile))
+                continue;
+            if (!MetatileUV(b, drawn && !(model && when == VOXEL_MESH_BARE) ? shown : t->metatile, &u0, &v0, &u1, &v1)
+             && !(drawn && shown != here && MetatileUV(b, here, &u0, &v0, &u1, &v1)))
                 continue;
             for (int i = 0; i < 3; ++i)
                 v[i] = (VoxelVertex){ inst->originX + t->p[i][0] / 256.0f, t->p[i][1] / 256.0f,
                                       inst->originY + t->p[i][2] / 256.0f,
-                                      u0 + (u1 - u0) * (t->st[i][0] / 255.0f),
-                                      v0 + (v1 - v0) * (t->st[i][1] / 255.0f),
+                                      u0 + (u1 - u0) * (t->st[i][0] / 240.0f),
+                                      v0 + (v1 - v0) * (t->st[i][1] / 240.0f),
                                       t->shade / 255.0f };
-            b->artShaded = (t->flags & VOXEL_MESH_DRAWN) != 0;
+            b->artShaded = drawn;
+            b->upright = stands != 0;
+            b->uprightAt = (float)(stands - 1) * 0.5f;
             EmitLitTri(b, &v[0], &v[1], &v[2]);
         }
     }
     b->artShaded = false;
+    b->upright = false;
     b->lift = lift;
     b->shift = shift;
 }

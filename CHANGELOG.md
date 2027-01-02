@@ -59,6 +59,39 @@
   change between the 3D world and the 2D view.
 - Voxel: Meteor Falls shows its modelled caves. They were announced for 0.6.0,
   but the published versions left the models out and kept the older relief.
+- Voxel: the gyms of Fortree and Sootopolis are modelled anew. Fortree's green
+  columns are solid posts with their rounded caps, and its rails, its wall and
+  the leader's platform stand. In Sootopolis each tier is as tall as it is
+  drawn, in the gym and in the cave under it, with steps between its pillars
+  that appear when the ice is solved, and the fountains, the rocks, the
+  leader's platform and the ladder are whole from every side.
+- Voxel: the counters inside the buildings have the shape their drawing shows.
+  The Poké Marts' glass counter, whose front stood 15 pixels tall with the
+  glass and a strip of the clerk's floor upright in it, has the front drawn, 9
+  pixels, and the glass, the paper and the till lie at that height; the
+  Department Store's with it. So do those of the Pokémon Centers, the League,
+  Lilycove's museum, the flower shop, the Battle Tents, the Battle Dome and
+  Trainer Hill, with their corners cut or round, and none shows the floor
+  through it.
+- Voxel: inside the buildings, the chairs, armchairs, sofas, benches and stools
+  that were drawn on the floor stand: the Battle Frontier's lounges, Scott's
+  house, the contest lobby and hall, the fan clubs, the Game Corner, the
+  Weather Institute, the Safari Zone's entrance, the department store's roof,
+  the harbours, the cable car stations, Mossdeep's Game Corner, the Trade
+  Center, the Day Care, the flower shop, the S.S. Tidal and the Abandoned Ship.
+  A rug goes on under the furniture on it.
+- Voxel: the Battle Pike's pillars, the Battle Frontier's terminals and notice
+  boards, the Trade Center's machine, the boxes in the moving truck, Trainer
+  Hill's console and healing machine and the partitions of several rooms are
+  whole from every side.
+- Voxel: the escalators of the Pokémon Centers and the League are stairs, with
+  their steps and their glass sides, and go on through the wall up to the
+  floor above or down through the floor; they ended against a bare wall.
+- Voxel: the railings of the harbour, the shipyard, the cable car stations and
+  the department store's roof meet at their corners, and the shipyard's no
+  longer carry the floor and its stools on their sides. The dividers of the
+  Battle Tower's and the Battle Factory's lobbies reach the counter, and the
+  Day Care's table stands on its legs.
 - Voxel: a square of ground not ready yet is filled with its flat drawing
   instead of black while walking.
 - A closer view in the Gyms and other buildings whose maze or puzzle counts on
