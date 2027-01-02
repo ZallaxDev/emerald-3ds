@@ -20,6 +20,7 @@ from ra_gba_reference import ROM_SHA1, BUTTONS
 
 PAK_HEADER = struct.Struct("<8sII20sIQQII")
 MARKER = b"sdmc:/3ds/emerald3ds/ra-checkpoint.request"
+PREVIEW_MARKER = b"sdmc:/3ds/emerald3ds-ra-preview/ra-checkpoint.request"
 
 
 def _read(f, offset, size, filesize):
@@ -44,7 +45,12 @@ def engine_info(path):
         # CTR_RA_DIAGNOSTIC. This is a capability hint, not authenticity proof.
         if romfs>64*1024*1024:
             raise ValueError("unexpected engine metadata size")
-        diagnostic=MARKER in _read(f,0,romfs,size)
+        code_bytes=_read(f,0,romfs,size)
+        old_marker=MARKER in code_bytes
+        preview_marker=PREVIEW_MARKER in code_bytes
+        if old_marker and preview_marker:
+            raise ValueError("ambiguous diagnostic installation marker")
+        diagnostic=old_marker or preview_marker
         fields=struct.unpack("<10I",_read(f,romfs,40,size))
         hsize,dh_off,dh_size,dm_off,dm_size,fh_off,fh_size,fm_off,fm_size,fd_off=fields
         if hsize!=40 or dm_size>2*1024*1024 or fm_size>8*1024*1024:
@@ -52,12 +58,15 @@ def engine_info(path):
         dirs=_read(f,romfs+dm_off,dm_size,size)
         files=_read(f,romfs+fm_off,fm_size,size)
         entries=[]
+        embedded_data=False
         pos=0
         while pos<len(files):
             if pos+32>len(files):raise ValueError("truncated file table")
             parent,sibling,offset,n,hash_sibling,nlen=struct.unpack_from("<IIQQII",files,pos)
             if nlen%2 or pos+32+nlen>len(files):raise ValueError("invalid filename")
             name=files[pos+32:pos+32+nlen].decode("utf-16le")
+            if name=="data.embedded":
+                embedded_data=True
             if name=="abi.bin":
                 if parent+24>len(dirs):raise ValueError("invalid ABI parent directory")
                 p,_,_,_,_,dn=struct.unpack_from("<6I",dirs,parent)
@@ -69,7 +78,9 @@ def engine_info(path):
             pos+=(32+nlen+3)&~3
         if pos!=len(files) or len(entries)!=1:
             raise ValueError("expected one engine/abi.bin")
-        return {"abi":f"{entries[0]:08x}","diagnostic_marker":diagnostic}
+        return {"abi":f"{entries[0]:08x}","diagnostic_marker":diagnostic,
+                "preview_marker":preview_marker,"embedded_data":embedded_data,
+                "data_dir":"3ds/emerald3ds-ra-preview" if preview_marker else "3ds/emerald3ds"}
 
 
 def pack_info(path):
@@ -108,7 +119,7 @@ def run(core,engine,pack,script,outdir):
     outdir.mkdir(mode=0o700,parents=True,exist_ok=False)
     results=[]
     with AzaharSession(core) as session:
-        app=session.sd/"3ds/emerald3ds"
+        app=session.sd/e["data_dir"]
         app.mkdir(parents=True)
         # Copy only the user-supplied, already existing pack into isolated
         # emulator storage; no asset extraction or conversion takes place.

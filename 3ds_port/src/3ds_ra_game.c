@@ -1,5 +1,6 @@
 /* Deliberately limited to reviewed byte-compatible structures.
  * Unknown addresses remain invalid, never fabricated. */
+#include "3ds_data_paths.h"
 #include "global.h"
 #include "battle.h"
 #include "load_save.h"
@@ -366,7 +367,7 @@ static bool WriteCreatureFields(FILE *f, const CtrRaMemory *map,
 static void WriteComparisonCreatureFields(const CtrRaMemory *map, const char *label)
 {
     char path[128], tmp[132];
-    int len = snprintf(path, sizeof(path), "sdmc:/3ds/emerald3ds/ra-fields-%s.txt", label);
+    int len = snprintf(path, sizeof(path), CTR_DATA_DIR "ra-fields-%s.txt", label);
     if (len < 0 || (size_t)len >= sizeof(path))
         return;
     snprintf(tmp, sizeof(tmp), "%s.tmp", path);
@@ -419,7 +420,7 @@ static void WriteComparisonCreatureFields(const CtrRaMemory *map, const char *la
  * or makes a network call. The log subsystem is deliberately not used. */
 static void WriteComparisonCheckpoint(const CtrRaGameMemory *memory)
 {
-    static const char request[] = "sdmc:/3ds/emerald3ds/ra-checkpoint.request";
+    static const char request[] = CTR_DATA_DIR "ra-checkpoint.request";
     char label[35], filename[128], tmp[132];
     FILE *f = fopen(request, "rb");
     if (!f)
@@ -438,7 +439,7 @@ static void WriteComparisonCheckpoint(const CtrRaGameMemory *memory)
             || (label[i] >= '0' && label[i] <= '9') || label[i] == '_' || label[i] == '-'))
             return;
     label[n] = 0;
-    int len = snprintf(filename, sizeof(filename), "sdmc:/3ds/emerald3ds/ra-checkpoint-%s.txt", label);
+    int len = snprintf(filename, sizeof(filename), CTR_DATA_DIR "ra-checkpoint-%s.txt", label);
     if (len < 0 || (size_t)len >= sizeof(filename))
         return;
     f = fopen(filename, "rb");

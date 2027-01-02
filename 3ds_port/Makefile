@@ -256,6 +256,22 @@ build/ra/monocypher.o: $(RA_MONO)/src/monocypher.c Makefile
 	"$(CC)" $(ARCH) -O2 -std=gnu99 -MMD -MP -c "$<" -o "$@"
 endif
 endif
+# Isolated developer engine only. Never stage game data into this executable.
+ifneq ($(filter ra-preview-package,$(MAKECMDGOALS)),)
+ifeq ($(strip $(CTR_RA_PREVIEW_DIR)),)
+$(error ra-preview-package requires CTR_RA_PREVIEW_DIR and diagnostic map)
+endif
+ifeq ($(strip $(CTR_RA_VAULT_DIR)),)
+$(error ra-preview-package requires CTR_RA_VAULT_DIR)
+endif
+ifneq ($(EMBED_DATA),0)
+$(error ra-preview-package requires EMBED_DATA=0)
+endif
+ifneq ($(DATA_BACKEND),3)
+$(error ra-preview-package requires DATA_BACKEND=3)
+endif
+endif
+
 # Optional local-only developer rule replay, independent of the network preview.
 ifneq ($(strip $(CTR_RA_OFFLINE_DIR)),)
 ifeq ($(strip $(CTR_RA_DIAGNOSTIC_MAP)),)
@@ -351,7 +367,7 @@ build/config: FORCE
 	@cmp -s build/config.new $@ || cp build/config.new $@
 	@rm -f build/config.new
 
-.PHONY: all clean verify release pak devdata
+.PHONY: all clean verify release pak devdata ra-preview-package
 all: $(TARGET).3dsx
 
 build/%.o: src/%.c Makefile
@@ -445,7 +461,7 @@ ifeq ($(STEREO_BATTLE),0)
 .PHONY: stereo-prune
 stereo-prune:
 	@rm -f romfs/stereo/mons.bin romfs/stereo/backs.bin
-$(TARGET).3dsx release: stereo-prune
+$(TARGET).3dsx release ra-preview-package: stereo-prune
 endif
 
 $(TARGET).3dsx: build/$(TARGET)_3dsx.elf $(TARGET).smdh romfs/boot.txt $(ROMFS_DATA_OUTS) romfs/engine/abi.bin romfs/engine/build_id.bin $(EMBED_MARKER) \
@@ -461,6 +477,18 @@ release: build/$(TARGET)_3dsx.elf $(TARGET).smdh romfs/boot.txt $(ROMFS_DATA_OUT
 		--smdh=$(TARGET).smdh --romfs=build/romfs_release
 	cp $(TARGET).smdh dist/$(APP_FILE).smdh
 	"$(PYTHON)" $(SCRIPTS)/staging.py list --romfs romfs > dist/staging-classification.txt
+
+# An explicitly developer-only, separate Homebrew Launcher application.
+# The normal release target above still refuses all diagnostic maps.
+build/ra-preview.smdh: Makefile assets/artwork/icon.png
+	$(DEVKITPRO)/tools/bin/smdhtool --create "Emerald 3DS RA Preview" "Read-only developer test" "$(APP_AUTHOR)" assets/artwork/icon.png $@
+
+ra-preview-package: build/$(TARGET)_3dsx.elf build/ra-preview.smdh romfs/boot.txt $(ROMFS_DATA_OUTS) romfs/engine/abi.bin romfs/engine/build_id.bin
+	"$(PYTHON)" $(SCRIPTS)/staging.py engine --romfs romfs --out build/romfs_ra_preview
+	@mkdir -p dist/ra-preview
+	$(DEVKITPRO)/tools/bin/3dsxtool build/$(TARGET)_3dsx.elf dist/ra-preview/emerald3ds-ra-preview.3dsx \
+		--smdh=build/ra-preview.smdh --romfs=build/romfs_ra_preview
+	"$(PYTHON)" $(SCRIPTS)/staging.py list --romfs build/romfs_ra_preview > dist/ra-preview/staging-classification.txt
 
 # The data pack, built from this tree's own staging: the release path, tested
 # without the builder.

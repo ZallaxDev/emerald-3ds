@@ -1,5 +1,6 @@
 /* Developer-only local offline replay. No networking, credentials, account or award
  * code; input is an explicitly supplied authentic rule file on isolated SD. */
+#include "3ds_data_paths.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdint.h>
@@ -42,7 +43,7 @@ static uint32_t Peek(uint32_t address,uint32_t width,void *ud)
 static bool Load(void)
 {
     /* A single explicit input; no account state or credential file. */
-    FILE *f=fopen("sdmc:/3ds/emerald3ds/ra-offline-rules.txt","rb");
+    FILE *f=fopen(CTR_DATA_DIR "ra-offline-rules.txt","rb");
     if(!f)return false;
     char *line=malloc(MAX_RULE_LINE);
     if(!line){fclose(f);return false;}
@@ -76,8 +77,8 @@ static bool Load(void)
 }
 static void Report(void)
 {
-    const char *path="sdmc:/3ds/emerald3ds/ra-offline-result.txt";
-    const char *tmp="sdmc:/3ds/emerald3ds/ra-offline-result.tmp";
+    const char *path=CTR_DATA_DIR "ra-offline-result.txt";
+    const char *tmp=CTR_DATA_DIR "ra-offline-result.tmp";
     FILE *f=fopen(tmp,"wb");if(!f)return;
     bool ok=fprintf(f,"RA_OFFLINE_RESULT 1 %u %u\n",frames,count)>0;
     for(unsigned i=0;ok&&i<count;++i){

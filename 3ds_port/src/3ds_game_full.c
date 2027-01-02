@@ -9,6 +9,7 @@
  */
 
 /* Before the game's headers, whose global.h defines abs and friends. */
+#include "3ds_data_paths.h"
 #include <setjmp.h>
 #include <stdlib.h>
 
@@ -1204,7 +1205,7 @@ static void TestExtSpriteDestroy(void)
  * first mon), "fade" (the fade cycle now) and "auto 0/1" (the fade cycle every
  * ten seconds off/on). True when the command takes the player's controls.
  */
-#define TEST_EXT_COMMANDS "sdmc:/3ds/emerald3ds/ext_test.txt"
+#define TEST_EXT_COMMANDS CTR_DATA_DIR "ext_test.txt"
 static bool8 sTestExtAuto = TRUE;
 
 static bool TestExtCommand(void)
@@ -1387,7 +1388,7 @@ static void MeasureAid(void)
             }
         }
         if (file == NULL)
-            file = fopen("sdmc:/3ds/emerald3ds/measure.txt", "r");
+            file = fopen(CTR_DATA_DIR "measure.txt", "r");
         while (file != NULL && sCount < ARRAY_COUNT(sSteps) && fgets(line, sizeof(line), file))
         {
             if (sscanf(line, "%u warp %u %u %u %u", &f, &g, &n, &x, &y) == 5)

@@ -1189,9 +1189,9 @@ A full game package requires the tester's own legally supplied ROM and
 matching, privately verified build inputs; CI's synthetic map is **not**
 suitable for an actual gameplay build. Never publish the ROM, generated
 assets, private saves, authentic achievement definitions or raw memory.
-Use a separate test data/save location or an SD backup; do not overwrite a
-working game installation or its saved token. Keep the original card data
-intact. The native device integration probe uses an isolated synthetic
+The developer preview now exclusively uses `sdmc:/3ds/emerald3ds-ra-preview/`.
+The ordinary installation, including legacy saves, is not opened or migrated.
+Do not overwrite an existing preview folder either; keep the original card data intact. The native device integration probe uses an isolated synthetic
 scratch directory and mocked keyboard/HTTP/game state; it does not prove
 physical keyboard behavior, visual rendering, or actual game equivalence.
 
@@ -1215,3 +1215,41 @@ Old 3DS validation from maintainers with that hardware; any hardware-specific
 failure may still require a narrowly targeted follow-up. Do not claim
 complete achievement equivalence or authorize real award submission from
 this checklist.
+
+
+### Build the private, isolated preview
+
+The opt-in target `ra-preview-package` links the developer engine with a
+separate Homebrew Launcher title and stages **only engine files**. It refuses
+normal builds, missing vault support, embedded game data, and automatic or
+loose-data backends; the ordinary `release` target still rejects preview
+maps. The native preview routes saves, data pack, settings, logs, vault and
+test files to `/3ds/emerald3ds-ra-preview/`; it never imports a legacy save.
+
+The local helper `tools/build_ra_private_preview.py` automates preparation
+from an **already prepared, authorized private source/data tree** and the
+tester's own locally generated matching English pack. It intentionally
+does not fetch upstream game material or distribute assets. It checks the
+pinned upstream commit, patch marker, original ROM fingerprint, CA fingerprint,
+developer map and engine-only staging manifest. It checks the existing pack's
+schema, English ROM fingerprint, exact engine ABI and every payload CRC,
+then stages a new local folder without replacing anything on the card.
+The optional reference-symbols-only mode is explicitly diagnostic, and
+the pack is never published or uploaded.
+
+```sh
+python tools/build_ra_private_preview.py \
+  --tree /local/prepared/upstream \
+  --rom /local/owned/emerald.gba --reference-elf /local/reference.elf \
+  --reference-symbols-only \
+  --rcheevos /local/pinned/rcheevos --monocypher /local/pinned/monocypher \
+  --tls-prefix /local/pinned/ra-tls --ca /local/verified-ca.pem \
+  --ca-sha256 <independently-verified-sha256> \
+  --pack /local/personal/emerald3ds.pak --out /local/new-private-test-folder
+```
+
+If the local pack ABI does not match, generate a matching personal pack
+through the authorized local builder/workspace before copying anything to
+the SD card. Keep the resulting pack and any data-containing test build
+private. Only a successfully validated preview folder should be used for
+the consolidated physical session.

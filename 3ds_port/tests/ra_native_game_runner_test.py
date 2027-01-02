@@ -7,11 +7,11 @@ import zlib
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT/"tools"))
-from ra_native_game_runner import engine_info, pack_info, preflight, MARKER
+from ra_native_game_runner import engine_info, pack_info, preflight, MARKER, PREVIEW_MARKER
 from ra_gba_reference import ROM_SHA1
 
-def fake_engine(abi,diagnostic=True):
-    code=MARKER if diagnostic else b"not a diagnostic"
+def fake_engine(abi,diagnostic=True,preview=False):
+    code=(PREVIEW_MARKER if preview else MARKER) if diagnostic else b"not a diagnostic"
     root=struct.pack("<6I",0,0xffffffff,24,0xffffffff,0xffffffff,0)
     dn="engine".encode("utf-16le")
     directory=root+struct.pack("<6I",0,0xffffffff,0xffffffff,0,0xffffffff,len(dn))+dn
@@ -43,6 +43,17 @@ class TestPreflight(unittest.TestCase):
             pack.write_bytes(fake_pack(0x12345678));engine.write_bytes(fake_engine(0x12345678,False))
             with self.assertRaisesRegex(ValueError,"lacks"):
                 preflight(engine,pack)
+    def test_preview_isolation(self):
+        with tempfile.TemporaryDirectory() as d:
+            engine=Path(d)/"preview.3dsx"
+            engine.write_bytes(fake_engine(42,preview=True))
+            info=engine_info(engine)
+            self.assertTrue(info["preview_marker"])
+            self.assertEqual(info["data_dir"],"3ds/emerald3ds-ra-preview")
+            self.assertFalse(info["embedded_data"])
+            engine.write_bytes(fake_engine(42))
+            self.assertFalse(engine_info(engine)["preview_marker"])
+            self.assertEqual(engine_info(engine)["data_dir"],"3ds/emerald3ds")
     def test_reject_truncated_and_bad_crc(self):
         with tempfile.TemporaryDirectory() as d:
             root=Path(d);engine=root/"e.3dsx";pack=root/"p.pak"

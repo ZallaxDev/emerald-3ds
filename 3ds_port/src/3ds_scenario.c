@@ -20,6 +20,7 @@
  * a playback compares them with the recording's, so a run that drifted from
  * it is named in the log instead of being measured as if it were the same.
  */
+#include "3ds_data_paths.h"
 #include <3ds.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -29,7 +30,7 @@
 
 #include "3ds_platform.h"
 
-#define DIR "sdmc:/3ds/emerald3ds/"
+#define DIR CTR_DATA_DIR
 #define CHECK_EVERY 600
 #define CHECKS 512
 #define INPUT_MAGIC 0x4e493345u   /* "E3IN" */

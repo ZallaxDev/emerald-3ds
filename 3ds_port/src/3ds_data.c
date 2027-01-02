@@ -222,27 +222,27 @@ static bool OpenPak(void)
                  CTR_TEXT_CONSOLE("Run the builder that came with this\n"
                              "release with your own Pokemon Emerald\n"
                              "ROM and install the data pack to:\n\n"
-                             "  /3ds/emerald3ds/emerald3ds.pak",
+                             "  " CTR_DATA_DISPLAY_PAK,
                              "Ejecuta el builder de esta version\n"
                              "con tu ROM de Pokemon Esmeralda e\n"
                              "instala el paquete de datos en:\n\n"
-                             "  /3ds/emerald3ds/emerald3ds.pak",
+                             "  " CTR_DATA_DISPLAY_PAK,
                              "Lance le builder fourni avec cette\n"
                              "version et ta ROM de Pokemon Emeraude,\n"
                              "puis installe le pack de donnees ici :\n\n"
-                             "  /3ds/emerald3ds/emerald3ds.pak",
+                             "  " CTR_DATA_DISPLAY_PAK,
                              "Avvia il builder fornito con questa\n"
                              "versione usando la tua ROM di Pokemon\n"
                              "Smeraldo e installa il pacchetto in:\n\n"
-                             "  /3ds/emerald3ds/emerald3ds.pak",
+                             "  " CTR_DATA_DISPLAY_PAK,
                              "Rode o builder que veio com esta\n"
                              "versao com a sua ROM de Pokemon\n"
                              "Emerald e instale o pacote em:\n\n"
-                             "  /3ds/emerald3ds/emerald3ds.pak",
+                             "  " CTR_DATA_DISPLAY_PAK,
                              "Starte den Builder dieser Version\n"
                              "mit deinem eigenen Smaragd-ROM und\n"
                              "installiere das Datenpaket nach:\n\n"
-                             "  /3ds/emerald3ds/emerald3ds.pak"));
+                             "  " CTR_DATA_DISPLAY_PAK));
         return false;
     }
     status = !R_FAILED(FSFILE_GetSize(sPakFile, &fileSize)) && fileSize >= sizeof(header)
@@ -255,18 +255,18 @@ static bool OpenPak(void)
         break;
     case CTR_PAK_BAD_MAGIC:
         SetError(CTR_TEXT("This is not a game data pack.", "Esto no es un paquete de datos.", "Ce fichier n'est pas un pack de donnees.", "Questo non e' un pacchetto di dati.", "Isto nao e um pacote de dados.", "Das ist kein Datenpaket des Spiels.", "This is not a game data pack."),
-                 CTR_TEXT_CONSOLE("/3ds/emerald3ds/emerald3ds.pak is not a\n"
+                 CTR_TEXT_CONSOLE(CTR_DATA_DISPLAY_PAK " is not a\n"
                              "data pack. Run the builder again.",
-                             "/3ds/emerald3ds/emerald3ds.pak no es un\n"
+                             CTR_DATA_DISPLAY_PAK " no es un\n"
                              "paquete de datos. Ejecuta otra vez el\n"
                              "builder.",
-                             "/3ds/emerald3ds/emerald3ds.pak n'est pas\n"
+                             CTR_DATA_DISPLAY_PAK " n'est pas\n"
                              "un pack de donnees. Relance le builder.",
-                             "/3ds/emerald3ds/emerald3ds.pak non e' un\n"
+                             CTR_DATA_DISPLAY_PAK " non e' un\n"
                              "pacchetto di dati. Riavvia il builder.",
-                             "/3ds/emerald3ds/emerald3ds.pak nao e um\n"
+                             CTR_DATA_DISPLAY_PAK " nao e um\n"
                              "pacote de dados. Rode o builder de novo.",
-                             "/3ds/emerald3ds/emerald3ds.pak ist kein\n"
+                             CTR_DATA_DISPLAY_PAK " ist kein\n"
                              "Datenpaket. Starte den Builder erneut."));
         goto fail;
     case CTR_PAK_BAD_SCHEMA:
@@ -380,7 +380,7 @@ bool CtrData_Init(void)
 
     ReadEngineAbi();
     mkdir("sdmc:/3ds", 0777);
-    mkdir("sdmc:/3ds/emerald3ds", 0777);
+    mkdir(CTR_DATA_DIR_PATH, 0777);
     if (choice == 0)
     {
         if (FileExists(CTR_DATA_LOOSE_MARKER))
