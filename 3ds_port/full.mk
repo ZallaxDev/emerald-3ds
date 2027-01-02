@@ -93,7 +93,9 @@ verify-ra-preview:
 	@mkdir -p build
 	@printf '%s\n' 'static const uint8_t sRaRootDer[] = {0};' > build/ra-test-root.h
 	"$(CC)" $(CPPFLAGS) $(CFLAGS) -DCTR_RA_PROFILE=1 -I"$(CTR_RA_TEST_RC)/include" -DCTR_RA_ROOT_HEADER='"$(abspath build/ra-test-root.h)"' \
-	  -fsyntax-only src/3ds_ra_async.c src/3ds_ra_http.c src/3ds_ra_preview.c src/3ds_ra_session.c src/3ds_ra_device.c src/3ds_ra_offline.c
+	  -fsyntax-only src/3ds_ra_async.c src/3ds_ra_preview.c src/3ds_ra_session.c src/3ds_ra_device.c src/3ds_ra_offline.c
+	"$(CC)" $(CPPFLAGS) $(CFLAGS) -DCTR_RA_PREVIEW=1 -I"$(CTR_RA_TEST_RC)/include" -I"$(DEVKITPRO)/portlibs/3ds/include" \
+	  -fsyntax-only src/3ds_ra_http.c src/3ds_ra_entropy.c src/3ds_platform.c
 	"$(CC)" $(FULLFLAGS) $(FULLCFLAGS) -DCTR_RA_PREVIEW=1 -DCTR_APP_VERSION='"$(APP_VERSION)"' \
 	  -fsyntax-only src/3ds_bottom_ui.c src/3ds_extras.c src/3ds_game_full.c
 	"$(CC)" $(ARCH) -std=gnu99 -DRC_NO_THREADS -D__3DS__ -I"$(CTR_RA_TEST_RC)/include" -I"$(CTR_RA_TEST_RC)/src/rcheevos" \
