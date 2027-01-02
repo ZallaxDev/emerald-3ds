@@ -218,31 +218,32 @@ static bool OpenPak(void)
                                          FS_OPEN_READ, 0)))
     {
         sPakFile = 0;
-        SetError(CTR_TEXT("The game data pack was not found.", "No se encuentra el paquete de datos.", "Le pack de donnees est introuvable.", "Pacchetto dati di gioco non trovato.", "O pacote de dados nao foi encontrado.", "Das Datenpaket wurde nicht gefunden.", "The game data pack was not found."),
+        snprintf(detail, sizeof(detail),
                  CTR_TEXT_CONSOLE("Run the builder that came with this\n"
                              "release with your own Pokemon Emerald\n"
                              "ROM and install the data pack to:\n\n"
-                             "  " CTR_DATA_DISPLAY_PAK,
+                             "  %s",
                              "Ejecuta el builder de esta version\n"
                              "con tu ROM de Pokemon Esmeralda e\n"
                              "instala el paquete de datos en:\n\n"
-                             "  " CTR_DATA_DISPLAY_PAK,
+                             "  %s",
                              "Lance le builder fourni avec cette\n"
                              "version et ta ROM de Pokemon Emeraude,\n"
                              "puis installe le pack de donnees ici :\n\n"
-                             "  " CTR_DATA_DISPLAY_PAK,
+                             "  %s",
                              "Avvia il builder fornito con questa\n"
                              "versione usando la tua ROM di Pokemon\n"
                              "Smeraldo e installa il pacchetto in:\n\n"
-                             "  " CTR_DATA_DISPLAY_PAK,
+                             "  %s",
                              "Rode o builder que veio com esta\n"
                              "versao com a sua ROM de Pokemon\n"
                              "Emerald e instale o pacote em:\n\n"
-                             "  " CTR_DATA_DISPLAY_PAK,
+                             "  %s",
                              "Starte den Builder dieser Version\n"
                              "mit deinem eigenen Smaragd-ROM und\n"
                              "installiere das Datenpaket nach:\n\n"
-                             "  " CTR_DATA_DISPLAY_PAK));
+                             "  %s"), CTR_DATA_DISPLAY_PAK);
+        SetError(CTR_TEXT("The game data pack was not found.", "No se encuentra el paquete de datos.", "Le pack de donnees est introuvable.", "Pacchetto dati di gioco non trovato.", "O pacote de dados nao foi encontrado.", "Das Datenpaket wurde nicht gefunden.", "The game data pack was not found."), detail);
         return false;
     }
     status = !R_FAILED(FSFILE_GetSize(sPakFile, &fileSize)) && fileSize >= sizeof(header)
@@ -254,20 +255,21 @@ static bool OpenPak(void)
     case CTR_PAK_TRUNCATED_INDEX:
         break;
     case CTR_PAK_BAD_MAGIC:
-        SetError(CTR_TEXT("This is not a game data pack.", "Esto no es un paquete de datos.", "Ce fichier n'est pas un pack de donnees.", "Questo non e' un pacchetto di dati.", "Isto nao e um pacote de dados.", "Das ist kein Datenpaket des Spiels.", "This is not a game data pack."),
-                 CTR_TEXT_CONSOLE(CTR_DATA_DISPLAY_PAK " is not a\n"
+        snprintf(detail, sizeof(detail),
+                 CTR_TEXT_CONSOLE("%s is not a\n"
                              "data pack. Run the builder again.",
-                             CTR_DATA_DISPLAY_PAK " no es un\n"
+                             "%s no es un\n"
                              "paquete de datos. Ejecuta otra vez el\n"
                              "builder.",
-                             CTR_DATA_DISPLAY_PAK " n'est pas\n"
+                             "%s n'est pas\n"
                              "un pack de donnees. Relance le builder.",
-                             CTR_DATA_DISPLAY_PAK " non e' un\n"
+                             "%s non e' un\n"
                              "pacchetto di dati. Riavvia il builder.",
-                             CTR_DATA_DISPLAY_PAK " nao e um\n"
+                             "%s nao e um\n"
                              "pacote de dados. Rode o builder de novo.",
-                             CTR_DATA_DISPLAY_PAK " ist kein\n"
-                             "Datenpaket. Starte den Builder erneut."));
+                             "%s ist kein\n"
+                             "Datenpaket. Starte den Builder erneut."), CTR_DATA_DISPLAY_PAK);
+        SetError(CTR_TEXT("This is not a game data pack.", "Esto no es un paquete de datos.", "Ce fichier n'est pas un pack de donnees.", "Questo non e' un pacchetto di dati.", "Isto nao e um pacote de dados.", "Das ist kein Datenpaket des Spiels.", "This is not a game data pack."), detail);
         goto fail;
     case CTR_PAK_BAD_SCHEMA:
     case CTR_PAK_BAD_ABI:

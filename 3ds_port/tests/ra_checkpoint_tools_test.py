@@ -75,6 +75,7 @@ class Tests(unittest.TestCase):
         fixture=r'''#include <stdio.h>
 #include <assert.h>
 #include "3ds_ra_game.h"
+#include "3ds_data_paths.h"
 const char *CtrRaGame_Hash(void) { return "605b89b67018abcea91e693a4dd25be3"; }
 /* The extracted writer delegates the supplemental creature report; its
  * game-specific decoder is separately covered by ra_creature_fields_test. */
@@ -96,33 +97,42 @@ int main(void) {
     return 0;
 }
 '''
-        with tempfile.TemporaryDirectory() as d:
-            root=Path(d)
-            src=root/"writer.c"; src.write_text(fixture)
-            exe=root/"writer"
-            subprocess.run(["cc","-std=c11","-Wall","-Wextra","-Werror",
-                            "-I"+str(ROOT/"3ds_port/include"),str(ROOT/"3ds_port/src/3ds_ra_memory.c"),
-                            str(src),"-o",str(exe)],check=True)
-            sd=root/"sdmc:/3ds/emerald3ds"; sd.mkdir(parents=True)
-            request=sd/"ra-checkpoint.request"
-            request.write_text("fixture\n")
-            subprocess.run([str(exe)],cwd=root,check=True)
-            output=sd/"ra-checkpoint-fixture.txt"
-            self.assertFalse(request.exists())
-            cp=read_checkpoint(output)
-            self.assertEqual(cp[0],"fixture")
-            self.assertEqual(len(cp[3]),5)
-            supplement=root/"supplement-called.txt"
-            self.assertEqual(supplement.read_text(),"fixture\n")
-            old=output.read_bytes()
-            request.write_text("fixture\n")
-            subprocess.run([str(exe)],cwd=root,check=True)
-            self.assertEqual(output.read_bytes(),old)
-            self.assertEqual(supplement.read_text(),"fixture\n")
-            self.assertTrue(request.exists())
-            request.write_text("../unsafe\n")
-            subprocess.run([str(exe)],cwd=root,check=True)
-            self.assertFalse((sd.parent/"ra-checkpoint-unsafe.txt").exists())
+        for preview in (False, True):
+            with self.subTest(preview=preview), tempfile.TemporaryDirectory() as d:
+                root=Path(d)
+                src=root/"writer.c"; src.write_text(fixture)
+                exe=root/"writer"
+                flags=["-DCTR_RA_PREVIEW=1"] if preview else []
+                subprocess.run(["cc","-std=c11","-Wall","-Wextra","-Werror",*flags,
+                                "-I"+str(ROOT/"3ds_port/include"),str(ROOT/"3ds_port/src/3ds_ra_memory.c"),
+                                str(src),"-o",str(exe)],check=True)
+                name="emerald3ds-ra-preview" if preview else "emerald3ds"
+                opposite="emerald3ds" if preview else "emerald3ds-ra-preview"
+                sd=root/"sdmc:/3ds"/name; sd.mkdir(parents=True)
+                other=root/"sdmc:/3ds"/opposite; other.mkdir(parents=True)
+                other_request=other/"ra-checkpoint.request"
+                other_request.write_text("do_not_touch\n")
+                request=sd/"ra-checkpoint.request"
+                request.write_text("fixture\n")
+                subprocess.run([str(exe)],cwd=root,check=True)
+                output=sd/"ra-checkpoint-fixture.txt"
+                self.assertFalse(request.exists())
+                cp=read_checkpoint(output)
+                self.assertEqual(cp[0],"fixture")
+                self.assertEqual(len(cp[3]),5)
+                supplement=root/"supplement-called.txt"
+                self.assertEqual(supplement.read_text(),"fixture\n")
+                old=output.read_bytes()
+                request.write_text("fixture\n")
+                subprocess.run([str(exe)],cwd=root,check=True)
+                self.assertEqual(output.read_bytes(),old)
+                self.assertEqual(supplement.read_text(),"fixture\n")
+                self.assertTrue(request.exists())
+                request.write_text("../unsafe\n")
+                subprocess.run([str(exe)],cwd=root,check=True)
+                self.assertFalse((sd.parent/"ra-checkpoint-unsafe.txt").exists())
+                self.assertEqual(other_request.read_text(),"do_not_touch\n")
+                self.assertFalse((other/"ra-checkpoint-do_not_touch.txt").exists())
 
     def test_map_and_host_bridge(self):
         with tempfile.TemporaryDirectory() as d:
