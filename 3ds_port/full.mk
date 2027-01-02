@@ -107,6 +107,9 @@ verify-ra-preview:
 	"$(CC)" $(ARCH) -std=gnu99 -fsyntax-only "$(CTR_RA_TEST_MONO)/src/monocypher.c"
 	"$(CC)" $(CPPFLAGS) $(CFLAGS) -I"$(CTR_RA_TEST_RC)/include" -DRA_BENCH_ENTRY=RaBenchOptimized \
 	  -fsyntax-only "$(ROOT)/tools/ra_hardware_benchmark.c" "$(ROOT)/tools/ra_hardware_benchmark_variant.c"
+	"$(CC)" -I"$(ROOT)/tools/ra_hardware_vault_stub" $(CPPFLAGS) $(CFLAGS) -DRA_BENCH_VAULT=1 \
+	  -I"$(CTR_RA_TEST_MONO)/src" -I"$(ROOT)/tools" -fsyntax-only \
+	  "$(ROOT)/tools/ra_hardware_benchmark.c" "$(ROOT)/tools/ra_hardware_vault.c" src/3ds_save_io.c
 	@rm -f build/ra-test-root.h
 # The Fly sky scene's supply from the game (include/3ds_fly_sky.h).
 BACKEND_SRCS += src/3ds_fly_sky.c

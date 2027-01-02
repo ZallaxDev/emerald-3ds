@@ -17,6 +17,8 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--rcheevos",type=Path,required=True)
     parser.add_argument("--baseline-ref",required=True)
+    parser.add_argument("--monocypher",type=Path,help="Optional pinned Monocypher checkout for synthetic RNG/storage validation")
+    parser.add_argument("--source-repo",type=Path,help="Git checkout for baseline source; defaults to project root")
     parser.add_argument("--devkitpro",type=Path,default=Path(os.environ.get("DEVKITPRO","/opt/devkitpro")))
     parser.add_argument("--out",type=Path,required=True)
     args=parser.parse_args()
@@ -44,22 +46,33 @@ def main():
     with tempfile.TemporaryDirectory(prefix="ra-hardware-") as tmp:
         work=Path(tmp)
         objects=[]
-        def compile_one(src, name, extra=()):
+        def compile_one(src, name, extra=(), before=()):
             obj=work/(name+".o")
-            subprocess.run([str(cc),*flags,*extra,"-c",str(src),"-o",str(obj)],check=True)
+            subprocess.run([str(cc),*before,*flags,*extra,"-c",str(src),"-o",str(obj)],check=True)
             objects.append(obj)
         for i,src in enumerate(sources):
             compile_one(src,f"rc-{i}")
         for name in ("3ds_ra_memory.c","3ds_ra_preview.c"):
             baseline=work/("baseline-"+name)
             baseline.write_bytes(subprocess.check_output(["git","show",
-                f"{args.baseline_ref}:3ds_port/src/{name}"],cwd=root))
+                f"{args.baseline_ref}:3ds_port/src/{name}"],cwd=args.source_repo or root))
             compile_one(baseline,"baseline-"+name,rename)
             compile_one(port/"src"/name,"optimized-"+name)
         variant=root/"tools/ra_hardware_benchmark_variant.c"
         compile_one(variant,"baseline-bench",[*rename,"-DRA_BENCH_ENTRY=RaBenchBaseline"])
         compile_one(variant,"optimized-bench",["-DRA_BENCH_ENTRY=RaBenchOptimized"])
-        compile_one(root/"tools/ra_hardware_benchmark.c","main")
+        if args.monocypher:
+            mono=args.monocypher.resolve()/ "src"
+            if not (mono/"monocypher.c").is_file():
+                parser.error("--monocypher must contain src/monocypher.c")
+            strict=["-Wall","-Wextra","-Werror"]
+            compile_one(mono/"monocypher.c","monocypher",["-I"+str(mono)])
+            compile_one(port/"src/3ds_ra_vault.c","vault",["-I"+str(mono),*strict])
+            compile_one(port/"src/3ds_save_io.c","save-io",strict,
+                        ["-I"+str(root/"tools/ra_hardware_vault_stub")])
+            compile_one(root/"tools/ra_hardware_vault.c","hardware-vault",["-I"+str(mono),*strict])
+        compile_one(root/"tools/ra_hardware_benchmark.c","main",
+                    ["-DRA_BENCH_VAULT=1"] if args.monocypher else [])
         elf=work/"ra-hardware.elf"
         subprocess.run([str(cc),*flags,"-specs=3dsx.specs",*[str(p) for p in objects],
             "-L"+str(sdk/"libctru/lib"),"-lctru","-lm","-o",str(elf)],check=True)
@@ -69,3 +82,4 @@ def main():
 
 if __name__=="__main__":
     main()
+

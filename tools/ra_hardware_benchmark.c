@@ -2,6 +2,9 @@
  * No game assets, ROM, authentication, player data, or network. */
 #include "ra_hardware_benchmark.h"
 #include "3ds_ra_memory.h"
+#ifdef RA_BENCH_VAULT
+#include "ra_hardware_vault.h"
+#endif
 #include <3ds.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -79,8 +82,17 @@ int main(void)
     Result model=APT_CheckNew3DS(&newer);
     const char *name=R_FAILED(model)?"unknown":newer?"New 3DS":"Old 3DS";
     printf("RA offline stress benchmark\nModel: %s\nNo ROM/account/network.\nFour phases may take minutes.\n",name);
-    FILE *file=fopen("sdmc:/ra-hardware-benchmark.txt","wb");
-    if(file){fprintf(file,"RA offline synthetic benchmark v1; %s\n",name);fflush(file);}
+#ifdef RA_BENCH_VAULT
+    const char *reportName="ra-hardware-validation.txt";
+    const unsigned version=2;
+#else
+    const char *reportName="ra-hardware-benchmark.txt";
+    const unsigned version=1;
+#endif
+    char reportPath[64];
+    snprintf(reportPath,sizeof(reportPath),"sdmc:/%s",reportName);
+    FILE *file=fopen(reportPath,"wb");
+    if(file){fprintf(file,"RA offline synthetic benchmark v%u; %s\n",version,name);fflush(file);}
     char *set=RaBenchMakeSet();
     bool ok=false;
     if(set){
@@ -96,13 +108,18 @@ int main(void)
         RaBenchResult d=RaBenchBaseline(set);Print(file,"Baseline 2",d);
         ok=a.ok&&b.ok&&c.ok&&d.ok;
         consoleClear();
-        printf("RA safety checks: %s\n%s\n\nBaseline avg %lu us\nOptimized avg %lu us\n\n%s\n\nPress START to exit.\n",
+        printf("RA safety checks: %s\n%s\nBaseline avg %lu us\nOptimized avg %lu us\n",
                ok?"PASS":"FAIL",name,(unsigned long)((a.totalAvgUs+d.totalAvgUs)/2),
-               (unsigned long)((b.totalAvgUs+c.totalAvgUs)/2),
-               file?"Report: SD root\nra-hardware-benchmark.txt":"SD report unavailable.");
+               (unsigned long)((b.totalAvgUs+c.totalAvgUs)/2));
     }else printf("Could not allocate fixture.\n");
     free(set);
+#ifdef RA_BENCH_VAULT
+    if(file){fprintf(file,"Memory benchmark: %s\n",ok?"PASS":"FAIL");fflush(file);}
+    bool vaultOk=RaHardwareVault_Run(file);
+    ok=ok&&vaultOk;
+#endif
     if(file){fprintf(file,"END %s\n",ok?"PASS":"FAIL");fclose(file);}
+    printf("\n%s\nPress START to exit.\n",file?reportName:"SD report unavailable.");
     while(aptMainLoop()){
         hidScanInput();
         if(hidKeysDown()&KEY_START)break;
@@ -110,3 +127,4 @@ int main(void)
     }
     gfxExit();return ok?0:1;
 }
+

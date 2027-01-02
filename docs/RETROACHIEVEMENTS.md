@@ -761,3 +761,46 @@ passphrases and tampering of salt, nonce, MAC and ciphertext, interrupted
 rename states (primary/temp/backup), failed removal, exact primary readback,
 and preservation of unrelated save files. The real SD service, crypto
 workspace limits and bottom-screen controls still require physical testing.
+
+## Combined offline hardware validation (v2)
+
+Supply the same pinned Monocypher source to the standalone benchmark
+builder to add device RNG, encrypted test-vault and SD-storage smoke
+checks to the four memory/evaluator phases:
+
+```sh
+python tools/build_ra_hardware_benchmark.py \
+  --rcheevos /path/to/pinned/rcheevos \
+  --monocypher /path/to/pinned/Monocypher \
+  --baseline-ref 27d4750b67fbf248466ab93f465659949642c67e \
+  --out /tmp/RA_Hardware_Validation.3dsx
+```
+
+The application uses only invented credentials and the 3DS system PS
+random service. It invokes the production crypto in a 32 KiB background
+worker, checks distinct random salt/nonce, seal/open, wrong-passphrase
+and authentication failure, then exercises the actual production save
+replacement helper using a **new** uniquely named temporary SD directory
+outside the game directory. It verifies both initial and replaced bytes,
+reads back the saved ciphertext, forgets the synthetic vault and removes
+the directory. If crypto fails, the isolated SD tests still run with
+clearly labeled non-credential test bytes; the overall result remains
+FAIL. This is not a weaker KDF fallback for the actual preview.
+
+The report `ra-hardware-validation.txt` in the SD root includes console
+model, both performance variants and safety counts, crypto time, main
+thread polling and storage checks. There is no ROM, real achievement
+logic, real account, game save, real vault, or network code in this
+application. The standalone save helper is compiled with a diagnostic
+path stub so it cannot be pointed at the user's game folder. Real device
+measurements are still needed; emulator timing is not a hardware result.
+
+The v2 executable completed 10,840 emulated frames in Azahar 2127.1.1
+(emulated New 3DS): all four 600-frame workload phases had 195/195
+active rows, two mock requests, zero unexpected candidates and zero
+denied reads. The emulated mean remained about 70.761 vs 28.977 ms.
+The worker, RNG smoke, seal/open, wrong-passphrase rejection, tamper
+rejection, actual isolated SD save/replace/readback, Forget and folder
+cleanup all passed; no diagnostic directory remained. Emulated
+seal/open were about 3.44 s each. These are smoke-test results for the
+emulator, not real hardware timing or cryptographic certification.
