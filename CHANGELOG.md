@@ -71,9 +71,7 @@
   less blur, for the small characters and Pokémon of the 3D world. PIXEL, the
   default, and SMOOTH draw as before. By @mkrieger95 (pull request #378).
 - Settings: a damaged or overlong line of settings.txt is skipped whole, not
-  read as another setting. With it, regression tests of the sound, the
-  settings, the screen transitions and the memory that run on every change. By
-  @mkrieger95 (pull request #382).
+  read as another setting. By @mkrieger95 (pull request #382).
 - MOVE EFFECT (OPTIONS > WORLD > MOVES, off by default): in battle each
   move's plate tells how it does against the foe, in the words the games have
   used since the seventh generation (SUPER EFFECTIVE, EFFECTIVE, NOT VERY
@@ -294,12 +292,6 @@
   box), or tap where to put what is in hand. The game still does every move,
   with its own messages and rules; the buttons work as before. CLASSIC MENUS
   keeps the original screen. By @luksgrin (pull request #352).
-- Building the game from source: Python 3.12 is the oldest supported and the
-  release is made with 3.15.3; the checks of each pull request reuse their
-  toolchain and run in parallel. By @mkrieger95 (pull requests #370, #371 and
-  #372).
-- Building the voxel models from source: a few of them are previewed in seconds
-  and can be written as OBJ files. From nintynuts' patches.
 - The abandoned ship no longer crashes the game as the cracked floor of its
   storage room gives way and drops the player into the flooded hold. Reported
   on Discord.
