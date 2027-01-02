@@ -46,6 +46,9 @@
   Fortree and Mossdeep, the Trick House, the Aqua Hideout, New Mauville and the
   Battle Pyramid. The 3D camera comes nearer and the 2D world is shown at x2
   there; your 3D ANGLE, 3D ZOOM and 2D ZOOM stay as you set them.
+- Voxel: on a warp panel that leads to another place of the same map (the Gym of
+  Mossdeep, the Aqua Hideout) the camera goes there at once, instead of sliding
+  over the rooms in between.
 - STATUS IMMUNITY (OPTIONS > WORLD > MOVES, off by default): Electric types and
   Pokémon with Lightning Rod cannot be paralysed, as in later games. Link
   battles, the Battle Frontier and replays keep the original rule. By
@@ -295,6 +298,8 @@
   release is made with 3.15.3; the checks of each pull request reuse their
   toolchain and run in parallel. By @mkrieger95 (pull requests #370, #371 and
   #372).
+- Building the voxel models from source: a few of them are previewed in seconds
+  and can be written as OBJ files. From nintynuts' patches.
 - The abandoned ship no longer crashes the game as the cracked floor of its
   storage room gives way and drops the player into the flooded hold. Reported
   on Discord.
