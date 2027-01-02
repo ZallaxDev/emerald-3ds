@@ -18618,6 +18618,22 @@ static void CitroPut(const CitroState *state)
     memcpy(C3D_BoolUnifsDirty, state->boolDirty, sizeof(state->boolDirty));
 }
 
+/*
+ * The constants a program is bound with wait for the next draw in a table of
+ * Citro3D's own, out of CitroState's reach: a list recorded outside the
+ * frame's took those of whatever was bound last - in 3D a program of the 2D's,
+ * and the world drawn from that list was black for as long as it was kept.
+ * So the list's program is bound anew before it, and after it this, for the
+ * program put back: one already bound is only told its constants again.
+ */
+static void CitroConstants(void)
+{
+    shaderProgram_s *program = *(shaderProgram_s **)(void *)(__C3D_Context + C3D_CONTEXT_STATE);
+
+    if (program != NULL)
+        C3D_BindProgram(program);
+}
+
 /* The list in the buffer ended as Citro3D ends one (C3Di_SplitFrame): its
  * bytes, or 0 without room - past the end GPUCMD leaves commands out. */
 static uint32_t ListEnd(void)
@@ -18678,6 +18694,7 @@ static void HeaderClose(void)
     sWorldOpen.open = false;
     CitroTake(&sHeader.done);
     CitroPut(&sHeader.was);
+    CitroConstants();
     GPUCMD_SetBuffer((u32 *)sHeader.buffer, sHeader.size, sHeader.offset);
 }
 
@@ -19105,6 +19122,7 @@ static void KeptAhead(void)
     GPUCMD_GetBuffer(&buffer, &size, &offset);
 
     memcpy(__C3D_Context + C3D_CONTEXT_STATE, sWorldOpen.start.context, sizeof(sWorldOpen.start.context));
+    CitroConstants();
     *flags = sWorldOpen.flags;
     memcpy(C3D_FVUnif[GPU_VERTEX_SHADER], sWorldOpen.start.uniforms, sizeof(was.uniforms));
     memset(C3D_FVUnifDirty, 0, sizeof(was.dirty));
@@ -19138,6 +19156,7 @@ static void KeptAhead(void)
 
     GPUCMD_SetBuffer((u32 *)buffer, size, offset);
     CitroPut(&was);
+    CitroConstants();
     sPlainBound = plain;
     sShadowOn = shadow;
     sShadowAtlasBound = atlas;

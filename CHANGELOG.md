@@ -49,6 +49,8 @@
   for both eyes and for many frames, the console's graphics chip starts on it
   sooner, and what is out of the picture is not drawn: fewer late frames on an
   Old 3DS.
+- Voxel: in 3D, rooms such as the Pokémon Centers no longer go black after a
+  step or two, with only the characters left.
 - Voxel: when the console's graphics chip stops answering, the game resets it
   and goes on instead of standing still for good.
 - Voxel: the floors of the Battle Pyramid are drawn whole, each in its own
