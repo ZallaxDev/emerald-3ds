@@ -292,7 +292,7 @@ Use its dual BSD-2-Clause/CC0 licensed reference implementation; retain
 the original license in any distributed developer build. The fixture
 tests use exactly this version, never a real account.
 
-After signing in, **Options → General → System → RA Token Vault → Save**
+After signing in, **Options → General → System → RA Preview → SAVE TOKEN** (or press SELECT in the popup)
 prompts twice for a strong passphrase of at least 12 characters. It uses
 Argon2id (19 MiB, 3 passes, single lane) to derive a key; fresh system
 CSPRNG salt and nonce and XChaCha20-Poly1305 authenticated encryption

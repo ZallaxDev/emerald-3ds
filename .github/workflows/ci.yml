@@ -110,6 +110,7 @@ jobs:
           python 3ds_port/tests/ra_compatibility_audit_test.py
           python 3ds_port/tests/ra_native_smoke_runner_test.py
           python 3ds_port/tests/ra_preview_isolation_test.py
+          python 3ds_port/tests/ra_popup_layout_test.py
           gcc -std=c99 -O2 -Wall -Wextra -Werror -I3ds_port/include \
               3ds_port/tests/ra_compat_test.c 3ds_port/src/3ds_ra_compat.c -o /tmp/ra_compat_test
           /tmp/ra_compat_test

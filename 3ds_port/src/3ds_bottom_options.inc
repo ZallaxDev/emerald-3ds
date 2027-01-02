@@ -74,10 +74,7 @@ static const OptRowDef sRowsSystem[] = {
     EXTRA_ROW("audio_clock"),
     EXTRA_ROW(CTR_BOOT_SEED_KEY),
 #ifdef CTR_RA_PREVIEW
-    EXTRA_ROW("ra_preview"),
-#ifdef CTR_RA_VAULT
-    EXTRA_ROW("ra_vault"),
-#endif
+    EXTRA_ROW("ra_preview"), /* vault actions live in this popup */
 #endif
     GAME_ROW(OPT_FPS, CTR_TEXT("SHOW FPS", "MOSTRAR FPS", "AFFICH. FPS", "MOSTRA FPS", "MOSTRAR FPS", "FPS ZEIGEN", "FPS ひょうじ")),
 };
@@ -966,13 +963,35 @@ static void PopupButton(int x, int w, Rgb colour, const char *label, u8 hit, boo
 
 #ifdef CTR_RA_PREVIEW
 #define RA_ROWS 3
+static void DrawRaPopupButtons(const ViewState *s, size_t total)
+{
+    int buttons = 3;
+#ifdef CTR_RA_VAULT
+    ++buttons;
+#endif
+    int bw = (POP_W - 6 * (buttons + 1)) / buttons;
+    int x = POP_X + 6;
+    PopupButton(x, bw, sSlate, CtrRaDevice_Action(), HIT_YES, FALSE, s);
+    x += bw + 6;
+    PopupButton(x, bw, sSlate,
+                total ? "NEXT" : CtrRaDevice_CanSessionLogin() ? "SIGN IN" : "RETRY", HIT_NO, FALSE, s);
+    x += bw + 6;
+#ifdef CTR_RA_VAULT
+    /* Reuse an otherwise unused hit on this modal. Keep the two account
+     * actions together without overflowing the six-row System group. */
+    const char *vaultAction = CtrRaDevice_VaultAction();
+    PopupButton(x, bw, sSlate, !strcmp(vaultAction, "SAVE") ? "SAVE TOKEN" : vaultAction,
+                HIT_CANCEL, FALSE, s);
+    x += bw + 6;
+#endif
+    PopupButton(x, bw, sCancelGrey, "CLOSE", HIT_OK, FALSE, s);
+}
 static void DrawRaPopup(const ViewState *s)
 {
     CtrRaRow rows[RA_ROWS] = {0};
     char line[160];
     size_t total = CtrRaDevice_Rows(sRaPage * RA_ROWS, rows, RA_ROWS);
     int top = POP_Y + 28;
-    int bw = (POP_W - 24) / 3;
     if (sRaPage && sRaPage * RA_ROWS >= total) {
         sRaPage = 0;
         total = CtrRaDevice_Rows(0, rows, RA_ROWS);
@@ -1007,10 +1026,7 @@ static void DrawRaPopup(const ViewState *s)
         TextIn(Ascii(CtrRaDevice_Compatibility()), POP_X + 5, POP_BUTTON_Y - 14,
                POP_W - 10, 13, &sSmall, 'c', STYLE_GRAY, 6);
     }
-    PopupButton(POP_X + 6, bw, sSlate, CtrRaDevice_Action(), HIT_YES, FALSE, s);
-    PopupButton(POP_X + 12 + bw, bw, sSlate,
-                total ? "NEXT" : CtrRaDevice_CanSessionLogin() ? "SIGN IN" : "RETRY", HIT_NO, FALSE, s);
-    PopupButton(POP_X + 18 + bw * 2, bw, sCancelGrey, "CLOSE", HIT_OK, FALSE, s);
+    DrawRaPopupButtons(s, total);
 }
 static void RaPage(int direction)
 {
@@ -1202,6 +1218,9 @@ static void ActivateOption(u8 id)
                 if (CtrRaDevice_CanSessionLogin()) { CtrRaDevice_SessionLogin(); sRaPage = 0; }
                 else RaPage(1);
             }
+#ifdef CTR_RA_VAULT
+            else if (id == HIT_CANCEL) CtrRaDevice_Vault();
+#endif
             else if (id == HIT_OK) ClosePopup();
             sForceRedraw = TRUE;
             return;
@@ -1296,6 +1315,9 @@ static void PopupKeys(u16 down)
     if (sOptPopup == OPT_POPUP_RA) {
         if (down & (DPAD_LEFT | L_BUTTON)) RaPage(-1);
         else if (down & (DPAD_RIGHT | R_BUTTON)) RaPage(1);
+#ifdef CTR_RA_VAULT
+        else if (down & SELECT_BUTTON) ActivateOption(HIT_CANCEL);
+#endif
         else if (down & A_BUTTON) ActivateOption(HIT_YES);
         else if (down & B_BUTTON) ActivateOption(HIT_OK);
         return;
