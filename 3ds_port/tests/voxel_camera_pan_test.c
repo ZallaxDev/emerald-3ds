@@ -4,6 +4,8 @@
  * many pixels of the 240-pixel picture, the other way, at every pitch and
  * zoom the options give and through the swoop to the 2D field; and the next
  * follow step must take it off again, so a shake never drifts the camera.
+ *
+ * And the camera of the areas that want a close view (3ds_close_view.h).
  */
 #include <math.h>
 #include <stdio.h>
@@ -15,6 +17,8 @@
 static int sPitch = 40, sZoom = 100;
 int CtrSettings_VoxelPitch(void) { return sPitch; }
 int CtrSettings_VoxelZoom(void) { return sZoom; }
+static bool sClose;
+bool CtrCloseView_Wanted(void) { return sClose; }
 bool VoxelWorld_MapIsConnected(void) { return true; }
 void VoxelWorld_GetMapDimensions(int *width, int *height) { *width = *height = 40; }
 const VoxelMapInstance *VoxelWorld_Instance(unsigned index) { (void)index; return NULL; }
@@ -120,6 +124,43 @@ int main(void)
         Expect("swoop top: across", across, 2.0f * VOXEL_SWOOP_HALF_TILES
                * sinf(VOXEL_SWOOP_PITCH * VOXEL_DEG_TO_RAD) / VOXEL_PICTURE_HEIGHT, 0.0001f);
         Expect("swoop top: along", along, 2.0f * VOXEL_SWOOP_HALF_TILES / VOXEL_PICTURE_HEIGHT, 0.0001f);
+    }
+
+    /* A close view: as near with every option, at once on a cut; the same
+     * camera as before once out of it. */
+    for (unsigned p = 0; p < sizeof(pitches) / sizeof(pitches[0]); ++p)
+        for (unsigned z = 0; z < sizeof(zooms) / sizeof(zooms[0]); ++z)
+        {
+            VoxelCamera cam;
+            float pitch, distance;
+
+            sPitch = pitches[p];
+            sZoom = zooms[z];
+            VoxelCamera_Init(&cam);
+            VoxelCamera_Snap(&cam, 30.0f, 20.0f);
+            pitch = cam.pitch;
+            distance = cam.distance;
+            sClose = true;
+            VoxelCamera_Snap(&cam, 30.0f, 20.0f);
+            Expect("close view: pitch", cam.pitch, CTR_CLOSE_VIEW_PITCH, 0.001f);
+            Expect("close view: distance", cam.distance, CTR_CLOSE_VIEW_DISTANCE, 0.001f);
+            sClose = false;
+            VoxelCamera_Snap(&cam, 30.0f, 20.0f);
+            Expect("out of the close view: pitch", cam.pitch, pitch, 0.001f);
+            Expect("out of the close view: distance", cam.distance, distance, 0.001f);
+        }
+    /* A camera nearer than that stays where it is. */
+    {
+        VoxelCamera cam;
+
+        sPitch = 50;
+        sZoom = 300;
+        sClose = true;
+        VoxelCamera_Init(&cam);
+        VoxelCamera_Snap(&cam, 30.0f, 20.0f);
+        Expect("already close: pitch", cam.pitch, 50.0f, 0.001f);
+        Expect("already close: distance", cam.distance, 13.0f / 3.0f, 0.001f);
+        sClose = false;
     }
 
     if (sFailures)

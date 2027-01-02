@@ -1,6 +1,8 @@
 #ifndef CTR_FIELD_VIEW_H
 #define CTR_FIELD_VIEW_H
 
+#include <stdbool.h>
+
 /*
  * The part of the overworld the top screen shows, in metatiles from the
  * player's own: which map objects have to exist (event_object_movement.c).
@@ -32,8 +34,9 @@ typedef struct
 
 /* The 2D field: the whole top screen around the player. */
 void CtrFieldView_Flat(CtrFieldView *view);
-/* The voxel camera at this pitch (degrees) and zoom (percent). */
-void CtrFieldView_Voxel(CtrFieldView *view, float pitchDegrees, float zoomPercent);
+/* The voxel camera at this pitch (degrees) and zoom (percent), `close` in an
+ * area that wants a close view (3ds_close_view.h). */
+void CtrFieldView_Voxel(CtrFieldView *view, float pitchDegrees, float zoomPercent, bool close);
 /* Tiles by which the tile (dx, dy) from the player's (east and south
  * positive) lies outside the view; 0 within it. */
 float CtrFieldView_Outside(const CtrFieldView *view, int dx, int dy);

@@ -114,6 +114,8 @@ SOUND_WRAPPED := m4aSoundVSync m4aSoundMain m4aSoundInit m4aSoundMode m4aSoundVS
 	SetPokemonCryTone IsPokemonCryPlaying ClearPokemonCrySongs
 # The field map's changes, announced to the voxel world (src/3ds_map_events.c).
 BACKEND_SRCS += src/3ds_map_events.c
+# The areas that want a close view, in voxel and in 2D (include/3ds_close_view.h).
+BACKEND_SRCS += src/3ds_close_view.c
 # Who is talking, on a tag over the field's message box (src/3ds_npc_names.c).
 BACKEND_SRCS += src/3ds_npc_names.c
 # Who found an item with Pickup, on the same tag (src/3ds_pickup_notice.c).
@@ -804,7 +806,7 @@ VERIFY_HOST_CHECKS += verify-voxel-camera-pan
 verify-voxel-camera-pan: build/voxel_camera_pan_test.exe
 	./build/voxel_camera_pan_test.exe
 
-build/voxel_camera_pan_test.exe: tests/voxel_camera_pan_test.c src/voxel/voxel_camera.c src/voxel/voxel_camera.h
+build/voxel_camera_pan_test.exe: tests/voxel_camera_pan_test.c src/voxel/voxel_camera.c src/voxel/voxel_camera.h include/3ds_close_view.h
 	@mkdir -p $(@D)
 	$(HOSTCC) -std=c99 -O2 -Wall -Wextra -Werror -Iinclude -Isrc/voxel tests/voxel_camera_pan_test.c -lm -o $@
 

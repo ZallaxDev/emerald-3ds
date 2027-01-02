@@ -25,7 +25,7 @@ int main(void)
 
     /* The default camera (40 degrees, 100%): it used to be thought to see
      * 14 rows north; the far edge is wider than the near one. */
-    CtrFieldView_Voxel(&view, 40.0f, 100.0f);
+    CtrFieldView_Voxel(&view, 40.0f, 100.0f, false);
     printf("voxel 40/100: north %.1f south %.1f far %.1f near %.1f\n",
            view.north, view.south, view.farHalfWidth, view.nearHalfWidth);
     CHECK(view.north >= 13.0f && view.north <= 18.0f);
@@ -43,7 +43,7 @@ int main(void)
         {
             CtrFieldView a, b;
 
-            CtrFieldView_Voxel(&a, (float)sPitches[p], (float)sZooms[z]);
+            CtrFieldView_Voxel(&a, (float)sPitches[p], (float)sZooms[z], false);
             printf("voxel %d/%d: north %.1f south %.1f far %.1f near %.1f\n", sPitches[p], sZooms[z],
                    a.north, a.south, a.farHalfWidth, a.nearHalfWidth);
             CHECK(a.north > 9.0f && a.north <= 22.0f);
@@ -51,18 +51,40 @@ int main(void)
             CHECK(a.farHalfWidth <= 22.0f && a.nearHalfWidth >= 1.0f);
             if (p > 0)
             {
-                CtrFieldView_Voxel(&b, (float)sPitches[p - 1], (float)sZooms[z]);
+                CtrFieldView_Voxel(&b, (float)sPitches[p - 1], (float)sZooms[z], false);
                 CHECK(b.north >= a.north);
             }
             if (z > 0)
             {
-                CtrFieldView_Voxel(&b, (float)sPitches[p], (float)sZooms[z - 1]);
+                CtrFieldView_Voxel(&b, (float)sPitches[p], (float)sZooms[z - 1], false);
                 CHECK(b.north >= a.north);
             }
         }
 
+    /* An area that wants a close view (3ds_close_view.h): no option sees
+     * further north than 9 rows (a tile of ground lower than the player's
+     * counted in), nor does the limit take a camera further than it was. */
+    for (unsigned p = 0; p < sizeof(sPitches) / sizeof(sPitches[0]); ++p)
+        for (unsigned z = 0; z < sizeof(sZooms) / sizeof(sZooms[0]); ++z)
+        {
+            CtrFieldView a, b;
+
+            CtrFieldView_Voxel(&a, (float)sPitches[p], (float)sZooms[z], true);
+            CtrFieldView_Voxel(&b, (float)sPitches[p], (float)sZooms[z], false);
+            CHECK(a.north >= 6.0f && a.north <= 9.0f);
+            CHECK(a.south >= 3.0f);
+            CHECK(a.north < b.north && a.farHalfWidth < b.farHalfWidth);
+        }
+    {
+        CtrFieldView a, b;
+
+        CtrFieldView_Voxel(&a, 60.0f, 300.0f, true);
+        CtrFieldView_Voxel(&b, 60.0f, 300.0f, false);
+        CHECK(a.north == b.north && a.nearHalfWidth == b.nearHalfWidth);
+    }
+
     /* Further outside is a larger number, whichever way. */
-    CtrFieldView_Voxel(&view, 40.0f, 100.0f);
+    CtrFieldView_Voxel(&view, 40.0f, 100.0f, false);
     CHECK(CtrFieldView_Outside(&view, 0, -30) > CtrFieldView_Outside(&view, 0, -20));
     CHECK(CtrFieldView_Outside(&view, 30, -5) > CtrFieldView_Outside(&view, 20, -5));
 

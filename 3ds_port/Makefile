@@ -507,9 +507,15 @@ verify-storage-native:
 verify-field-view: build/field_view_test$(EXESUFFIX)
 	./build/field_view_test$(EXESUFFIX)
 
-build/field_view_test$(EXESUFFIX): tests/field_view_test.c src/3ds_field_view.c include/3ds_field_view.h
+build/field_view_test$(EXESUFFIX): tests/field_view_test.c src/3ds_field_view.c include/3ds_field_view.h include/3ds_close_view.h
 	@mkdir -p build
 	$(HOSTCC) -std=c99 -O2 -Wall -Wextra -Werror -DCTR_FIELD_VIEW_HOST -Iinclude tests/field_view_test.c src/3ds_field_view.c -lm -o $@
+
+# The areas that want a close view (include/3ds_close_view.h).
+VERIFY_HOST_CHECKS += verify-close-view
+.PHONY: verify-close-view
+verify-close-view: $(ROOT)/include/constants/map_groups.h
+	"$(PYTHON)" -B tests/close_view_test.py --cc "$(HOSTCC)" --tree $(ROOT)
 
 .PHONY: verify-encounters
 verify-encounters: build/encounters_test.exe

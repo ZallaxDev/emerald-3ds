@@ -459,18 +459,23 @@ static CtrFieldZoom sFieldZoom;
 /*
  * The 2D field's size for this frame, before the swoop is decided on. Asked
  * for twice its size, it eases there, and back to 1:1 when it is asked for
- * no more; the voxel world only ever takes over from the field at 1:1, where
- * the swoop's crossfade lays them over each other, and gives it back there.
- * Returns whether that world has to wait for it. Coming back to the field
- * from anywhere else, it is the size it should be at once.
+ * no more. The areas that want a close view (3ds_close_view.h) ask for it
+ * whatever the option says; the way in and out of them is a warp, and the
+ * size is the new one at once, in the dark between the two maps. The voxel
+ * world only ever takes over from the field at 1:1, where the swoop's
+ * crossfade lays them over each other, and gives it back there. Returns
+ * whether that world has to wait for it. Coming back to the field from
+ * anywhere else, it is the size it should be at once.
  */
 VIDEO_PIECE bool FieldZoomFrame(const PresentFrame *f, bool wantVoxel)
 {
     static uint64_t lastGameFrame;
+    static bool lastClose;
     uint64_t gameFrame = CtrPlatform_FrameCount();
     /* By the game's frames, as the swoop is (FrameOverlays). */
     unsigned steps = gameFrame > lastGameFrame ? (unsigned)(gameFrame - lastGameFrame) : 0u;
-    bool twice = CtrSettings_GetInt("field_zoom", 0) == 1 && !wantVoxel;
+    bool close = CtrCloseView_Wanted();
+    bool twice = (CtrSettings_GetInt("field_zoom", 0) == 1 || close) && !wantVoxel;
     int left, top;
 
     if (steps > VOXEL_SWOOP_STEPS_MAX) steps = VOXEL_SWOOP_STEPS_MAX;
@@ -479,8 +484,11 @@ VIDEO_PIECE bool FieldZoomFrame(const PresentFrame *f, bool wantVoxel)
     {
         if (!f->field || sFieldMode == FIELD_MODE_NONE) CtrFieldZoom_Snap(&sFieldZoom, twice);
         else if (sFieldMode == FIELD_MODE_VOXEL || VoxelSwoop_Active(&sSwoop)) CtrFieldZoom_Snap(&sFieldZoom, false);
+        /* (the map may change after the last frame that was not the field's) */
+        else if (close != lastClose) CtrFieldZoom_Snap(&sFieldZoom, twice);
         /* A battle's transition over the field: as it stood. */
         else if (!sTransition) CtrFieldZoom_Step(&sFieldZoom, twice, steps);
+        lastClose = close;
     }
     FieldCamera_ZoomWindow(&left, &top);
     sWorldZoom = CtrFieldZoom_Scale(&sFieldZoom);

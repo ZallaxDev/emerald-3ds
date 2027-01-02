@@ -111,13 +111,13 @@ static const OptHelp sOptHelp[] = {
         "1びょうの コマすうを がめんの すみに だします.")},
 
     {"field_zoom", 0, CTR_TEXT(
-        "x2 shows the 2D world at twice its size, pixel by pixel. Texts, menus and the 3D world stay as they are.",
-        "x2 muestra el mundo 2D al doble de tamaño, píxel a píxel. Los textos, los menús y el mundo 3D no cambian.",
-        "x2 montre le monde 2D deux fois plus grand, pixel par pixel. Textes, menus et monde 3D ne changent pas.",
-        "x2 mostra il mondo 2D a grandezza doppia, pixel per pixel. Testi, menu e mondo 3D restano uguali.",
-        "x2 mostra o mundo 2D com o dobro do tamanho, pixel a pixel. Textos, menus e o mundo 3D não mudam.",
-        "x2 zeigt die 2D-Welt doppelt so groß, Pixel für Pixel. Texte, Menüs und die 3D-Welt bleiben gleich.",
-        "x2 は 2D の せかいを ちょうど 2ばいの おおきさで みせます. もじや メニューや 3D の せかいは かわりません.")},
+        "x2 shows the 2D world at twice its size, pixel by pixel. Texts, menus and the 3D world stay as they are. Some puzzles always use it.",
+        "x2 muestra el mundo 2D al doble de tamaño, píxel a píxel. Los textos, los menús y el mundo 3D no cambian. Algunos puzles lo usan siempre.",
+        "x2 montre le monde 2D deux fois plus grand, pixel par pixel. Textes, menus et monde 3D ne changent pas. Certaines énigmes l'utilisent toujours.",
+        "x2 mostra il mondo 2D a grandezza doppia, pixel per pixel. Testi, menu e mondo 3D restano uguali. Alcuni enigmi lo usano sempre.",
+        "x2 mostra o mundo 2D com o dobro do tamanho, pixel a pixel. Textos, menus e o mundo 3D não mudam. Alguns quebra-cabeças sempre o usam.",
+        "x2 zeigt die 2D-Welt doppelt so groß, Pixel für Pixel. Texte, Menüs und die 3D-Welt bleiben gleich. Manche Rätsel nutzen es immer.",
+        "x2 は 2D の せかいを ちょうど 2ばいの おおきさで みせます. もじや メニューや 3D の せかいは かわりません. なぞときの ばしょでは いつも x2 です.")},
 
     /* 3D > CAMERA */
     {NULL, OPT_VOXEL, CTR_TEXT(

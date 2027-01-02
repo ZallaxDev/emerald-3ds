@@ -9547,6 +9547,8 @@ static float sVelocityX, sVelocityZ;
 /* Where the player stood last frame; moved with the coordinates on a crossing
  * (HandleMapChange), so that the heading carries across it. */
 static float sLastX, sLastZ;
+/* The player's square the frame before, for a warp within one map. */
+static float sLastTileX, sLastTileZ;
 
 static void TrackMotion(float x, float z, bool reset)
 {
@@ -12093,9 +12095,23 @@ static bool UpdatePlace(bool ahead)
     }
     else if (!sBattle.on)
     {
-        VoxelCamera_SetGround(&sCamera, VoxelEntities_PlayerGround(), 0);
-        VoxelCamera_Update(&sCamera, smoothX, smoothZ);
+        /* A warp to another place of the same map (the warp panels of a Gym
+         * or a hideout) is a cut too: the camera slid there through the
+         * fade, over the rooms in between. */
+        if (fabsf(playerX - sLastTileX) > VOXEL_CROSSING_STEP || fabsf(playerZ - sLastTileZ) > VOXEL_CROSSING_STEP)
+        {
+            cut = true;
+            VoxelCamera_SetGround(&sCamera, VoxelEntities_PlayerGround(), 1);
+            VoxelCamera_Snap(&sCamera, smoothX, smoothZ);
+        }
+        else
+        {
+            VoxelCamera_SetGround(&sCamera, VoxelEntities_PlayerGround(), 0);
+            VoxelCamera_Update(&sCamera, smoothX, smoothZ);
+        }
     }
+    sLastTileX = playerX;
+    sLastTileZ = playerZ;
     /* The swoop to or from the 2D field, on top of the player's pose. */
     if (!sBattle.on)
         VoxelCamera_Swoop(&sCamera, sSwoop);

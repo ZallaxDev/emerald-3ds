@@ -2,6 +2,7 @@
  * The part of the overworld on screen, for the map objects (3ds_field_view.h).
  */
 #include "3ds_field_view.h"
+#include "3ds_close_view.h"
 #include <math.h>
 #include <string.h>
 
@@ -28,7 +29,8 @@
  * The voxel camera (voxel_camera.c): a 35-degree vertical field of view on
  * the 400x240 screen, looking down at the player's pitch from a horizontal
  * distance of (8 + scale) / zoom, the scale growing with the map up to 5.
- * The largest is taken: further out, the camera sees further.
+ * The largest is taken: further out, the camera sees further. The areas that
+ * want a close view bound the two (3ds_close_view.h).
  */
 #define VOXEL_FOV 35.0f
 #define VOXEL_ASPECT (400.0f / 240.0f)
@@ -57,17 +59,22 @@ static float Clamp(float value, float lo, float hi)
     return value < lo ? lo : value > hi ? hi : value;
 }
 
-void CtrFieldView_Voxel(CtrFieldView *view, float pitchDegrees, float zoomPercent)
+void CtrFieldView_Voxel(CtrFieldView *view, float pitchDegrees, float zoomPercent, bool close)
 {
-    float pitch = pitchDegrees * DEG_TO_RAD;
+    float pitch;
     float halfFov = VOXEL_FOV * 0.5f * DEG_TO_RAD;
     float tanX = tanf(halfFov) * VOXEL_ASPECT;
     float distance = VOXEL_DISTANCE * 100.0f / (zoomPercent > 1.0f ? zoomPercent : 100.0f);
-    float height = tanf(pitch) * distance;
-    float farHeight = height + VOXEL_GROUND_DROP;
-    float nearHeight = height - VOXEL_PERSON_HEIGHT;
-    float upper = pitch - halfFov, lower = pitch + halfFov;
+    float height, farHeight, nearHeight, upper, lower;
     float farGround, nearGround;
+
+    CtrCloseView_Limit(close, &pitchDegrees, &distance);
+    pitch = pitchDegrees * DEG_TO_RAD;
+    height = tanf(pitch) * distance;
+    farHeight = height + VOXEL_GROUND_DROP;
+    nearHeight = height - VOXEL_PERSON_HEIGHT;
+    upper = pitch - halfFov;
+    lower = pitch + halfFov;
 
     /* The top edge of the picture meets the ground (or reaches the bound,
      * looking at or over the horizon). */
@@ -161,7 +168,8 @@ const CtrFieldView *CtrFieldView_Current(void)
      * the voxel world does not draw is shown in 2D within the larger view. */
     bool voxel = CtrSettings_Voxel();
     int pitch = CtrSettings_VoxelPitch(), zoom = CtrSettings_VoxelZoom();
-    int key = voxel ? 1 + ((pitch & 0xFF) << 1) + ((zoom & 0x3FF) << 9) : 0;
+    bool close = voxel && CtrCloseView_Wanted();
+    int key = voxel ? 1 + ((pitch & 0xFF) << 1) + ((zoom & 0x3FF) << 9) + (close ? 1 << 20 : 0) : 0;
     int shiftX = voxel ? sVoxelShiftX : sFlatShiftX, shiftY = voxel ? sVoxelShiftY : sFlatShiftY;
 
     if (key != sKey || shiftX != sView.shiftX || shiftY != sView.shiftY)
@@ -169,7 +177,7 @@ const CtrFieldView *CtrFieldView_Current(void)
         CtrFieldView view;
 
         if (voxel)
-            CtrFieldView_Voxel(&view, (float)pitch, (float)zoom);
+            CtrFieldView_Voxel(&view, (float)pitch, (float)zoom, close);
         else
             CtrFieldView_Flat(&view);
         view.shiftX = shiftX;

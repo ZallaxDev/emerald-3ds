@@ -4,6 +4,7 @@
 
 #include <math.h>
 
+#include "3ds_close_view.h"
 #include "3ds_field_view.h"
 #include "3ds_platform.h"
 #include "voxel_camera.h"
@@ -89,7 +90,8 @@ static void Place(VoxelCamera *cam)
  * by connections all take the ceiling: the player walks from one to the next
  * with no fade, and a 20x20 town (Oldale, Dewford) would otherwise pull the
  * camera in at once on crossing its edge. The pitch and the zoom are the
- * player's (bottom-screen options; 40 degrees, 100%). */
+ * player's (bottom-screen options; 40 degrees, 100%), but for the areas that
+ * want a close view, which bound both (3ds_close_view.h). */
 static void AdaptDistance(VoxelCamera *cam)
 {
     int mapW = 0, mapH = 0;
@@ -104,6 +106,7 @@ static void AdaptDistance(VoxelCamera *cam)
     }
     cam->distance = (8.0f + scale) * 100.0f / (float)CtrSettings_VoxelZoom();
     cam->pitch = (float)CtrSettings_VoxelPitch();
+    CtrCloseView_Limit(CtrCloseView_Wanted(), &cam->pitch, &cam->distance);
 }
 
 static float Between(float value, float lo, float hi)

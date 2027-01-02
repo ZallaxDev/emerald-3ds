@@ -40,6 +40,12 @@
   but the published versions left the models out and kept the older relief.
 - Voxel: a square of ground not ready yet is filled with its flat drawing
   instead of black while walking.
+- A closer view in the Gyms and other buildings whose maze or puzzle counts on
+  not seeing the whole of it, about as much as the original screen showed round
+  the player: the Gyms of Rustboro, Dewford, Mauville, Lavaridge, Petalburg,
+  Fortree and Mossdeep, the Trick House, the Aqua Hideout, New Mauville and the
+  Battle Pyramid. The 3D camera comes nearer and the 2D world is shown at x2
+  there; your 3D ANGLE, 3D ZOOM and 2D ZOOM stay as you set them.
 - STATUS IMMUNITY (OPTIONS > WORLD > MOVES, off by default): Electric types and
   Pokémon with Lightning Rod cannot be paralysed, as in later games. Link
   battles, the Battle Frontier and replays keep the original rule. By

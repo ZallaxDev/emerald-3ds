@@ -32,6 +32,8 @@ static bool field = true, option, available = true, updateReady = true, warming,
 static bool terrainOmitted;
 static bool zoomOption;
 static CtrFieldZoom sFieldZoom;
+static bool closeView;
+static bool CtrCloseView_Wanted(void) { return closeView; }
 static float sWorldZoom = 1.0f, sWorldOffX, sWorldOffY;
 static uint64_t clockFrame = 1;
 typedef struct {
@@ -250,6 +252,31 @@ static void zoom_test(void)
     field = false;
     step(1, false);
     field = true;
+    zoom_step(1);
+    assert(sWorldZoom == 1.0f);
+    /* An area that wants a close view, the option at x1: twice the size as
+     * its map comes up, 1:1 under the voxel world there, and 1:1 again as
+     * the map after it does. */
+    closeView = true;
+    field = false;
+    step(1, false);
+    field = true;
+    zoom_step(1);
+    assert(sWorldZoom == 2.0f);
+    option = true;
+    for (unsigned i = 0; i < 200; ++i) zoom_step(1);
+    assert(sFieldMode == FIELD_MODE_VOXEL && sWorldZoom == 1.0f);
+    option = false;
+    for (unsigned i = 0; i < 200; ++i) zoom_step(1);
+    assert(sFieldMode == FIELD_MODE_PIXEL && sWorldZoom == 2.0f);
+    /* The map may change only once the field is back: at once all the same. */
+    for (unsigned i = 0; i < 4; ++i)
+    {
+        closeView = !closeView;
+        zoom_step(1);
+        assert(sWorldZoom == (closeView ? 2.0f : 1.0f));
+    }
+    closeView = false;
     zoom_step(1);
     assert(sWorldZoom == 1.0f);
     puts("PASS actual FieldZoomFrame: eases with the option, 1:1 under the voxel world and its swoop, cancelled, held and cut");
