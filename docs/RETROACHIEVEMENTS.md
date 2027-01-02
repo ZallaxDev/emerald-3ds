@@ -948,3 +948,57 @@ flags, unknown options, an attempted one-shot cheat, disable-after-use,
 hidden diagnostic configuration and 10,000 unchanged refreshes with no
 additional settings reads. Strict C and sanitizer tests plus native
 ARM11 syntax checks passed; popup layout still needs physical review.
+
+## Automated native ARM11 execution in CI
+
+The independent `ARM11 preview smoke (ROM-free)` job runs alongside
+the host and engine jobs and is required by the existing
+`build-3ds` aggregate whenever code, build, license or workflow changes
+require native verification. It shares the engine job's conservative
+documentation-only skip; the report parser still runs in host CI. It
+uses the exact locked devkitARM Docker
+base (not a full game/release build), with a read-only checkout and
+network-disabled compiler container. The job downloads only the
+SHA-256-pinned rcheevos and Monocypher source archives and the official
+Azahar 2127.1.1 x86-64 libretro binary (release digest
+`f04dd1dacaeed833bff0c97b29a2bc92a31b66b740e04cf0c55c432cd5fdc020`).
+No protected game assets, ROM, real account, saved game or official
+achievement definitions are needed.
+
+It builds two small native 3DSX probes using production code:
+- Async session, mock login, interrupted definition fetch and bounded
+  recovery, read-only earned history, local gameplay candidate, reset,
+  trainer change, pointer relocation, cancellation and close.
+- Real emulated device worker, PS RNG smoke, Argon2id seal/open, wrong
+  passphrase and tamper rejection, actual save replacement helper in a
+  fresh isolated virtual SD scratch directory, exact readback, Forget,
+  and scratch-folder removal.
+
+Each executable runs in a separate bounded headless emulator process,
+with a fresh isolated virtual SD and discarded media output. Only a
+complete atomic PASS report with exact expected synthetic request
+counts and every required check is accepted. The vault runner also
+checks that no diagnostic folder remained. Fourteen negative parser
+controls cover missing, contradictory, duplicate, malformed or failing
+reports. The native session uses synthetic HTTP callbacks and neither
+probe links the real account HTTP transport.
+
+To run the identical source-only checks locally with the locked toolchain
+and supplied pinned dependencies:
+
+```sh
+bash tools/ci_ra_native_smoke.sh /path/to/rcheevos /path/to/monocypher /tmp/ra-native-smoke
+python tools/ra_native_smoke_runner.py --core /path/to/azahar_libretro.so \
+  --probe /tmp/ra-native-smoke/session.3dsx --kind session
+python tools/ra_native_smoke_runner.py --core /path/to/azahar_libretro.so \
+  --probe /tmp/ra-native-smoke/vault.3dsx --kind vault
+```
+
+The local locked SDK build took about 13 seconds, with the exact pinned
+core running the session probe in 70 emulator frames and the vault
+probe in 1,070 frames (under eight seconds combined on the development
+host). Hosted download/setup and timing may differ; the job is
+parallel, not on the engine jobs' dependency path. These checks
+continuously catch native runtime regressions that a compile-only
+test misses, but do not certify real console timing, device TLS,
+physical SD reliability or actual game completion.

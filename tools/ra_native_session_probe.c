@@ -69,7 +69,9 @@ static bool Close(CtrRaSession *s)
 int main(void)
 {
     gfxInitDefault();consoleInit(GFX_TOP,NULL);
-    FILE *f=fopen("sdmc:/ra-native-session-probe.txt","wb");
+    const char *temp="sdmc:/ra-native-session-probe.tmp";
+    const char *final="sdmc:/ra-native-session-probe.txt";
+    FILE *f=fopen(temp,"wb");
     if(f){fprintf(f,"RA native synthetic session probe v1\n");fflush(f);}
     uint8_t direct[4]={0},pointer[4]={0},live[4]={0};
     CtrRaMemory map;CtrRaMemory_Init(&map);
@@ -122,8 +124,12 @@ int main(void)
         fprintf(f,"requests login=%u definitions=%u history=%u unexpected=%u\n",m.login,m.sets,m.history,m.unexpected);
         fprintf(f,"cancel requests login=%u definitions=%u history=%u unexpected=%u\n",
                 blocked.login,blocked.sets,blocked.history,blocked.unexpected);
-        fprintf(f,"END %s\n",ok?"PASS":"FAIL");fclose(f);
-    }
+        bool written=fprintf(f,"END %s\n",ok?"PASS":"FAIL")>0 && fflush(f)==0 && !ferror(f);
+        if(fclose(f)!=0)written=false;
+        if(written)written=rename(temp,final)==0;
+        if(!written)remove(temp);
+        ok=ok&&written;
+    } else ok=false;
     printf("Native session probe: %s\n",ok?"PASS":"FAIL");
     while(aptMainLoop()){
         hidScanInput();if(hidKeysDown()&KEY_START)break;

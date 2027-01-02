@@ -108,6 +108,7 @@ jobs:
           python 3ds_port/tests/ra_native_game_runner_test.py
           python 3ds_port/tests/ra_creature_fields_test.py
           python 3ds_port/tests/ra_compatibility_audit_test.py
+          python 3ds_port/tests/ra_native_smoke_runner_test.py
           gcc -std=c99 -O2 -Wall -Wextra -Werror -I3ds_port/include \
               3ds_port/tests/ra_compat_test.c 3ds_port/src/3ds_ra_compat.c -o /tmp/ra_compat_test
           /tmp/ra_compat_test
@@ -300,6 +301,53 @@ jobs:
           echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $tmp/actionlint.tar.gz" | sha256sum -c -
           tar -xzf "$tmp/actionlint.tar.gz" -C "$tmp" actionlint
           "$tmp/actionlint" -config-file .github/actionlint.yaml -shellcheck="" -pyflakes="" -color
+
+  native-preview-smoke:
+    name: ARM11 preview smoke (ROM-free)
+    needs: release-versions
+    if: needs.release-versions.outputs.engine == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      DEVKIT_IMAGE: ${{ needs.release-versions.outputs.devkit_image }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Fetch verified standalone test dependencies
+        run: |
+          set -euo pipefail
+          tmp="$RUNNER_TEMP/ra-native-smoke"
+          mkdir -p "$tmp/rcheevos" "$tmp/monocypher" "$tmp/bin"
+          curl -fsSL --retry 3 --max-time 120 https://codeload.github.com/RetroAchievements/rcheevos/tar.gz/1433173220a7eaede6a9ed7a18e94117be1821e0 -o "$tmp/rcheevos.tar.gz"
+          echo "da635153d2dab228f3a3ef672bae56a7a6e5f57f1aacd420133521c5d3768cec  $tmp/rcheevos.tar.gz" | sha256sum -c -
+          tar xzf "$tmp/rcheevos.tar.gz" --strip-components=1 -C "$tmp/rcheevos"
+          curl -fsSL --retry 3 --max-time 120 https://codeload.github.com/LoupVaillant/Monocypher/tar.gz/ab2b16dd619ad5f6979a4fbe69cfa324a6fcc35f -o "$tmp/monocypher.tar.gz"
+          echo "60dda1114a817826a0c753275190968e1b4a2d9f7e31e3d6daa09272c4746f5f  $tmp/monocypher.tar.gz" | sha256sum -c -
+          tar xzf "$tmp/monocypher.tar.gz" --strip-components=1 -C "$tmp/monocypher"
+          curl -fsSL --retry 3 --max-time 120 https://github.com/azahar-emu/azahar/releases/download/2127.1.1/azahar-libretro-linux-x86_64-2127.1.1.zip -o "$tmp/azahar.zip"
+          echo "f04dd1dacaeed833bff0c97b29a2bc92a31b66b740e04cf0c55c432cd5fdc020  $tmp/azahar.zip" | sha256sum -c -
+          unzip -p "$tmp/azahar.zip" azahar_libretro.so > "$tmp/azahar_libretro.so"
+          test -s "$tmp/azahar_libretro.so"
+      - name: Build isolated ARM11 session and vault probes
+        run: |
+          set -euo pipefail
+          tmp="$RUNNER_TEMP/ra-native-smoke"
+          # Use the immutable SDK base only, not the much larger game release build.
+          # Compilers get a read-only checkout and no network access.
+          docker pull "$DEVKIT_IMAGE" || docker pull "$DEVKIT_IMAGE"
+          docker run --rm --network none --user "$(id -u):$(id -g)" \
+            -e HOME=/tmp -e DEVKITPRO=/opt/devkitpro -e DEVKITARM=/opt/devkitpro/devkitARM \
+            -v "$GITHUB_WORKSPACE:/work:ro" -v "$tmp:/probe" -w /work "$DEVKIT_IMAGE" \
+            bash tools/ci_ra_native_smoke.sh /probe/rcheevos /probe/monocypher /probe/bin
+      - name: Execute native session and vault probes in isolated emulated storage
+        run: |
+          set -euo pipefail
+          tmp="$RUNNER_TEMP/ra-native-smoke"
+          # Separate processes and temp virtual SDs. No real ROM, account,
+          # authentic achievement definitions or HTTP client in either probe.
+          timeout 180s python3 tools/ra_native_smoke_runner.py --core "$tmp/azahar_libretro.so" --probe "$tmp/bin/session.3dsx" --kind session | tee -a "$GITHUB_STEP_SUMMARY"
+          timeout 180s python3 tools/ra_native_smoke_runner.py --core "$tmp/azahar_libretro.so" --probe "$tmp/bin/vault.3dsx" --kind vault | tee -a "$GITHUB_STEP_SUMMARY"
 
   engine:
     name: engine (3D ${{ matrix.stereo == '1' && 'On' || 'Off' }})
@@ -538,9 +586,9 @@ jobs:
 
   # Keep the original check name stable for branch protection. Every public
   # regression, audit and host job must succeed, even for a docs-only
-  # PR; only the two expensive engine builds may be intentionally skipped.
+  # PR; only native code jobs may be intentionally skipped for docs-only changes.
   build-3ds:
-    needs: [release-versions, audit-and-python, host-tests, runtime-regressions, sanitizer, static-analysis, engine]
+    needs: [release-versions, audit-and-python, host-tests, runtime-regressions, sanitizer, static-analysis, native-preview-smoke, engine]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -555,6 +603,7 @@ jobs:
           RUNTIME: ${{ needs.runtime-regressions.result }}
           MEMORY: ${{ needs.sanitizer.result }}
           STATIC: ${{ needs.static-analysis.result }}
+          NATIVE_PREVIEW: ${{ needs.native-preview-smoke.result }}
         run: |
           test "$VERSIONS" = success
           test "$AUDIT" = success
@@ -563,10 +612,12 @@ jobs:
           test "$MEMORY" = success
           test "$STATIC" = success
           if [ "$REQUIRED" = false ]; then
+            test "$NATIVE_PREVIEW" = skipped
             test "$ENGINE" = skipped
-            echo 'Documentation-only PR; engine compilation not needed.' >> "$GITHUB_STEP_SUMMARY"
+            echo 'Documentation-only PR; native smoke and engine compilation not needed.' >> "$GITHUB_STEP_SUMMARY"
           else
             test "$REQUIRED" = true
+            test "$NATIVE_PREVIEW" = success
             test "$ENGINE" = success
           fi
       - uses: actions/download-artifact@v8.0.2
