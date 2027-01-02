@@ -36,6 +36,7 @@
 #include "link_rfu.h"
 #include "AgbRfu_LinkManager.h"
 #include "3ds_local.h"
+#include "3ds_data_paths.h"
 
 /* stdlib.h does not go with the game's own macros. */
 unsigned long strtoul(const char *text, char **end, int base);
@@ -51,7 +52,7 @@ static MainCallback sLastCallback;
 static void ReadScript(void)
 {
     static char text[64 * 1024];
-    FILE *file = fopen("sdmc:/3ds/emerald3ds/linktest.txt", "r");
+    FILE *file = fopen(CTR_DATA_DIR "linktest.txt", "r");
     char *p = text;
     size_t got;
 

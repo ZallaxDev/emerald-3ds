@@ -19,6 +19,7 @@ INC = ROOT / "3ds_port/include"
 # documentation for a runtime write. All normal/preview filesystem literals
 # must go through the shared directory macros, including debug paths.
 tokens = re.compile(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\])*"', re.S)
+unscoped = []
 for subtree in (SRC, INC):
     for path in subtree.rglob("*"):
         if path.suffix not in (".c", ".h", ".inc") or path.name == "3ds_data_paths.h":
@@ -26,7 +27,8 @@ for subtree in (SRC, INC):
         for token in tokens.findall(path.read_text(encoding="utf-8")):
             if token.startswith('"') and ("/3ds/emerald3ds/" in token or
                                         token == '"sdmc:/3ds/emerald3ds"'):
-                raise AssertionError(f"Unscoped normal installation path: {path.relative_to(ROOT)}")
+                unscoped.append((str(path.relative_to(ROOT)), token))
+assert not unscoped, f"Unscoped normal installation paths: {unscoped}"
 
 compat = (SRC / "3ds_compat.c").read_text()
 migration = re.search(r"static void MigrateOldSave\(void\)\n\{.*?\n\}", compat, re.S)

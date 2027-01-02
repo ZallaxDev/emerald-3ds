@@ -22,7 +22,8 @@
  * console the same day). The voxel world is seen to go and come back: that is
  * its VRAM being made again.
  */
-#define STALL_DIR "sdmc:/3ds/emerald3ds/"
+#include "3ds_data_paths.h"
+#define STALL_DIR CTR_DATA_DIR
 #define STALL_MAGIC 0x474E4148u /* "HANG" */
 #define STALL_FILES 6u
 
