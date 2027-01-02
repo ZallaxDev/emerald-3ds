@@ -140,6 +140,8 @@ static void DrawFogLattice(unsigned attr2, unsigned bank, unsigned width, unsign
  */
 static unsigned sSpriteFirst;
 static bool sSpritePending;
+/* The batch's own matrix in place of the base view (BattleWorldCasts). */
+static const C3D_Mtx *sSpriteView;
 
 static void SpriteBatchFlush(void)
 {
@@ -156,7 +158,14 @@ static void SpriteBatchFlush(void)
     /* The batch's vertices are in the base view. An affine sprite drawn just
      * before it opened (the bag) leaves its own matrix set, which carried the
      * whole batch - the bag's item icon - off by that sprite's place. */
-    ViewBase();
+    if (sSpriteView)
+    {
+        C3D_Mtx matrix = *sSpriteView;
+
+        ViewAffine(&matrix);
+    }
+    else
+        ViewBase();
     C2D_DrawImageAt((C2D_Image){&sAtlas, &none}, 0, 0, 0, &sTint, 1, 1);
     C2D_Flush();
     attr = C3D_GetAttrInfo();

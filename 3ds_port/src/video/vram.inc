@@ -23,6 +23,7 @@ void CtrVideo_NotifyTilesetAnimWrite(const void *dest, unsigned bytes)
 static CtrVideoStats sStats;
 static C3D_Tex sAtlas, sSurface;
 /* The voxel bloom's quarter-size target (VoxelBloomPrepare); absent, no bloom. */
+#define BLOOM_TEX_H 128 /* the glow, and the 3D battle's blurred distance under it */
 static C3D_Tex sBloomTex;
 static C3D_RenderTarget *sBloom;
 static bool sBloomBlack; /* cleared since it was made (VoxelBloomPrepare) */

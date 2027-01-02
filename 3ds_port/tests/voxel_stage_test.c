@@ -1,12 +1,12 @@
 /*
- * The 3D battle's stage search (src/voxel/voxel_stage.inc) over rooms built
- * by hand, which is all that unit needs: the cells of its grid.
+ * The 3D battle's stage search (src/voxel/voxel_stage.inc) over places built
+ * by hand, which is all that unit needs: the cells it asks for (StageRead).
  *
- * It checks the two things the search was getting wrong in a small room - a
- * battler put inside a wall, and a battler with a wall right at its back -
- * and that an open map is still framed exactly as it was. It also prints the
- * floor each shot asks for and what the search costs a spot, the numbers the
- * shots are chosen by.
+ * The proportion first: every shot the search may take draws the world one
+ * size beside the battlers' pictures, and never larger. Then what it looks
+ * for in a place: the battlers on one floor, the line of sight to them clear
+ * of trees, walls and mountains, no black, and a spot further off before
+ * anything else gives.
  */
 #include <assert.h>
 #include <math.h>
@@ -22,367 +22,242 @@
 
 #include "voxel_stage.inc"
 
-/* ── Rooms ──────────────────────────────────────────────────────────────── */
+/* --- Places ------------------------------------------------------------- */
 
-/* Every cell plain open ground, as a route's middle is. */
-static void Open(void)
+/* The place a test is in: its cells by where they are in the world. */
+static void (*sPlace)(StageCell *cell, int x, int z);
+
+static void StageRead(StageCell *cell, int x, int z)
 {
-    memset(sGrid, 0, sizeof(sGrid));
-    for (int z = 0; z < GRID_H; ++z)
-        for (int x = 0; x < GRID_W; ++x)
-            sGrid[z][x].kind = GROUND_PLAIN;
+    memset(cell, 0, sizeof(*cell));
+    sPlace(cell, x, z);
 }
 
-/*
- * A room of floor `w` by `d` cells with its north-west corner at world
- * (x0, z0): a wall `wall` tiles high along its north side and its two sides,
- * and the black filler of an indoor map everywhere else - which is a gym's
- * room (Petalburg's are nine cells across and five or six deep, with the
- * black between them, data/layouts/PetalburgCity_Gym).
- */
-static void Room(int x0, int z0, int w, int d, float wall)
+static void Open(StageCell *cell, int x, int z)
 {
-    memset(sGrid, 0, sizeof(sGrid));
-    for (int z = 0; z < GRID_H; ++z)
-        for (int x = 0; x < GRID_W; ++x)
-        {
-            StageCell *cell = &sGrid[z][x];
-            int wx = sGridX + GRID_X0 + x, wz = sGridZ + GRID_Z0 + z;
-
-            if (wx >= x0 && wx < x0 + w && wz >= z0 && wz < z0 + d)
-                continue; /* the floor */
-            cell->kind = GROUND_VOID;
-            cell->blocked = true;
-            /* The wall the room is drawn with: its north row and its sides,
-             * one cell thick, as the rooms are modelled. */
-            if (wx >= x0 - 1 && wx <= x0 + w && wz >= z0 - 1 && wz <= z0 + d - 1)
-            {
-                cell->kind = GROUND_PLAIN;
-                cell->top = wall;
-            }
-        }
+    (void)cell; (void)x; (void)z; /* plain open ground, as a route's middle */
 }
 
-/* Where the two battlers' feet fall for the best spot found, in world cells. */
-static void Feet(const StageHunt *h, int side, int *x, int *z)
+/* A floor of `w` by `d` from the origin, its north and side walls two tiles
+ * high and the black of an indoor map round them. */
+static void Room(StageCell *cell, int x, int z, int w, int d)
 {
-    *x = (int)floorf(h->bestX + h->search.feetX[side]);
-    *z = (int)floorf(h->bestZ + h->search.feetZ[side]);
+    if (x >= 0 && x < w && z >= 0 && z < d)
+        return;
+    cell->blocked = true;
+    if (x >= -1 && x <= w && z >= -1 && z < d)
+        cell->top = 2.0f;
+    else
+        cell->kind = GROUND_VOID;
 }
 
-static const StageCell *FeetCell(const StageHunt *h, int side)
-{
-    int x, z;
+static void Hall(StageCell *cell, int x, int z) { Room(cell, x, z, 20, 16); }
+static void Gym(StageCell *cell, int x, int z) { Room(cell, x, z, 9, 7); }
+static void Corridor(StageCell *cell, int x, int z) { Room(cell, x, z, 2, 14); }
 
-    Feet(h, side, &x, &z);
-    return CellAtCell(x, z);
+/* Trees, all along, two rows south of the player's spot. */
+static void TreesInFront(StageCell *cell, int x, int z)
+{
+    (void)x;
+    if (z == 2 || z == 3) { cell->top = 2.4f; cell->blocked = true; }
 }
 
-/* The whole search in one go, from the player's tile. */
-static void Hunt(StageHunt *h, float px, float pz, void (*build)(void))
+/* A mountain four tiles high from the third row south: ground, no object. */
+static void MountainInFront(StageCell *cell, int x, int z)
 {
-    static const uint8_t plain[2] = {GROUND_PLAIN, GROUND_PLAIN};
+    (void)x;
+    if (z >= 3) cell->lift = 4.0f;
+}
 
-    StageHunt_Begin(h, px + 0.5f, pz + 0.5f, plain);
-    build();
-    while (!StageHunt_Step(h, 8))
+/* A terrace a tile higher from two columns east of the player on. */
+static void Terrace(StageCell *cell, int x, int z)
+{
+    (void)z;
+    if (x >= 2) cell->lift = 1.0f;
+}
+
+/* A clearing of open ground ten tiles east, in a wood. */
+static void Clearing(StageCell *cell, int x, int z)
+{
+    if (x < 5 && !(x == 0 && z == 0)) { cell->top = 2.4f; cell->blocked = true; }
+}
+
+static void Shore(StageCell *cell, int x, int z)
+{
+    (void)x;
+    if (z < 2) cell->kind = GROUND_WATER;
+}
+
+/* A low mound just south of where the far battler would stand: it hides the
+ * ground at its feet, not the battler. */
+static void Mound(StageCell *cell, int x, int z)
+{
+    if (x >= 3 && x <= 5 && z >= -2 && z <= -1) cell->lift = 1.0f;
+}
+
+/* A bridge's deck, five columns by nine rows, three tiles over the sea and
+ * railed all round. */
+static void Deck(StageCell *cell, int x, int z)
+{
+    if (x < -3 || x > 3 || z < -5 || z > 5)
+    {
+        cell->kind = GROUND_WATER;
+        return;
+    }
+    cell->lift = 3.0f;
+    if (x == -3 || x == 3 || z == -5 || z == 5) { cell->top = 0.8f; cell->blocked = true; }
+}
+
+/* A shelf two tiles up, its foot open ground: who is on it stays on it. */
+static void Shelf(StageCell *cell, int x, int z)
+{
+    (void)x;
+    if (z >= -8 && z < 4) cell->lift = 2.0f;
+}
+
+static StageHunt Hunt(const char *name, void (*place)(StageCell *, int, int), int x, int z, bool doubles,
+                      uint8_t ground)
+{
+    const uint8_t want[2] = {ground, ground};
+    StageHunt h;
+
+    sPlace = place;
+    StageHunt_Begin(&h, x + 0.5f, z + 0.5f, doubles, want, false);
+    while (!StageHunt_Step(&h, 96, 8))
         ;
+    printf("%-18s shot %u, spot %+.1f,%+.1f, covered %.2f, black %.2f, feet %s; %u spots, %u cells\n", name,
+           h.bestShot, (double)(h.bestX + h.nearX - h.playerX), (double)(h.bestZ + h.nearZ - h.playerZ),
+           (double)h.faults.cover, (double)h.faults.black, h.faults.feet ? "BAD" : "good", h.scored, sGridRead);
+    return h;
 }
 
-static void HuntRoom(StageHunt *h, float px, float pz, int x0, int z0, int w, int d, float wall)
-{
-    static const uint8_t plain[2] = {GROUND_PLAIN, GROUND_PLAIN};
+/* --- Where no shot fits --------------------------------------------------- */
 
-    StageHunt_Begin(h, px + 0.5f, pz + 0.5f, plain);
-    Room(x0, z0, w, d, wall);
-    while (!StageHunt_Step(h, 8))
-        ;
+/* A maze: corridors three cells wide between walls two cells tall, black
+ * round it. */
+static void Maze(StageCell *cell, int x, int z)
+{
+    if (x < 0 || x >= 10 || z < 0 || z >= 15)
+        cell->kind = GROUND_VOID;
+    else if (z % 5 >= 2)
+        return;
+    cell->blocked = true;
+    cell->top = cell->kind == GROUND_VOID ? 0.0f : 1.5f;
 }
 
-/* ── What each shot asks for ────────────────────────────────────────────── */
-
-static void ReportShots(void)
+static void TestCrowded(void)
 {
-    static const uint8_t plain[2] = {GROUND_PLAIN, GROUND_PLAIN};
+    StageHunt h = Hunt("maze", Maze, 4, 8, false, GROUND_PLAIN);
 
-    printf("shot      eye            feet (player)   feet (enemy)   span  floor needed\n");
-    for (unsigned v = 0; v < STAGE_VIEWS; ++v)
-    {
-        StageSearch s;
-        float south, north;
+    assert(StageCrowded(&h.faults, STAGE_CROWDED));
+    /* an open place keeps the world */
+    h = Hunt("hall again", Hall, 9, 8, false, GROUND_PLAIN);
+    assert(!StageCrowded(&h.faults, STAGE_CROWDED));
+}
 
-        StageSearch_Init(&s, sStageViews[v].pitch, sStageViews[v].distance, plain);
-        /* A wall two tiles high in front, and the near one's own back. */
-        south = s.feetZ[0] + 2.0f * s.frontPerHeight;
-        north = s.feetZ[1] - s.needBack[1];
-        printf("%2.0f deg %.1f  (%.2f, %.2f)  (%+.2f, %+.2f)  (%+.2f, %+.2f)  %.2f  %.2f tiles "
-               "(%+.2f south, %+.2f north)\n",
-               (double)sStageViews[v].pitch, (double)sStageViews[v].distance,
-               (double)s.view.eyeY, (double)s.view.eyeZ,
-               (double)s.feetX[0], (double)s.feetZ[0], (double)s.feetX[1], (double)s.feetZ[1],
-               (double)(s.feetX[1] - s.feetX[0]), (double)(south - north),
-               (double)south, (double)north);
-        /* The eye is where VoxelCamera_Frame puts it: `distance` south of the
-         * target and tan(pitch) of that above it. */
-        assert(fabsf(s.view.eyeZ - sStageViews[v].distance) < 0.001f);
-        assert(fabsf(s.view.eyeY - sStageViews[v].distance
-                     * tanf(sStageViews[v].pitch * DEG_TO_RAD)) < 0.001f);
-        /* The bottom of the shot is the near battler's own feet. */
+/* --- The proportion ----------------------------------------------------- */
+
+/* Pixels a tile across takes at a point of the ground. */
+static float TilePixels(const BattleView *v, float x, float z)
+{
+    float ax, ay, bx, by;
+    bool seen = Project(v, x - 0.5f, 0.0f, z, &ax, &ay) && Project(v, x + 0.5f, 0.0f, z, &bx, &by);
+
+    assert(seen);
+    return bx - ax;
+}
+
+static void TestProportion(void)
+{
+    const uint8_t plain[2] = {GROUND_PLAIN, GROUND_PLAIN};
+    float first = 0.0f;
+
+    for (unsigned i = 0; i < STAGE_SHOTS; ++i)
+        for (int doubles = 0; doubles < 2; ++doubles)
         {
-            float x, z;
+            StageSearch s;
+            float x, z, near, far, front, distance, fov;
 
-            ScreenToGround(&s.view, GbaToScreenX(120.0f), (float)(CTR_GAME_HEIGHT - 48), &x, &z);
-            assert(fabsf(z - s.feetZ[0]) < 0.01f);
+            StageShot(sStagePitch[i], &distance, &fov);
+            StageSearch_Init(&s, sStagePitch[i], distance, fov, doubles, plain);
+            near = TilePixels(&s.view, s.feetX[0], s.feetZ[0]);
+            far = TilePixels(&s.view, s.feetX[1], s.feetZ[1]);
+            ScreenToGround(&s.view, CTR_GAME_WIDTH / 2, CTR_GAME_HEIGHT, &x, &z);
+            front = TilePixels(&s.view, x, z);
+            printf("shot %u%s: a tile is %.1f px at the near battler, %.1f at the far one, %.1f at the front\n",
+                   i, doubles ? " doubles" : "", (double)near, (double)far, (double)front);
+            assert(near <= VOXEL_BATTLE_NEAR_PX && front <= VOXEL_BATTLE_FRONT_PX && far >= VOXEL_BATTLE_FAR_PX);
+            if (i == 0 && !doubles) first = near * cosf(sStagePitch[i] * DEG_TO_RAD);
+            /* what stands there is as tall in every shot (and no wider in the steepest) */
+            if (!doubles && sStagePitch[i] <= VOXEL_BATTLE_FULL_PITCH)
+                assert(fabsf(near * cosf(sStagePitch[i] * DEG_TO_RAD) - first) < 0.5f);
+            /* the eye where VoxelCamera_Frame puts it */
+            assert(fabsf(s.view.eyeZ - distance) < 0.001f);
+            assert(fabsf(s.view.eyeY - distance * tanf(sStagePitch[i] * DEG_TO_RAD)) < 0.001f);
         }
-        /* A wall as far behind as the shot asks has its foot exactly on the
-         * line of the battler's picture the shots are chosen by, and no
-         * lower (STAGE_BACK_SHARE). */
-        for (int side = 0; side < 2; ++side)
-        {
-            float sx = 0.0f, sy = 0.0f, feet, line;
-            bool seen;
-
-            feet = GbaToScreenY(side == 0 ? FEET_PLAYER_Y : FEET_ENEMY_Y);
-            line = s.rect[side][1] + STAGE_BACK_SHARE * (feet - s.rect[side][1]);
-            seen = Project(&s.view, 0.0f, 0.0f, s.feetZ[side] - s.needBack[side], &sx, &sy);
-            assert(seen && fabsf(sy - line) < 0.5f);
-        }
-    }
-    /*
-     * Every shot after the first asks for less of a room than the one before
-     * it: a whole tile less of floor north to south, so that trying it can
-     * win a room the one before lost and the ladder is worth climbing, and
-     * less of each single thing the search measures - the floor in front of
-     * the near battler, the clearance behind each of them, and the span their
-     * feet stand apart across a corridor.
-     */
-    for (unsigned v = 1; v < STAGE_VIEWS; ++v)
-    {
-        StageSearch wide, tight;
-        float needWide, needTight;
-
-        StageSearch_Init(&wide, sStageViews[v - 1].pitch, sStageViews[v - 1].distance, plain);
-        StageSearch_Init(&tight, sStageViews[v].pitch, sStageViews[v].distance, plain);
-        needWide = wide.feetZ[0] + 2.0f * wide.frontPerHeight
-                 - (wide.feetZ[1] - wide.needBack[1]);
-        needTight = tight.feetZ[0] + 2.0f * tight.frontPerHeight
-                  - (tight.feetZ[1] - tight.needBack[1]);
-        assert(needTight < needWide - 1.0f);
-        assert(tight.frontPerHeight < wide.frontPerHeight);
-        assert(tight.needBack[0] < wide.needBack[0]);
-        assert(tight.needBack[1] < wide.needBack[1]);
-        assert(tight.feetX[1] - tight.feetX[0] < wide.feetX[1] - wide.feetX[0]);
-    }
 }
 
-/* ── The searches ───────────────────────────────────────────────────────── */
+/* The cell under a battler's feet in the shot taken. */
+static StageCell FeetCell(const StageHunt *h, int battler)
+{
+    StageSearch s;
+    float distance, fov;
 
-static void TestOpenGround(void)
+    StageShot(sStagePitch[h->bestShot], &distance, &fov);
+    StageSearch_Init(&s, sStagePitch[h->bestShot], distance, fov, h->doubles, h->want);
+    return CellAtCell((int)floorf(h->bestX + s.feetX[battler]), (int)floorf(h->bestZ + s.feetZ[battler]));
+}
+
+/* --- The places --------------------------------------------------------- */
+
+static void TestPlaces(void)
 {
     StageHunt h;
 
-    Hunt(&h, 0.0f, 0.0f, Open);
-    /* Nothing to avoid: the spot is the player's own, in the open shot, and
-     * the shot asks for nothing it has not got. */
-    assert(h.bestView == 0);
-    assert(h.bestLack == 0.0f);
-    assert(fabsf(h.bestX - h.baseX) < 0.001f && fabsf(h.bestZ - h.baseZ) < 0.001f);
-    printf("open ground: the player's own spot, shot 0, score %.1f\n", (double)h.bestScore);
-}
-
-static void TestGymRoom(void)
-{
-    StageHunt h;
-    int px, pz, ex, ez;
-
-    /* A gym's room: nine cells across, five deep, walls two tiles high, the
-     * player in the middle of it. */
-    HuntRoom(&h, 4.0f, 2.0f, 0, 0, 9, 5, 2.0f);
-    Feet(&h, 0, &px, &pz);
-    Feet(&h, 1, &ex, &ez);
-    printf("gym room 9x5: shot %u, spot %+.1f,%+.1f from the player, lacks %.2f, score %.1f\n"
-           "              player's feet (%d, %d) %s, enemy's (%d, %d) %s\n",
-           h.bestView, (double)(h.bestX - h.baseX), (double)(h.bestZ - h.baseZ),
-           (double)h.bestLack, (double)h.bestScore,
-           px, pz, FeetCell(&h, 0)->top > STAGE_TALL ? "IN THE WALL" : "on the floor",
-           ex, ez, FeetCell(&h, 1)->top > STAGE_TALL ? "IN THE WALL" : "on the floor");
-    /* Neither battler stands inside the walls or in the black outside. */
-    for (int side = 0; side < 2; ++side)
-    {
-        const StageCell *cell = FeetCell(&h, side);
-
-        assert(cell->kind != GROUND_VOID);
-        assert(cell->top <= STAGE_TALL);
-    }
-    /* The open shot does not fit in five tiles of floor - it asks for 6.8 -
-     * so the closer one is taken, and in it the room has the floor it asks
-     * for. */
-    assert(h.bestView == 1);
-    assert(h.bestLack == 0.0f);
-    /* The enemy's back is clear of the north wall by what the shot asks. */
-    {
-        int x, z;
-        float gap;
-
-        Feet(&h, 1, &x, &z);
-        gap = h.bestZ + h.search.feetZ[1];
-        for (z = (int)floorf(gap) - 1; z >= (int)floorf(gap) - STAGE_LOOK; --z)
-            if (CellAtCell(x, z)->top > STAGE_TALL)
-                break;
-        assert(gap - ((float)z + 1.0f) >= h.search.needBack[1] - 0.001f);
-    }
-}
-
-static void TestRoomThatFitsTheOpenShot(void)
-{
-    StageHunt h;
-
-    /* A hall: nine across and twelve deep holds the open shot, so nothing
-     * about the framing changes. */
-    HuntRoom(&h, 4.0f, 6.0f, 0, 0, 9, 12, 2.0f);
-    printf("hall 9x12: shot %u, spot %+.1f,%+.1f, lacks %.2f, score %.1f\n",
-           h.bestView, (double)(h.bestX - h.baseX), (double)(h.bestZ - h.baseZ),
-           (double)h.bestLack, (double)h.bestScore);
-    assert(h.bestView == 0);
-    assert(h.bestLack == 0.0f);
-}
-
-static void TestCorridor(void)
-{
-    StageHunt h;
-    bool inside = false;
-
-    /*
-     * The worst a room can be: a corridor two cells wide between blocks, as
-     * Mauville's gym is. The battlers' feet stand 2.7 tiles apart in the open
-     * shot and 2.2 in the closer one, so neither of those fits them on two
-     * cells of floor at all; the tight shot's 1.7 does, but only laid about
-     * the cell grid itself (StageHunt_Sweep). The blocks stay nearer their
-     * backs than any shot asks - nothing can be done about that in a corridor
-     * - but both of them stand on its floor.
-     */
-    HuntRoom(&h, 4.0f, 6.0f, 4, 0, 2, 14, 2.0f);
-    for (int side = 0; side < 2; ++side)
-    {
-        const StageCell *cell = FeetCell(&h, side);
-
-        if (cell->kind == GROUND_VOID || cell->top > STAGE_TALL)
-            inside = true;
-    }
-    printf("corridor 2x14: shot %u, spot %+.1f,%+.1f, lacks %.2f, score %.1f, %s\n",
-           h.bestView, (double)(h.bestX - h.baseX), (double)(h.bestZ - h.baseZ),
-           (double)h.bestLack, (double)h.bestScore,
-           inside ? "A BATTLER IN A BLOCK OR THE BLACK" : "both battlers on its floor");
-    assert(!inside);
-    assert(h.bestView == STAGE_VIEWS - 1);
-    assert(h.bestLack > 0.0f);
-}
-
-static void TestBackAgainstAWall(void)
-{
-    StageHunt h;
-    float gap;
-    int x, z;
-
-    /*
-     * Open ground with one wall running east to west, and the player two
-     * tiles south of it: the far battler would stand with its back a quarter
-     * of a tile off the wall, so the spot has to move south until there is
-     * the floor behind it the shot asks for. It is the gym room's fault in
-     * the open, where there is somewhere to move to.
-     */
-    StageHunt_Begin(&h, 6.5f, 6.5f, (const uint8_t[2]){GROUND_PLAIN, GROUND_PLAIN});
-    Open();
-    for (int gz = 0; gz < GRID_H; ++gz)
-        for (int gx = 0; gx < GRID_W; ++gx)
-        {
-            int wz = sGridZ + GRID_Z0 + gz;
-
-            if (wz == 3)
-                sGrid[gz][gx].top = 2.0f; /* the wall */
-            else if (wz < 3)
-                sGrid[gz][gx].kind = GROUND_VOID; /* behind it, out of the world */
-        }
-    while (!StageHunt_Step(&h, 8))
-        ;
-    gap = h.bestZ + h.search.feetZ[1];
-    x = (int)floorf(h.bestX + h.search.feetX[1]);
-    for (z = (int)floorf(gap) - 1; z >= (int)floorf(gap) - STAGE_LOOK; --z)
-        if (CellAtCell(x, z)->top > STAGE_TALL)
-            break;
-    printf("wall at z=3, player at z=6: shot %u, spot %+.1f,%+.1f, the enemy's back %.2f tiles "
-           "clear of it (asks %.2f)\n",
-           h.bestView, (double)(h.bestX - h.baseX), (double)(h.bestZ - h.baseZ),
-           (double)(gap - ((float)z + 1.0f)), (double)h.search.needBack[1]);
-    /* There is open ground to move to, so the open shot is kept and the
-     * battler is clear of the wall. */
-    assert(h.bestView == 0);
-    assert(h.bestLack == 0.0f);
-    assert(gap - ((float)z + 1.0f) >= h.search.needBack[1] - 0.001f);
-}
-
-/* ── What it costs ────────────────────────────────────────────── */
-
-/*
- * The search runs a slice a frame while the battle loads, so what it costs is
- * the frames it takes at the budget ctr_voxel.c gives it, eight spots scored
- * whole a frame (VOXEL_BATTLE_STAGE_SPOTS): an open map's spots are mostly
- * scored whole, and the tighter sweeps, four times as many spots, throw
- * almost every one away on the feet alone (StageScore's bound).
- */
-static void ReportCost(void)
-{
-    static const uint8_t plain[2] = {GROUND_PLAIN, GROUND_PLAIN};
-    static const struct
-    {
-        const char *name;
-        float px, pz;
-        int x0, z0, w, d;
-    } cases[] = {
-        {"open ground", 0.0f, 0.0f, 0, 0, 0, 0},
-        {"hall 9x12", 4.0f, 6.0f, 0, 0, 9, 12},
-        {"gym room 9x5", 4.0f, 2.0f, 0, 0, 9, 5},
-        {"corridor 2x14", 4.0f, 6.0f, 4, 0, 2, 14},
-    };
-
-    for (unsigned c = 0; c < sizeof(cases) / sizeof(cases[0]); ++c)
-    {
-        const unsigned rounds = 100, budget = 8;
-        unsigned frames = 0, sweeps = 1;
-        clock_t t0;
-        double ms;
-
-        t0 = clock();
-        for (unsigned i = 0; i < rounds; ++i)
-        {
-            StageHunt h;
-
-            StageHunt_Begin(&h, cases[c].px + 0.5f, cases[c].pz + 0.5f, plain);
-            if (cases[c].w > 0)
-                Room(cases[c].x0, cases[c].z0, cases[c].w, cases[c].d, 2.0f);
-            else
-                Open();
-            frames = 0;
-            while (!StageHunt_Step(&h, budget))
-                ++frames;
-            ++frames;
-            sweeps = h.view + 1u;
-        }
-        ms = 1000.0 * (double)(clock() - t0) / (double)CLOCKS_PER_SEC / (double)rounds;
-        printf("cost: %-14s %u sweeps, %u frames at %u spots a frame, %.2f ms a search here\n",
-               cases[c].name, sweeps, frames, budget, ms);
-    }
+    h = Hunt("open ground", Open, 0, 0, false, GROUND_PLAIN);
+    assert(h.bestShot == 0 && StageGood(&h.faults));
+    assert(fabsf(h.bestX + h.nearX - h.playerX) < 0.001f && fabsf(h.bestZ + h.nearZ - h.playerZ) < 0.001f);
+    h = Hunt("open, doubles", Open, 0, 0, true, GROUND_PLAIN);
+    assert(h.bestShot == 0 && StageGood(&h.faults));
+    h = Hunt("hall 20x16", Hall, 9, 8, false, GROUND_PLAIN);
+    assert(StageGood(&h.faults));
+    h = Hunt("gym room 9x7", Gym, 4, 4, false, GROUND_PLAIN);
+    assert(!h.faults.feet && h.faults.cover == 0.0f);
+    /* too narrow for both: over no black, whatever else */
+    h = Hunt("corridor 2x14", Corridor, 0, 6, false, GROUND_PLAIN);
+    for (int i = 0; i < 2; ++i)
+        assert(FeetCell(&h, i).kind != GROUND_VOID);
+    h = Hunt("trees in front", TreesInFront, 0, 0, false, GROUND_PLAIN);
+    assert(StageGood(&h.faults));
+    h = Hunt("mountain in front", MountainInFront, 0, 1, false, GROUND_PLAIN);
+    assert(StageGood(&h.faults));
+    h = Hunt("terrace", Terrace, 0, 0, false, GROUND_PLAIN);
+    assert(StageGood(&h.faults)); /* both on one level */
+    h = Hunt("clearing far off", Clearing, 0, 0, false, GROUND_PLAIN);
+    assert(StageGood(&h.faults));
+    h = Hunt("mound", Mound, 0, 1, false, GROUND_PLAIN);
+    assert(StageGood(&h.faults) && !h.faults.hid);
+    h = Hunt("deck", Deck, 0, 2, false, GROUND_PLAIN);
+    assert(!h.faults.feet && !h.faults.level);
+    for (int i = 0; i < 2; ++i)
+        assert(FeetCell(&h, i).lift == 3.0f && !FeetCell(&h, i).blocked);
+    h = Hunt("shelf", Shelf, 0, 2, false, GROUND_PLAIN);
+    for (int i = 0; i < 2; ++i)
+        assert(!h.faults.level && FeetCell(&h, i).lift == 2.0f);
+    h = Hunt("shore, surfing", Shore, 0, 1, false, GROUND_WATER);
+    for (int i = 0; i < 2; ++i)
+        assert(FeetCell(&h, i).kind == GROUND_WATER);
 }
 
 int main(void)
 {
-    ReportShots();
-    TestOpenGround();
-    TestRoomThatFitsTheOpenShot();
-    TestGymRoom();
-    TestCorridor();
-    TestBackAgainstAWall();
-    ReportCost();
-    printf("voxel stage: all good\n");
+    clock_t start = clock();
+
+    setvbuf(stdout, NULL, _IOLBF, 0);
+
+    TestProportion();
+    TestPlaces();
+    TestCrowded();
+    printf("voxel stage: all good (%.1f ms)\n", 1000.0 * (double)(clock() - start) / CLOCKS_PER_SEC);
     return 0;
 }

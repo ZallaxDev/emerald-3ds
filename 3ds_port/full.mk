@@ -471,6 +471,15 @@ build/voxel/%.o: src/voxel/%.c Makefile full.mk
 	@mkdir -p $(dir $@)
 	"$(CC)" $(FULLFLAGS) $(FULLCFLAGS) -iquote $(abspath src/voxel) -MMD -MP -c $< -o $@
 
+# The rooms of the cramped maps' battles, as metatile ids.
+build/voxel_battle_rooms.inc: scripts/gen_voxel_battle_rooms.py assets/voxel/battle_rooms.json $(ROOT)/data/layouts/layouts.json \
+		$(wildcard $(ROOT)/data/layouts/*/map.bin)
+	@mkdir -p $(@D)
+	"$(PYTHON)" scripts/gen_voxel_battle_rooms.py --output $@
+
+build/voxel/voxel_battle.o: build/voxel_battle_rooms.inc
+build/voxel/voxel_battle.o: FULLCFLAGS += -iquote $(abspath build)
+
 # Native translation unit: libctru headers, no game headers, -Werror like the
 # rest of the platform code.
 build/ctr_voxel.o: src/voxel/ctr_voxel.c Makefile full.mk

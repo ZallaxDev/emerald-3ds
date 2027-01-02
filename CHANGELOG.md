@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- 3D BATTLE: a new camera. It used to come so close that a clump of grass could
+  be as large as a trainer, and closer still in a small room. The world now has
+  the same size beside the Pokémon in every battle: the camera looks for a
+  clear place and never comes nearer. It looks from lower than before, nearer
+  to how the Pokémon are drawn, and rises only where something would stand in
+  the way: trees, walls and mountains no longer stand in front of a Pokémon.
+  Battles stay on the floor you stand on, the cycling road's deck included.
+- 3D BATTLE: where there is no space for a battle - the mazes of the Gyms,
+  corridors, the ship's cabins, the Battle Pyramid, the narrowest tunnels of
+  the caves - the battle is fought in an open room made of that place's own
+  floor and wall. A Gym's has its badge, its statues and its own furniture.
+- 3D BATTLE: Pokémon and trainers cast their own shadow on the ground, which
+  falls as the hour's sun or moon has it, instead of a blurred oval. A Pokémon
+  that flies has its shadow under it, and no longer the game's small one too.
+- 3D BATTLE: what is behind the Pokémon is softly out of focus (with the
+  option BLUR on).
 - TEXT BOX (OPTIONS > GENERAL > SYSTEM): the box of conversations, signs and
   PokéNav calls is a little larger, with a new, smoother letter and a redrawn
   arrow, LIGHT or DARK. LIGHT GBA and DARK GBA keep the game's own letter in

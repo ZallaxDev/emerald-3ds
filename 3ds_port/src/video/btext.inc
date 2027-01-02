@@ -3,6 +3,8 @@
  * keeps it (BattleTextCompose, BattleTextKeep).
  */
 
+static void BattleWorldCasts(void);
+
 /*
  * The voxel battle's world for one eye: its finished picture (`world`,
  * RenderBattleWorld) copied - not blended: the blur, glow and shadows left
@@ -34,6 +36,8 @@ static void BattleWorldEye(C3D_RenderTarget *target, C3D_Tex *world)
     if (world == &sSceneTex) SceneTexFilter(GPU_LINEAR);
     C2D_Flush();
     BlendForget();
+    BattleWorldCasts();
+    C2D_ViewReset();
 }
 
 /*

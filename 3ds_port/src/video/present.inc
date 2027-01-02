@@ -426,6 +426,7 @@ VIDEO_PIECE void FrameCounters(void)
     if (sStats.cells) { ++sCellFrames; sCellsTotal += sStats.cells; }
     sStats.tiles = sStats.uploads = sStats.sprites = sStats.cells = 0;
     sFastUsed = 0;
+    sCastsKept = false;
     sBgTicks = sObjTicks = 0;
     sSceneWhy = sTextWhy = 0;
     sSlotsAgainNow = sSlotsUnkeptNow = 0;

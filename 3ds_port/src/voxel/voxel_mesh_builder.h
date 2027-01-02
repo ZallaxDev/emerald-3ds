@@ -191,6 +191,10 @@ void VoxelMesh_ReliefGround(VoxelBuilder *b, const VoxelMapInstance *inst, int x
  * (voxel_tree.h, VoxelTree_Tuft)? On level ground only. What lies on that
  * cell's ground - the grass rustling under a walker - lies on the card. */
 bool VoxelMesh_TuftAt(int x, int y);
+/* The upright pieces (a column, a rock) of a map modelled by hand
+ * (VoxelRelief_HasMesh) whose foot is within [x0,x1) x [z0,z1), world cells:
+ * each whole, where it stands, without the ground. */
+void VoxelMesh_EmitPieces(VoxelBuilder *builder, const VoxelMapInstance *inst, int x0, int z0, int x1, int z1);
 /* A tree's cell drawn as the rock under it: the ground pass's, not the tree
  * pass's. */
 bool VoxelMesh_TreeOnRock(const VoxelMapInstance *inst, int x, int y);

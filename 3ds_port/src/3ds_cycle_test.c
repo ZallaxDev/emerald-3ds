@@ -135,6 +135,12 @@ void CtrCycle_Input(CtrInputSample *sample)
  *                            each foe, the player's own stays full
  *   legend SPECIES           that legendary's battle (SPECIES_x), with its own
  *                            transition
+ *   stage KIND ID N          a battle looked at and left: KIND 0 that wild
+ *                            Pokemon (SPECIES_x), 1 that trainer (TRAINER_x),
+ *                            2 that wild Pokemon to the turns' first move.
+ *                            Pictures N with the first message up, N + 1 with
+ *                            the action menu and, of KIND 2, every 12 frames
+ *                            of the move from N + 2 to N + 9
  *   eat KIB                  the heap taken until that much is left of it
  *   left LINEAR VRAM         the GPU's memory taken until those KiB are left
  *   dock SCREEN FRAMES       a button of the bottom screen's dock (SCR_x), over
@@ -207,6 +213,16 @@ static struct { u32 frame; int number, step, count; } sShots[8];
 
 static char sLine[80];
 static FILE *sSteps;
+
+/* stage: a battle's pictures, one camera after another */
+#include "script_pokemon_util.h"
+#include "battle_gfx_sfx_util.h"
+#include "window.h"
+#include "battle_anim.h"
+const u8 *const *Port_BattleAnimPlaying(u16 *id);
+static u32 sStageFrames, sStageMenu, sStageMove;
+static bool8 sStageOn, sStageSecond, sStageFight;
+static int sStageShot;
 static u32 sFrame, sFieldFrames, sLeft;
 static u16 sKeys, sHeld;
 static bool8 sMash, sDone, sNew, sSeeded;
@@ -308,12 +324,38 @@ static void FieldStep(void)
         sWin = TRUE;
         sLeft = 60;
     }
+    else if (sscanf(sLine, "stage %d %d %d", &a, &b, &c) == 3)
+    {
+        sStageShot = c;
+        sStageOn = TRUE;
+        sStageFrames = sStageMenu = sStageMove = 0;
+        sStageSecond = FALSE;
+        sStageFight = a == 2;
+        /* (on the Seaside Cycling Road's deck, as its riders are: a cell of
+         * either level leaves a warped player under it) */
+        if (gObjectEvents[gPlayerAvatar.objectEventId].currentElevation == 0)
+            gObjectEvents[gPlayerAvatar.objectEventId].currentElevation = 4;
+        HealPlayerParty();
+        if (a != 1)
+        {
+            CreateScriptedWildMon(b, 30, 0);
+            BattleSetup_StartScriptedWildBattle();
+        }
+        else
+        {
+            gNoOfApproachingTrainers = 1;
+            gTrainerBattleOpponent_A = b;
+            BattleSetup_StartTrainerBattle();
+        }
+        sLeft = 60;
+    }
     else if (sscanf(sLine, "legend %d", &a) == 1)
     {
         CreateMon(&gEnemyParty[0], a, 70, 31, FALSE, 0, OT_ID_PLAYER_ID, 0);
         LockPlayerFieldControls();
         BattleSetup_StartLegendaryBattle();
         sLeft = 60;
+        sDocked = TRUE; /* (the keys that follow are pressed in it) */
     }
     else if (sscanf(sLine, "eat %d", &a) == 1)
     {
@@ -399,6 +441,45 @@ static void FieldStep(void)
     }
 }
 
+/* The stage's battle, a frame of it: true while A is to be pressed. */
+static bool8 StageFrame(void)
+{
+    u16 id;
+
+    ++sStageFrames;
+    if (sStageFrames == 370) gCtrDumpAsked = sStageShot;
+    if (sStageFrames < 376) return FALSE;
+    if (!sStageSecond)
+    {
+        /* On to the action menu: the turn's state holds there. */
+        sStageMenu = gBattleCommunication[0] == 2 && sStageFrames > 600 ? sStageMenu + 1 : 0;
+        if (sStageMenu == 130) gCtrDumpAsked = sStageShot + 1;
+        sStageSecond = sStageMenu == 136;
+        return sStageFrames % 16 < 2 && sStageMenu == 0;
+    }
+    if (sStageFight && sStageMove < 100 && sStageFrames < 2400)
+    {
+        /* A, A: fight, the first move; then the move's pictures. */
+        if (sStageMove == 0 && !(gAnimScriptActive && Port_BattleAnimPlaying(&id) != NULL))
+            return sStageFrames % 24 < 2;
+        if (++sStageMove % 12 == 0) gCtrDumpAsked = sStageShot + 1 + sStageMove / 12;
+        return FALSE;
+    }
+    CtrLog_Write(CTR_LOG_GAME, "FIELD stage: left after %lu frames", (unsigned long)sStageFrames);
+    sStageOn = FALSE;
+    gBattleOutcome = B_OUTCOME_RAN;
+    FreeAllWindowBuffers();
+    FreeMonSpritesGfx();
+    FreeBattleResources();
+    FreeBattleSpritesData();
+    ResetSpriteData();
+    gSpecialVar_Result = gBattleOutcome;
+    gMain.inBattle = FALSE;
+    gMain.callback1 = gPreBattleCallback1;
+    SetMainCallback2(gMain.savedCallback);
+    return FALSE;
+}
+
 /* The pictures whose turn it is (shot). */
 static void Shots(void)
 {
@@ -426,6 +507,11 @@ void CtrCycle_Frame(void)
     if (sSeeded) SeedRng(sFrame);
     sHeld = 0;
     if (sDone) return;
+    if (gMain.inBattle && sStageOn)
+    {
+        sHeld = StageFrame() ? 1 : 0;
+        return;
+    }
     if (gMain.inBattle && sWin)
     {
         if (gBattleMons[1].hp > 1) gBattleMons[1].hp = 1;
@@ -485,6 +571,15 @@ void CtrCycle_Frame(void)
         return;
     }
     if (ArePlayerFieldControlsLocked() && sFrame % 40 < 2) sHeld = 1;
+    /* A map's own script that never ends here (the Battle Frontier's rooms). */
+    static u32 sLocked;
+    sLocked = ArePlayerFieldControlsLocked() ? sLocked + 1 : 0;
+    if (sLocked > 900)
+    {
+        sLocked = 0;
+        ScriptContext_Init();
+        UnlockPlayerFieldControls();
+    }
     if (++sFieldFrames < 90 || ArePlayerFieldControlsLocked()) return;
     if (!sNew)
     {

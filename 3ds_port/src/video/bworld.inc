@@ -41,62 +41,121 @@ static void BattleWorldCurtain(uint32_t backdrop)
 }
 
 /*
- * The GBA's scenery has a base under each side, which the world has not: a
- * soft shadow on the ground under each battler and trainer instead, the dark
- * blue of the world's own shadows fading out from the middle. One small
- * texture (linear memory, made once), stretched to each shadow.
+ * The battlers' shadows on the world's ground, in place of the ovals the
+ * scenery drew under them: each one's own picture again, all one dark blue,
+ * laid down from its feet along the sun (VoxelBattle_Casts). The tiles are the
+ * sprite's own, which the atlas holds already, in one batch a battler through
+ * a matrix: no texture, no target and no pass of its own.
+ *
+ * With the 3D slider up each eye draws them (BattleWorldEye) at their
+ * battler's depth, so that they start at its feet.
  */
-#define BATTLE_SHADOW_W 64
-#define BATTLE_SHADOW_H 16
-#define BATTLE_SHADOW_ALPHA 0.50f
-static C3D_Tex sBattleShadowTex;
-static bool sBattleShadowFailed;
+#define BATTLE_CAST_COLOUR(alpha) C2D_Color32(8, 20, 40, (unsigned)((alpha) * 255.0f + 0.5f))
 
-static bool BattleShadowTexture(void)
+static bool sCastsKept; /* this frame's, for the second eye: FrameCounters drops them */
+
+static void BattleWorldCasts(void)
 {
-    uint32_t *texels;
+    static VoxelBattleCast casts[4];
+    static unsigned first[4], tiles[4], count;
+    unsigned control = Reg(0x50), effect = (control >> 6) & 3;
+    /* A fade of the scenery to white takes them too; to black, they are dark. */
+    float shown = effect == 2 && (control & 8) ? 1.0f - Min(Reg(0x54) & 31, 16) / 16.0f : 1.0f;
 
-    if (sBattleShadowTex.data || sBattleShadowFailed)
-        return sBattleShadowTex.data != NULL;
-    if (!C3D_TexInit(&sBattleShadowTex, BATTLE_SHADOW_W, BATTLE_SHADOW_H, GPU_RGBA8))
+    if (!sCastsKept)
     {
-        memset(&sBattleShadowTex, 0, sizeof(sBattleShadowTex));
-        sBattleShadowFailed = true;
-        return false;
+        count = VoxelBattle_Casts(casts, 4);
+        memset(tiles, 0, sizeof(tiles));
     }
-    C3D_TexSetFilter(&sBattleShadowTex, GPU_LINEAR, GPU_LINEAR);
-    C3D_TexSetWrap(&sBattleShadowTex, GPU_CLAMP_TO_EDGE, GPU_CLAMP_TO_EDGE);
-    texels = sBattleShadowTex.data;
-    for (unsigned y = 0; y < BATTLE_SHADOW_H; ++y)
-        for (unsigned x = 0; x < BATTLE_SHADOW_W; ++x)
-        {
-            float u = (x + 0.5f) / (BATTLE_SHADOW_W / 2) - 1.0f, v = (y + 0.5f) / (BATTLE_SHADOW_H / 2) - 1.0f;
-            float d = 1.0f - (u * u + v * v), a = d > 0.0f ? BATTLE_SHADOW_ALPHA * d * sqrtf(d) : 0.0f;
-
-            texels[CtrVideo_Texel(x, y, BATTLE_SHADOW_W)] = 8u << 24 | 20u << 16 | 40u << 8
-                                                           | (uint32_t)(a * 255.0f + 0.5f);
-        }
-    TexFilled(&sBattleShadowTex);
-    return true;
-}
-
-static void BattleWorldShadows(void)
-{
-    static const Tex3DS_SubTexture whole = {BATTLE_SHADOW_W, BATTLE_SHADOW_H, 0, 1, 1, 0};
-    VoxelBattleShadow shadows[4];
-    unsigned count = VoxelBattle_Shadows(shadows, 4);
-
-    if (count == 0 || !BattleShadowTexture())
+    if (count == 0 || shown <= 0.0f || (Reg(0) & 128))
         return;
+    SpriteBatchFlush();
+    Blend(5, false, false);
     for (unsigned i = 0; i < count; ++i)
     {
-        float x = (shadows[i].x + sViewX) * sZoom + sOffX, y = (shadows[i].y + sViewY) * sZoom + sOffY;
-        float rx = shadows[i].rx * sZoom, ry = shadows[i].ry * sZoom;
+        const VoxelBattleCast *c = &casts[i];
+        float high = c->ground - c->y, left = c->x + CTR_VIEW_X, back;
+        C3D_Mtx matrix;
 
-        C2D_DrawImageAt((C2D_Image){&sBattleShadowTex, &whole}, x - rx, y - ry, 0, NULL,
-                        rx * 2.0f / BATTLE_SHADOW_W, ry * 2.0f / BATTLE_SHADOW_H);
+        if (sEyeParallax != 0.0f)
+            left += BattleSpriteShift((int)c->y) / sZoom;
+        Mtx_Identity(&matrix);
+        /* A texel (u, v) from the picture's middle is at c->a u + c->b v across
+         * and c->c u + c->d v down; what is a pixel over the ground line falls
+         * slideX across and slideY down from under it - a floating one's lowest
+         * point right under itself. */
+        matrix.r[0] = FVec4_New(c->a - c->slideX * c->c, c->b - c->slideX * c->d, 0, left + c->slideX * (high - c->hover));
+        matrix.r[1] = FVec4_New(-c->slideY * c->c, -c->slideY * c->d, 0, c->ground + c->slideY * (high - c->hover) + CTR_VIEW_Y);
+        C2D_PlainImageTint(&sTint, BATTLE_CAST_COLOUR(c->alpha * shown), 1.0f);
+        if (!SpriteBatchRoom(sCastsKept ? 0 : 64))
+            break;
+        if (sCastsKept)
+        {
+            /* (the eyes differ by the matrix alone) */
+            sSpriteFirst = first[i];
+            sSpriteCount = tiles[i];
+        }
+        /* A foot further back (rise) has its line of ground as far up, and its
+         * shadow goes from there: in the picture's texels, which the matrix
+         * lays down. None for a light straight from the side, or a picture
+         * turned or stretched. */
+        back = c->a == 1.0f && c->d == 1.0f && c->b == 0.0f && c->c == 0.0f && c->slideY > 0.08f
+             ? 1.0f / c->slideY : 0.0f;
+        for (int ty = sCastsKept ? 8 : 0; ty < 8; ++ty)
+            for (int tx = 0; tx < 8; ++tx)
+            {
+                unsigned tile = CtrVideo_ObjTile(c->tile, c->flipX ? 7 - tx : tx, c->flipY ? 7 - ty : ty, 64, false,
+                                                 Reg(0) & 0x40);
+                int slot;
+
+                /* (what has sunk under the ground line: fainting) */
+                if (c->d == 1.0f && (ty - 4) * 8 >= high)
+                    continue;
+                slot = GetTileSlot(0x10000 + tile * 32, 16u + c->palette, false);
+                if (slot < 0 || !sTiles[slot].visible)
+                    continue;
+                FastQuad(sFastVertices + sFastUsed * 4, tx * 8 - 32, ty * 8 - 32, slot, c->flipX, c->flipY);
+                if (back != 0.0f)
+                    for (int corner = 0; corner < 4; ++corner)
+                    {
+                        FastVertex *v = &sFastVertices[sFastUsed * 4 + corner];
+                        float rise = c->rise[tx + (corner & 1)];
+
+                        v->x += (int16_t)lrintf(rise * c->slideX * back);
+                        v->y += (int16_t)lrintf(rise * (1.0f + back));
+                    }
+                ++sFastUsed;
+                ++sSpriteCount;
+            }
+        first[i] = sSpriteFirst;
+        tiles[i] = sSpriteCount;
+        sSpriteView = &matrix;
+        SpriteBatchFlush();
+        sSpriteView = NULL;
     }
+    sCastsKept = true;
+    ViewBase();
+    BlendForget();
 }
+
+/* The battle is in front of the voxel world this frame (battle_gfx_sfx_util.c,
+ * for the sprite the game puts under what floats). */
+unsigned char CtrVideo_BattleOverWorld(void)
+{
+    return sBattleWorld;
+}
+
+/*
+ * The distance out of focus: what is behind the battlers, a quarter of its
+ * size in the glow's small target (two taps, every texel of the picture in
+ * them), stretched back over the picture with bilinear filtering and fading
+ * out down to the far battler's feet. Instead of the field's blur
+ * (VoxelDiorama), whose bands are four copies of the picture at full size, two
+ * of them under the text box: softer for under half of the fill.
+ */
+#define BATTLE_BACK_ROWS 120 /* of the picture, from the top */
+#define BATTLE_BACK_Y 64     /* where in the small target */
+static bool sBattleBack; /* made this frame */
 
 /* BG3's scroll from rest, GBA pixels, either way round its 256-pixel turn:
  * the scenery rests at 0 (or 256, the same picture). */
@@ -242,6 +301,55 @@ static void BattleIntroBars(const CtrVoxelBattleIntro *intro, bool stereo)
     }
 }
 
+static void BattleBackPrepare(void)
+{
+    C2D_ImageTint tint;
+
+    sBattleBack = sBloom != NULL && CtrSettings_VoxelBlur();
+    if (!sBattleBack)
+        return;
+    SceneOn(sBloom);
+    C2D_ViewReset();
+    Blend(5, false, false);
+    SurfaceFilter(GPU_LINEAR);
+    C2D_AlphaImageTint(&tint, 0.5f);
+    for (int tap = 0; tap < 2; ++tap)
+    {
+        float off = tap ? 1.0f : -1.0f;
+        const Tex3DS_SubTexture region = {CTR_GAME_WIDTH, BATTLE_BACK_ROWS, off / 512.0f, 1.0f - off / 256.0f,
+            (CTR_GAME_WIDTH + off) / 512.0f, 1.0f - (BATTLE_BACK_ROWS + off) / 256.0f};
+
+        /* Replace, not blend, the first: the surface's alpha is not the picture's. */
+        C3D_AlphaTest(false, GPU_ALWAYS, 0);
+        if (tap == 0)
+            C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_ONE, GPU_ZERO, GPU_ONE, GPU_ZERO);
+        else
+            C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA, GPU_ONE, GPU_ZERO);
+        C2D_DrawImageAt((C2D_Image){&sSurface, &region}, 0, BATTLE_BACK_Y, 0, tap ? &tint : NULL, 0.25f, 0.25f);
+        C2D_Flush();
+    }
+    SurfaceFilter(GPU_NEAREST);
+    BlendForget();
+}
+
+static void BattleBackCompose(void)
+{
+    static const struct { float y0, y1, a0, a1; } band[2] = {{0, 56, 1.0f, 0.8f}, {56, 112, 0.8f, 0.0f}};
+    float strength = CtrSettings_VoxelBlurStrength() / 100.0f;
+
+    for (int i = 0; i < 2; ++i)
+    {
+        const Tex3DS_SubTexture region = {CTR_GAME_WIDTH / 4, (u16)((band[i].y1 - band[i].y0) / 4), 0,
+            1.0f - (BATTLE_BACK_Y + band[i].y0 / 4) / BLOOM_TEX_H, CTR_GAME_WIDTH / 4 / 128.0f,
+            1.0f - (BATTLE_BACK_Y + band[i].y1 / 4) / BLOOM_TEX_H};
+        C2D_ImageTint tint;
+
+        C2D_TopImageTint(&tint, C2D_Color32f(1.0f, 1.0f, 1.0f, band[i].a0 * strength), 0.0f);
+        C2D_BottomImageTint(&tint, C2D_Color32f(1.0f, 1.0f, 1.0f, band[i].a1 * strength), 0.0f);
+        C2D_DrawImageAt((C2D_Image){&sBloomTex, &region}, 0, band[i].y0, 0, &tint, 4.0f, 4.0f);
+    }
+}
+
 /* What the world's picture is finished with this frame (BattleWorldPicture),
  * for SceneFillPay to draw it again. */
 static struct { CtrVoxelBattleIntro intro; float bloom; uint32_t clear; } sWorldPicture;
@@ -286,7 +394,9 @@ static void BattleWorldPicture(C3D_RenderTarget *world, bool kept)
         BlendForget();
         Blend(5, false, false);
     }
-    if (CtrSettings_VoxelBlur())
+    if (sBattleBack)
+        BattleBackCompose();
+    else if (CtrSettings_VoxelBlur())
         VoxelDiorama();
     BattleIntroBlur(intro);
     if (sWorldPicture.bloom > 0.005f)
@@ -295,7 +405,12 @@ static void BattleWorldPicture(C3D_RenderTarget *world, bool kept)
     {
         /* Blended over the world, not added as the glow was. */
         Blend(5, false, false);
-        BattleWorldShadows();
+        if (world == sTop)
+        {
+            BattleWorldCasts();
+            C2D_ViewReset();
+            Blend(5, false, false);
+        }
         BattleIntroAtmosphere(intro);
         BattleWorldCurtain(sWorldPicture.clear);
         BattleIntroFlash(intro);
@@ -431,6 +546,7 @@ static void RenderBattleWorld(uint32_t clear, float slider)
         bloom = fminf(bloom + 0.7f * intro.impact, 1.0f);
     if (bloom > 0.005f)
         VoxelBloomPrepare();
+    BattleBackPrepare();
     sWorldPicture.intro = intro;
     sWorldPicture.bloom = bloom;
     sWorldPicture.clear = clear;

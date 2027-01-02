@@ -3088,12 +3088,14 @@ static bool EmitSteps(VoxelBuilder *b, const VoxelMapInstance *inst, int x, int 
  * triangle may be there only while its cell holds a metatile, or only while
  * it does not (the steps and the ice they replace). A piece of furniture of
  * the mesh (a column, a rock) stands upright on its ground instead of leaning.
+ * With `foot` (world x0, z0, x1, z1) only those with their foot in it, as they
+ * stand on level ground (VoxelMesh_EmitPieces).
  */
-static void EmitMeshRow(VoxelBuilder *b, const VoxelMapInstance *inst, int x0, int x1, int y)
+static void EmitMeshRow(VoxelBuilder *b, const VoxelMapInstance *inst, int x0, int x1, int y, const float foot[4])
 {
     const float lift = b->lift, shift = b->shift;
 
-    b->slope = true;
+    b->slope = foot == NULL;
     b->upright = false;
     b->leanRef = NULL;
     b->lift = 0.0f;
@@ -3132,6 +3134,15 @@ static void EmitMeshRow(VoxelBuilder *b, const VoxelMapInstance *inst, int x0, i
                                       u0 + (u1 - u0) * (t->st[i][0] / 240.0f),
                                       v0 + (v1 - v0) * (t->st[i][1] / 240.0f),
                                       t->shade / 255.0f };
+            if (foot != NULL)
+            {
+                float mx = (v[0].x + v[1].x + v[2].x) / 3.0f, mz = (v[0].z + v[1].z + v[2].z) / 3.0f;
+
+                if (stands == 0 || mx < foot[0] || mz < foot[1] || mx > foot[2] || mz > foot[3])
+                    continue;
+                VoxelBuilder_Tri(b, &v[0], &v[1], &v[2]);
+                continue;
+            }
             b->artShaded = drawn;
             b->upright = stands != 0;
             b->uprightAt = (float)(stands - 1) * 0.5f;
@@ -3144,12 +3155,28 @@ static void EmitMeshRow(VoxelBuilder *b, const VoxelMapInstance *inst, int x0, i
     b->shift = shift;
 }
 
+void VoxelMesh_EmitPieces(VoxelBuilder *builder, const VoxelMapInstance *inst, int x0, int z0, int x1, int z1)
+{
+    const float foot[4] = { (float)x0, (float)z0, (float)x1, (float)z1 };
+    const bool slope = builder->slope;
+
+    if (!VoxelRelief_HasMesh(inst))
+        return;
+    /* A piece's faces belong to the cells of the drawing they show: up to its
+     * height north of its foot, and a cell round it. */
+    for (int y = z0 - 3; y <= z1; ++y)
+        if (y >= inst->originY && y < inst->originY + inst->height)
+            EmitMeshRow(builder, inst, x0 - 1 > inst->originX ? x0 - 1 : inst->originX,
+                        x1 + 1 < inst->originX + inst->width ? x1 + 1 : inst->originX + inst->width, y, foot);
+    builder->slope = slope;
+}
+
 void VoxelMesh_EmitGroundRow(VoxelBuilder *builder, const VoxelMapInstance *inst,
                              int x0, int x1, int y)
 {
     if (VoxelRelief_HasMesh(inst))
     {
-        EmitMeshRow(builder, inst, x0, x1, y);
+        EmitMeshRow(builder, inst, x0, x1, y, NULL);
         return;
     }
     /* the relief leans (voxel_relief.h); what stands on it does not */

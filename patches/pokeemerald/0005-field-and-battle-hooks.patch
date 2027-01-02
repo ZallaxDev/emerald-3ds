@@ -22,7 +22,7 @@ index c3658da89f92f6dccddeb5bc30465b13301a6874..6fd3cdad8e5809fa36d018f608ae46f2
          AI_THINKING_STRUCT->funcResult = AI_WEATHER_RAIN;
      if (gBattleWeather & B_WEATHER_SANDSTORM)
 diff --git a/src/battle_anim.c b/src/battle_anim.c
-index fb2817af992d03c73137f68500e831714b09cc5f..cf71973ddca81bcf3c07a7d9d7bdbea37db37c7d 100644
+index fb2817af992d03c73137f68500e831714b09cc5f..98f0dd82fa3056683d86140e5c3432dc58f1bc10 100644
 --- a/src/battle_anim.c
 +++ b/src/battle_anim.c
 @@ -28,6 +28,10 @@
@@ -124,7 +124,32 @@ index fb2817af992d03c73137f68500e831714b09cc5f..cf71973ddca81bcf3c07a7d9d7bdbea3
          sScriptCmdTable[sBattleAnimScriptPtr[0]]();
      } while (sAnimFramesToWait == 0 && gAnimScriptActive);
  }
-@@ -1200,6 +1241,9 @@ static void LoadMoveBg(u16 bgId)
+@@ -552,6 +593,24 @@ static void Cmd_playse(void)
+ #define t2_InBg2     data[5]
+ #define t2_BattlerId data[6]
+ 
++#ifdef PLATFORM_3DS
++// Is that battler drawn on a background for a move, its sprite hidden but moving with it?
++bool8 CtrBattleAnim_MonOnBg(u8 battler)
++{
++    u32 i;
++
++    for (i = 0; i < ARRAY_COUNT(sMonAnimTaskIdArray); i++)
++    {
++        u8 taskId = sMonAnimTaskIdArray[i];
++
++        if (taskId < NUM_TASKS && gTasks[taskId].isActive && gTasks[taskId].func == Task_UpdateMonBg
++         && gTasks[taskId].t2_BattlerId == battler)
++            return TRUE;
++    }
++    return FALSE;
++}
++#endif
++
+ static void Task_InitUpdateMonBg(u8 taskId)
+ {
+     u8 updateTaskId;
+@@ -1200,6 +1259,9 @@ static void LoadMoveBg(u16 bgId)
      }
      else
      {
@@ -1421,7 +1446,7 @@ index 8726770f18cee8264d032ab9d980366d5064043a..4898b62e537dee9b249377d0ef3ab445
 +#include "3ds_factory_view.inc"
 +#endif
 diff --git a/src/battle_gfx_sfx_util.c b/src/battle_gfx_sfx_util.c
-index 9117f89b63ffd5c0015325258d082e1827136708..3dff2b32107c86a7ac69ed99005e276637da8ccd 100644
+index 9117f89b63ffd5c0015325258d082e1827136708..62cab7c5ca3db974c76640cc6b3ecfd34bdeb70b 100644
 --- a/src/battle_gfx_sfx_util.c
 +++ b/src/battle_gfx_sfx_util.c
 @@ -378,19 +378,6 @@ void SpriteCB_WaitForBattlerBallReleaseAnim(struct Sprite *sprite)
@@ -1462,6 +1487,29 @@ index 9117f89b63ffd5c0015325258d082e1827136708..3dff2b32107c86a7ac69ed99005e2766
      LoadCompressedPalette(gTrainerBackPicPaletteTable[backPicId].data,
                            OBJ_PLTT_ID(battler), PLTT_SIZE_4BPP);
  }
+@@ -1204,6 +1183,10 @@ void LoadAndCreateEnemyShadowSprites(void)
+     }
+ }
+ 
++#ifdef PLATFORM_3DS
++unsigned char CtrVideo_BattleOverWorld(void); // 3ds_port/src/video/bworld.inc
++#endif
++
+ void SpriteCB_EnemyShadow(struct Sprite *shadowSprite)
+ {
+     bool8 invisible = FALSE;
+@@ -1223,6 +1206,11 @@ void SpriteCB_EnemyShadow(struct Sprite *shadowSprite)
+ 
+     if (gBattleSpritesDataPtr->battlerData[battler].behindSubstitute)
+         invisible = TRUE;
++#ifdef PLATFORM_3DS
++    // Over the voxel world its own picture casts one (bworld.inc, BattleWorldCasts).
++    if (CtrVideo_BattleOverWorld())
++        invisible = TRUE;
++#endif
+ 
+     shadowSprite->x = battlerSprite->x;
+     shadowSprite->x2 = battlerSprite->x2;
 diff --git a/src/battle_interface.c b/src/battle_interface.c
 index 4262ceeb93d684dba270872c0752fc957f1c6708..837fb9db19fdd00b1e87629fe6701fe77394be50 100644
 --- a/src/battle_interface.c

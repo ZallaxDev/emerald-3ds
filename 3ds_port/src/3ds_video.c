@@ -164,7 +164,7 @@ bool CtrVideo_Init(void)
     sLogical = C3D_RenderTargetCreateFromTex(&sSurface, GPU_TEXFACE_2D, 0, GPU_RB_DEPTH16);
     if (!sLogical) goto fail;
     /* Not fatal: without it the voxel picture has no bloom. */
-    if (C3D_TexInitVRAM(&sBloomTex, 128, 64, GPU_RGB565))
+    if (C3D_TexInitVRAM(&sBloomTex, 128, BLOOM_TEX_H, GPU_RGB565))
     {
         C3D_TexSetFilter(&sBloomTex, GPU_LINEAR, GPU_LINEAR);
         C3D_TexSetWrap(&sBloomTex, GPU_CLAMP_TO_EDGE, GPU_CLAMP_TO_EDGE);
@@ -431,8 +431,6 @@ void CtrVideo_Shutdown(void)
     if (sBloomTex.data) C3D_TexDelete(&sBloomTex);
     memset(&sBloomTex, 0, sizeof(sBloomTex));
     if (sSurface.data) C3D_TexDelete(&sSurface);
-    if (sBattleShadowTex.data) C3D_TexDelete(&sBattleShadowTex);
-    memset(&sBattleShadowTex, 0, sizeof(sBattleShadowTex));
     LeavesRelease();
     CornerArtRelease();
     if (sAtlas.data) C3D_TexDelete(&sAtlas);

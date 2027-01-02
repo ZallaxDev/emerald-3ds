@@ -130,7 +130,7 @@ static void VoxelBloomPrepare(void)
 static void VoxelBloomCompose(float strength)
 {
     const Tex3DS_SubTexture region = {BLOOM_W, BLOOM_H, 0, 1,
-        BLOOM_W / 128.0f, 1 - BLOOM_H / 64.0f};
+        BLOOM_W / 128.0f, 1 - BLOOM_H / (float)BLOOM_TEX_H};
     C2D_ImageTint tint;
 
     C2D_Flush();

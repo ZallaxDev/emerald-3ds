@@ -16,47 +16,42 @@
 #include <stdbool.h>
 
 /*
- * The battle camera: lower and closer than the field's, so that the ground
- * the battlers stand on fills the scene, but never so low that the view
- * reaches the horizon (at 30 degrees the top of the screen meets the ground
- * some 16 tiles away, inside what the world builds anyway). The field of
- * view is the field camera's (voxel_camera.c).
+ * The proportion, a rule no shot may break (tests/voxel_stage_test.c): how
+ * many pixels of the top screen a tile of the ground takes across, at most at
+ * the near battler's feet and at the bottom of the picture, and at least at
+ * the far battler's. The battlers are pictures of 64 pixels drawn at 1.4
+ * (CTR_BATTLE_ZOOM): some 90 for a Pokemon or a trainer.
  */
-#define VOXEL_BATTLE_PITCH 30.0f
-#define VOXEL_BATTLE_DISTANCE 7.0f
-#define VOXEL_BATTLE_FOV 35.0f
+#define VOXEL_BATTLE_NEAR_PX 46.0f
+#define VOXEL_BATTLE_FRONT_PX 52.0f
+#define VOXEL_BATTLE_FAR_PX 24.0f
 
 /*
- * The shot for a room that has no space for that one: a little steeper and
- * closer, so that the floor it needs in front of the near battler and behind
- * the far one comes down to 4.9 tiles north to south from 7.7
- * (tests/voxel_stage_test.c). A gym's room is five or six tiles of floor
- * deep, which is why the battlers used to end up against its walls. It is
- * taken only where the open shot fits nowhere within reach of the player.
+ * The shots: one family, in which only the pitch is free. The battlers' feet
+ * are where the game draws them, 192 and 140 rows down the screen or so, and
+ * the near one's ground is to be drawn a fifth larger than the far one's. A
+ * level ground's tiles shrink evenly to nothing at the horizon, so that puts
+ * the horizon at one height of the screen for good: this many pixels over its
+ * middle. At a pitch the lens is then HORIZON / tan(pitch) pixels.
  *
- * The pitch is one of the five the field camera itself is used at (34, 37,
- * 40, 43, 46 - 3ds_settings.c), so a battle never draws the world from an
- * angle the player does not see every day, and it is the gentlest of them
- * that buys a whole tile of floor: the steeper the shot, the more the
- * battlers' own flat sprites read as stickers laid on the ground, and the
- * fewer tiles of the 16-pixel ground are left to fill the screen.
+ * The size is set at FULL_PITCH: a tile at the target MIDDLE pixels wide, some
+ * 45 at the near battler's feet and 38 at the far one's. What stands on the
+ * ground is drawn cos(pitch) as tall as it is wide, so a lower camera makes
+ * the same trees and houses taller and the picture looks closer: it goes back
+ * as much as that, and a wall is as tall on screen from any of them
+ * (voxel_stage.inc, StageShot).
  */
-#define VOXEL_BATTLE_CLOSE_PITCH 37.0f
-#define VOXEL_BATTLE_CLOSE_DISTANCE 4.5f
-
+#define VOXEL_BATTLE_HORIZON 377.6f
+#define VOXEL_BATTLE_MIDDLE_PX 37.95f
+#define VOXEL_BATTLE_FULL_PITCH 36.0f
 /*
- * And the shot for a corridor: a gym's corridor is two cells wide, and the
- * two battlers' feet stand 2.7 tiles apart in the open shot and 2.0 in the
- * closer one, so in neither can both of them be on its floor. This one puts
- * them 1.7 tiles apart and asks for 3.8 tiles of floor north to south. Its
- * pitch is the last rung of the field camera's own ladder but one, and 3.6
- * tiles is as close as the 16-pixel ground is worth drawing from - a tile
- * fills a fifth of the screen there - which is why there is no shot after
- * it: where even this one does not fit, the search keeps the battlers on
- * whatever is drawn rather than over the black.
+ * The pictures' own pitch is asin(1/4) = 14.5 degrees: the bases the GBA
+ * stands its battlers on are circles drawn 128 pixels by 32. From there the
+ * ground is a strip and what is on it hides it; the field is seen from far
+ * higher. So the battle's own shot is between the two, and the search climbs
+ * from it only as far as a place asks for.
  */
-#define VOXEL_BATTLE_TIGHT_PITCH 43.0f
-#define VOXEL_BATTLE_TIGHT_DISTANCE 3.6f
+#define VOXEL_BATTLE_PITCHES {28.0f, 32.0f, 36.0f, 43.0f}
 
 /* The game is in a battle (gMain.inBattle): from the battle's first frame
  * to its last, through the bag and the party screen it opens. */
@@ -74,10 +69,9 @@ bool VoxelBattle_IsLink(void);
  * the map on screen, and the open floor the shot needs in front of the near
  * battler and behind each of them.
  *
- * It also chooses the shot: `pitch` and `distance` for VoxelCamera_Frame.
- * That is the battle's own pose above, unless no spot within reach of the
- * player leaves the room it needs, when the closer one is taken instead
- * (VOXEL_BATTLE_CLOSE_PITCH) - a gym's room, a cave's gallery.
+ * It also chooses the shot, for VoxelCamera_Frame: the lowest of the pitches
+ * above that fits. Where none fits a room, the answer is a room made of its
+ * tiles (VoxelBattle_Room), and where to stand in it.
  *
  * Begin once per battle, with the instances built (VoxelWorld_BuildInstances);
  * then Step once a frame, reading that many more cells of the world and then
@@ -86,17 +80,45 @@ bool VoxelBattle_IsLink(void);
  */
 void VoxelBattle_BeginStage(void);
 bool VoxelBattle_StepStage(unsigned cells, unsigned candidates, float *targetX, float *targetZ,
-                           float *ground, float *pitch, float *distance);
+                           float *ground, float *pitch, float *distance, float *fov);
 
-/* A contact shadow under a battler or a trainer, in GBA coordinates: its
- * centre and its radii. */
+/*
+ * A battler's or a trainer's picture as the shadow it casts is drawn from
+ * (bworld.inc, BattleWorldCasts), in GBA coordinates: its centre, the line of
+ * ground its feet stand on - a floating Pokemon's is under it, and so is its
+ * shadow - and the matrix from its texels to the screen, from its middle.
+ */
 typedef struct
 {
-    float x, y, rx, ry;
-} VoxelBattleShadow;
+    float x, y, ground;
+    /* How far over that line its lowest point is at rest: a floating one's
+     * shadow is right under it all the same. */
+    float hover;
+    float a, b, c, d;
+    /* Where a point a pixel higher falls: this much across and down. */
+    float slideX, slideY;
+    float alpha;
+    uint16_t tile;
+    uint8_t palette;
+    bool flipX, flipY;
+    /* What stands on the ground further back is drawn that much higher, pixels
+     * over the lowest foot, at the edges of the picture's eight columns from
+     * the left: a bicycle's back wheel, a beast's hind legs. */
+    int8_t rise[9];
+} VoxelBattleCast;
 
-/* The battlers on screen whose feet touch the ground and that the game gives
- * no shadow of its own (a floating Pokemon has one). Returns how many. */
-unsigned VoxelBattle_Shadows(VoxelBattleShadow *out, unsigned max);
+/* The shadows the battle's sprites cast this frame, along the sun or the moon
+ * as the world's own shadows fall (the hour's), or a room's lamp. */
+unsigned VoxelBattle_Casts(VoxelBattleCast *out, unsigned max);
+
+/* The room made of this one's tiles that the battle stands in instead of it
+ * (voxel_room.h), once the stage is known; NULL, the world itself. */
+struct BattleRoom;
+const struct BattleRoom *VoxelBattle_Room(void);
+/* The ground the battle's shot shows, in tiles from its target: the row a
+ * `line`-th row of the screen is on, the one the last is, and half the width of
+ * each; and how high what stands on the first must be to fill the picture over
+ * it, in the widest shake. */
+void VoxelBattle_Ground(float line, float *back, float *front, float *backHalf, float *frontHalf, float *tall);
 
 #endif
