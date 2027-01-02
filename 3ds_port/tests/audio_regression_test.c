@@ -601,6 +601,21 @@ static void TestIdleClock(void)
     CtrAudio_Shutdown();
 }
 
+/*
+ * Shown frames until the game thread has mixed `count` in a stall. The kick
+ * wakes the worker too, which holds the lock for a moment: the game thread
+ * only tries it, and leaves that frame's mix to the next one (StalledClock).
+ */
+static void KickUntilGameMixes(unsigned count)
+{
+    for (unsigned frame = 0; gameMixes < count; ++frame)
+    {
+        assert(frame < 1000);
+        assert(CtrAudio_Kick());
+        SyncWorker();
+    }
+}
+
 static void TestStalledClock(void)
 {
     assert(CtrAudio_Init());
@@ -621,8 +636,7 @@ static void TestStalledClock(void)
     assert(!stallLogs);
     for (unsigned i = 0; i < 5; ++i)
     {
-        assert(CtrAudio_Kick());
-        SyncWorker();
+        KickUntilGameMixes(i + 1);
         assert(gameMixes == i + 1 && !workerMixes);
     }
     assert(cryFrames == 0 && stallLogs == 1 && addCalls == BUFFERS);
@@ -668,8 +682,7 @@ static void TestClockResume(void)
         assert(!gameMixes);
     }
     assert(!stallLogs);
-    assert(CtrAudio_Kick());
-    SyncWorker();
+    KickUntilGameMixes(1);
     assert(gameMixes == 1 && stallLogs == 1);
     CtrAudio_Shutdown();
 }
