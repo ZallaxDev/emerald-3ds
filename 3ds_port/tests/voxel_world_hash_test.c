@@ -96,6 +96,12 @@ void VoxelBuildings_ForEachGround(const VoxelMapInstance *inst,
     (void)ctx;
 }
 
+void VoxelBattle_MarkRoom(uint16_t layoutId, uint8_t *used)
+{
+    (void)layoutId;
+    (void)used;
+}
+
 void VoxelRelief_ForEachCut(const VoxelMapInstance *inst, VoxelReliefCutVisit visit, void *ctx)
 { (void)inst; (void)visit; (void)ctx; }
 const struct MapLayout *Port_GetMapLayoutById(u16 mapLayoutId) { (void)mapLayoutId; return NULL; }

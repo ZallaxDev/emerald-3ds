@@ -115,6 +115,11 @@ unsigned VoxelBattle_Casts(VoxelBattleCast *out, unsigned max);
  * (voxel_room.h), once the stage is known; NULL, the world itself. */
 struct BattleRoom;
 const struct BattleRoom *VoxelBattle_Room(void);
+
+/* Marks the metatiles the battle's room of that layout is made of, if it has
+ * one, for the atlas to hold them wherever in the map the battle starts
+ * (VoxelWorld_MarkUsedMetatiles). */
+void VoxelBattle_MarkRoom(uint16_t layoutId, uint8_t *used);
 /* The ground the battle's shot shows, in tiles from its target: the row a
  * `line`-th row of the screen is on, the one the last is, and half the width of
  * each; and how high what stands on the first must be to fill the picture over

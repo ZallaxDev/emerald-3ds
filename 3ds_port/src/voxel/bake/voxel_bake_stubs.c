@@ -8,6 +8,8 @@ int g_PortLogActive;
 const int gDirectionToVectors[64];
 void Port_Log_Printf(void) {}
 void Port_ProfileMark(void) {}
+/* No battle is fought here. */
+void VoxelBattle_MarkRoom(void) {}
 
 #define NEVER(name) void name(void) { fprintf(stderr, "voxel_bake: " #name " called\n"); abort(); }
 NEVER(ClearMirageTowerPulseBlendEffect)

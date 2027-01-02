@@ -5128,12 +5128,19 @@ def export(models, path, *, placement_cache=None):
     layouts = {}
     found = []
     per_map = {i: {} for i in range(len(models))}   # placements of each model in each map
-    laid, twice = set(), 0
+    laid, twice, stood, again = set(), 0, set(), 0
     for index, m in enumerate(models):
         placements = placement_cache.get(index) if placement_cache is not None else None
         if placements is None:
             placements = find_placements(m, layouts_json)
         for lid, px, py, ground, name, odd in placements:
+            if "when" not in m.spec:
+                # a layout described several times (Petalburg's gym, once a
+                # frame of its doors) finds what it borrows each time
+                if (index, lid, px, py, ground) in stood:
+                    again += 1
+                    continue
+                stood.add((index, lid, px, py, ground))
             cells = placement_patches(m, name, layouts, px, py, odd)
             if cells and "when" not in m.spec:
                 # two models over one cell (an engine's vault and its bed)
@@ -5150,7 +5157,8 @@ def export(models, path, *, placement_cache=None):
                 print("  %s: %s at %d,%d differs in %d cell(s), %d patched from the map"
                       % (m.name, name, px, py, len(odd), len(cells)))
     report_grounds(models, found)
-    print("voxel buildings: %d ground patch(es) two models share laid once" % twice)
+    print("voxel buildings: %d ground patch(es) two models share laid once, "
+          "%d placement(s) of a model over itself left out" % (twice, again))
     if GROUND_REPORT:
         # what to fix, and with which spec key: README, the ground chosen
         # and what the generator reports

@@ -366,7 +366,7 @@ static unsigned sWideHolesLeft;  /* holes inside the draft ring not drafted this
 /* The same buffer holds the battle's room (BattleRoomBuild), which has no
  * fills beside it: they are the outdoors'. */
 #define VOXEL_ROOM_QUADS 420u
-#define VOXEL_ROOM_PROPS 640u /* triangles of its furniture */
+#define VOXEL_ROOM_PROPS 896u /* triangles of its furniture (Rustboro's gym: 668) */
 #define VOXEL_ROOM_VERTICES (VOXEL_ROOM_QUADS * 6u + VOXEL_ROOM_PROPS * 3u)
 #define VOXEL_FILL_VERTICES (VOXEL_ROOM_VERTICES > VOXEL_FILL_MAX * 6u ? VOXEL_ROOM_VERTICES : VOXEL_FILL_MAX * 6u)
 static unsigned sFillCount;
@@ -16187,10 +16187,17 @@ static unsigned RoomProps(const BattleRoom *room, const VoxelAtlasSlot *atlas, u
         }
         else
             VoxelBuildings_EmitInstance(&b, inst, x, z, x + 1, z + 1);
-        for (const VoxelVertex *t = piece; t + 2 < piece + b.count && count < VOXEL_ROOM_PROPS * 3u; t += 3)
+        if (b.dropped != 0)
+            CtrLog_Write(CTR_LOG_VIDEO, "VOXEL battle room: piece %u is %u triangles too large", i, b.dropped);
+        for (const VoxelVertex *t = piece; t + 2 < piece + b.count; t += 3)
             if ((t[0].y > 0.02f || t[1].y > 0.02f || t[2].y > 0.02f)
              && (p->w == 0 || (t[0].u + t[1].u + t[2].u > 0.0f && t[0].u + t[1].u + t[2].u < 6.0f)) && !RoomTriTwice(v, first, count, t))
             {
+                if (count == VOXEL_ROOM_PROPS * 3u)
+                {
+                    CtrLog_Write(CTR_LOG_VIDEO, "VOXEL battle room: no room for all the furniture, cut short at piece %u", i);
+                    break;
+                }
                 memcpy(&v[count], t, 3u * sizeof(*v));
                 count += 3u;
             }

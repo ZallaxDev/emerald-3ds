@@ -297,6 +297,25 @@ bool VoxelBattle_StepStage(unsigned cells, unsigned candidates, float *targetX, 
     return true;
 }
 
+void VoxelBattle_MarkRoom(uint16_t layoutId, uint8_t *used)
+{
+    for (unsigned i = 0; i < ARRAY_COUNT(sRooms); ++i)
+    {
+        const BattleRoom *room = &sRooms[i];
+
+        if (room->layout != layoutId)
+            continue;
+        used[room->floor] = used[room->foot] = 2;
+        for (unsigned k = 0; k < room->pools; ++k)
+            used[room->pool[k]] = 2;
+        for (unsigned row = room->bottom / 16u; room->columns != 0 && row * 16u < room->top; ++row)
+            for (unsigned k = 0; k < room->columns; ++k)
+                used[room->wall[row][k]] = 2;
+        for (unsigned k = 0; k < room->spots; ++k)
+            used[room->spot[k].id] = 2;
+    }
+}
+
 const BattleRoom *VoxelBattle_Room(void)
 {
     return sStage.done && sStage.roomy ? sStage.room : NULL;

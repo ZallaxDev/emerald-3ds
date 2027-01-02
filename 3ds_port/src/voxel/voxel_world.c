@@ -36,6 +36,7 @@
 #include "voxel_relief.h"
 #include "voxel_mesh_builder.h"
 #include "voxel_building.h"
+#include "voxel_battle.h"
 #ifdef PLATFORM_3DS
 #include "3ds_map_events.h"
 #include "3ds_video.h"
@@ -1549,6 +1550,11 @@ void VoxelWorld_MarkUsedMetatiles(const void *primaryTileset, const void *second
                                   uint8_t *used)
 {
     MarkBelt(primaryTileset, secondaryTileset, used);
+    /* A battle's room is made of cells that may be a hundred rows from the
+     * player (Petalburg's gym): its wall was black from its entrance. */
+    if (sInstanceCount != 0 && sInstances[0].primaryTileset == primaryTileset
+     && sInstances[0].secondaryTileset == secondaryTileset)
+        VoxelBattle_MarkRoom(sInstances[0].layoutId, used);
     for (unsigned i = 0; i < sInstanceCount; ++i)
     {
         const VoxelMapInstance *inst = &sInstances[i];
