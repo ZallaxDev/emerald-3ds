@@ -5690,10 +5690,10 @@ index f09425720ab4ceb002215d1d01c27b5f3d365369..16d891b2b9f6c9359cf180aeabcdcb63
      Free(sBgAnimPal);
  }
 diff --git a/src/field_camera.c b/src/field_camera.c
-index e76ba3d855cd6ce38aa5e73006701a17f10ddfe4..38ee2e0bdc4f9b52e20e5e7a3f824b14a7939183 100644
+index e76ba3d855cd6ce38aa5e73006701a17f10ddfe4..c4dd13b3dbfe500fda0c78d42aca8454df05c69b 100644
 --- a/src/field_camera.c
 +++ b/src/field_camera.c
-@@ -12,29 +12,107 @@
+@@ -12,29 +12,111 @@
  #include "sprite.h"
  #include "text.h"
  
@@ -5711,6 +5711,7 @@ index e76ba3d855cd6ce38aa5e73006701a17f10ddfe4..38ee2e0bdc4f9b52e20e5e7a3f824b14
 +#include "constants/maps.h"
 +#include "3ds_field_terrain.h"
 +#include "3ds_field_view.h"
++#include "3ds_field_zoom.h"
 +#include "3ds_log.h"
 +#include "3ds_video.h"
 +#include "3ds_platform.h"
@@ -5772,6 +5773,9 @@ index e76ba3d855cd6ce38aa5e73006701a17f10ddfe4..38ee2e0bdc4f9b52e20e5e7a3f824b14
 +// player, as the game expects of it, and the picture - backgrounds and
 +// sprites alike - is held back by this many pixels, east and south.
 +static s16 sEdgeShiftX, sEdgeShiftY;
++// The same for the smaller part of the map the field shows at twice its size
++// (3ds_field_zoom.h): it stops at those edges by itself, further on.
++static s16 sZoomShiftX, sZoomShiftY;
 +// The metatiles the tilemap holds: columns FIELD_CAMERA_VIEW_LEFT / 2 to
 +// FIELD_CAMERA_VIEW_RIGHT / 2 and 16 rows from this one. They follow the
 +// picture rather than the camera, which the shift parts it from.
@@ -5801,7 +5805,7 @@ index e76ba3d855cd6ce38aa5e73006701a17f10ddfe4..38ee2e0bdc4f9b52e20e5e7a3f824b14
  static s16 sVerticalCameraPan;
  static bool8 sBikeCameraPanFlag;
  static void (*sFieldCameraPanningCallback)(void);
-@@ -55,27 +133,45 @@ static void ResetCameraOffset(struct FieldCameraOffset *cameraOffset)
+@@ -55,27 +137,45 @@ static void ResetCameraOffset(struct FieldCameraOffset *cameraOffset)
  static void AddCameraTileOffset(struct FieldCameraOffset *cameraOffset, u32 xOffset, u32 yOffset)
  {
      cameraOffset->xTileOffset += xOffset;
@@ -5850,7 +5854,7 @@ index e76ba3d855cd6ce38aa5e73006701a17f10ddfe4..38ee2e0bdc4f9b52e20e5e7a3f824b14
  
      SetGpuReg(REG_OFFSET_BG1HOFS, r5);
      SetGpuReg(REG_OFFSET_BG1VOFS, r4);
-@@ -87,39 +183,398 @@ void FieldUpdateBgTilemapScroll(void)
+@@ -87,39 +187,422 @@ void FieldUpdateBgTilemapScroll(void)
  
  void GetCameraOffsetWithPan(s16 *x, s16 *y)
  {
@@ -5898,8 +5902,8 @@ index e76ba3d855cd6ce38aa5e73006701a17f10ddfe4..38ee2e0bdc4f9b52e20e5e7a3f824b14
 +        else
 +            i++;
 +    }
- }
- 
++}
++
 +static void RememberDoorCell(int x, int y, const u16 *tiles)
 +{
 +    int i;
@@ -5917,9 +5921,9 @@ index e76ba3d855cd6ce38aa5e73006701a17f10ddfe4..38ee2e0bdc4f9b52e20e5e7a3f824b14
 +        sDoorCells[i].y = y;
 +    }
 +    memcpy(sDoorCells[i].tiles, tiles, sizeof(sDoorCells[i].tiles));
-+}
+ }
 +#endif
-+
+ 
  void DrawWholeMapView(void)
  {
 +#if defined(PLATFORM_3DS)
@@ -6006,7 +6010,7 @@ index e76ba3d855cd6ce38aa5e73006701a17f10ddfe4..38ee2e0bdc4f9b52e20e5e7a3f824b14
 +
 +    return step >= 0x80 ? step - 0x100 : step;
 +}
-+
+ 
 +static int FloorDiv16(int value)
 +{
 +    return value >= 0 ? value / 16 : -((15 - value) / 16);
@@ -6018,7 +6022,7 @@ index e76ba3d855cd6ce38aa5e73006701a17f10ddfe4..38ee2e0bdc4f9b52e20e5e7a3f824b14
 +    // and its top edge from the first row (FieldUpdateBgTilemapScroll).
 +    int left = CameraStepX() + sHorizontalCameraPan + sEdgeShiftX;
 +    int top = CameraStepY() + sVerticalCameraPan + 8 - FIELD_VIEW_OFFSET_Y + sEdgeShiftY;
- 
++
 +    *x = gSaveBlock1Ptr->pos.x + FloorDiv16(left + 8);
 +    *y = gSaveBlock1Ptr->pos.y + FloorDiv16(top);
 +}
@@ -6068,12 +6072,7 @@ index e76ba3d855cd6ce38aa5e73006701a17f10ddfe4..38ee2e0bdc4f9b52e20e5e7a3f824b14
 +    if (x == oldX && y == oldY)
 +        return;
 +    if (x - oldX > 1 || oldX - x > 1 || y - oldY > 1 || oldY - y > 1)
-     {
--        temp = sFieldCameraOffset.yTileOffset + i;
--        if (temp >= 32)
--            temp -= 32;
--        r6 = temp * 32;
--        for (j = 0; j < 32; j += 2)
++    {
 +        DrawWholeMapView();
 +        return;
 +    }
@@ -6183,7 +6182,12 @@ index e76ba3d855cd6ce38aa5e73006701a17f10ddfe4..38ee2e0bdc4f9b52e20e5e7a3f824b14
 +    if (gMapHeader.mapLayout == NULL || GetFlashLevel() != 0)
 +        return 0;
 +    for (i = 0; i < (int)ARRAY_COUNT(sCameraEdgeMaps); i++)
-+    {
+     {
+-        temp = sFieldCameraOffset.yTileOffset + i;
+-        if (temp >= 32)
+-            temp -= 32;
+-        r6 = temp * 32;
+-        for (j = 0; j < 32; j += 2)
 +        if (sCameraEdgeMaps[i].map == map)
          {
 -            temp = sFieldCameraOffset.xTileOffset + j;
@@ -6203,8 +6207,8 @@ index e76ba3d855cd6ce38aa5e73006701a17f10ddfe4..38ee2e0bdc4f9b52e20e5e7a3f824b14
 +    if ((closed & CTR_FIELD_EDGE_SOUTH) && FacesConnectedMap(CONNECTION_SOUTH))
 +        closed &= ~CTR_FIELD_EDGE_SOUTH;
 +    return closed;
-+}
-+
+ }
+ 
 +// How fast the picture closes in on where it belongs after that changed under
 +// it (a map joined by a crossing, the 2D/voxel option), in pixels a frame more than the
 +// camera moves: on a step at an edge, where it stays still, it keeps up.
@@ -6213,8 +6217,8 @@ index e76ba3d855cd6ce38aa5e73006701a17f10ddfe4..38ee2e0bdc4f9b52e20e5e7a3f824b14
 +static int EdgeTarget(int at, int length, int low, int high, unsigned closed)
 +{
 +    return (int)CtrFieldView_Limit((float)at, 0.0f, (float)length, (float)low, (float)high, closed) - at;
- }
- 
++}
++
 +static int EdgeStep(int shift, int target, int speed)
 +{
 +    int most = (speed < 0 ? -speed : speed) + EDGE_SHIFT_EASE;
@@ -6235,6 +6239,7 @@ index e76ba3d855cd6ce38aa5e73006701a17f10ddfe4..38ee2e0bdc4f9b52e20e5e7a3f824b14
 +static void UpdateEdgeShift(bool32 snap, int speedX, int speedY)
 +{
 +    int targetX = 0, targetY = 0;
++    int zoomX = 0, zoomY = 0;
 +    u32 closed = CtrSettings_Voxel() ? 0 : GetMapClosedEdges();
 +
 +    if (closed != 0)
@@ -6246,25 +6251,48 @@ index e76ba3d855cd6ce38aa5e73006701a17f10ddfe4..38ee2e0bdc4f9b52e20e5e7a3f824b14
 +                             (MAP_OFFSET + gMapHeader.mapLayout->width) * 16, closed & 3);
 +        targetY = EdgeTarget(top, DISPLAY_HEIGHT, MAP_OFFSET * 16,
 +                             (MAP_OFFSET + gMapHeader.mapLayout->height) * 16, (closed >> 2) & 3);
++        zoomX = EdgeTarget(left + CTR_FIELD_ZOOM_LEFT, CTR_FIELD_ZOOM_WIDTH, MAP_OFFSET * 16,
++                           (MAP_OFFSET + gMapHeader.mapLayout->width) * 16, closed & 3);
++        zoomY = EdgeTarget(top + CTR_FIELD_ZOOM_TOP, CTR_FIELD_ZOOM_HEIGHT, MAP_OFFSET * 16,
++                           (MAP_OFFSET + gMapHeader.mapLayout->height) * 16, (closed >> 2) & 3);
 +    }
 +    if (snap)
 +    {
 +        sEdgeShiftX = targetX;
 +        sEdgeShiftY = targetY;
++        sZoomShiftX = zoomX;
++        sZoomShiftY = zoomY;
 +    }
 +    else
 +    {
 +        sEdgeShiftX = EdgeStep(sEdgeShiftX, targetX, speedX);
 +        sEdgeShiftY = EdgeStep(sEdgeShiftY, targetY, speedY);
++        sZoomShiftX = EdgeStep(sZoomShiftX, zoomX, speedX);
++        sZoomShiftY = EdgeStep(sZoomShiftY, zoomY, speedY);
 +    }
 +    // The people the view reaches move with it (event_object_movement.c).
 +    CtrFieldView_SetFlatShift(FloorDiv16(sEdgeShiftX + 8), FloorDiv16(sEdgeShiftY + 8));
++}
++
++// Where in the picture that smaller part starts (3ds_field_zoom.h), never out of it.
++void FieldCamera_ZoomWindow(int *left, int *top)
++{
++    *left = CTR_FIELD_ZOOM_LEFT + sZoomShiftX - sEdgeShiftX;
++    *top = CTR_FIELD_ZOOM_TOP + sZoomShiftY - sEdgeShiftY;
++    if (*left < 0)
++        *left = 0;
++    if (*left > DISPLAY_WIDTH - CTR_FIELD_ZOOM_WIDTH)
++        *left = DISPLAY_WIDTH - CTR_FIELD_ZOOM_WIDTH;
++    if (*top < 0)
++        *top = 0;
++    if (*top > DISPLAY_HEIGHT - CTR_FIELD_ZOOM_HEIGHT)
++        *top = DISPLAY_HEIGHT - CTR_FIELD_ZOOM_HEIGHT;
 +}
 +#else
  static void RedrawMapSlicesForCameraUpdate(struct FieldCameraOffset *cameraOffset, int x, int y)
  {
      const struct MapLayout *mapLayout = gMapHeader.mapLayout;
-@@ -137,69 +592,54 @@ static void RedrawMapSlicesForCameraUpdate(struct FieldCameraOffset *cameraOffse
+@@ -137,69 +620,54 @@ static void RedrawMapSlicesForCameraUpdate(struct FieldCameraOffset *cameraOffse
  
  static void RedrawMapSliceNorth(struct FieldCameraOffset *cameraOffset, const struct MapLayout *mapLayout)
  {
@@ -6361,7 +6389,7 @@ index e76ba3d855cd6ce38aa5e73006701a17f10ddfe4..38ee2e0bdc4f9b52e20e5e7a3f824b14
  
  void CurrentMapDrawMetatileAt(int x, int y)
  {
-@@ -207,6 +647,14 @@ void CurrentMapDrawMetatileAt(int x, int y)
+@@ -207,6 +675,14 @@ void CurrentMapDrawMetatileAt(int x, int y)
  
      if (offset >= 0)
      {
@@ -6376,7 +6404,7 @@ index e76ba3d855cd6ce38aa5e73006701a17f10ddfe4..38ee2e0bdc4f9b52e20e5e7a3f824b14
          DrawMetatileAt(gMapHeader.mapLayout, offset, x, y);
          sFieldCameraOffset.copyBGToVRAM = TRUE;
      }
-@@ -218,6 +666,16 @@ void DrawDoorMetatileAt(int x, int y, u16 *tiles)
+@@ -218,6 +694,16 @@ void DrawDoorMetatileAt(int x, int y, u16 *tiles)
  
      if (offset >= 0)
      {
@@ -6393,7 +6421,7 @@ index e76ba3d855cd6ce38aa5e73006701a17f10ddfe4..38ee2e0bdc4f9b52e20e5e7a3f824b14
          DrawMetatile(METATILE_LAYER_TYPE_COVERED, tiles, offset);
          sFieldCameraOffset.copyBGToVRAM = TRUE;
      }
-@@ -225,11 +683,30 @@ void DrawDoorMetatileAt(int x, int y, u16 *tiles)
+@@ -225,11 +711,30 @@ void DrawDoorMetatileAt(int x, int y, u16 *tiles)
  
  static void DrawMetatileAt(const struct MapLayout *mapLayout, u16 offset, int x, int y)
  {
@@ -6424,7 +6452,7 @@ index e76ba3d855cd6ce38aa5e73006701a17f10ddfe4..38ee2e0bdc4f9b52e20e5e7a3f824b14
      if (metatileId < NUM_METATILES_IN_PRIMARY)
      {
          metatiles = mapLayout->primaryTileset->metatiles;
-@@ -239,7 +716,54 @@ static void DrawMetatileAt(const struct MapLayout *mapLayout, u16 offset, int x,
+@@ -239,7 +744,54 @@ static void DrawMetatileAt(const struct MapLayout *mapLayout, u16 offset, int x,
          metatiles = mapLayout->secondaryTileset->metatiles;
          metatileId -= NUM_METATILES_IN_PRIMARY;
      }
@@ -6479,7 +6507,7 @@ index e76ba3d855cd6ce38aa5e73006701a17f10ddfe4..38ee2e0bdc4f9b52e20e5e7a3f824b14
  }
  
  static void DrawMetatile(s32 metatileLayerType, const u16 *tiles, u16 offset)
-@@ -304,20 +828,124 @@ static void DrawMetatile(s32 metatileLayerType, const u16 *tiles, u16 offset)
+@@ -304,20 +856,124 @@ static void DrawMetatile(s32 metatileLayerType, const u16 *tiles, u16 offset)
          gOverworldTilemapBuffer_Bg1[offset + 0x21] = tiles[7];
          break;
      }
@@ -6607,7 +6635,7 @@ index e76ba3d855cd6ce38aa5e73006701a17f10ddfe4..38ee2e0bdc4f9b52e20e5e7a3f824b14
  
      y = (y - gSaveBlock1Ptr->pos.y) * 2;
      if (y >= 32 || y < 0)
-@@ -325,7 +953,12 @@ static s32 MapPosToBgTilemapOffset(struct FieldCameraOffset *cameraOffset, s32 x
+@@ -325,7 +981,12 @@ static s32 MapPosToBgTilemapOffset(struct FieldCameraOffset *cameraOffset, s32 x
      y = y + cameraOffset->yTileOffset;
      if (y >= 32)
          y -= 32;
@@ -6620,7 +6648,7 @@ index e76ba3d855cd6ce38aa5e73006701a17f10ddfe4..38ee2e0bdc4f9b52e20e5e7a3f824b14
      return y * 32 + x;
  }
  
-@@ -400,9 +1033,9 @@ void CameraUpdate(void)
+@@ -400,9 +1061,9 @@ void CameraUpdate(void)
      if (curMovementOffsetY != 0 && curMovementOffsetY == -movementSpeedY)
      {
          if (movementSpeedY > 0)
@@ -6632,7 +6660,7 @@ index e76ba3d855cd6ce38aa5e73006701a17f10ddfe4..38ee2e0bdc4f9b52e20e5e7a3f824b14
      }
  
      gFieldCamera.x += movementSpeedX;
-@@ -417,10 +1050,40 @@ void CameraUpdate(void)
+@@ -417,10 +1078,40 @@ void CameraUpdate(void)
          RotatingGatePuzzleCameraUpdate(deltaX, deltaY);
          SetBerryTreesSeen();
          AddCameraTileOffset(&sFieldCameraOffset, deltaX * 2, deltaY * 2);
@@ -6673,7 +6701,7 @@ index e76ba3d855cd6ce38aa5e73006701a17f10ddfe4..38ee2e0bdc4f9b52e20e5e7a3f824b14
      gTotalCameraPixelOffsetX -= movementSpeedX;
      gTotalCameraPixelOffsetY -= movementSpeedY;
  }
-@@ -458,8 +1121,15 @@ void UpdateCameraPanning(void)
+@@ -458,8 +1149,15 @@ void UpdateCameraPanning(void)
      if (sFieldCameraPanningCallback != NULL)
          sFieldCameraPanningCallback();
      //Update sprite offset of overworld objects

@@ -77,6 +77,8 @@ SOURCES += src/3ds_nuzlocke_core.c src/3ds_nuzlocke_store.c
 SOURCES += src/3ds_encounters.c
 # The part of the overworld on screen, for the map objects.
 SOURCES += src/3ds_field_view.c
+# The 2D field at twice its size (include/3ds_field_zoom.h).
+SOURCES += src/3ds_field_zoom.c
 # The credited #68 battle compositor (OPTIONS > 3D > POKéMON, off until the
 # player turns it on), with the author's depth packs in assets/stereo.
 # STEREO_BATTLE=0 leaves out its modules, hooks and packs entirely.

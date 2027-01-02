@@ -16,6 +16,7 @@
 #include "3ds_video.h"
 #include "3ds_tile_banks.h"
 #include "3ds_field_terrain.h"
+#include "3ds_field_zoom.h"
 #include "3ds_dex_top.h"
 #include "3ds_top_panel.h"
 #include "3ds_corner_art.h"

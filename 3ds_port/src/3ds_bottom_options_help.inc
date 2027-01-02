@@ -110,6 +110,15 @@ static const OptHelp sOptHelp[] = {
         "Zeigt die Bilder pro Sekunde in einer Ecke, um zu sehen, wie flüssig das Spiel läuft.",
         "1びょうの コマすうを がめんの すみに だします.")},
 
+    {"field_zoom", 0, CTR_TEXT(
+        "x2 shows the 2D world at twice its size, pixel by pixel. Texts, menus and the 3D world stay as they are.",
+        "x2 muestra el mundo 2D al doble de tamaño, píxel a píxel. Los textos, los menús y el mundo 3D no cambian.",
+        "x2 montre le monde 2D deux fois plus grand, pixel par pixel. Textes, menus et monde 3D ne changent pas.",
+        "x2 mostra il mondo 2D a grandezza doppia, pixel per pixel. Testi, menu e mondo 3D restano uguali.",
+        "x2 mostra o mundo 2D com o dobro do tamanho, pixel a pixel. Textos, menus e o mundo 3D não mudam.",
+        "x2 zeigt die 2D-Welt doppelt so groß, Pixel für Pixel. Texte, Menüs und die 3D-Welt bleiben gleich.",
+        "x2 は 2D の せかいを ちょうど 2ばいの おおきさで みせます. もじや メニューや 3D の せかいは かわりません.")},
+
     /* 3D > CAMERA */
     {NULL, OPT_VOXEL, CTR_TEXT(
         "Draws the overworld as a 3D voxel world instead of the original flat maps. The other options of this tab need it on.",

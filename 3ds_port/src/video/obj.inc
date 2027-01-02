@@ -393,7 +393,9 @@ static void DrawObjectEntry(int i, unsigned priority, bool effects, bool *fogDra
     }
     else
     {
-        if (x >= VIEW_RIGHT) x -= 512;
+        /* (the frame's own edges, whatever the view of the sprite before) */
+        WorldView(WorldObject((unsigned)i));
+        if (x >= (sWorldView ? CTR_GAME_WIDTH : VIEW_RIGHT)) x -= 512;
         if (sOamAnchored[i >> 5] & (1u << (i & 31))) y = OamUnwrapY((unsigned)i, y);
         else if (y >= VIEW_BOTTOM) y -= 256;
         if (sVoxelObjPass == VOXEL_OBJ_WEATHER)
@@ -590,6 +592,7 @@ static void DrawObjects(unsigned priority, bool effects)
         }
     }
     SpriteBatchFlush();
+    WorldView(false);
     sLayerShift = layerShift;
     ViewBase();
 }

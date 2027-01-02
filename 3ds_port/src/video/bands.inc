@@ -467,6 +467,17 @@ static bool BlendBox(unsigned slots, int *x0, int *y0, int *x1, int *y1)
             else if (y >= VIEW_BOTTOM) y -= 256;
             if (sFieldUi && (sScreenOam[i >> 5] & (1u << (i & 31))))
                 PlaceScreenObject((int)i, (unsigned)w, (unsigned)h, false, &x, &y);
+            /* The world's are where its view puts them (WorldView). */
+            if (sFieldUi && sWorldZoom != 1.0f && WorldObject(i))
+            {
+                int right = (int)ceilf((x + w) * sWorldZoom + sWorldOffX);
+                int bottom = (int)ceilf((y + h) * sWorldZoom + sWorldOffY);
+
+                x = (int)floorf(x * sWorldZoom + sWorldOffX);
+                y = (int)floorf(y * sWorldZoom + sWorldOffY);
+                w = right - x;
+                h = bottom - y;
+            }
         }
         else
         {

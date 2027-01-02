@@ -453,6 +453,42 @@ VIDEO_PIECE uint32_t FrameBackdrop(void)
     return clear;
 }
 
+/* The 2D field's size on the screen (3ds_field_zoom.h). */
+static CtrFieldZoom sFieldZoom;
+
+/*
+ * The 2D field's size for this frame, before the swoop is decided on. Asked
+ * for twice its size, it eases there, and back to 1:1 when it is asked for
+ * no more; the voxel world only ever takes over from the field at 1:1, where
+ * the swoop's crossfade lays them over each other, and gives it back there.
+ * Returns whether that world has to wait for it. Coming back to the field
+ * from anywhere else, it is the size it should be at once.
+ */
+VIDEO_PIECE bool FieldZoomFrame(const PresentFrame *f, bool wantVoxel)
+{
+    static uint64_t lastGameFrame;
+    uint64_t gameFrame = CtrPlatform_FrameCount();
+    /* By the game's frames, as the swoop is (FrameOverlays). */
+    unsigned steps = gameFrame > lastGameFrame ? (unsigned)(gameFrame - lastGameFrame) : 0u;
+    bool twice = CtrSettings_GetInt("field_zoom", 0) == 1 && !wantVoxel;
+    int left, top;
+
+    if (steps > VOXEL_SWOOP_STEPS_MAX) steps = VOXEL_SWOOP_STEPS_MAX;
+    lastGameFrame = gameFrame;
+    if (!f->down)
+    {
+        if (!f->field || sFieldMode == FIELD_MODE_NONE) CtrFieldZoom_Snap(&sFieldZoom, twice);
+        else if (sFieldMode == FIELD_MODE_VOXEL || VoxelSwoop_Active(&sSwoop)) CtrFieldZoom_Snap(&sFieldZoom, false);
+        /* A battle's transition over the field: as it stood. */
+        else if (!sTransition) CtrFieldZoom_Step(&sFieldZoom, twice, steps);
+    }
+    FieldCamera_ZoomWindow(&left, &top);
+    sWorldZoom = CtrFieldZoom_Scale(&sFieldZoom);
+    sWorldOffX = CtrFieldZoom_Offset(&sFieldZoom, left);
+    sWorldOffY = CtrFieldZoom_Offset(&sFieldZoom, top);
+    return wantVoxel && sFieldMode == FIELD_MODE_PIXEL && sFieldZoom.frame != 0;
+}
+
 /*
  * The voxel frame prepared, ahead of the frame's route (FrameRoute). If the
  * atlas or the mesh could not be built this frame, the 2D compositor draws
@@ -478,6 +514,8 @@ VIDEO_PIECE void FrameVoxel(PresentFrame *f)
     /* Opt-in from the bottom screen's options (CtrSettings_Voxel). */
     bool voxelMap = f->field && CtrVoxel_IsAvailable();
     bool wantVoxel = voxelMap && CtrSettings_Voxel();
+    /* Back at 1:1 first, if the 2D field is not. */
+    if (FieldZoomFrame(f, wantVoxel)) wantVoxel = false;
     /*
      * The swoop between the renderers (sSwoop), decided before the update so
      * the camera's first frame is its own. The option gone off: the voxel

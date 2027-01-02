@@ -262,9 +262,14 @@ static void Layers(unsigned mask)
         if (!(sPriorityMask & (SLOT_OBJ(priority) | SLOT_BG(priority)))) continue;
         /* Priority is the depth scale: 3 stays at the screen plane. */
         sLayerShift = (sLayerOrigin + sParallax * (3 - priority)) / sShiftZoom;
-        /* The dark of a cave over the field, under its text. */
+        /* The dark of a cave over the field, under its text: round the
+         * player, the world's. */
         if (priority == 0 && (mask & 1) && (sPriorityMask & SLOT_BG(0)) && !sFieldVoxel && FieldLightShown())
+        {
+            WorldView(true);
             FieldDarkness();
+            WorldView(false);
+        }
         for (int bg = 3; bg >= 0 && (sPriorityMask & SLOT_BG(priority)); --bg)
         {
             if (!(mask & (1u << bg)) || !(display & (0x100u << bg)) || (Reg(8 + bg * 2) & 3) != (unsigned)priority) continue;
@@ -285,6 +290,9 @@ static void Layers(unsigned mask)
                 WindowLight();
                 continue;
             }
+            /* The field's map. Its BG0 is the windows', but behind them it is
+             * the world's too: the Mirage Tower shaking (mirage_tower.c). */
+            WorldView(bg != 0 || priority != 0);
             int clipY0 = sClipY0, clipY1 = sClipY1, viewY = sViewY, drop = StageLayerDrop(bg);
 
             sViewY += drop;
@@ -310,6 +318,7 @@ static void Layers(unsigned mask)
             sViewY = viewY;
             sClipY0 = clipY0;
             sClipY1 = clipY1;
+            WorldView(false);
             sBgTicks += svcGetSystemTick() - start;
         }
         if ((mask & 16) && (display & 0x1000) && (sPriorityMask & SLOT_OBJ(priority)))

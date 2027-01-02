@@ -42,7 +42,8 @@ def main():
     source += re.search(r"enum \{ FIELD_MODE_NONE[^\n]*", compose)[0] + "\n"
     source += re.search(r"typedef struct\n\{[^{}]*\} PresentFrame;", present, re.S)[0]
     source += "\n" + re.search(r"typedef struct\n\{[^{}]*\} TransitionBand;", transition, re.S)[0]
-    frames = definition(present, "VIDEO_PIECE void FrameVoxel(")
+    frames = definition(present, "VIDEO_PIECE bool FieldZoomFrame(")
+    frames += definition(present, "VIDEO_PIECE void FrameVoxel(")
     frames += definition(present, "VIDEO_PIECE void FrameOverlays(")
     geometry = "".join(definition(transition, name) for name in (
         "static int TransitionLine(", "static TransitionBand TransitionBandAt(",
@@ -57,8 +58,9 @@ def main():
         (folder / "transition_geometry.inc").write_text(geometry)
         exe = folder / "transition_test"
         subprocess.run([args.cc, "-std=c99", "-Wall", "-Wextra", "-Werror", "-O2",
-                        "-I", str(folder), "-I", str(PORT / "src/voxel"),
+                        "-I", str(folder), "-I", str(PORT / "src/voxel"), "-I", str(PORT / "include"),
                         str(PORT / "tests/video_transition_regression_test.c"),
+                        str(PORT / "src/3ds_field_zoom.c"),
                         str(PORT / "src/voxel/voxel_swoop.c"),
                         str(PORT / "src/voxel/voxel_fly.c"), "-lm", "-o", str(exe)], check=True)
         subprocess.run([str(exe)], check=True)

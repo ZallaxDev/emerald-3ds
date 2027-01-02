@@ -8,6 +8,7 @@
 #include <math.h>
 #include "voxel_swoop.h"
 #include "voxel_fly.h"
+#include "3ds_field_zoom.h"
 #include "transition_constants.inc"
 
 #define VIDEO_PIECE static
@@ -29,6 +30,9 @@ static VoxelSwoop sSwoop;
 static VoxelFly sFly;
 static bool field = true, option, available = true, updateReady = true, warming, stale;
 static bool terrainOmitted;
+static bool zoomOption;
+static CtrFieldZoom sFieldZoom;
+static float sWorldZoom = 1.0f, sWorldOffX, sWorldOffY;
 static uint64_t clockFrame = 1;
 typedef struct {
     bool active, oldMap, noFade;
@@ -36,6 +40,10 @@ typedef struct {
 } CtrVoxelFly;
 static bool CtrGame_IsOverworld(void) { return field; }
 static bool CtrSettings_Voxel(void) { return option; }
+static int CtrSettings_GetInt(const char *key, int fallback)
+{ return strcmp(key, "field_zoom") == 0 ? zoomOption : fallback; }
+void FieldCamera_ZoomWindow(int *left, int *top)
+{ *left = CTR_FIELD_ZOOM_LEFT; *top = CTR_FIELD_ZOOM_TOP; }
 static bool CtrVoxel_IsAvailable(void) { return available; }
 static bool CtrVoxel_Update(void) { return updateReady; }
 static bool CtrVoxel_IsWarmingUp(void) { return warming; }
@@ -160,6 +168,91 @@ static void runtime_test(void)
     field = true;
     step(5, false); assert(sFieldMode == FIELD_MODE_VOXEL);
     puts("PASS actual FrameVoxel/FrameOverlays: 30 bidirectional speed/cadence transitions, warmup, hold timeout, stale terrain and cancellation");
+}
+
+/* The 2D field at twice its size: the voxel world and its swoop only ever
+ * meet it at 1:1, both ways, whatever is toggled on the way. */
+static void zoom_step(unsigned frames)
+{
+    PresentFrame f = step(frames, false);
+
+    assert(!f.blank);
+    assert(sWorldZoom >= 1.0f && sWorldZoom <= 2.0f);
+    if (f.voxel || VoxelSwoop_Active(&sSwoop))
+        assert(sWorldZoom == 1.0f && sWorldOffX == 0.0f && sWorldOffY == 0.0f);
+}
+
+static void zoom_test(void)
+{
+    option = false;
+    for (unsigned i = 0; i < 200; ++i) step(1, false);
+    assert(sFieldMode == FIELD_MODE_PIXEL && sWorldZoom == 1.0f);
+    for (unsigned speed = 1; speed <= 5; ++speed)
+    {
+        unsigned seen = 0;
+
+        /* The option itself eases, and rests on whole pixels. */
+        zoomOption = true;
+        for (unsigned i = 0; i < 40; ++i)
+        {
+            float was = sWorldZoom;
+
+            zoom_step(speed);
+            assert(sWorldZoom >= was);
+            seen += sWorldZoom > 1.0f && sWorldZoom < 2.0f;
+        }
+        assert(seen != 0 && sWorldZoom == 2.0f);
+        assert(sWorldOffX == -200.0f && sWorldOffY == -98.0f);
+        /* To the voxel world: back to 1:1 first, the swoop after. */
+        option = true;
+        zoom_step(speed);
+        assert(!VoxelSwoop_Active(&sSwoop) && sWorldZoom > 1.0f);
+        for (unsigned i = 0; i < 200; ++i) zoom_step(speed);
+        assert(sFieldMode == FIELD_MODE_VOXEL && !VoxelSwoop_Active(&sSwoop));
+        /* And back: the swoop, then in to twice the size. */
+        option = false;
+        zoom_step(speed);
+        assert(VoxelSwoop_Active(&sSwoop));
+        for (unsigned i = 0; i < 200; ++i) zoom_step(speed);
+        assert(sFieldMode == FIELD_MODE_PIXEL && sWorldZoom == 2.0f);
+        /* Changed back before it reached 1:1: no swoop at all. */
+        option = true;
+        zoom_step(1);
+        zoom_step(1);
+        option = false;
+        for (unsigned i = 0; i < 60; ++i)
+        {
+            zoom_step(1);
+            assert(!VoxelSwoop_Active(&sSwoop) && sFieldMode == FIELD_MODE_PIXEL);
+        }
+        assert(sWorldZoom == 2.0f);
+        zoomOption = false;
+        for (unsigned i = 0; i < 40; ++i) zoom_step(speed);
+        assert(sWorldZoom == 1.0f);
+    }
+    /* A battle's transition holds it; back from anywhere, it is there at once. */
+    zoomOption = true;
+    zoom_step(3);
+    {
+        float was = sWorldZoom;
+
+        sTransition = true;
+        zoom_step(3);
+        assert(sWorldZoom == was);
+        sTransition = false;
+    }
+    field = false;
+    step(1, false);
+    field = true;
+    zoom_step(1);
+    assert(sWorldZoom == 2.0f);
+    zoomOption = false;
+    field = false;
+    step(1, false);
+    field = true;
+    zoom_step(1);
+    assert(sWorldZoom == 1.0f);
+    puts("PASS actual FieldZoomFrame: eases with the option, 1:1 under the voxel world and its swoop, cancelled, held and cut");
 }
 
 /* Capture actual Citro2D quads into a software nearest-sampling oracle. The
@@ -291,6 +384,7 @@ static void geometry_test(void)
 int main(void)
 {
     runtime_test();
+    zoom_test();
     geometry_test();
     return 0;
 }

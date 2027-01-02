@@ -1117,6 +1117,15 @@ build/voxel_swoop_test.exe: tests/voxel_swoop_test.c src/voxel/voxel_swoop.c src
 	@mkdir -p $(@D)
 	$(HOSTCC) -std=c99 -O2 -Wall -Wextra -Werror -Isrc/voxel tests/voxel_swoop_test.c src/voxel/voxel_swoop.c -o $@
 
+VERIFY_HOST_CHECKS += verify-field-zoom
+.PHONY: verify-field-zoom
+verify-field-zoom: build/field_zoom_test.exe
+	./build/field_zoom_test.exe
+
+build/field_zoom_test.exe: tests/field_zoom_test.c src/3ds_field_zoom.c include/3ds_field_zoom.h
+	@mkdir -p $(@D)
+	$(HOSTCC) -std=c99 -O2 -Wall -Wextra -Werror -Iinclude tests/field_zoom_test.c src/3ds_field_zoom.c -o $@ -lm
+
 # This verifies the English pinned source data before the optional localization
 # stage, as in the native CI verification jobs.
 .PHONY: verify-split-trainer-moves

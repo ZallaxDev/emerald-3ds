@@ -284,3 +284,73 @@ static void RestoreScissor(void)
     if (sScissored) Scissor(sClipX0, sClipY0, sClipX1, sClipY1);
     else C3D_SetScissor(GPU_SCISSOR_DISABLE, 0, 0, 0, 0);
 }
+
+/*
+ * The 2D field at twice its size (3ds_field_zoom.h): the frame is composed at
+ * 1:1 as ever - its windows, its text, the screen's own sprites - and what
+ * belongs to the world is drawn through this view instead, layer by layer and
+ * sprite by sprite, so the order between the two stays the GBA's. Nothing at
+ * all at 1:1. The layer's parallax goes into the view's offset: it is in the
+ * screen's pixels, and the world's own coordinates stay whole.
+ */
+static float sWorldZoom = 1.0f, sWorldOffX, sWorldOffY;
+static bool sWorldView;
+
+static void WorldView(bool on)
+{
+    static float zoom, offX, offY, shiftZoom, layerShift;
+    static int clipX0, clipY0, clipX1, clipY1;
+
+    if (on == sWorldView || (on && (sWorldZoom == 1.0f || !sFieldUi))) return;
+    /* What is pending belongs to the view it was placed in. */
+    SpriteBatchFlush();
+    sWorldView = on;
+    if (on)
+    {
+        zoom = sZoom;
+        offX = sOffX;
+        offY = sOffY;
+        shiftZoom = sShiftZoom;
+        layerShift = sLayerShift;
+        clipX0 = sClipX0;
+        clipY0 = sClipY0;
+        clipX1 = sClipX1;
+        clipY1 = sClipY1;
+        sZoom = sShiftZoom = sWorldZoom;
+        sOffX = sWorldOffX + sLayerShift;
+        sOffY = sWorldOffY;
+        sLayerShift = 0.0f;
+        sClipX0 = (int)floorf((clipX0 - sOffX) / sZoom);
+        sClipY0 = (int)floorf((clipY0 - sOffY) / sZoom);
+        sClipX1 = (int)ceilf((clipX1 - sOffX) / sZoom);
+        sClipY1 = (int)ceilf((clipY1 - sOffY) / sZoom);
+    }
+    else
+    {
+        sZoom = zoom;
+        sOffX = offX;
+        sOffY = offY;
+        sShiftZoom = shiftZoom;
+        sLayerShift = layerShift;
+        sClipX0 = clipX0;
+        sClipY0 = clipY0;
+        sClipX1 = clipX1;
+        sClipY1 = clipY1;
+    }
+    ViewBase();
+}
+
+/* Whether OAM entry i belongs to the field's world: the map's own sprites,
+ * the weather, and those placed by hand on the picture round the player (the
+ * healing machine's, Fly's). The rest - a window's, and what is written past
+ * the sprite engine, the link's indicator - is the screen's. */
+static bool WorldObject(unsigned i)
+{
+    uint32_t bit = 1u << (i & 31);
+    unsigned w = i >> 5;
+
+    if (!(sOamAnchored[w] & bit)) return false;
+    if (!(sScreenOam[w] & bit)) return true;
+    return ((sMachineOam[w] | sFlyOam[w] | sFogOam[w] | sLatticeOam[w] | sParticleOam[w] | sVoxelWeatherOam[w]
+             | sVoxelCloudOam[w]) & bit) != 0;
+}

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- 2D ZOOM (OPTIONS > GENERAL > SYSTEM, off by default): the 2D world, outdoors and
+  indoors, at exactly twice its size, each pixel of the game a clean 2x2 block
+  of the screen. Text boxes, menus, the names of places and battles stay as
+  they are. The camera moves in and out smoothly when you change the option,
+  and pulls back to the normal size before it flies into the voxel world.
 - Shops: BUY has the new interface. It is laid out as the BAG, on the touch
   screen: the goods with their prices, the picture and the description of the
   one chosen, your money and how many you already have, then how many to buy

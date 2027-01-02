@@ -12,6 +12,7 @@
  * are not saved, and the game is never saved.
  */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "global.h"
 #include "main.h"
@@ -136,8 +137,21 @@ void CtrCycle_Input(CtrInputSample *sample)
  *   dock SCREEN FRAMES       a button of the bottom screen's dock (SCR_x), over
  *                            whatever is up, then nothing pressed for so long
  *   key KEYS FRAMES          those keys for 4 frames, the same way
+ *   tap X Y FRAMES           a touch of the bottom screen there, the same way
  *   boxes                    the PC's menu of the boxes
  *   sync                     SYNC CLOCK, the game's clock logged
+ *   seed                     the game's chance the same every run from here on,
+ *                            whatever a frame took: two builds' people walk alike
+ *   weather N                that weather (WEATHER_x) at once
+ *   slider F                 the 3D slider fixed
+ *   avatar FLAGS             the player on a bike and so on (PLAYER_AVATAR_FLAG_x)
+ *   icon N                   that emote over the player (FLDEFF_x)
+ *   move N                   the first Pokemon's banner for that field move (FLDEFF_x)
+ *   fly GROUP NUM X Y        Fly, to that map
+ *   shot N AFTER STEP COUNT  pictures to frames.raw (FRAME_DUMP=1 DUMP_ASKED=1)
+ *                            numbered from N, COUNT of them STEP frames apart,
+ *                            the first AFTER frames from now: the steps that
+ *                            follow go on meanwhile, over any screen
  *   quit
  *
  * Outside the field (a battle, the credits, the title) and while a script has
@@ -166,11 +180,21 @@ void ShowPokemonStorageSystemPC(void);
 #include "save.h"
 #include "script.h"
 
+#include "field_effect.h"
+#include "field_weather.h"
+#include "random.h"
+#include "constants/field_effects.h"
+
+extern unsigned gCtrDumpAsked __attribute__((weak)); /* video/present.inc, DUMP_ASKED=1 */
+static struct { u32 frame; int number, step, count; } sShots[8];
+
 static char sLine[80];
 static FILE *sSteps;
 static u32 sFrame, sFieldFrames, sLeft;
 static u16 sKeys, sHeld;
-static bool8 sMash, sDone, sNew;
+static bool8 sMash, sDone, sNew, sSeeded;
+static u32 sTouchUntil;
+static u16 sTouchX, sTouchY;
 
 static void FieldStep(void)
 {
@@ -270,6 +294,42 @@ static void FieldStep(void)
         CtrLog_Write(CTR_LOG_GAME, "FIELD test: sync %lu, day %d %02d:%02d -> day %d %02d:%02d", (unsigned long)value,
                      was.days, was.hours, was.minutes, gLocalTime.days, gLocalTime.hours, gLocalTime.minutes);
     }
+    else if (strncmp(sLine, "seed", 4) == 0) sSeeded = TRUE;
+    else if (sscanf(sLine, "weather %d", &a) == 1) SetWeather(a);
+    else if (strncmp(sLine, "slider ", 7) == 0) CtrScenario_ForceSlider(strtof(sLine + 7, NULL));
+    else if (sscanf(sLine, "avatar %d", &a) == 1) SetPlayerAvatarTransitionFlags(a);
+    else if (sscanf(sLine, "icon %d", &a) == 1)
+    {
+        const struct ObjectEvent *player = &gObjectEvents[gPlayerAvatar.objectEventId];
+
+        gFieldEffectArguments[0] = player->localId;
+        gFieldEffectArguments[1] = player->mapNum;
+        gFieldEffectArguments[2] = player->mapGroup;
+        FieldEffectStart(a);
+    }
+    else if (sscanf(sLine, "move %d", &a) == 1)
+    {
+        gFieldEffectArguments[0] = 0;
+        FieldEffectStart(a);
+    }
+    else if (sscanf(sLine, "fly %d %d %d %d", &a, &b, &c, &d) == 4)
+    {
+        SetWarpDestination(a, b, WARP_ID_NONE, c, d);
+        ReturnToFieldFromFlyMapSelect();
+        sLeft = 60;
+    }
+    else if (sscanf(sLine, "shot %d %d %d %d", &a, &b, &c, &d) == 4)
+    {
+        for (e = 0; e < (int)ARRAY_COUNT(sShots); ++e)
+            if (sShots[e].count == 0)
+            {
+                sShots[e].frame = sFrame + b + 1;
+                sShots[e].number = a;
+                sShots[e].step = c;
+                sShots[e].count = d;
+                break;
+            }
+    }
     else if (strncmp(sLine, "quit", 4) == 0)
     {
         sDone = TRUE;
@@ -278,15 +338,29 @@ static void FieldStep(void)
     }
 }
 
+/* The pictures whose turn it is (shot). */
+static void Shots(void)
+{
+    for (u32 i = 0; i < ARRAY_COUNT(sShots); ++i)
+        if (&gCtrDumpAsked != NULL && sShots[i].count != 0 && sFrame >= sShots[i].frame)
+        {
+            gCtrDumpAsked = sShots[i].number++;
+            sShots[i].frame += sShots[i].step;
+            --sShots[i].count;
+        }
+}
+
 /* A step that waits for no field. */
 static bool8 AnyScreen(void)
 {
-    return strncmp(sLine, "dock ", 5) == 0 || strncmp(sLine, "key ", 4) == 0;
+    return strncmp(sLine, "dock ", 5) == 0 || strncmp(sLine, "key ", 4) == 0 || strncmp(sLine, "tap ", 4) == 0;
 }
 
 void CtrCycle_Frame(void)
 {
     ++sFrame;
+    Shots();
+    if (sSeeded) SeedRng(sFrame);
     sHeld = 0;
     if (sDone) return;
     if (gMain.inBattle && sWin)
@@ -307,7 +381,7 @@ void CtrCycle_Frame(void)
     /* The dock's steps need no field: one after another, over any screen. */
     if (sDocked || AnyScreen())
     {
-        int screen, frames;
+        int screen, frames, x, y;
 
         if (sDocked)
         {
@@ -322,6 +396,15 @@ void CtrCycle_Frame(void)
             sDocked = TRUE;
             sKeys = screen;
             sLeft = sTap = frames;
+        }
+        else if (sscanf(sLine, "tap %d %d %d", &x, &y, &frames) == 3)
+        {
+            CtrLog_Write(CTR_LOG_GAME, "FIELD dock: tap %d,%d", x, y);
+            sDocked = TRUE;
+            sTouchX = x;
+            sTouchY = y;
+            sTouchUntil = sFrame + 6;
+            sLeft = frames;
         }
         else if (sDocked)
         {
@@ -356,6 +439,12 @@ void CtrCycle_Frame(void)
 void CtrCycle_Input(CtrInputSample *sample)
 {
     sample->buttons |= sHeld;
+    if (sFrame < sTouchUntil)
+    {
+        sample->touchActive = true;
+        sample->touchX = sTouchX;
+        sample->touchY = sTouchY;
+    }
 }
 
 #elif defined(CTR_BATTLE_TEST)
