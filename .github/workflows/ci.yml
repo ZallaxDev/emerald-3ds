@@ -107,6 +107,10 @@ jobs:
           python 3ds_port/tests/ra_native_probe_test.py
           python 3ds_port/tests/ra_native_game_runner_test.py
           python 3ds_port/tests/ra_creature_fields_test.py
+          python 3ds_port/tests/ra_compatibility_audit_test.py
+          gcc -std=c99 -O2 -Wall -Wextra -Werror -I3ds_port/include \
+              3ds_port/tests/ra_compat_test.c 3ds_port/src/3ds_ra_compat.c -o /tmp/ra_compat_test
+          /tmp/ra_compat_test
           gcc -std=c99 -O2 -Wall -Wextra -Werror -I3ds_port/include \
               3ds_port/tests/ra_memory_test.c 3ds_port/src/3ds_ra_memory.c -o /tmp/ra_memory_test
           /tmp/ra_memory_test
@@ -615,3 +619,4 @@ jobs:
         if: needs.release-versions.outputs.engine == 'true'
         working-directory: engine-artifact
         run: sha256sum -c SHA256SUMS
+

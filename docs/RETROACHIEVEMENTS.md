@@ -887,3 +887,64 @@ network communication or actual award submissions were used.
 Native syntax checking for this developer-only probe is part of
 `verify-ra-preview`. This is actual native session code in an emulator,
 not independent in-game save loading or real-device TLS validation.
+
+## Gameplay-option compatibility review (developer preview)
+
+RetroAchievements' [native port guidance](https://docs.retroachievements.org/general/recomps-and-decomps)
+permits existing sets in casual mode only, and its
+[player FAQ](https://docs.retroachievements.org/general/faq) distinguishes
+casual play from the restrictions of hardcore. The separate
+[achievement hunting rules](https://docs.retroachievements.org/guidelines/users/global-leaderboard-and-achievement-hunting-rules)
+also caution against bypassing the event an achievement describes.
+The following classification is a conservative **Emerald3DS review
+aid**, not an assertion that RetroAchievements prohibits every optional
+casual assist. It does not force settings off, alter gameplay, disallow
+local preview, or enable any award request.
+
+The developer-only compatibility observer explicitly reviews all 91
+current options in the base extras table and Nuzlocke, randomizer and
+field QoL includes:
+
+| Classification | Count | Examples |
+| --- | ---: | --- |
+| Neutral controls/presentation | 37 | 3D depth/filter, speed, navigation, inert seed controls |
+| Assists requiring review | 25 | encounter list, IV/EV display, bag sorting, move effect, clock sync |
+| Altered gameplay rules | 16 | EXP on capture/share, trade evolution, split, status immunity, remote PC, infinite TMs |
+| Cheat settings and one-shot actions | 10 | capture/victory, shiny/encounter rate, money, Dex completion, give items |
+| Randomizer toggles | 3 | wild, starter, trainer randomization |
+
+The default boot seed is a port timing difference, not proof of
+original-equivalent challenges. Fast-forward is a separate timing
+feature and is not treated as a gameplay cheat. A subordinate
+wild-chase option is covered by the visible-wild rule. Neutral
+navigation/seed changes alone do not mark randomization active.
+The hidden autonomous Fly diagnostic is separately flagged.
+
+A dirty flag causes a scan after actual settings changes and initial
+load only, not a full settings scan per frame. The observer runs
+in the developer preview build before sign-in, observes selected
+nonbaseline options and attempted one-shot actions, and latches
+these observations for the process lifetime. Switching an option off,
+closing the popup, signing out or soft resetting cannot erase that
+observation. A selected setting or attempted action is not proof that
+it affected any particular achievement. Unknown compiled options are
+explicitly flagged and the CI registry coverage test fails when an
+unreviewed menu option appears.
+
+The popup reports a short compatibility label, and transient local
+candidate banners distinguish modified/assist-observed previews.
+Fetched earned history remains unchanged; no observed gameplay
+history is transmitted or written to a save or sidecar. Regular
+non-preview builds have no observer or additional scan overhead.
+A new process cannot attest to a save's previous history: even with
+all reviewed settings neutral the label remains **SAVE HISTORY
+UNKNOWN**, not a certified vanilla save. Future award eligibility
+requires a separate decision about save provenance and set-specific
+compatibility, maintainer/RA guidance as needed, and real end-to-end
+testing. The current transport still cannot make an actual award.
+
+Host tests verify all 91 menu keys classified, active and latched
+flags, unknown options, an attempted one-shot cheat, disable-after-use,
+hidden diagnostic configuration and 10,000 unchanged refreshes with no
+additional settings reads. Strict C and sanitizer tests plus native
+ARM11 syntax checks passed; popup layout still needs physical review.

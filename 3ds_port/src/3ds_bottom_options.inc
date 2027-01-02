@@ -988,10 +988,10 @@ static void DrawRaPopup(const ViewState *s)
                POP_W - 16, 13, &sSmall, 'l', STYLE_INK, 6);
     }
     if (total) {
-        snprintf(line, sizeof(line), "%lu-%lu of %lu  (L/R page)",
+        snprintf(line, sizeof(line), "%lu-%lu of %lu | %s",
                  (unsigned long)(sRaPage * RA_ROWS + 1),
                  (unsigned long)(sRaPage * RA_ROWS + RA_ROWS < total ? sRaPage * RA_ROWS + RA_ROWS : total),
-                 (unsigned long)total);
+                 (unsigned long)total, CtrRaDevice_Compatibility());
         TextIn(Ascii(line), POP_X + 5, POP_BUTTON_Y - 14, POP_W - 10, 13, &sSmall, 'c', STYLE_GRAY, 6);
     } else {
         TextIn(Ascii("Read only - no points or leaderboard submissions."),
@@ -1004,6 +1004,8 @@ static void DrawRaPopup(const ViewState *s)
         TextIn(Ascii("Account stays signed in only until exit."),
 #endif
                POP_X + 5, top + 35, POP_W - 10, 18, &sSmall, 'c', STYLE_GRAY, 6);
+        TextIn(Ascii(CtrRaDevice_Compatibility()), POP_X + 5, POP_BUTTON_Y - 14,
+               POP_W - 10, 13, &sSmall, 'c', STYLE_GRAY, 6);
     }
     PopupButton(POP_X + 6, bw, sSlate, CtrRaDevice_Action(), HIT_YES, FALSE, s);
     PopupButton(POP_X + 12 + bw, bw, sSlate,
@@ -1362,4 +1364,5 @@ static void OptionKeys(u16 down)
     else if (sOptFocus < n && (down & A_BUTTON))
         StepRow(&rows[sOptFocus], FALSE);
 }
+
 

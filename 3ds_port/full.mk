@@ -112,6 +112,7 @@ verify-ra-preview:
 	  "$(ROOT)/tools/ra_hardware_benchmark.c" "$(ROOT)/tools/ra_hardware_vault.c" src/3ds_save_io.c
 	"$(CC)" $(CPPFLAGS) $(CFLAGS) -I"$(CTR_RA_TEST_RC)/include" -I"$(ROOT)/3ds_port/tests" \
 	  -fsyntax-only "$(ROOT)/tools/ra_native_session_probe.c"
+	"$(CC)" $(CPPFLAGS) $(CFLAGS) -DCTR_RA_PREVIEW=1 -fsyntax-only src/3ds_ra_compat.c src/3ds_settings.c
 	@rm -f build/ra-test-root.h
 # The Fly sky scene's supply from the game (include/3ds_fly_sky.h).
 BACKEND_SRCS += src/3ds_fly_sky.c

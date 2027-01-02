@@ -18,6 +18,9 @@
 #include "3ds_daynight.h"
 #include "3ds_data.h"
 #include "3ds_save_io.h"
+#ifdef CTR_RA_PREVIEW
+#include "3ds_ra_compat.h"
+#endif
 
 #define SETTINGS_FILE "settings.txt"
 /* Written first, then put in the file's place (WriteText). */
@@ -185,8 +188,14 @@ void CtrSettings_ApplyLine(const char *line)
     else
     {
         int index = ExtraIndex(key, true);
-        if (index >= 0)
+        if (index >= 0) {
             sExtra[index].value = value;
+#ifdef CTR_RA_PREVIEW
+            /* Read final effective settings after config/scenario application;
+             * do not treat preserved unknown disk keys as active features. */
+            CtrRaCompat_Invalidate();
+#endif
+        }
     }
 }
 
@@ -215,6 +224,9 @@ static bool ReadSettingsLine(FILE *file, char *line, size_t size)
 
 void CtrSettings_Load(void)
 {
+#ifdef CTR_RA_PREVIEW
+    CtrRaCompat_Invalidate();
+#endif
     FILE *file = CtrFs_OpenData(SETTINGS_FILE, "r");
     char line[64];
 
@@ -408,6 +420,9 @@ void CtrSettings_SetInt(const char *key, int value)
     if (strcmp(key, "clock_speed") == 0)
         CtrDayNight_Update();
     sExtra[index].value = value;
+#ifdef CTR_RA_PREVIEW
+    CtrRaCompat_SettingChanged(key,value);
+#endif
     Save();
     CtrLog_Write(CTR_LOG_FS, "settings: %s=%d", key, value);
 }
@@ -582,3 +597,4 @@ void CtrSettings_SetRunAlways(bool on)
     sRunAlways = on;
     Save();
 }
+

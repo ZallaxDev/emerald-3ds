@@ -11,6 +11,7 @@
 #include "3ds_extras.h"
 #ifdef CTR_RA_PREVIEW
 #include "3ds_ra_device.h"
+#include "3ds_ra_compat.h"
 #endif
 #include "3ds_status_immunity.h"
 #ifdef CTR_STEREO_BATTLE
@@ -442,8 +443,12 @@ void CtrExtras_Step(const CtrExtra *extra, int direction)
 {
     if (extra->count == 0)
     {
-        if (extra->act)
+        if (extra->act) {
+#ifdef CTR_RA_PREVIEW
+            CtrRaCompat_Action(extra->key);
+#endif
             extra->act();
+        }
         return;
     }
     CtrSettings_SetInt(extra->key, (CtrExtras_Value(extra) + (direction < 0 ? extra->count - 1 : 1)) % extra->count);
@@ -465,3 +470,4 @@ bool CtrExtras_NeedsVoxel(const CtrExtra *extra)
     return extra->values == sVoxelStereo || extra->values == sVoxelDepths || extra->values == sVoxelShadows
         || strcmp(extra->key, "voxel_sprite_filter") == 0 || strcmp(extra->key, "battle_speed_fx") == 0;
 }
+

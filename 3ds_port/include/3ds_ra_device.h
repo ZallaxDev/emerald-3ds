@@ -16,8 +16,10 @@ bool CtrRaDevice_VaultAvailable(void);
 void CtrRaDevice_Vault(void);
 const char *CtrRaDevice_VaultAction(void);
 const char *CtrRaDevice_Status(void);
+const char *CtrRaDevice_Compatibility(void);
 const char *CtrRaDevice_Action(void);
 const char *CtrRaDevice_Notice(void);
 size_t CtrRaDevice_Rows(size_t offset, CtrRaRow *rows, size_t count);
 #endif
+
 

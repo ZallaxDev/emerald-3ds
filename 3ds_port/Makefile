@@ -223,7 +223,7 @@ RA_FILES += $(patsubst $(RA_DIR)/src/%,%,$(wildcard $(RA_DIR)/src/rcheevos/*.c $
 # and assumes uint32_t is unsigned int, unlike devkitARM's newlib.
 RA_FILES := $(filter-out rcheevos/rc_validate.c,$(RA_FILES))
 RA_OBJECTS := $(patsubst %.c,build/ra/%.o,$(RA_FILES))
-OBJECTS += build/3ds_ra_async.o build/3ds_ra_http.o build/3ds_ra_preview.o build/3ds_ra_session.o build/3ds_ra_device.o $(RA_OBJECTS)
+OBJECTS += build/3ds_ra_async.o build/3ds_ra_http.o build/3ds_ra_preview.o build/3ds_ra_session.o build/3ds_ra_device.o build/3ds_ra_compat.o $(RA_OBJECTS)
 build/3ds_ra_device.o: CPPFLAGS += -DCTR_RA_ROOT_HEADER='"$(abspath build/ra-root.h)"'
 build/3ds_ra_device.o: build/ra-root.h
 build/ra-root.h: $(CTR_RA_ROOT_DER) $(ROOT)/tools/gen_ra_root_header.py FORCE
@@ -770,3 +770,4 @@ clean:
 	rm -rf build dist $(TARGET).elf $(TARGET).3dsx $(TARGET).smdh
 
 -include $(OBJECTS:.o=.d)
+

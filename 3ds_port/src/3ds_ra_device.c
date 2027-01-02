@@ -8,6 +8,7 @@
 #include "3ds_data.h"
 #endif
 #include "3ds_ra_device.h"
+#include "3ds_ra_compat.h"
 #include "3ds_ra_game.h"
 #include "3ds_ra_session.h"
 #include "3ds_ra_http.h"
@@ -192,6 +193,9 @@ void CtrRaDevice_GameReset(void)
 
 void CtrRaDevice_Frame(bool gameplay)
 {
+    /* Developer builds observe settings even before opting in to login.
+     * Refresh is a single dirty check except after actual option changes. */
+    CtrRaCompat_Refresh();
     if (sLocalError != sPriorError) {
         sPriorError = sLocalError;
         sErrorUntil = osGetTime() + 8000;
@@ -345,6 +349,8 @@ void CtrRaDevice_Account(void)
     PasswordLogin();
 }
 
+const char *CtrRaDevice_Compatibility(void) { return CtrRaCompat_Label(); }
+
 const char *CtrRaDevice_Status(void)
 {
 #ifdef CTR_RA_VAULT
@@ -364,7 +370,18 @@ const char *CtrRaDevice_Action(void)
 }
 const char *CtrRaDevice_Notice(void)
 {
-    return sClosing ? NULL : CtrRaSession_Notice(sSession);
+    const char *notice = sClosing ? NULL : CtrRaSession_Notice(sSession);
+    if (!notice || strncmp(notice,"Preview: ",9)) return notice;
+    uint32_t flags = CtrRaCompat_Observed();
+    if (!flags) return notice;
+    /* This is still a local-only observation. Preserve the warning on
+     * transient gameplay banners as well as in the list popup. */
+    static char marked[120];
+    const char *prefix = flags & (CTR_RA_COMPAT_MECHANICS|CTR_RA_COMPAT_CHEAT|
+                                CTR_RA_COMPAT_RANDOMIZER|CTR_RA_COMPAT_UNREVIEWED)
+        ? "Modified preview" : "Assist preview";
+    snprintf(marked,sizeof(marked),"%s: %.96s",prefix,notice+9);
+    return marked;
 }
 size_t CtrRaDevice_Rows(size_t offset, CtrRaRow *rows, size_t count)
 {
