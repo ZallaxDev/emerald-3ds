@@ -12580,10 +12580,14 @@ index 18d0f73edc04c6e1a6674b0fbd6eb9d50d9cf049..5b5c6152c36c1d96d44c75df1a6e7fe5
  	end
  
 diff --git a/data/maps/LittlerootTown/scripts.inc b/data/maps/LittlerootTown/scripts.inc
-index 6a2c6af41bb1d1a4d27cb2b74fbe655b53641cf9..d6e2d7ee173d00f80091a83bf22893fe85256328 100644
+index 6a2c6af41bb1d1a4d27cb2b74fbe655b53641cf9..d7184e88c8eb05beb21c66ab761e3005611d40b0 100644
 --- a/data/maps/LittlerootTown/scripts.inc
 +++ b/data/maps/LittlerootTown/scripts.inc
-@@ -4,34 +4,34 @@ LittlerootTown_MapScripts::
+@@ -1,38 +1,43 @@
+ LittlerootTown_MapScripts::
+ 	map_script MAP_SCRIPT_ON_TRANSITION, LittlerootTown_OnTransition
++	map_script MAP_SCRIPT_ON_RESUME, LittlerootTown_OnResume
+ 	map_script MAP_SCRIPT_ON_FRAME_TABLE, LittlerootTown_OnFrame
  	map_script MAP_SCRIPT_ON_WARP_INTO_MAP_TABLE, LittlerootTown_OnWarp
  	.byte 0
  
@@ -12615,6 +12619,7 @@ index 6a2c6af41bb1d1a4d27cb2b74fbe655b53641cf9..d6e2d7ee173d00f80091a83bf22893fe
 -	@ 2: Entered Rival's bedroom
 -	@ 3: Met Rival
 -	@ 4: Received Pokedex
+-
 +	/* State descriptions for VAR_LITTLEROOT_TOWN_STATE*/
 +	/* 1: Met Rival*/
 +	/* 2: Saving Birch*/
@@ -12643,10 +12648,15 @@ index 6a2c6af41bb1d1a4d27cb2b74fbe655b53641cf9..d6e2d7ee173d00f80091a83bf22893fe
 +	/* 2: Entered Rival's bedroom*/
 +	/* 3: Met Rival*/
 +	/* 4: Received Pokedex*/
- 
++
++
++LittlerootTown_OnResume:
++	call_if_lt VAR_ROUTE101_STATE, 2, Route101_EventScript_HideBirchRescue
++	end
  
  LittlerootTown_OnTransition:
-@@ -105,7 +105,7 @@ LittlerootTown_OnFrame:
+ 	setflag FLAG_VISITED_LITTLEROOT_TOWN
+@@ -105,7 +110,7 @@ LittlerootTown_OnFrame:
  	map_script_2 VAR_LITTLEROOT_INTRO_STATE, 1, LittlerootTown_EventScript_StepOffTruckMale
  	map_script_2 VAR_LITTLEROOT_INTRO_STATE, 2, LittlerootTown_EventScript_StepOffTruckFemale
  	map_script_2 VAR_DEX_UPGRADE_JOHTO_STARTER_STATE, 1, LittlerootTown_EventScript_BeginDexUpgradeScene
@@ -12655,7 +12665,7 @@ index 6a2c6af41bb1d1a4d27cb2b74fbe655b53641cf9..d6e2d7ee173d00f80091a83bf22893fe
  
  LittlerootTown_EventScript_StepOffTruckMale::
  	lockall
-@@ -156,7 +156,7 @@ LittlerootTown_EventScript_GoInsideWithMom::
+@@ -156,7 +161,7 @@ LittlerootTown_EventScript_GoInsideWithMom::
  	waitmovement 0
  	setflag FLAG_HIDE_LITTLEROOT_TOWN_MOM_OUTSIDE
  	setvar VAR_LITTLEROOT_INTRO_STATE, 3
@@ -12664,7 +12674,7 @@ index 6a2c6af41bb1d1a4d27cb2b74fbe655b53641cf9..d6e2d7ee173d00f80091a83bf22893fe
  	closedoor VAR_0x8004, VAR_0x8005
  	waitdooranim
  	clearflag FLAG_HIDE_LITTLEROOT_TOWN_FAT_MAN
-@@ -221,7 +221,7 @@ LittlerootTown_EventScript_BeginDexUpgradeScene::
+@@ -221,7 +226,7 @@ LittlerootTown_EventScript_BeginDexUpgradeScene::
  
  LittlerootTown_OnWarp:
  	map_script_2 VAR_DEX_UPGRADE_JOHTO_STARTER_STATE, 1, LittlerootTown_EventScript_SetRivalBirchPosForDexUpgrade
@@ -13643,10 +13653,10 @@ index fd8896064ef7e0ed40f0f26f48da81ebe1515acd..581de1416fee4716889433318136aaa8
  PetalburgCity_WallysHouse_EventScript_GiveHMSurf::
  	lockall
 diff --git a/data/maps/Route101/scripts.inc b/data/maps/Route101/scripts.inc
-index b02c69e279a2c6e674d0887f5a62d674c81fe0c7..127bcc6afe755c81f95495f57c9aa76e14e9aaea 100644
+index b02c69e279a2c6e674d0887f5a62d674c81fe0c7..5fe9a4e85408055a8b507211602ea9b3c3f41e89 100644
 --- a/data/maps/Route101/scripts.inc
 +++ b/data/maps/Route101/scripts.inc
-@@ -9,7 +9,7 @@ Route101_OnTransition:
+@@ -9,20 +9,39 @@ Route101_OnTransition:
  
  Route101_OnFrame:
  	map_script_2 VAR_ROUTE101_STATE, 0, Route101_EventScript_HideMapNamePopup
@@ -13655,7 +13665,45 @@ index b02c69e279a2c6e674d0887f5a62d674c81fe0c7..127bcc6afe755c81f95495f57c9aa76e
  
  Route101_EventScript_HideMapNamePopup::
  	setflag FLAG_HIDE_MAP_NAME_POPUP
-@@ -122,7 +122,7 @@ Route101_Movement_ZigzagoonChase1:
+ 	setvar VAR_ROUTE101_STATE, 1
+ 	end
+ 
++/* Port: PROF. BIRCH and ZIGZAGOON stood off the GBA's screen until this scene*/
++/* placed them. The wider views show them from LITTLEROOT TOWN on, so they are*/
++/* hidden there (its OnResume: a game saved in the town may have them already)*/
++/* and made when the scene begins. They*/
++/* start on trees, off that screen too: same places and same steps as ever, but*/
++/* each one is seen from the tall grass beyond those trees on.*/
++Route101_EventScript_HideBirchRescue::
++	setflag FLAG_HIDE_ROUTE_101_BIRCH_ZIGZAGOON_BATTLE
++	setflag FLAG_HIDE_ROUTE_101_ZIGZAGOON
++	removeobject LOCALID_ROUTE101_BIRCH, MAP_ROUTE101
++	removeobject LOCALID_ROUTE101_ZIGZAGOON, MAP_ROUTE101
++	return
++
+ Route101_EventScript_StartBirchRescue::
+ 	lockall
+ 	playbgm MUS_HELP, TRUE
+ 	msgbox Route101_Text_HelpMe, MSGBOX_DEFAULT
+ 	closemessage
++	clearflag FLAG_HIDE_ROUTE_101_BIRCH_ZIGZAGOON_BATTLE
++	clearflag FLAG_HIDE_ROUTE_101_ZIGZAGOON
++	addobject LOCALID_ROUTE101_BIRCH
++	addobject LOCALID_ROUTE101_ZIGZAGOON
+ 	setobjectxy LOCALID_ROUTE101_BIRCH, 0, 15
+ 	setobjectxy LOCALID_ROUTE101_ZIGZAGOON, 0, 16
++	hideobjectat LOCALID_ROUTE101_BIRCH, MAP_ROUTE101
++	hideobjectat LOCALID_ROUTE101_ZIGZAGOON, MAP_ROUTE101
+ 	applymovement LOCALID_PLAYER, Route101_Movement_EnterScene
+ 	applymovement LOCALID_ROUTE101_BIRCH, Route101_Movement_BirchRunAway1
+ 	applymovement LOCALID_ROUTE101_ZIGZAGOON, Route101_Movement_ZigzagoonChase1
+@@ -117,12 +136,13 @@ Route101_Movement_ZigzagoonChase1:
+ 	walk_fast_up
+ 	walk_fast_right
+ 	walk_fast_right
++	set_visible
+ 	walk_fast_right
+ 	walk_fast_right
  	walk_fast_up
  	step_end
  
@@ -13664,7 +13712,14 @@ index b02c69e279a2c6e674d0887f5a62d674c81fe0c7..127bcc6afe755c81f95495f57c9aa76e
  	step_end
  
  Route101_Movement_ZigzagoonFaceBirch:
-@@ -182,7 +182,7 @@ Route101_Movement_BirchRunAway1:
+@@ -176,13 +196,14 @@ Route101_Movement_BirchRunInCircles:
+ Route101_Movement_BirchRunAway1:
+ 	walk_fast_right
+ 	walk_fast_right
++	set_visible
+ 	walk_fast_right
+ 	walk_fast_right
+ 	walk_fast_up
  	walk_fast_up
  	step_end
  

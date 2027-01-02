@@ -48,6 +48,7 @@ paths = [
 # Images and binary assets allowed in the repository, with their provenance.
 "3ds_port/assets/stereo/mons.bin" = "#68 depth planes of the front sprites by @darkmattericecoffee, plane numbers only, bundled with permission"
 "3ds_port/assets/stereo/backs.bin" = "#68 depth planes of the back sprites by @darkmattericecoffee, plane numbers only, bundled with permission"
+"3ds_port/assets/textbox/letters.png" = "letters of Noto Sans Mono CJK (SIL OFL 1.1, 3ds_port/assets/textbox/OFL.txt) drawn by 3ds_port/scripts/gen_textbox_art.py"
 "3ds_port/assets/voxel/trees/tree_crown.png" = "original art by the Emerald 3DS author"
 "3ds_port/assets/voxel/trees/tree_trunk.png" = "original art by the Emerald 3DS author"
 "3ds_port/assets/voxel/trees/tree_small_crown.png" = "original art by the Emerald 3DS author"

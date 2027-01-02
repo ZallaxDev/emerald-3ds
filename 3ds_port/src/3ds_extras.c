@@ -19,6 +19,7 @@
 #include "3ds_daynight.h"
 #include "event_data.h"
 #include "pokedex.h"
+#include "3ds_textbox.h"
 #include "pokemon.h"
 #include "constants/pokedex.h"
 #include "sound.h"
@@ -75,6 +76,14 @@ static const char *const sVoxelSpriteFilter[] = {
 static const char *const sVoxelStereo[] = {CTR_TEXT("AUTO", "AUTO", "AUTO", "AUTO", "AUTO", "AUTO", "オート"), CTR_TEXT("ON", "SÍ", "OUI", "SÌ", "SIM", "AN", "オン"), CTR_TEXT("OFF", "NO", "NON", "NO", "NENHUM", "AUS", "オフ")};
 static const char *const sVoxelDepths[] = {"25%", "50%", "75%", "100%", "125%", "150%", "200%"};
 static const char *const sFieldZooms[] = {"x1", "x2"};
+/* By CTR_TEXTBOX_* (3ds_textbox.h). */
+static const char *const sTextBoxes[] = {
+    CTR_TEXT("CLASSIC", "CLÁSICO", "CLASSIQUE", "CLASSICO", "CLÁSSICO", "KLASSISCH", "クラシック"),
+    CTR_TEXT("LIGHT", "CLARO", "CLAIR", "CHIARO", "CLARO", "HELL", "あかるい"),
+    CTR_TEXT("DARK", "OSCURO", "SOMBRE", "SCURO", "ESCURO", "DUNKEL", "くらい"),
+    CTR_TEXT("LIGHT GBA", "CLARO GBA", "CLAIR GBA", "CHIARO GBA", "CLARO GBA", "HELL GBA", "あかるい GBA"),
+    CTR_TEXT("DARK GBA", "OSCURO GBA", "SOMBRE GBA", "SCURO GBA", "ESCURO GBA", "DUNKEL GBA", "くらい GBA"),
+};
 /*
  * SHADOW QUALITY: the voxel world's shadows as they always were (LOW), or cut
  * along the outline of what casts them (HIGH, voxel_lighting.c). Shown as
@@ -297,6 +306,8 @@ const CtrExtra gCtrExtras[] =
     /* Features add their lines here. */
     /* The 2D field at twice its size (3ds_field_zoom.h). */
     {CTR_EXTRAS_SCREEN(CTR_EXTRAS_OPTIONS, 1), CTR_TEXT("2D ZOOM", "ZOOM 2D", "ZOOM 2D", "ZOOM 2D", "ZOOM 2D", "2D-ZOOM", "2D ズーム"), "field_zoom", 2, 0, sFieldZooms, NULL, NULL, NULL},
+    /* The field's message box, larger (3ds_textbox.h). */
+    {CTR_EXTRAS_SCREEN(CTR_EXTRAS_OPTIONS, 1), CTR_TEXT("TEXT BOX", "CUADRO DE TEXTO", "BOÎTE DE TEXTE", "RIQUADRO TESTO", "CAIXA DE TEXTO", "TEXTFELD", "メッセージ ウインドウ"), "text_box", CTR_TEXTBOX_STYLES, CTR_TEXTBOX_LIGHT, sTextBoxes, NULL, NULL, NULL},
     {CTR_EXTRAS_SCREEN(CTR_EXTRAS_OPTIONS, 1), CTR_TEXT("3D STEREO", "3D ESTÉREO", "3D STÉRÉO", "3D STEREO", "3D ESTÉREO", "3D-STEREO", "3D りったいし"), "voxel_stereo", 3, 0, sVoxelStereo, NULL, NULL, NULL},
     {CTR_EXTRAS_SCREEN(CTR_EXTRAS_OPTIONS, 1), CTR_TEXT("3D DEPTH", "PROFUNDIDAD 3D", "PROFONDEUR 3D", "PROFOND. 3D", "PROFUNDIDADE 3D", "3D-TIEFE", "3D おくゆき"), "voxel_depth", 7, 3, sVoxelDepths, NULL, NULL, NULL},
     {CTR_EXTRAS_SCREEN(CTR_EXTRAS_OPTIONS, 1), CTR_TEXT("SHADOW QUALITY", "CALIDAD DE SOMBRAS", "QUALITÉ OMBRES", "QUALITÀ OMBRE", "QUALID. SOMBRAS", "SCHATTENQUALITÄT", "かげの ひんしつ"), "voxel_shadows", 0, 0, sVoxelShadows, NULL, VoxelShadowsStep, VoxelShadowsText},

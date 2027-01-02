@@ -118,6 +118,14 @@ static const OptHelp sOptHelp[] = {
         "x2 mostra o mundo 2D com o dobro do tamanho, pixel a pixel. Textos, menus e o mundo 3D não mudam. Alguns quebra-cabeças sempre o usam.",
         "x2 zeigt die 2D-Welt doppelt so groß, Pixel für Pixel. Texte, Menüs und die 3D-Welt bleiben gleich. Manche Rätsel nutzen es immer.",
         "x2 は 2D の せかいを ちょうど 2ばいの おおきさで みせます. もじや メニューや 3D の せかいは かわりません. なぞときの ばしょでは いつも x2 です.")},
+    {"text_box", 0, CTR_TEXT(
+        "The box of conversations, signs and PokéNav calls. LIGHT and DARK: larger, with a new letter. GBA: the same box with the game's letter. CLASSIC: as on the GBA. Battle messages take the letter too.",
+        "El cuadro de conversaciones, carteles y llamadas del PokéNav. CLARO y OSCURO: más grande y con letra nueva. GBA: el mismo cuadro con la letra del juego. CLÁSICO: como en la GBA. La letra vale también en los combates.",
+        "La boîte des dialogues, des panneaux et des appels du PokéNav. CLAIR et SOMBRE : plus grande, avec une nouvelle police. GBA : la même avec la police du jeu. CLASSIQUE : comme sur GBA. La police sert aussi en combat.",
+        "Il riquadro di dialoghi, cartelli e chiamate del PokéNav. CHIARO e SCURO: più grande, con un nuovo carattere. GBA: lo stesso con il carattere del gioco. CLASSICO: come su GBA. Il carattere vale anche nelle lotte.",
+        "A caixa das conversas, placas e chamadas do PokéNav. CLARO e ESCURO: maior, com letra nova. GBA: a mesma caixa com a letra do jogo. CLÁSSICO: como no GBA. A letra vale também nas batalhas.",
+        "Das Feld für Gespräche, Schilder und PokéNav-Anrufe. HELL und DUNKEL: größer, mit neuer Schrift. GBA: dasselbe mit der Schrift des Spiels. KLASSISCH: wie auf dem GBA. Die Schrift gilt auch im Kampf.",
+        "かいわや かんばん ポケナビの メッセージ ウインドウです. あかるい と くらい は おおきくて あたらしい もじです. GBA は ゲームの もじ クラシックは もとの ままです. もじは バトルでも かわります.")},
 
     /* 3D > CAMERA */
     {NULL, OPT_VOXEL, CTR_TEXT(

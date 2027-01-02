@@ -41,6 +41,8 @@ static u8 sPixels[16];
 static int sOn = 1, sRemoved, sPrinted;
 static s16 sPrinter;
 static TaskFunc sTask;
+int CtrTextbox_Style(void) { return 0; }
+void CtrTextbox_Tag(u8 w, bool p) { (void)w; (void)p; }
 void *GetBgTilemapBuffer(u8 bg) { (void)bg; return sMap; }
 int CtrExtras_Get(const char *k) { (void)k; return sOn; }
 s16 CtrText_PrinterPage(u8 w, const u8 *s) { (void)w; (void)s; return sPrinter; }

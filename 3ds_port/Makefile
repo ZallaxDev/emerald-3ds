@@ -636,6 +636,7 @@ VERIFY_HOST_CHECKS += verify-sprite-fixes
 verify-sprite-fixes:
 	HOSTCC="$(HOSTCC)" "$(PYTHON)" -B tests/target_cursor_test.py --tree "$(ROOT)"
 	HOSTCC="$(HOSTCC)" "$(PYTHON)" -B tests/field_sprite_palettes_test.py --tree "$(ROOT)"
+	"$(PYTHON)" -B tests/special_object_palettes_test.py --tree "$(ROOT)" --cc "$(HOSTCC)"
 	HOSTCC="$(HOSTCC)" "$(PYTHON)" -B tests/hud_slide_test.py
 	HOSTCC="$(HOSTCC)" "$(PYTHON)" -B tests/field_camera_unbound_test.py --tree "$(ROOT)"
 	"$(PYTHON)" -B tests/rayquaza_transition_test.py --tree "$(ROOT)" --cc "$(HOSTCC)"

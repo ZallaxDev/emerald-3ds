@@ -3433,10 +3433,10 @@ index 1a2d5418877738435cf2d2b526eb98500a58150b..c9a05514afbf6177979cefafbc36ddf7
  }
 diff --git a/src/music_player.c b/src/music_player.c
 new file mode 100644
-index 0000000000000000000000000000000000000000..ec7945e9bd36865bf3c1c6d7422953136d7fda5c
+index 0000000000000000000000000000000000000000..176461443cbb96546415fb6d3e30d735f10bdfe8
 --- /dev/null
 +++ b/src/music_player.c
-@@ -0,0 +1,871 @@
+@@ -0,0 +1,899 @@
 +#include "mp2k_common.h"
 +#include "music_player.h"
 +#include "gba/types.h"
@@ -4022,6 +4022,34 @@ index 0000000000000000000000000000000000000000..ec7945e9bd36865bf3c1c6d742295313
 +    chan->leftVol = leftVolume;
 +}
 +
++/*
++ * A track's place among all of them: the music's first, then the three sound
++ * effect players', then the cries', 0 for none. Between two notes of the same
++ * priority the GBA's engine gives the channel by the address of their tracks,
++ * and the ROM keeps the players' tracks in this order. Here the compiler places
++ * them, and had them the other way round: SE_EXP, whose one note is the whole
++ * sound, lost its channel to the SE_SELECT of the button that closed the
++ * message before it, and the EXP bar filled in silence.
++ */
++static u32 TrackOrder(const struct MP2KTrack *track) {
++    uintptr_t at = (uintptr_t)track;
++    u32 before = 1;
++
++    if (track == NULL) {
++        return 0;
++    }
++    for (u32 i = 0; i < NUM_MUSIC_PLAYERS; i++) {
++        uintptr_t first = (uintptr_t)gMPlayTable[i].track;
++        u32 count = gMPlayTable[i].numTracks;
++
++        if (at >= first && at < first + count * sizeof(*track)) {
++            return before + (at - first) / sizeof(*track);
++        }
++        before += count;
++    }
++    return before + (at - (uintptr_t)gPokemonCryTracks) / sizeof(*track);
++}
++
 +void MP2K_event_nxx(u8 clock, struct MP2KPlayerState *player, struct MP2KTrack *track) { // ply_note
 +    struct SoundMixerState *mixer = SOUND_INFO_PTR;
 +    
@@ -4091,7 +4119,7 @@ index 0000000000000000000000000000000000000000..ec7945e9bd36865bf3c1c6d742295313
 +        if ((chan->status & SOUND_CHANNEL_SF_ON) 
 +        && (chan->status & SOUND_CHANNEL_SF_STOP) == 0) {
 +            // then make sure this note is higher priority (or same priority but from a later track).
-+            if (chan->priority > priority || (chan->priority == priority && (uintptr_t)chan->track < (uintptr_t)track)) {
++            if (chan->priority > priority || (chan->priority == priority && TrackOrder(chan->track) < TrackOrder(track))) {
 +                return;
 +            }
 +        }
@@ -4124,7 +4152,7 @@ index 0000000000000000000000000000000000000000..ec7945e9bd36865bf3c1c6d742295313
 +                    p = currChan->priority;
 +                    t = currChan->track;
 +                    chan = currChan;
-+                } else if (currChan->priority == p && (uintptr_t)currChan->track > (uintptr_t)t) {
++                } else if (currChan->priority == p && TrackOrder(currChan->track) > TrackOrder(t)) {
 +                    t = currChan->track;
 +                    chan = currChan;
 +                } else if (currChan->priority == p && currChan->track == t) {

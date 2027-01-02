@@ -40,14 +40,49 @@ static uint32_t sBoxBattleFrames;
  * message window's texture is written (BoxTexture, BoxWindowSync, a clear) -
  * part of the kept text's key (BattleTextKey). */
 static uint32_t sBoxTexVersion;
+/* The window's text in the larger box's letters (video/textbox.inc). */
+static bool BattleLettersReady(bool *any);
+static void DrawBattleLetters(float x, float y, const C2D_ImageTint *tint);
+static uint32_t BattleLettersKey(void);
+
+/* OPTIONS > TEXT BOX, looked up eight frames apart: the settings are
+ * found by name. */
+static int TextBoxStyle(void)
+{
+    static uint32_t frame;
+    static int style = -1;
+
+    if (style < 0 || sStats.frames - frame >= 8)
+    {
+        frame = sStats.frames;
+        style = CtrTextbox_Style();
+    }
+    return style;
+}
+
+/* With the new letters the panel is darker: white stands out more of it. Its
+ * red frame, told by its hue, keeps its colour. */
+#define BOX_DARKER 0.70f
+static bool sBoxTexDarker;
+
+static uint32_t BoxTexel(uint32_t texel)
+{
+    float r = (float)(texel >> 24), g = (float)((texel >> 16) & 255), b = (float)((texel >> 8) & 255), panel, k;
+
+    if (!sBoxTexDarker || b <= 0) return texel;
+    panel = (b / (r + b) - 0.38f) / 0.2f;
+    k = 1 - (1 - BOX_DARKER) * (panel < 0 ? 0 : panel > 1 ? 1 : panel);
+    return (uint32_t)(r * k + .5f) << 24 | (uint32_t)(g * k + .5f) << 16 | (uint32_t)(b * k + .5f) << 8 | (texel & 255);
+}
 
 static bool BoxTexture(void)
 {
+    const bool darker = TextBoxStyle() != CTR_TEXTBOX_CLASSIC;
     const uint32_t *cap, *middle;
     int cx, cy, cw, ch, mx, my, mw, mh;
     uint32_t *data;
 
-    if (sBoxTex.data && sTextTex.data) return true;
+    if (sBoxTex.data && sTextTex.data && darker == sBoxTexDarker) return true;
     if (sBoxTexFailed || !CtrBattleHud_Ready()) return false;
     cap = CtrBattleHud_BoxArt(false, &cx, &cy, &cw, &ch);
     middle = CtrBattleHud_BoxArt(true, &mx, &my, &mw, &mh);
@@ -56,8 +91,10 @@ static bool BoxTexture(void)
         sBoxTexFailed = true;
         return false;
     }
-    if (!C3D_TexInit(&sBoxTex, BOX_TEX_W, BOX_TEX_H, GPU_RGBA8)
-        || !C3D_TexInit(&sTextTex, TEXT_TEX_W, TEXT_TEX_H, GPU_RGBA4))
+    sBoxTexDarker = darker;
+    if (!sBoxTex.data
+        && (!C3D_TexInit(&sBoxTex, BOX_TEX_W, BOX_TEX_H, GPU_RGBA8)
+            || !C3D_TexInit(&sTextTex, TEXT_TEX_W, TEXT_TEX_H, GPU_RGBA4)))
     {
         if (sBoxTex.data) C3D_TexDelete(&sBoxTex);
         memset(&sBoxTex, 0, sizeof(sBoxTex));
@@ -76,8 +113,8 @@ static bool BoxTexture(void)
     for (int y = 0; y < ch; ++y)
     {
         for (int x = 0; x < cw; ++x)
-            data[CtrVideo_Texel(x, y, BOX_TEX_W)] = cap[y * cw + x];
-        data[CtrVideo_Texel(BOX_MIDDLE_X, y, BOX_TEX_W)] = middle[y * mw];
+            data[CtrVideo_Texel(x, y, BOX_TEX_W)] = BoxTexel(cap[y * cw + x]);
+        data[CtrVideo_Texel(BOX_MIDDLE_X, y, BOX_TEX_W)] = BoxTexel(middle[y * mw]);
     }
     TexFilled(&sBoxTex);
     memset(sTextTex.data, 0, TEXT_TEX_W * TEXT_TEX_H * 2);
@@ -232,18 +269,19 @@ static void BoxFrame(void)
  * battle's end fades by its own steps (BeginFastPaletteFade), which only the
  * palette shows - the text, drawn in the palette's colours, follows it, and
  * so must the panel. Read from white (colour 1) and the colour furthest from
- * it, as the info boxes are (3ds_battle_hud.c FadeOf).
+ * it, as the info boxes are (3ds_battle_hud.c FadeOf). Of any bank, for the
+ * field's box (video/textbox.inc): `light` its white, `fill` its panel's.
  */
-static void BoxFadeTint(C2D_ImageTint *tint)
+static void PaletteFadeTint(C2D_ImageTint *tint, unsigned bank, unsigned light, unsigned fill)
 {
-    const uint16_t *unfaded = gPlttBufferUnfaded, *now = sMemory.palette;
-    unsigned a = unfaded[1] & 0x7fff, fa = now[1] & 0x7fff, b = a, fb = fa;
+    const uint16_t *unfaded = gPlttBufferUnfaded + bank * 16, *now = sMemory.palette + bank * 16;
+    unsigned a = unfaded[light] & 0x7fff, fa = now[light] & 0x7fff, b = a, fb = fa;
     int best = 0;
     float k = 0, target[3];
 
     *tint = sTint;
     if (sPaletteFade > 0 || !memcmp(unfaded, now, 32)) return;
-    for (unsigned i = 2; i < 16; ++i)
+    for (unsigned i = 1; i < 16; ++i)
     {
         unsigned c = unfaded[i] & 0x7fff;
         int d = 0;
@@ -286,13 +324,12 @@ static void BoxFadeTint(C2D_ImageTint *tint)
         target[ch] = t < 0 ? 0 : t > 31 ? 255 : t * 255 / 31;
     }
     /*
-     * How far the panel itself is, by its own colour (the window's fill,
-     * colour 15): a fade in even steps takes every colour the same part of
-     * the way, the battle's end takes the same amount off each channel, which
+     * How far the panel itself is, by its own colour (the window's fill): a
+     * fade in even steps takes every colour the same part of the way, the battle's end takes the same amount off each channel, which
      * brings the panel's mid tones down well before white.
      */
     {
-        unsigned u = unfaded[15] & 0x7fff, f = now[15] & 0x7fff;
+        unsigned u = unfaded[fill] & 0x7fff, f = now[fill] & 0x7fff;
         float moved = 0, way = 0;
 
         for (int ch = 0; ch < 3; ++ch)
@@ -308,6 +345,11 @@ static void BoxFadeTint(C2D_ImageTint *tint)
     C2D_PlainImageTint(tint, C2D_Color32((uint8_t)target[0], (uint8_t)target[1], (uint8_t)target[2], 255), k);
 }
 
+static void BoxFadeTint(C2D_ImageTint *tint)
+{
+    PaletteFadeTint(tint, 0, 1, 15);
+}
+
 /* The text box in HD, if BG0 shows the message box; false to draw the GBA's. */
 static bool DrawBattleTextHd(unsigned bg)
 {
@@ -317,7 +359,7 @@ static bool DrawBattleTextHd(unsigned bg)
     unsigned scrollX = Reg(0x10 + bg * 4) & 511, scrollY = Reg(0x12 + bg * 4) & 511;
     int down = scrollY >= 256 ? 512 - (int)scrollY : -(int)scrollY;
     float y0, shift = sLayerShift;
-    bool empty;
+    bool empty, letters = false;
 
     if (bg != 0 || scrollX != 0 || down < 0 || down > 64 || (control & 128)) return false;
     /* The message window put on the box; or not yet, through the intro: the
@@ -342,7 +384,7 @@ static bool DrawBattleTextHd(unsigned bg)
         }
         sBoxText = false;
     }
-    else
+    else if (!(letters = BattleLettersReady(&sBoxText)))
         BoxWindowSync(map, size, chars);
 
     /* Above the text box: windows, where the game put them. */
@@ -372,8 +414,11 @@ static bool DrawBattleTextHd(unsigned bg)
         C2D_DrawImageAt((C2D_Image){&sBoxTex, &middle}, cap + shift, y0, 0, &art, CTR_GAME_WIDTH - 2 * cap, 1);
         C2D_DrawImageAt((C2D_Image){&sBoxTex, &right}, CTR_GAME_WIDTH - cap + shift, y0, 0, &art, 1, 1);
         /* The message window: GBA (16, 120), on the screen where the band puts it. */
-        C2D_DrawImageAt((C2D_Image){&sTextTex, &text}, 16 + BOX_TEXT_SHIFT + shift,
-                        (CTR_GAME_HEIGHT - 48) + 8 + down + BoxOffset(), 0, &sTint, 1, 1);
+        if (letters)
+            DrawBattleLetters(16 + BOX_TEXT_SHIFT + shift, (CTR_GAME_HEIGHT - 48) + 8 + down + BoxOffset(), &art);
+        else
+            C2D_DrawImageAt((C2D_Image){&sTextTex, &text}, 16 + BOX_TEXT_SHIFT + shift,
+                            (CTR_GAME_HEIGHT - 48) + 8 + down + BoxOffset(), 0, &sTint, 1, 1);
         sStats.tiles += 4;
     }
     C2D_Flush();

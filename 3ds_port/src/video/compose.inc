@@ -24,6 +24,9 @@ static struct
 static uint32_t sBackdropShown = 0xFF000000u;
 /* The field is the voxel world this frame: its dark is VoxelFlashLight's. */
 static bool sFieldVoxel;
+/* The 2D field is being composed over it for the swoop (Field2DOver): with
+ * its own dark, though its text layer is left to the overlay. */
+static bool sField2DOver;
 /*
  * The swoop between the two renderers of the field (voxel_swoop.c). Which
  * renderer drew the last field frame - the voxel world or the 2D layers -
@@ -258,18 +261,22 @@ static void Layers(unsigned mask)
     if (mode > 2) { Error(10, "bitmap display modes are not part of baseline"); return; }
     for (int priority = 3; priority >= 0; --priority)
     {
-        /* One depth plane at a time while composing them separately. */
-        if (!(sPriorityMask & (SLOT_OBJ(priority) | SLOT_BG(priority)))) continue;
-        /* Priority is the depth scale: 3 stays at the screen plane. */
-        sLayerShift = (sLayerOrigin + sParallax * (3 - priority)) / sShiftZoom;
         /* The dark of a cave over the field, under its text: round the
-         * player, the world's. */
-        if (priority == 0 && (mask & 1) && (sPriorityMask & SLOT_BG(0)) && !sFieldVoxel && FieldLightShown())
+         * player, the world's. In 3D it goes with the world's depth plane
+         * (DepthPlanes keeps the world on one), never with the text's: that
+         * plane is left out when it holds no tiles, and is displaced. */
+        if (priority == 0 && (sPriorityMask & ~(SLOT_BG(0) | SLOT_OBJ(0)))
+            && ((mask & 1) ? !sFieldVoxel : sField2DOver) && FieldLightShown())
         {
+            sLayerShift = sLayerOrigin / sShiftZoom;
             WorldView(true);
             FieldDarkness();
             WorldView(false);
         }
+        /* One depth plane at a time while composing them separately. */
+        if (!(sPriorityMask & (SLOT_OBJ(priority) | SLOT_BG(priority)))) continue;
+        /* Priority is the depth scale: 3 stays at the screen plane. */
+        sLayerShift = (sLayerOrigin + sParallax * (3 - priority)) / sShiftZoom;
         for (int bg = 3; bg >= 0 && (sPriorityMask & SLOT_BG(priority)); --bg)
         {
             if (!(mask & (1u << bg)) || !(display & (0x100u << bg)) || (Reg(8 + bg * 2) & 3) != (unsigned)priority) continue;
@@ -307,6 +314,7 @@ static void Layers(unsigned mask)
             if (sFieldUi && bg == 0 && !sFieldBanner) sLayerShift += CTR_FIELD_UI_SHIFT / sShiftZoom;
             if ((mode == 1 && bg == 2) || mode == 2) DrawAffineBg(bg);
             else if (sBattle && (bg == 0 || (BattleBoxLayers() & (1u << bg)))) DrawBattleTextLayer(bg);
+            else if (DrawFieldBox(bg, mask & 32)) {}
             else if (!DrawLineBg(bg) && !DrawFieldBgTex(bg) && !DrawStageBgTex(bg) && !DrawBandBgTex(bg)
                      && !DrawBattleBgTex(bg))
             {

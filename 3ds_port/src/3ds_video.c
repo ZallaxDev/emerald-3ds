@@ -18,6 +18,7 @@
 #include "3ds_field_terrain.h"
 #include "3ds_field_zoom.h"
 #include "3ds_close_view.h"
+#include "3ds_textbox.h"
 #include "3ds_dex_top.h"
 #include "3ds_top_panel.h"
 #include "3ds_corner_art.h"
@@ -106,6 +107,9 @@ static void ColourReadProbe(void); /* (video/colour_read.inc) */
 #include "video/bg.inc"
 
 #include "video/obj.inc"
+
+static bool sFieldVoxel; /* (video/compose.inc) */
+#include "video/textbox.inc"
 
 #include "video/compose.inc"
 

@@ -1326,6 +1326,24 @@ static uint32_t sMapVersion, sUnannounced;
 static bool sDigestKnown;
 
 static int sMeshMapGroup = -1, sMeshMapNum = -1;
+/* ... and the tilesets it was drawn in. */
+static const void *sMeshPrimary, *sMeshSecondary;
+
+/*
+ * Another map than the one the last update placed - or the same one put
+ * together anew in other graphics, which is as much a new scene: from one
+ * floor of the Battle Pyramid the player warps to the next, the same map by
+ * its number (voxel_world.c PyramidFloorTileset). Taken for a walk within the
+ * map, its first frames were the 2D field, and the swoop from it showed the
+ * whole maze without its dark.
+ */
+static bool SceneChanged(int mapGroup, int mapNum)
+{
+    const VoxelMapInstance *here = VoxelWorld_Instance(0);
+
+    return mapGroup != sMeshMapGroup || mapNum != sMeshMapNum
+        || (here != NULL && (here->primaryTileset != sMeshPrimary || here->secondaryTileset != sMeshSecondary));
+}
 /* Worst overflow logged so far: reporting only the first one hid how far
  * over budget a town really goes, and whether a change has helped. */
 static unsigned sWorstDropped;
@@ -12078,7 +12096,7 @@ static bool UpdatePlace(bool ahead)
     else
         VoxelEntities_GetPlayerWorldPos(&smoothX, &smoothZ);
 
-    mapChanged = mapGroup != sMeshMapGroup || mapNum != sMeshMapNum;
+    mapChanged = SceneChanged(mapGroup, mapNum);
     if (mapChanged)
     {
         for (unsigned a = 0; a < VOXEL_ATLAS_SLOTS; ++a)
@@ -12179,6 +12197,8 @@ static bool UpdatePlace(bool ahead)
     RememberInstanceOrigins();
     sMeshMapGroup = mapGroup;
     sMeshMapNum = mapNum;
+    sMeshPrimary = inst->primaryTileset;
+    sMeshSecondary = inst->secondaryTileset;
     NotePart(PART_CROSSING, &partStart);
     LogParts();
     sPlaced.mapChanged = mapChanged;
@@ -20096,7 +20116,7 @@ void CtrVoxel_Ahead(C3D_RenderTarget *target, float waitMs)
      || !VoxelWorld_InstancesAreCurrent())
         return;
     VoxelWorld_GetLocation(&mapGroup, &mapNum);
-    if (mapGroup != sMeshMapGroup || mapNum != sMeshMapNum)
+    if (SceneChanged(mapGroup, mapNum))
         return;
 #if CTR_VOXEL_LIGHTING
     {

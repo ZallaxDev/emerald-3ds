@@ -110,6 +110,9 @@ static unsigned DepthPlanes(void)
             if (otherPriority < priority) priority = otherPriority;
             if (priority < merge) merge = priority;
         }
+    /* The dark of a cave lies over the world as a whole (Layers), also where
+     * the camera stands at a scroll of zero. */
+    if (merge > 1 && FieldLightShown()) merge = 1;
     /*
      * The slots stay in use for the rest of the scene: a sprite that comes
      * and goes - the logo's letters, a sparkle - would otherwise move every
@@ -214,6 +217,8 @@ static uint32_t sBandsUsedFrame;
  */
 #define CTR_PLANE_RAMP_FRAMES 20u
 static float sPlaneRamp;
+/* The planes that hold the field's larger message box (video/textbox.inc). */
+static bool sPlaneMixed[CTR_BANDS];
 /* Asked by the overworld when an atlas found no VRAM (sPlaneReleaseAsked,
  * declared with the bottom screen's surface); honoured before the next frame
  * opens, since deleting a render target may wait for the GPU. */
@@ -557,6 +562,8 @@ static void RenderBands(unsigned count, uint32_t backdrop)
         }
         before = sStats.tiles;
         sPriorityMask = mask;
+        sPlaneBehind = behind;
+        sPlaneMixed[band] = !behind && (mask & SLOT_BG(Reg(8) & 3)) && FieldBox() != NULL;
         if (last)
         {
             Blend(5, false, false);
@@ -614,6 +621,16 @@ static void BlitBands(C3D_RenderTarget *target, unsigned count, float parallax)
         {
             float dx = parallax * sPlaneRamp * BandDepth(band, count);
 
+            /* The message box's edges and ground, blended over nothing in its
+             * plane, have their alpha in their colours already. */
+            if (sPlaneMixed[band])
+            {
+                C2D_Flush();
+                C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_ONE, GPU_ONE_MINUS_SRC_ALPHA,
+                               GPU_ONE, GPU_ONE_MINUS_SRC_ALPHA);
+                BlendForget();
+            }
+            else Blend(5, false, false);
             if (sStageContest) ContestBlit(&sBandTex[band], dx);
             else C2D_DrawImageAt((C2D_Image){&sBandTex[band], &logical}, dx, 0, 0, NULL, 1, 1);
         }

@@ -39,6 +39,8 @@
 #ifdef PLATFORM_3DS
 #include "3ds_map_events.h"
 #include "3ds_video.h"
+#include "battle_pyramid.h"
+#include "graphics.h"
 #include "field_weather.h"
 #include "palette.h"
 #include "constants/field_weather.h"
@@ -365,6 +367,63 @@ static u16 NeighbourLayoutId(const struct MapHeader *header, int mapGroup, int m
     return header->mapLayoutId;
 }
 
+/*
+ * The current map's size. It is its layout's, but for a map the game puts
+ * together as it loads: a floor of the Battle Pyramid is sixteen squares of
+ * 8x8 laid out in the live grid (GenerateBattlePyramidFloorLayout), and its
+ * header's layout is one 8x8 square, which left the world ending before the
+ * player. The live grid is the map with the margin the game keeps round it.
+ */
+static void CurrentMapSize(int *width, int *height)
+{
+    const struct MapLayout *layout = gMapHeader.mapLayout;
+
+    *width = layout->width;
+    *height = layout->height;
+    if (gBackupMapLayout.map != NULL && gBackupMapLayout.width > MAP_OFFSET_W
+     && gBackupMapLayout.height > MAP_OFFSET_H)
+    {
+        *width = gBackupMapLayout.width - MAP_OFFSET_W;
+        *height = gBackupMapLayout.height - MAP_OFFSET_H;
+    }
+}
+
+#ifdef PLATFORM_3DS
+/*
+ * The Battle Pyramid's tileset in a floor's colours: the game writes one of
+ * its palettes over on each floor (battle_pyramid.c SetPyramidFloorPalette),
+ * and the world's textures are made from the tileset's own. A tileset of its
+ * own a floor, and the textures, which are kept by tileset, follow. What is
+ * written is the same every time, so a job may be reading it. The floor is
+ * read as the map is placed: the game counts the next one before it leaves.
+ */
+#define PYRAMID_FLOORS 7
+#define PYRAMID_FLOOR_PALETTE 6
+
+static const struct Tileset *PyramidFloorTileset(const struct Tileset *tileset)
+{
+    static struct Tileset sTilesets[PYRAMID_FLOORS];
+    static u16 sPalettes[PYRAMID_FLOORS][16][16];
+    unsigned floor = gSaveBlock2Ptr != NULL ? gSaveBlock2Ptr->frontier.curChallengeBattleNum : PYRAMID_FLOORS;
+    const u16 *own;
+    const u16 (*floors)[16];
+
+    if (tileset == NULL || floor >= PYRAMID_FLOORS)
+        return tileset;
+    if (sTilesets[floor].palettes != NULL)
+        return &sTilesets[floor];
+    own = Voxel_ResolvePalettes(tileset);
+    if (own == NULL)
+        return tileset;
+    memcpy(sPalettes[floor], own, sizeof(sPalettes[floor]));
+    floors = Port_ResolveAssetPointerSized(gBattlePyramidFloor_Pal, PYRAMID_FLOORS * PLTT_SIZE_4BPP);
+    memcpy(sPalettes[floor][PYRAMID_FLOOR_PALETTE], floors[floor], PLTT_SIZE_4BPP);
+    sTilesets[floor] = *tileset;
+    sTilesets[floor].palettes = (const u16 (*)[16])sPalettes[floor];
+    return &sTilesets[floor];
+}
+#endif
+
 /* `layoutId`: the layout the map is drawn with - the current map's is the
  * save block's (a script may have swapped it: the header keeps the map's
  * first id), a neighbour's NeighbourLayoutId. The current map's layout is
@@ -649,6 +708,7 @@ static struct
     u16 layoutId;
     uint8_t swapsAsked, swapsAnswered;
     uint32_t version;
+    int width, height; /* CurrentMapSize */
 } sBuiltFrom;
 /* Builds so far: what anything kept from the instances is checked against. */
 static uint32_t sInstanceBuilds;
@@ -689,6 +749,13 @@ void VoxelWorld_BuildInstances(void)
      * (overworld.c, SetCurrentMapLayout). Keyed by the header's, the
      * relief, regions and buildings were the default layout's. */
     sPlaced[0].layoutId = gSaveBlock1Ptr->mapLayoutId;
+    CurrentMapSize(&sBuiltFrom.width, &sBuiltFrom.height);
+    sPlaced[0].width = sBuiltFrom.width;
+    sPlaced[0].height = sBuiltFrom.height;
+#ifdef PLATFORM_3DS
+    if (CurrentBattlePyramidLocation() == PYRAMID_LOCATION_FLOOR)
+        sPlaced[0].secondaryTileset = PyramidFloorTileset(sPlaced[0].secondaryTileset);
+#endif
     sPlaced[0].lift = sPlaced[0].indoor ? 0 : lift;
     sInstances[0] = sPlaced[0];
     sInstances[0].live = true;
@@ -707,12 +774,20 @@ void VoxelWorld_BuildInstances(void)
 /* Would a build now read anything other than the last one did? */
 static bool InstancesCurrent(void)
 {
+    int width, height;
+
     if (!sBuiltFrom.valid
      || gSaveBlock1Ptr->location.mapGroup != sBuiltFrom.mapGroup
      || gSaveBlock1Ptr->location.mapNum != sBuiltFrom.mapNum
      || gSaveBlock1Ptr->mapLayoutId != sBuiltFrom.layoutId
      || memcmp(&gMapHeader, &sBuiltFrom.header, sizeof(gMapHeader)) != 0)
         return false;
+    if (gMapHeader.mapLayout != NULL)
+    {
+        CurrentMapSize(&width, &height);
+        if (width != sBuiltFrom.width || height != sBuiltFrom.height)
+            return false;
+    }
 #ifdef PLATFORM_3DS
     if (CtrMap_Version() != sBuiltFrom.version)
         return false;
@@ -1079,8 +1154,11 @@ void VoxelWorld_GetMapDimensions(int *width, int *height)
 {
     if (gMapHeader.mapLayout != NULL)
     {
-        if (width != NULL) *width = gMapHeader.mapLayout->width;
-        if (height != NULL) *height = gMapHeader.mapLayout->height;
+        int w, h;
+
+        CurrentMapSize(&w, &h);
+        if (width != NULL) *width = w;
+        if (height != NULL) *height = h;
     }
     else
     {

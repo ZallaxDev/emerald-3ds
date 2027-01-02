@@ -2,11 +2,26 @@
 
 ## Unreleased
 
+- TEXT BOX (OPTIONS > GENERAL > SYSTEM): the box of conversations, signs and
+  PokéNav calls is a little larger, with a new, smoother letter and a redrawn
+  arrow, LIGHT or DARK. LIGHT GBA and DARK GBA keep the game's own letter in
+  the same box, and CLASSIC is the box as it was. Battle messages take the
+  letter as well, on a darker panel, and NPC NAMES has a new tag for each box,
+  CLASSIC too. The lines break where they always did, and the larger box takes
+  about as long to draw as the old one. Other windows, such as your money's,
+  stay as they are.
 - 2D ZOOM (OPTIONS > GENERAL > SYSTEM, off by default): the 2D world, outdoors and
   indoors, at exactly twice its size, each pixel of the game a clean 2x2 block
   of the screen. Text boxes, menus, the names of places and battles stay as
   they are. The camera moves in and out smoothly when you change the option,
   and pulls back to the normal size before it flies into the voxel world.
+- The moving trucks of Littleroot Town are blue again. ROUTE 101's ZIGZAGOON,
+  which the wider views already show from the town, gave them its orange. The
+  same could happen to any two of the characters and objects that share those
+  colours, such as your rival: now each keeps its own.
+- PROF. BIRCH and the ZIGZAGOON chasing him are no longer seen on ROUTE 101
+  before you go to his rescue, nor do they jump to another place as the scene
+  begins: they come running out of the tall grass.
 - Shops: BUY has the new interface. It is laid out as the BAG, on the touch
   screen: the goods with their prices, the picture and the description of the
   one chosen, your money and how many you already have, then how many to buy
@@ -36,6 +51,12 @@
   Old 3DS.
 - Voxel: when the console's graphics chip stops answering, the game resets it
   and goes on instead of standing still for good.
+- Voxel: the floors of the Battle Pyramid are drawn whole, each in its own
+  colours. The player stood in the dark with no maze around, or the floor was
+  shown in 2D.
+- In a cave that needs Flash and in the Battle Pyramid, the 2D view in 3D has
+  its circle of light back instead of showing the map lit whole, and so has the
+  change between the 3D world and the 2D view.
 - Voxel: Meteor Falls shows its modelled caves. They were announced for 0.6.0,
   but the published versions left the models out and kept the older relief.
 - Voxel: a square of ground not ready yet is filled with its flat drawing
@@ -321,6 +342,11 @@
 - Bottom screen: the Pokédex's picture no longer stays on the top screen when
   another section is opened (the party, the bag...) with the console short of
   memory. What was there before comes back, also after the PC boxes' card.
+- The EXP bar's sound is heard as it fills. Pressing a button to close the
+  message before it used to silence it. The same button sound also cut short
+  or silenced others that came right after it: using an item, turning on the
+  PC, opening and closing the PokéNav, turning a page of the Pokédex, paying
+  in a shop, a Pokémon fainting.
 - Link battles: a rare freeze at the start, when the sound changed its clock
   just as the game was waiting for it, can no longer happen.
 - Rayquaza's battle intro in the 2D overworld no longer fills the map with

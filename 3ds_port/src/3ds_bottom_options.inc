@@ -75,6 +75,7 @@ static const OptRowDef sRowsSystem[] = {
     EXTRA_ROW(CTR_BOOT_SEED_KEY),
     GAME_ROW(OPT_FPS, CTR_TEXT("SHOW FPS", "MOSTRAR FPS", "AFFICH. FPS", "MOSTRA FPS", "MOSTRAR FPS", "FPS ZEIGEN", "FPS ひょうじ")),
     EXTRA_ROW("field_zoom"),
+    EXTRA_ROW("text_box"),
 };
 /* 3D: everything the voxel world needs, its switch first. */
 static const OptRowDef sRowsCamera[] = {

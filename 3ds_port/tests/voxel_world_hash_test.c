@@ -181,6 +181,13 @@ static void TileLoadTests(void)
     puts("PASS tile streaming: bounded literal/match/raw writes, overlap, truncation and bounds");
 }
 
+/* The live grid's size as the game lays a layout out in it, margin and all. */
+static void LayOut(const struct MapLayout *layout)
+{
+    gBackupMapLayout.width = layout->width + MAP_OFFSET_W;
+    gBackupMapLayout.height = layout->height + MAP_OFFSET_H;
+}
+
 /* A layout a script swaps in (SetCurrentMapLayout) changes the save block's
  * id and the header's layout pointer, not the header's id: the current map's
  * instance takes the save block's, which keys its relief and buildings. */
@@ -191,6 +198,7 @@ static void LayoutSwapTest(void)
 
     gSaveBlock1Ptr = &save;
     gMapHeader = (struct MapHeader){.mapLayout = &swapped, .mapLayoutId = 10};
+    LayOut(&swapped);
     save.mapLayoutId = 11;
     VoxelWorld_BuildInstances();
     assert(VoxelWorld_InstanceCount() == 1);
@@ -206,6 +214,39 @@ static void LayoutSwapTest(void)
     puts("PASS layout swap: the current map's instance keys on the save block's layout id");
 }
 
+/* A map put together as it loads (a floor of the Battle Pyramid, 32x32 of its
+ * header's 8x8 layout) is as large as the live grid, the player's far corner
+ * of it included; a floor laid out again at another size is placed again. */
+static void AssembledFloorTest(void)
+{
+    static u16 floor[(32 + MAP_OFFSET_W) * (32 + MAP_OFFSET_H)];
+    struct SaveBlock1 save = {0};
+    struct MapLayout square = {.width = 8, .height = 8}, whole = {.width = 32, .height = 32};
+    struct BackupMapLayout kept = gBackupMapLayout;
+    int width, height;
+
+    gSaveBlock1Ptr = &save;
+    gMapHeader = (struct MapHeader){.mapLayout = &square, .mapLayoutId = 10, .mapType = MAP_TYPE_INDOOR};
+    save.mapLayoutId = 10;
+    gBackupMapLayout.map = floor;
+    LayOut(&square);
+    VoxelWorld_BuildInstances();
+    assert(VoxelWorld_Instance(0)->width == 8 && VoxelWorld_GetInstanceAt(31, 31) == NULL);
+    assert(VoxelWorld_InstancesAreCurrent());
+    LayOut(&whole);
+    floor[(31 + MAP_OFFSET) * gBackupMapLayout.width + 31 + MAP_OFFSET] = 0x28D;
+    assert(!VoxelWorld_InstancesAreCurrent() && VoxelWorld_UpdateInstances());
+    assert(VoxelWorld_Instance(0)->width == 32 && VoxelWorld_Instance(0)->height == 32);
+    assert(VoxelWorld_GetMetatileId(31, 31) == 0x28D && VoxelWorld_GetInstanceAt(32, 31) == NULL);
+    VoxelWorld_GetMapDimensions(&width, &height);
+    assert(width == 32 && height == 32);
+    gBackupMapLayout = kept;
+    gSaveBlock1Ptr = NULL;
+    gMapHeader = (struct MapHeader){0};
+    sInstanceCount = 0;
+    puts("PASS assembled floor: the current map is as large as the live grid");
+}
+
 /* A row of maps 20 tiles wide, each joined to the next going east. */
 static struct SaveBlock1 sSave;
 static struct MapLayout sRowLayout = {.width = 20, .height = 10};
@@ -215,6 +256,7 @@ static struct MapConnections sRowConnections[FIXTURE_MAPS];
 static void EnterRowMap(unsigned num)
 {
     gMapHeader = sFixtureHeaders[num];
+    LayOut(gMapHeader.mapLayout);
     sSave.location.mapGroup = FIXTURE_GROUP;
     sSave.location.mapNum = (u8)num;
     sSave.mapLayoutId = gMapHeader.mapLayoutId;
@@ -367,6 +409,7 @@ int main(void)
     MaterialAndPayloadTests();
     TileLoadTests();
     LayoutSwapTest();
+    AssembledFloorTest();
     InstanceTests();
     puts("PASS instances: maps within reach of the current one, kept across a crossing; "
          "a seam's step lifts the maps past it, kept across a crossing and a warp");

@@ -632,8 +632,10 @@ static void Field2DOver(float alpha, float blur, uint32_t clear, C3D_RenderTarge
     C2D_ImageTint tint;
 
     /* The voxel picture, still in the logical surface, softened in place
-     * on the target before the 2D field goes over it. */
-    if (blur > 0.005f)
+     * on the target before the 2D field goes over it. Not in the dark of a
+     * cave: that surface is the world lit whole, its dark was drawn on the
+     * target (VoxelFlashLight). */
+    if (blur > 0.005f && !FieldLightShown())
     {
         C2D_Prepare();
         C3D_DepthTest(false, GPU_ALWAYS, GPU_WRITE_COLOR);
@@ -665,6 +667,7 @@ static void Field2DOver(float alpha, float blur, uint32_t clear, C3D_RenderTarge
     StageUnderlay();
     /* As RenderEye composes the 2D field, without its text layer. */
     sLayerExclude = 1;
+    sField2DOver = true;
     if (!(Reg(0) & 128))
     {
         if (count < 2)
@@ -680,6 +683,7 @@ static void Field2DOver(float alpha, float blur, uint32_t clear, C3D_RenderTarge
         sLayerOrigin = 0.0f;
     }
     sLayerExclude = 0;
+    sField2DOver = false;
     C2D_Flush();
     C3D_SetScissor(GPU_SCISSOR_DISABLE, 0, 0, 0, 0);
     C3D_FrameSplit(0);

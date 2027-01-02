@@ -257,7 +257,7 @@ static uint32_t BattleTextKey(void)
 /* The HD box's pictures as they are: their version, and whether they exist. */
 static uint32_t BattleTextPictures(void)
 {
-    return SceneCacheMix(sBoxTexVersion, sBoxTexFailed | ((sBoxTex.data != NULL) << 1)
+    return SceneCacheMix(sBoxTexVersion + BattleLettersKey() * 0x9E3779B1u, sBoxTexFailed | ((sBoxTex.data != NULL) << 1)
                                          | ((sTextTex.data != NULL) << 2));
 }
 

@@ -40,6 +40,8 @@ s16 CtrText_PrinterPage(u8 windowId, const u8 *str); /* text.c */
 #define BOX_PALETTE 15
 #define TAG_FILL 1     /* the palette's white */
 #define TAG_EDGE 13    /* the box's edge */
+#define TAG_SIDE 14    /* the thicker line inside it, at its sides */
+#define TAG_SOFT 11    /* between that and the white */
 /* Frames a message may take to draw its box (Task_DrawFieldMessage: two). */
 #define BOX_WAIT 30
 
@@ -53,6 +55,7 @@ static struct CtrNpcNames sNames;
 static const u8 *sSpeaker;
 static u8 sTagWindow = WINDOW_NONE;
 static u8 sTagName = CTR_NPC_NONE;
+static bool8 sForBox;          /* the tag goes over the message box (3ds_textbox.h) */
 static u8 sPage, sWait;
 static bool8 sFieldMessage;
 static bool8 sSign;            /* the text is a sign, whatever its lines start with */
@@ -264,17 +267,42 @@ void CtrTag_Hide(u8 windowId)
     RemoveWindow(windowId);
 }
 
+/* A tab of the message box, in its frame's own colours: the compositor puts
+ * it down on the box's edge (video/textbox.inc), which is its lower side. */
+static void DrawTab(u8 id, int width)
+{
+    /* Colour, and how far its left end is at the rows 1 to 6 and below. */
+    static const u8 layers[][7] = {
+        {TAG_EDGE, 4, 2, 1, 1, 0, 0}, {TAG_SIDE, 0xFF, 0xFF, 4, 3, 2, 2},
+        {TAG_SOFT, 0xFF, 0xFF, 6, 5, 5, 5}, {TAG_FILL, 0xFF, 0xFF, 0xFF, 7, 6, 6},
+    };
+
+    for (u32 layer = 0; layer < ARRAY_COUNT(layers); ++layer)
+        for (int row = 1; row <= 6; ++row)
+        {
+            int inset = layers[layer][row];
+
+            if (inset != 0xFF)
+                FillWindowPixelRect(id, PIXEL_FILL(layers[layer][0]), inset, row, width - 2 * inset, row < 6 ? 1 : 10);
+        }
+    /* On the box's own edge when it is down; it closes the tab when it is not. */
+    FillWindowPixelRect(id, PIXEL_FILL(TAG_EDGE), 0, 15, width, 1);
+}
+
 u8 CtrTag_Show(const u8 *text, u8 left, u8 top)
 {
-    static const u8 colours[3] = {TAG_FILL, TEXT_COLOR_DARK_GRAY, TEXT_COLOR_LIGHT_GRAY};
+    /* The ground is drawn already, the tab's edge behind the letters' cells. */
+    static const u8 colours[3] = {TEXT_COLOR_TRANSPARENT, TEXT_COLOR_DARK_GRAY, TEXT_COLOR_LIGHT_GRAY};
     struct WindowTemplate window = {0};
-    u8 fg, bg, shadow, id, font = FONT_SMALL;
-    int width = GetStringWidth(font, text, 0) + 12;
+    u8 fg, bg, shadow, id, font = sForBox ? FONT_NORMAL : FONT_SMALL;
+    /* Over the box the name begins where the message does, a tile further. */
+    const u8 x = sForBox ? 8 : 6, y = sForBox ? 1 : 2, room = sForBox ? 15 : 12;
+    int width = GetStringWidth(font, text, 0) + room;
 
     if (width > CTR_TAG_TILES_MAX * 8)
     {
         font = FONT_SMALL_NARROW;
-        width = GetStringWidth(font, text, 0) + 12;
+        width = GetStringWidth(font, text, 0) + room;
     }
     if (width > CTR_TAG_TILES_MAX * 8)
         width = CTR_TAG_TILES_MAX * 8;
@@ -289,13 +317,22 @@ u8 CtrTag_Show(const u8 *text, u8 left, u8 top)
     if (!CtrTag_IsUp(id))
         return WINDOW_NONE;
     FillWindowPixelBuffer(id, PIXEL_FILL(0));
-    FillWindowPixelRect(id, PIXEL_FILL(TAG_EDGE), 2, 1, width - 4, 15);
-    FillWindowPixelRect(id, PIXEL_FILL(TAG_EDGE), 1, 2, width - 2, 13);
-    FillWindowPixelRect(id, PIXEL_FILL(TAG_EDGE), 0, 3, width, 11);
-    FillWindowPixelRect(id, PIXEL_FILL(TAG_FILL), 2, 3, width - 4, 11);
+    if (sForBox)
+        DrawTab(id, width);
+    else
+    {
+        FillWindowPixelRect(id, PIXEL_FILL(TAG_EDGE), 2, 1, width - 4, 15);
+        FillWindowPixelRect(id, PIXEL_FILL(TAG_EDGE), 1, 2, width - 2, 13);
+        FillWindowPixelRect(id, PIXEL_FILL(TAG_EDGE), 0, 3, width, 11);
+        FillWindowPixelRect(id, PIXEL_FILL(TAG_FILL), 2, 3, width - 4, 11);
+    }
     /* The message's printer keeps its colours in the same table. */
     SaveTextColors(&fg, &bg, &shadow);
-    AddTextPrinterParameterized3(id, font, 6, 2, colours, TEXT_SKIP_DRAW, text);
+    /* The larger box takes note of the name as it is printed. */
+    if (sForBox && CtrTextbox_Style() != CTR_TEXTBOX_CLASSIC)
+        CtrTextbox_Tag(id, true);
+    AddTextPrinterParameterized3(id, font, x, y, colours, TEXT_SKIP_DRAW, text);
+    CtrTextbox_Tag(id, false);
     RestoreTextColors(&fg, &bg, &shadow);
     PutWindowTilemap(id);
     CopyWindowToVram(id, COPYWIN_FULL);
@@ -316,7 +353,9 @@ static void ShowTag(u8 name)
     if (sTagName == name && CtrTag_IsUp(sTagWindow))
         return;
     HideTag();
+    sForBox = TRUE;
     sTagWindow = CtrTag_Show(sNames.name[name], box->tilemapLeft - 1, box->tilemapTop - 3);
+    sForBox = FALSE;
     if (sTagWindow != WINDOW_NONE)
         sTagName = name;
 }

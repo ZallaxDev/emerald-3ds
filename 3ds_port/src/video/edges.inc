@@ -236,7 +236,7 @@ static void DrawStageBg(unsigned bg)
 #define BATTLE_BAND_TOP 112
 #define BATTLE_BAND_CAP 16
 
-static unsigned MapEntry(unsigned map, unsigned size, unsigned column, unsigned row)
+static inline unsigned MapEntry(unsigned map, unsigned size, unsigned column, unsigned row)
 {
     column &= (size & 1) ? 63u : 31u;
     return Read16(map + CtrVideo_TextMapOffset(0, row, size) + (column & 31) * 2 + ((column >> 5) & 1) * 2048);

@@ -122,6 +122,9 @@ void CtrCycle_Input(CtrInputSample *sample)
  *   wait FRAMES
  *   flag N / unflag N        a flag of the save
  *   var N VALUE
+ *   gender N                 the player a boy (0) or a girl (1), from the next map on
+ *   pals                     every object on the map, its palette and whether
+ *                            the colours it is drawn with are its own, logged
  *   mon SLOT SPECIES LEVEL MOVE MOVE
  *   set KEY=VALUE            a setting (settings.txt's names), not saved
  *   clear                    the end of the League: the Hall of Fame, the
@@ -148,6 +151,10 @@ void CtrCycle_Input(CtrInputSample *sample)
  *   icon N                   that emote over the player (FLDEFF_x)
  *   move N                   the first Pokemon's banner for that field move (FLDEFF_x)
  *   fly GROUP NUM X Y        Fly, to that map
+ *   pyramid                  the Battle Pyramid: from its lobby a level 50
+ *                            challenge with the first three Pokemon, as its
+ *                            attendant starts one once they are chosen (it
+ *                            saves); from a floor, the next
  *   shot N AFTER STEP COUNT  pictures to frames.raw (FRAME_DUMP=1 DUMP_ASKED=1)
  *                            numbered from N, COUNT of them STEP frames apart,
  *                            the first AFTER frames from now: the steps that
@@ -164,6 +171,9 @@ void CtrCycle_Input(CtrInputSample *sample)
 #include "rtc.h"
 #include "field_player_avatar.h"
 #include "fieldmap.h"
+#include "event_object_movement.h"
+#include "palette.h"
+#include "sprite.h"
 int GameClear(void);
 void *linearAlloc(size_t size);
 void *vramAlloc(size_t size);
@@ -184,6 +194,13 @@ void ShowPokemonStorageSystemPC(void);
 #include "field_weather.h"
 #include "random.h"
 #include "constants/field_effects.h"
+#include "battle_pyramid.h"
+#include "load_save.h"
+#include "party_menu.h"
+#include "constants/battle_frontier.h"
+
+extern const u8 BattleFrontier_BattlePyramidLobby_EventScript_SaveBeforeChallenge[];
+extern const u8 BattlePyramid_WarpToNextFloor[];
 
 extern unsigned gCtrDumpAsked __attribute__((weak)); /* video/present.inc, DUMP_ASKED=1 */
 static struct { u32 frame; int number, step, count; } sShots[8];
@@ -195,6 +212,32 @@ static u16 sKeys, sHeld;
 static bool8 sMash, sDone, sNew, sSeeded;
 static u32 sTouchUntil;
 static u16 sTouchX, sTouchY;
+
+/* The colours of the palette each object is drawn with, against its own. */
+static void ReportObjectPalettes(void)
+{
+    for (u32 i = 0; i < OBJECT_EVENTS_COUNT; ++i)
+    {
+        const struct ObjectEvent *object = &gObjectEvents[i];
+        const struct ObjectEventGraphicsInfo *info;
+        const struct Sprite *sprite;
+        const u16 *own, *drawn;
+        u8 ext;
+
+        if (!object->active) continue;
+        info = GetObjectEventGraphicsInfo(object->graphicsId);
+        sprite = &gSprites[object->spriteId];
+        ext = GetSpriteExtPalette(sprite);
+        own = ObjectEventPaletteByTag(info->paletteTag);
+        if (own != NULL) own = Port_ResolveAssetPointerSized(own, PLTT_SIZE_4BPP);
+        drawn = &gPlttBufferUnfaded[ext != 0xFF ? PLTT_EXT_ID(ext) : OBJ_PLTT_ID(sprite->oam.paletteNum)];
+        CtrLog_Write(CTR_LOG_GAME, "FIELD pals: object %lu of map %d.%d, gfx %d at %d,%d: tag %04x in %s %d: %s",
+                     (unsigned long)i, object->mapGroup, object->mapNum, object->graphicsId,
+                     object->currentCoords.x - MAP_OFFSET, object->currentCoords.y - MAP_OFFSET, info->paletteTag,
+                     ext != 0xFF ? "ext" : "slot", ext != 0xFF ? ext : sprite->oam.paletteNum,
+                     own == NULL ? "no table palette" : memcmp(own, drawn, PLTT_SIZE_4BPP) == 0 ? "its own" : "WRONG COLOURS");
+    }
+}
 
 static void FieldStep(void)
 {
@@ -222,6 +265,8 @@ static void FieldStep(void)
     else if (sscanf(sLine, "flag %i", &a) == 1) FlagSet(a);
     else if (sscanf(sLine, "unflag %i", &a) == 1) FlagClear(a);
     else if (sscanf(sLine, "var %i %d", &a, &b) == 2) VarSet(a, b);
+    else if (sscanf(sLine, "gender %d", &a) == 1) gSaveBlock2Ptr->playerGender = a;
+    else if (strncmp(sLine, "pals", 4) == 0) ReportObjectPalettes();
     else if (sscanf(sLine, "mon %d %d %d %d %d", &a, &b, &c, &d, &e) == 5)
     {
         CreateMon(&gPlayerParty[a], b, c, 31, TRUE, 0, OT_ID_PLAYER_ID, 0);
@@ -318,6 +363,22 @@ static void FieldStep(void)
         ReturnToFieldFromFlyMapSelect();
         sLeft = 60;
     }
+    else if (strncmp(sLine, "pyramid", 7) == 0)
+    {
+        if (CurrentBattlePyramidLocation() == PYRAMID_LOCATION_FLOOR)
+            ScriptContext_SetupScript(BattlePyramid_WarpToNextFloor);
+        else
+        {
+            VarSet(VAR_FRONTIER_FACILITY, FRONTIER_FACILITY_PYRAMID);
+            VarSet(VAR_FRONTIER_BATTLE_MODE, FRONTIER_MODE_SINGLES);
+            SavePlayerParty();
+            gSaveBlock2Ptr->frontier.lvlMode = FRONTIER_LVL_50;
+            for (e = 0; e < FRONTIER_PARTY_SIZE; ++e)
+                gSelectedOrderFromParty[e] = e + 1;
+            ScriptContext_SetupScript(BattleFrontier_BattlePyramidLobby_EventScript_SaveBeforeChallenge);
+        }
+        sLeft = 60;
+    }
     else if (sscanf(sLine, "shot %d %d %d %d", &a, &b, &c, &d) == 4)
     {
         for (e = 0; e < (int)ARRAY_COUNT(sShots); ++e)
@@ -344,6 +405,8 @@ static void Shots(void)
     for (u32 i = 0; i < ARRAY_COUNT(sShots); ++i)
         if (&gCtrDumpAsked != NULL && sShots[i].count != 0 && sFrame >= sShots[i].frame)
         {
+            CtrLog_Write(CTR_LOG_GAME, "FIELD shot: picture %d", sShots[i].number);
+            ReportObjectPalettes();
             gCtrDumpAsked = sShots[i].number++;
             sShots[i].frame += sShots[i].step;
             --sShots[i].count;

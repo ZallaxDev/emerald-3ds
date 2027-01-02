@@ -77,6 +77,8 @@ BACKEND_SRCS += src/3ds_bottom_ui.c
 BACKEND_SRCS += src/3ds_dex_top_game.c
 # The battle's info boxes at the screen's resolution (3ds_battle_hud.h).
 BACKEND_SRCS += src/3ds_battle_hud.c
+# What the field's message box shows, for the larger one (3ds_textbox.h).
+BACKEND_SRCS += src/3ds_textbox.c
 build/bridge/3ds_bottom_ui.o: FULLCFLAGS += -DCTR_APP_VERSION='"$(APP_VERSION)"'
 # The follower's messages in the Portuguese build (include/3ds_follower_text.h).
 BACKEND_SRCS += src/3ds_follower_ptbr.c
@@ -182,6 +184,9 @@ ROMFS_SHADER_OUTS += romfs/bottom/menu.bin
 ROMFS_SHADER_OUTS += romfs/bottom/menu_top.bin
 # The battle's info boxes and text box: the port's own art (scripts/gen_battle_hud.py).
 ROMFS_SHADER_OUTS += romfs/battle/hud.bin
+# The field's larger message box and its letters (scripts/gen_textbox_art.py;
+# assets/textbox, Noto Sans Mono CJK under the SIL Open Font License).
+ROMFS_SHADER_OUTS += romfs/textbox/box.bin
 # The original #68 depth-plane packs, bundled with the author's permission
 # (assets/stereo/README.md). They hold plane numbers only, no sprite art: the
 # picture is decoded from the player's ROM. An empty path stages a valid empty
@@ -707,6 +712,10 @@ romfs/battle/hud.bin: scripts/gen_battle_hud.py
 	@mkdir -p $(@D)
 	"$(PYTHON)" scripts/gen_battle_hud.py --output $@
 
+romfs/textbox/box.bin: scripts/gen_textbox_art.py assets/textbox/letters.png
+	@mkdir -p $(@D)
+	"$(PYTHON)" scripts/gen_textbox_art.py --output $@
+
 # Optional #68 plane packs: no network calls and no source art copied.
 # The author distributes ready-to-use outline-free depth files separately.
 ifeq ($(STEREO_BATTLE),1)
@@ -1128,6 +1137,11 @@ build/field_zoom_test.exe: tests/field_zoom_test.c src/3ds_field_zoom.c include/
 	@mkdir -p $(@D)
 	$(HOSTCC) -std=c99 -O2 -Wall -Wextra -Werror -Iinclude tests/field_zoom_test.c src/3ds_field_zoom.c -o $@ -lm
 
+VERIFY_HOST_CHECKS += verify-textbox
+.PHONY: verify-textbox
+verify-textbox:
+	"$(PYTHON)" -B tests/textbox_test.py --cc "$(HOSTCC)" --python "$(PYTHON)"
+
 # This verifies the English pinned source data before the optional localization
 # stage, as in the native CI verification jobs.
 .PHONY: verify-split-trainer-moves
@@ -1143,6 +1157,15 @@ verify-runtime-regressions:
 	"$(PYTHON)" -B tests/settings_matrix_test.py --cc "$(HOSTCC)" --tree "$(ROOT)"
 	"$(PYTHON)" -B tests/video_transition_regression_test.py --cc "$(HOSTCC)"
 	"$(PYTHON)" -B tests/resource_budget_test.py --cc "$(HOSTCC)"
+
+# Which note keeps the sound channel, by the game's own src/music_player.c.
+.PHONY: verify-sound-priority
+VERIFY_HOST_CHECKS += verify-sound-priority
+verify-sound-priority: build/sound_priority_test.exe
+	./build/sound_priority_test.exe
+build/sound_priority_test.exe: tests/sound_priority_test.c $(ROOT)/src/music_player.c $(ROOT)/include/music_player.h $(ROOT)/include/sound_mixer.h $(ROOT)/include/gba/m4a_internal.h
+	@mkdir -p build
+	$(HOSTCC) -std=gnu11 -O1 -w -Wno-incompatible-pointer-types -Wno-int-conversion -DPORTABLE -DPLATFORM_3DS -DPORT_BRIDGE -DMODERN=1 -D__INTELLISENSE__ $(FULL_INCLUDES) -iquote $(ROOT)/src $< -o $@
 
 .PHONY: verify-voxel-sprite-slots
 VERIFY_HOST_CHECKS += verify-voxel-sprite-slots

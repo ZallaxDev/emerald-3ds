@@ -32,6 +32,12 @@ See [the exact scope and preserved MIT notice](docs/STEREO_68_LICENSE.md).
 External depth packs are not included or relicensed; redistribution
 permission for those packs remains unconfirmed.
 
+## Letters of the message box
+
+**Noto Sans Mono CJK** (© 2014-2021 Adobe), SIL Open Font License 1.1:
+`3ds_port/assets/textbox/letters.png` holds its letters, drawn at the size of
+the field's message box. Full text: `3ds_port/assets/textbox/OFL.txt`.
+
 ## Libraries used by the build
 
 - **libctru, citro2d, citro3d** (devkitPro), zlib licence — linked into the 3DSX.
