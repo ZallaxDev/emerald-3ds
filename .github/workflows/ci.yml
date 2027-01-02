@@ -99,6 +99,74 @@ jobs:
           python-version: ${{ needs.release-versions.outputs.python }}
       - name: Battle transition VRAM overlap regression (2D and GBA layouts)
         run: python 3ds_port/tests/rayquaza_transition_test.py --fetch-upstream
+      - name: RetroAchievements read-only preview and memory-map regressions
+        run: |
+          python 3ds_port/tests/ra_map_generator_test.py
+          python 3ds_port/tests/ra_coverage_tools_test.py
+          python 3ds_port/tests/ra_checkpoint_tools_test.py
+          python 3ds_port/tests/ra_native_probe_test.py
+          python 3ds_port/tests/ra_native_game_runner_test.py
+          python 3ds_port/tests/ra_creature_fields_test.py
+          python 3ds_port/tests/ra_compatibility_audit_test.py
+          python 3ds_port/tests/ra_native_smoke_runner_test.py
+          python 3ds_port/tests/ra_preview_isolation_test.py
+          python 3ds_port/tests/ra_popup_layout_test.py
+          gcc -std=c99 -O2 -Wall -Wextra -Werror -I3ds_port/include \
+              3ds_port/tests/ra_compat_test.c 3ds_port/src/3ds_ra_compat.c -o /tmp/ra_compat_test
+          /tmp/ra_compat_test
+          gcc -std=c99 -O2 -Wall -Wextra -Werror -I3ds_port/include \
+              3ds_port/tests/ra_memory_test.c 3ds_port/src/3ds_ra_memory.c -o /tmp/ra_memory_test
+          /tmp/ra_memory_test
+          # MIT-licensed, pinned rcheevos v12.5.0. No ROM, credentials or live API calls.
+          rc_dir="$(mktemp -d)"
+          curl -fsSL --retry 2 --max-time 90 https://codeload.github.com/RetroAchievements/rcheevos/tar.gz/1433173220a7eaede6a9ed7a18e94117be1821e0 -o "$rc_dir/src.tar.gz"
+          echo "da635153d2dab228f3a3ef672bae56a7a6e5f57f1aacd420133521c5d3768cec  $rc_dir/src.tar.gz" | sha256sum -c -
+          tar xzf "$rc_dir/src.tar.gz" --strip-components=1 -C "$rc_dir"
+          src="$rc_dir/src"
+          gcc -std=gnu99 -O2 -I3ds_port/include -I"$rc_dir/include" -I"$src/rcheevos" -pthread \
+              3ds_port/src/3ds_ra_memory.c 3ds_port/src/3ds_ra_preview.c 3ds_port/tests/ra_preview_test.c \
+              "$src"/rc_client.c "$src"/rc_compat.c "$src"/rc_util.c "$src"/rc_version.c \
+              "$src"/rhash/md5.c "$src"/rcheevos/*.c "$src"/rapi/*.c -lm -o /tmp/ra_preview_test
+          /tmp/ra_preview_test
+          gcc -std=gnu99 -O2 -I3ds_port/include -I"$rc_dir/include" -I"$src/rcheevos" -pthread \
+              3ds_port/src/3ds_ra_memory.c 3ds_port/tests/ra_preview_index_test.c \
+              "$src"/rc_client.c "$src"/rc_compat.c "$src"/rc_util.c "$src"/rc_version.c \
+              "$src"/rhash/md5.c "$src"/rcheevos/*.c "$src"/rapi/*.c -lm -o /tmp/ra_preview_index_test
+          /tmp/ra_preview_index_test
+          gcc -std=gnu99 -O2 -I"$rc_dir/include" -I"$src/rcheevos" -pthread \
+              tools/ra_operand_scan.c "$src"/rc_compat.c "$src"/rc_util.c "$src"/rc_version.c \
+              "$src"/rhash/md5.c "$src"/rcheevos/*.c "$src"/rapi/*.c -lm -o /tmp/ra_operand_scan
+          python 3ds_port/tests/ra_operand_scan_test.py /tmp/ra_operand_scan
+          gcc -std=gnu99 -O2 -I3ds_port/include -I"$rc_dir/include" -I"$src/rcheevos" -pthread \
+              3ds_port/src/3ds_ra_memory.c 3ds_port/src/3ds_ra_offline.c 3ds_port/tests/ra_offline_test.c \
+              "$src"/rc_compat.c "$src"/rc_util.c "$src"/rc_version.c \
+              "$src"/rhash/md5.c "$src"/rcheevos/*.c -lm -o /tmp/ra_offline_test
+          /tmp/ra_offline_test
+          gcc -std=gnu99 -O2 -I3ds_port/include -I"$rc_dir/include" -I"$src/rcheevos" -pthread \
+              3ds_port/src/3ds_ra_memory.c 3ds_port/src/3ds_ra_preview.c 3ds_port/src/3ds_ra_async.c \
+              3ds_port/src/3ds_ra_session.c 3ds_port/tests/ra_async_test.c \
+              "$src"/rc_client.c "$src"/rc_compat.c "$src"/rc_util.c "$src"/rc_version.c \
+              "$src"/rhash/md5.c "$src"/rcheevos/*.c "$src"/rapi/*.c -lm -o /tmp/ra_async_test
+          timeout 20s /tmp/ra_async_test
+          # Real TLS on loopback: generated certificates, no external/account traffic.
+          if ! pkg-config --exists libcurl; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends libcurl4-openssl-dev
+          fi
+          pkg-config --exists libcurl
+          gcc -std=gnu99 -O2 -Wall -Wextra -Werror -DCTR_RA_HTTP_LOCAL_TEST \
+              -I3ds_port/include -I"$rc_dir/include" -pthread \
+              3ds_port/src/3ds_ra_http.c 3ds_port/src/3ds_ra_async.c \
+              3ds_port/tests/ra_http_test.c $(pkg-config --cflags --libs libcurl) -o /tmp/ra_http_test
+          /tmp/ra_http_test
+          timeout 60s python 3ds_port/tests/ra_tls_local_test.py /tmp/ra_http_test
+          mono_dir="$(mktemp -d)"
+          curl -fsSL --retry 2 --max-time 90 https://codeload.github.com/LoupVaillant/Monocypher/tar.gz/ab2b16dd619ad5f6979a4fbe69cfa324a6fcc35f -o "$mono_dir/src.tar.gz"
+          echo "60dda1114a817826a0c753275190968e1b4a2d9f7e31e3d6daa09272c4746f5f  $mono_dir/src.tar.gz" | sha256sum -c -
+          tar xzf "$mono_dir/src.tar.gz" --strip-components=1 -C "$mono_dir"
+          gcc -std=gnu99 -O2 -Wall -Wextra -Werror -I3ds_port/include -I"$mono_dir/src" \
+              3ds_port/src/3ds_ra_vault.c 3ds_port/tests/ra_vault_test.c "$mono_dir/src/monocypher.c" -o /tmp/ra_vault_test
+          timeout 30s /tmp/ra_vault_test
       - name: Data pack parser against the builder's writer
         run: |
           gcc -std=c99 -O2 -Wall -Wextra -Werror -I3ds_port/include \
@@ -248,6 +316,73 @@ jobs:
           tar -xzf "$tmp/actionlint.tar.gz" -C "$tmp" actionlint
           "$tmp/actionlint" -config-file .github/actionlint.yaml -shellcheck="" -pyflakes="" -color
 
+  native-preview-smoke:
+    name: ARM11 preview smoke (ROM-free)
+    needs: release-versions
+    if: needs.release-versions.outputs.engine == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      DEVKIT_IMAGE: ${{ needs.release-versions.outputs.devkit_image }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Fetch verified standalone test dependencies
+        run: |
+          set -euo pipefail
+          tmp="$RUNNER_TEMP/ra-native-smoke"
+          mkdir -p "$tmp/rcheevos" "$tmp/monocypher" "$tmp/bin"
+          curl -fsSL --retry 3 --max-time 120 https://codeload.github.com/RetroAchievements/rcheevos/tar.gz/1433173220a7eaede6a9ed7a18e94117be1821e0 -o "$tmp/rcheevos.tar.gz"
+          echo "da635153d2dab228f3a3ef672bae56a7a6e5f57f1aacd420133521c5d3768cec  $tmp/rcheevos.tar.gz" | sha256sum -c -
+          tar xzf "$tmp/rcheevos.tar.gz" --strip-components=1 -C "$tmp/rcheevos"
+          curl -fsSL --retry 3 --max-time 120 https://codeload.github.com/LoupVaillant/Monocypher/tar.gz/ab2b16dd619ad5f6979a4fbe69cfa324a6fcc35f -o "$tmp/monocypher.tar.gz"
+          echo "60dda1114a817826a0c753275190968e1b4a2d9f7e31e3d6daa09272c4746f5f  $tmp/monocypher.tar.gz" | sha256sum -c -
+          tar xzf "$tmp/monocypher.tar.gz" --strip-components=1 -C "$tmp/monocypher"
+          curl -fsSL --retry 3 --max-time 120 https://github.com/azahar-emu/azahar/releases/download/2127.1.1/azahar-libretro-linux-x86_64-2127.1.1.zip -o "$tmp/azahar.zip"
+          echo "f04dd1dacaeed833bff0c97b29a2bc92a31b66b740e04cf0c55c432cd5fdc020  $tmp/azahar.zip" | sha256sum -c -
+          unzip -p "$tmp/azahar.zip" azahar_libretro.so > "$tmp/azahar_libretro.so"
+          test -s "$tmp/azahar_libretro.so"
+          curl -fsSL --retry 3 --max-time 120 https://github.com/curl/curl/releases/download/curl-8_24_0/curl-8.24.0.tar.xz -o "$tmp/curl.tar.xz"
+          curl -fsSL --retry 3 --max-time 120 https://github.com/Mbed-TLS/mbedtls/releases/download/mbedtls-4.3.0/mbedtls-4.3.0.tar.bz2 -o "$tmp/mbedtls.tar.bz2"
+          echo "fc2186817a3966cc99567da5d7284bcd5ed0538d654a634f666ebeeeebe4b174  $tmp/curl.tar.xz" | sha256sum -c -
+          echo "1c87cba094cb40f097ebe0eba440a74939b71dab4e1d0d566bc90749ff381d18  $tmp/mbedtls.tar.bz2" | sha256sum -c -
+      - name: Test pinned TLS backend with private loopback certificates
+        run: |
+          set -euo pipefail
+          tmp="$RUNNER_TEMP/ra-native-smoke"
+          RA_TLS_TARGET=host RA_BUILD_JOBS=4 bash tools/build_ra_tls_portlibs.sh "$tmp/curl.tar.xz" "$tmp/mbedtls.tar.bz2" "$tmp/host-tls"
+          prefix="$tmp/host-tls"
+          gcc -std=gnu99 -O2 -Wall -Wextra -Werror -DCTR_RA_HTTP_LOCAL_TEST -DCTR_RA_TLS_PINNED=1 \
+            -I3ds_port/include -I"$tmp/rcheevos/include" -I"$prefix/include" -pthread \
+            3ds_port/src/3ds_ra_http.c 3ds_port/src/3ds_ra_async.c 3ds_port/tests/ra_http_test.c \
+            "$prefix/lib/libcurl.a" "$prefix/lib/libmbedtls.a" "$prefix/lib/libmbedx509.a" "$prefix/lib/libtfpsacrypto.a" -o "$tmp/host-http"
+          "$tmp/host-http"
+          timeout 90s python3 3ds_port/tests/ra_tls_local_test.py "$tmp/host-http"
+      - name: Build isolated ARM11 session, vault and TLS probes
+        run: |
+          set -euo pipefail
+          tmp="$RUNNER_TEMP/ra-native-smoke"
+          # Use the immutable SDK base only, not the much larger game release build.
+          # Compilers get a read-only checkout and no network access.
+          docker pull "$DEVKIT_IMAGE" || docker pull "$DEVKIT_IMAGE"
+          docker run --rm --network none --user "$(id -u):$(id -g)" \
+            -e HOME=/tmp -e DEVKITPRO=/opt/devkitpro -e DEVKITARM=/opt/devkitpro/devkitARM \
+            -v "$GITHUB_WORKSPACE:/work:ro" -v "$tmp:/probe" -w /work "$DEVKIT_IMAGE" \
+            bash -c 'bash tools/build_ra_tls_portlibs.sh /probe/curl.tar.xz /probe/mbedtls.tar.bz2 /probe/tls && bash tools/ci_ra_native_smoke.sh /probe/rcheevos /probe/monocypher /probe/tls /probe/bin'
+      - name: Execute native session, vault and TLS probes in isolated emulated storage
+        run: |
+          set -euo pipefail
+          tmp="$RUNNER_TEMP/ra-native-smoke"
+          # Separate processes and temp virtual SDs. No real ROM, account,
+          # authentic achievement definitions or external network access.
+          timeout 180s python3 tools/ra_native_smoke_runner.py --core "$tmp/azahar_libretro.so" --probe "$tmp/bin/session.3dsx" --kind session | tee -a "$GITHUB_STEP_SUMMARY"
+          timeout 180s python3 tools/ra_native_smoke_runner.py --core "$tmp/azahar_libretro.so" --probe "$tmp/bin/vault.3dsx" --kind vault | tee -a "$GITHUB_STEP_SUMMARY"
+          timeout 180s python3 tools/ra_native_smoke_runner.py --core "$tmp/azahar_libretro.so" --probe "$tmp/bin/tls.3dsx" --kind tls | tee -a "$GITHUB_STEP_SUMMARY"
+          timeout 120s python3 tools/ra_native_tls_loopback.py --core "$tmp/azahar_libretro.so" --probe "$tmp/bin/tls-loopback.3dsx" | tee -a "$GITHUB_STEP_SUMMARY"
+          timeout 180s python3 tools/ra_native_account_tls.py --core "$tmp/azahar_libretro.so" --probe "$tmp/bin/account-tls.3dsx" | tee -a "$GITHUB_STEP_SUMMARY"
+          timeout 180s python3 tools/ra_native_smoke_runner.py --core "$tmp/azahar_libretro.so" --probe "$tmp/bin/device.3dsx" --kind device | tee -a "$GITHUB_STEP_SUMMARY"
+
   engine:
     name: engine (3D ${{ matrix.stereo == '1' && 'On' || 'Off' }})
     needs: release-versions
@@ -303,15 +438,17 @@ jobs:
           HOST_TOOLS_CACHE: ${{ runner.temp }}/emerald3ds-host-tools
           GEOMETRY_WORKERS: ${{ inputs.geometry_workers || 'auto' }}
         run: |
+          set -o pipefail
+          log="$RUNNER_TEMP/emerald3ds-engine.log"
           mkdir -p "$CACHE_DIR" "$HOST_TOOLS_CACHE"
-          docker run --rm -i --user "$(id -u):$(id -g)" -e HOME=/tmp \
+          if docker run --rm -i --user "$(id -u):$(id -g)" -e HOME=/tmp \
             -e STEREO_BATTLE -e PYTHONHASHSEED=0 -e CI_PROFILE_PATH=/work/ci-profile.tsv \
             -e CI_COMPILER_PROFILE_PATH=/work/ci-compiler-profile.tsv -e GEOMETRY_WORKERS \
             -e CCACHE_DIR=/ccache -e CCACHE_MAXSIZE=256M \
             -e CCACHE_COMPILERCHECK=content -e CCACHE_NODIRECT=1 \
             -e CCACHE_CONFIGPATH=/tmp/emerald-ccache.conf \
             -v "$CACHE_DIR:/ccache" -v "$HOST_TOOLS_CACHE:/host-tools-cache" \
-            -v "$GITHUB_WORKSPACE:/work" -w /work "$RELEASE_IMAGE" bash -eo pipefail <<'BUILD'
+            -v "$GITHUB_WORKSPACE:/work" -w /work "$RELEASE_IMAGE" bash -eo pipefail <<'BUILD' 2>&1 | tee "$log"; then
           touch /tmp/emerald-ccache.conf
           ccache --zero-stats
           install -m 755 tools/ci_ccache_gcc.sh /tmp/emerald-ccache-gcc
@@ -349,6 +486,38 @@ jobs:
           phase_end
           phase_start "Generate upstream includes"
           make -C build/upstream -j"$make_jobs" generated
+          # Locale catalogs include generated region-map text, so validate only after generated inputs exist.
+          python3 3ds_port/tests/locale_pins_test.py --tree build/upstream
+          phase_end
+
+          phase_start "RetroAchievements ARM layout checks (compile-only synthetic map)"
+          python3 3ds_port/tests/ra_playtime_state_test.py --tree build/upstream
+          python3 3ds_port/tests/ra_minigame_accessors_test.py --tree build/upstream
+          # The standalone tester links the production bridge, not the game.
+          if [ "$STEREO_BATTLE" = 1 ]; then
+            "$DEVKITARM/bin/arm-none-eabi-gcc" -march=armv6k -mtune=mpcore -mfloat-abi=hard -mtp=soft \
+              -mword-relocations -ffunction-sections -O2 -std=c11 -Wall -Wextra -Werror -D__3DS__ \
+              -I3ds_port/include -I"$DEVKITPRO/libctru/include" tools/ra_native_probe.c \
+              3ds_port/src/3ds_ra_memory.c -specs=3dsx.specs -L"$DEVKITPRO/libctru/lib" -lctru -lm -o /tmp/ra-probe.elf
+            "$DEVKITPRO/tools/bin/3dsxtool" /tmp/ra-probe.elf /tmp/ra-probe.3dsx
+            test -s /tmp/ra-probe.3dsx
+            rm -f /tmp/ra-probe.elf /tmp/ra-probe.3dsx
+          fi
+          python3 3ds_port/tests/ra_map_generator_test.py --compile-only-fixture /tmp/ra-compile-only.h
+          make -C build/upstream/3ds_port verify-ra-layout CTR_RA_MAP=/tmp/ra-compile-only.h \
+            PYTHON=python3 PORT_LANG=en STEREO_BATTLE="$STEREO_BATTLE"
+          rc_dir="$(mktemp -d)"
+          curl -fsSL --retry 2 --max-time 90 https://codeload.github.com/RetroAchievements/rcheevos/tar.gz/1433173220a7eaede6a9ed7a18e94117be1821e0 -o "$rc_dir/src.tar.gz"
+          echo "da635153d2dab228f3a3ef672bae56a7a6e5f57f1aacd420133521c5d3768cec  $rc_dir/src.tar.gz" | sha256sum -c -
+          tar xzf "$rc_dir/src.tar.gz" --strip-components=1 -C "$rc_dir"
+          mono_dir="$(mktemp -d)"
+          curl -fsSL --retry 2 --max-time 90 https://codeload.github.com/LoupVaillant/Monocypher/tar.gz/ab2b16dd619ad5f6979a4fbe69cfa324a6fcc35f -o "$mono_dir/src.tar.gz"
+          echo "60dda1114a817826a0c753275190968e1b4a2d9f7e31e3d6daa09272c4746f5f  $mono_dir/src.tar.gz" | sha256sum -c -
+          tar xzf "$mono_dir/src.tar.gz" --strip-components=1 -C "$mono_dir"
+          make -C build/upstream/3ds_port verify-ra-preview CTR_RA_TEST_RC="$rc_dir" CTR_RA_TEST_MONO="$mono_dir" \
+            PYTHON=python3 PORT_LANG=en STEREO_BATTLE="$STEREO_BATTLE"
+          rm -rf "$rc_dir" "$mono_dir"
+          rm /tmp/ra-compile-only.h
           phase_end
 
           phase_start "3DS build, verification and engine-only release"
@@ -404,6 +573,17 @@ jobs:
           fi
           ccache --show-stats | tee ci-ccache-stats.txt
           BUILD
+            :
+          else
+            status=$?
+            # Preserve the real exit status and surface concise compiler failures
+            # even when the full engine log is too large for API clients.
+            grep -Eai 'error:|fatal:|undefined reference|AssertionError|Traceback|Error [0-9]|patch does not apply' "$log" | tail -n 15 | while IFS= read -r line; do
+              line=${line//%/%25}
+              printf '::error::%s\n' "${line:0:700}"
+            done || true
+            exit "$status"
+          fi
       - name: Summarize engine phase and generator timings
         if: always()
         run: |
@@ -440,9 +620,9 @@ jobs:
 
   # Keep the original check name stable for branch protection. Every public
   # regression, audit and host job must succeed, even for a docs-only
-  # PR; only the two expensive engine builds may be intentionally skipped.
+  # PR; only native code jobs may be intentionally skipped for docs-only changes.
   build-3ds:
-    needs: [release-versions, audit-and-python, host-tests, runtime-regressions, sanitizer, static-analysis, engine]
+    needs: [release-versions, audit-and-python, host-tests, runtime-regressions, sanitizer, static-analysis, native-preview-smoke, engine]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -457,6 +637,7 @@ jobs:
           RUNTIME: ${{ needs.runtime-regressions.result }}
           MEMORY: ${{ needs.sanitizer.result }}
           STATIC: ${{ needs.static-analysis.result }}
+          NATIVE_PREVIEW: ${{ needs.native-preview-smoke.result }}
         run: |
           test "$VERSIONS" = success
           test "$AUDIT" = success
@@ -465,10 +646,12 @@ jobs:
           test "$MEMORY" = success
           test "$STATIC" = success
           if [ "$REQUIRED" = false ]; then
+            test "$NATIVE_PREVIEW" = skipped
             test "$ENGINE" = skipped
-            echo 'Documentation-only PR; engine compilation not needed.' >> "$GITHUB_STEP_SUMMARY"
+            echo 'Documentation-only PR; native smoke and engine compilation not needed.' >> "$GITHUB_STEP_SUMMARY"
           else
             test "$REQUIRED" = true
+            test "$NATIVE_PREVIEW" = success
             test "$ENGINE" = success
           fi
       - uses: actions/download-artifact@v8.0.2
@@ -521,3 +704,4 @@ jobs:
         if: needs.release-versions.outputs.engine == 'true'
         working-directory: engine-artifact
         run: sha256sum -c SHA256SUMS
+

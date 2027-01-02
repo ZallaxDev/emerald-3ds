@@ -70,6 +70,52 @@ FULL_DATA_OBJS += build/root/3ds_script_blob.o build/root/3ds_script_keep.o
 FULL_DATA_OBJS += build/root/3ds_song_blob.o
 BACKEND_SRCS := src/3ds_assets.c src/3ds_map_loader.c src/3ds_compat.c
 BACKEND_SRCS += src/3ds_game_full.c src/3ds_game_bridge.c src/3ds_script_loader.c
+# RetroAchievements memory feasibility work, no accounts/network in this build.
+# A developer must explicitly provide the header produced from a verified
+# matching English original ELF/ROM. Never use a synthetic test map on hardware.
+BACKEND_SRCS += src/3ds_ra_memory.c src/3ds_ra_game.c
+ifneq ($(strip $(CTR_RA_DIAGNOSTIC_MAP)),)
+build/bridge/3ds_ra_game.o: FULLCFLAGS += -DCTR_RA_MAP_HEADER='"$(abspath $(CTR_RA_DIAGNOSTIC_MAP))"'
+build/bridge/3ds_ra_game.o: $(abspath $(CTR_RA_DIAGNOSTIC_MAP))
+endif
+# Check the optional mapped code against the real ARM game declarations
+# without linking it or adding an unverified map to the release artifact.
+.PHONY: verify-ra-layout
+verify-ra-layout:
+	@test -n "$(CTR_RA_MAP)" && test -f "$(CTR_RA_MAP)"
+	"$(CC)" $(FULLFLAGS) $(FULLCFLAGS) -DCTR_RA_DIAGNOSTIC=1 -DCTR_RA_COMPILE_ONLY=1 -DCTR_RA_MAP_HEADER='"$(abspath $(CTR_RA_MAP))"' \
+	  -fsyntax-only src/3ds_ra_game.c
+# Check the developer-only client against the pinned SDK and real game UI.
+# Synthetic metadata and CA are compile-only; no executable is produced.
+.PHONY: verify-ra-preview
+verify-ra-preview:
+	@test -f "$(CTR_RA_TEST_RC)/include/rc_client.h"
+	@mkdir -p build
+	@printf '%s\n' 'static const uint8_t sRaRootDer[] = {0};' > build/ra-test-root.h
+	"$(CC)" $(CPPFLAGS) $(CFLAGS) -DCTR_RA_PROFILE=1 -I"$(CTR_RA_TEST_RC)/include" -DCTR_RA_ROOT_HEADER='"$(abspath build/ra-test-root.h)"' \
+	  -fsyntax-only src/3ds_ra_async.c src/3ds_ra_preview.c src/3ds_ra_session.c src/3ds_ra_device.c src/3ds_ra_offline.c
+	"$(CC)" $(CPPFLAGS) $(CFLAGS) -DCTR_RA_PREVIEW=1 -I"$(CTR_RA_TEST_RC)/include" -I"$(DEVKITPRO)/portlibs/3ds/include" \
+	  -fsyntax-only src/3ds_ra_http.c src/3ds_platform.c
+	"$(CC)" $(FULLFLAGS) $(FULLCFLAGS) -DCTR_RA_PREVIEW=1 -DCTR_APP_VERSION='"$(APP_VERSION)"' \
+	  -fsyntax-only src/3ds_bottom_ui.c src/3ds_extras.c src/3ds_game_full.c
+	"$(CC)" $(ARCH) -std=gnu99 -DRC_NO_THREADS -D__3DS__ -I"$(CTR_RA_TEST_RC)/include" -I"$(CTR_RA_TEST_RC)/src/rcheevos" \
+	  -fsyntax-only "$(CTR_RA_TEST_RC)"/src/rc_client.c "$(CTR_RA_TEST_RC)"/src/rc_compat.c "$(CTR_RA_TEST_RC)"/src/rc_util.c \
+	  "$(CTR_RA_TEST_RC)"/src/rc_version.c "$(CTR_RA_TEST_RC)"/src/rhash/md5.c $(filter-out $(CTR_RA_TEST_RC)/src/rcheevos/rc_validate.c,$(wildcard $(CTR_RA_TEST_RC)/src/rcheevos/*.c)) "$(CTR_RA_TEST_RC)"/src/rapi/*.c
+	@test -f "$(CTR_RA_TEST_MONO)/src/monocypher.h"
+	"$(CC)" $(CPPFLAGS) $(CFLAGS) -DCTR_RA_VAULT=1 -I"$(CTR_RA_TEST_MONO)/src" -I"$(CTR_RA_TEST_RC)/include" \
+	  -DCTR_RA_ROOT_HEADER='"$(abspath build/ra-test-root.h)"' -fsyntax-only src/3ds_ra_vault.c src/3ds_ra_device.c
+	"$(CC)" $(FULLFLAGS) $(FULLCFLAGS) -DCTR_RA_PREVIEW=1 -DCTR_RA_VAULT=1 -DCTR_APP_VERSION='"$(APP_VERSION)"' \
+	  -fsyntax-only src/3ds_bottom_ui.c src/3ds_extras.c
+	"$(CC)" $(ARCH) -std=gnu99 -fsyntax-only "$(CTR_RA_TEST_MONO)/src/monocypher.c"
+	"$(CC)" $(CPPFLAGS) $(CFLAGS) -I"$(CTR_RA_TEST_RC)/include" -DRA_BENCH_ENTRY=RaBenchOptimized \
+	  -fsyntax-only "$(ROOT)/tools/ra_hardware_benchmark.c" "$(ROOT)/tools/ra_hardware_benchmark_variant.c"
+	"$(CC)" -I"$(ROOT)/tools/ra_hardware_vault_stub" $(CPPFLAGS) $(CFLAGS) -DRA_BENCH_VAULT=1 \
+	  -I"$(CTR_RA_TEST_MONO)/src" -I"$(ROOT)/tools" -fsyntax-only \
+	  "$(ROOT)/tools/ra_hardware_benchmark.c" "$(ROOT)/tools/ra_hardware_vault.c" src/3ds_save_io.c
+	"$(CC)" $(CPPFLAGS) $(CFLAGS) -I"$(CTR_RA_TEST_RC)/include" -I"$(ROOT)/3ds_port/tests" \
+	  -fsyntax-only "$(ROOT)/tools/ra_native_session_probe.c"
+	"$(CC)" $(CPPFLAGS) $(CFLAGS) -DCTR_RA_PREVIEW=1 -fsyntax-only src/3ds_ra_compat.c src/3ds_settings.c
+	@rm -f build/ra-test-root.h
 # The Fly sky scene's supply from the game (include/3ds_fly_sky.h).
 BACKEND_SRCS += src/3ds_fly_sky.c
 BACKEND_SRCS += src/3ds_bottom_ui.c

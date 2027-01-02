@@ -517,7 +517,9 @@ void Port_PreloadLatinFonts(void)
 
 #define CTR_SAVE_PATH CTR_DATA_DIR "emerald3ds.sav"
 /* Where earlier builds kept the save; moved once on first start. */
+#if CTR_DATA_LEGACY_SAVE_MIGRATION
 #define CTR_OLD_SAVE_PATH "sdmc:/3ds/pokeemerald/pokeemerald.sav"
+#endif
 /* Bytes accepted after the 128 KiB flash: mGBA's clock footer is 16. */
 #define SAVE_TRAILER_MAX 512
 
@@ -527,9 +529,10 @@ static const char *sSavePath = CTR_SAVE_PATH;
 
 static void MigrateOldSave(void)
 {
-    FILE *probe = fopen(CTR_SAVE_PATH, "rb");
-
+    /* A developer RA preview always starts in its own data directory. */
     sSavePath = CTR_SAVE_PATH;
+#if CTR_DATA_LEGACY_SAVE_MIGRATION
+    FILE *probe = fopen(CTR_SAVE_PATH, "rb");
     if (probe != NULL)
     {
         fclose(probe);
@@ -551,8 +554,8 @@ static void MigrateOldSave(void)
         CtrLog_Write(CTR_LOG_ERROR, "save at %s could not be moved (errno=%d); used where it is",
                      CTR_OLD_SAVE_PATH, errno);
     }
+#endif
 }
-
 void Port_SaveInit(void)
 {
     FILE *file;

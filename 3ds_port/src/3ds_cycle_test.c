@@ -11,6 +11,7 @@
  * much 3D each scene showed and GPUMEM what failed. The settings it changes
  * are not saved, and the game is never saved.
  */
+#include "3ds_data_paths.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -427,7 +428,7 @@ void CtrCycle_Frame(void)
     {
         sNew = TRUE;
         CtrSettings_Freeze();
-        sSteps = fopen("sdmc:/3ds/emerald3ds/field.txt", "r");
+        sSteps = fopen(CTR_DATA_DIR "field.txt", "r");
     }
     if (!sPending && (sSteps == NULL || fgets(sLine, sizeof(sLine), sSteps) == NULL)) return;
     sPending = FALSE;
@@ -483,7 +484,7 @@ u32 vramSpaceFree(void);
 
 static void BattleTestConfig(void)
 {
-    FILE *file = fopen("sdmc:/3ds/emerald3ds/battletest.txt", "r");
+    FILE *file = fopen(CTR_DATA_DIR "battletest.txt", "r");
     char line[64];
 
     sConfigRead = TRUE;
@@ -692,7 +693,7 @@ static u16 sHeld, sLast;
 
 static void RouteRead(void)
 {
-    FILE *file = fopen("sdmc:/3ds/emerald3ds/route.txt", "r");
+    FILE *file = fopen(CTR_DATA_DIR "route.txt", "r");
     char line[64];
 
     sPointCount = 0;
@@ -1039,7 +1040,7 @@ static void TapStep(void)
 
     if (sFrame < sNext) return;
     sNext = sFrame + 40;
-    list = fopen("sdmc:/3ds/emerald3ds/taps.txt", "r");
+    list = fopen(CTR_DATA_DIR "taps.txt", "r");
     if (list == NULL) return;
     got = fseek(list, sRead, SEEK_SET) == 0 && fgets(line, sizeof(line), list) && strchr(line, '\n');
     if (got) sRead = ftell(list);
@@ -1167,7 +1168,7 @@ static bool8 TourNext(void)
     if (!sTourOpen)
     {
         sTourOpen = TRUE;
-        sTour = fopen("sdmc:/3ds/emerald3ds/tour.txt", "r");
+        sTour = fopen(CTR_DATA_DIR "tour.txt", "r");
     }
     while (sTour != NULL && fgets(line, sizeof(line), sTour))
         if ((sPad = 0, sHold = 0, sscanf(line, "%d %d %d %d %d %c %d", &sGroup, &sNum, &sX, &sY, &frames,

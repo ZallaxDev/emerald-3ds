@@ -1,0 +1,87 @@
+Expose four documented minigame state fields to the read-only RA diagnostic.
+
+diff --git a/src/slot_machine.c b/src/slot_machine.c
+--- a/src/slot_machine.c
++++ b/src/slot_machine.c
+@@ -680,6 +680,23 @@
+ static EWRAM_DATA struct SpriteSheet *sSlotMachineSpritesheetsPtr = NULL;
+ static EWRAM_DATA struct SlotMachine *sSlotMachine = NULL;
+ 
++#ifdef PLATFORM_3DS
++/* Only project the two documented original state fields while the object
++ * belongs to the active slot-machine scene. Never read a stale heap pointer. */
++bool8 CtrRaSlotMachineState(u8 *state, u16 *payout)
++{
++    _Static_assert(__builtin_offsetof(struct SlotMachine, state) == 0x00, "slot state offset");
++    _Static_assert(__builtin_offsetof(struct SlotMachine, payout) == 0x0E, "slot payout offset");
++    bool8 active = sSlotMachine != NULL
++        && (gMain.callback2 == CB2_SlotMachineSetup || gMain.callback2 == CB2_SlotMachine);
++    if (state != NULL)
++        *state = active ? sSlotMachine->state : 0;
++    if (payout != NULL)
++        *payout = active ? (u16)sSlotMachine->payout : 0;
++    return active;
++}
++#endif
++
+ // IWRAM bss
+ static struct SpriteFrameImage *sImageTables_DigitalDisplay[NUM_DIG_DISPLAY_SPRITES];
+ 
+diff --git a/src/berry_blender.c b/src/berry_blender.c
+--- a/src/berry_blender.c
++++ b/src/berry_blender.c
+@@ -237,6 +237,30 @@
+ static bool32 TryAddContestLinkTvShow(struct Pokeblock *, struct TvBlenderStruct *);
+ 
+ EWRAM_DATA static struct BerryBlender *sBerryBlender = NULL;
++
++#ifdef PLATFORM_3DS
++/* The original RA read is 16 bits, covering numPlayers and the following
++ * reserved byte. Read both explicitly instead of widening a native pointer. */
++bool8 CtrRaBerryBlenderState(u8 *endState, u16 *players)
++{
++    _Static_assert(__builtin_offsetof(struct BerryBlender, gameEndState) == 0x63, "blender end state offset");
++    _Static_assert(__builtin_offsetof(struct BerryBlender, numPlayers) == 0x7C, "blender players offset");
++    _Static_assert(__builtin_offsetof(struct BerryBlender, unused2) == 0x7D, "blender player read width");
++    bool8 active = sBerryBlender != NULL
++        && (gMain.callback2 == CB2_LoadBerryBlender
++            || gMain.callback2 == CB2_StartBlenderLink
++            || gMain.callback2 == CB2_StartBlenderLocal
++            || gMain.callback2 == CB2_PlayBlender
++            || gMain.callback2 == CB2_EndBlenderGame
++            || gMain.callback2 == CB2_CheckPlayAgainLocal
++            || gMain.callback2 == CB2_CheckPlayAgainLink);
++    if (endState != NULL)
++        *endState = active ? sBerryBlender->gameEndState : 0;
++    if (players != NULL)
++        *players = active ? (u16)(sBerryBlender->numPlayers | (u16)sBerryBlender->unused2[0] << 8) : 0;
++    return active;
++}
++#endif
+ EWRAM_DATA static s32 sDebug_PokeblockFactorFlavors[FLAVOR_COUNT] = {0};
+ EWRAM_DATA static s32 sDebug_PokeblockFactorFlavorsAfterRPM[FLAVOR_COUNT] = {0};
+ EWRAM_DATA static u32 sDebug_PokeblockFactorRPM = 0;
+diff --git a/include/slot_machine.h b/include/slot_machine.h
+--- a/include/slot_machine.h
++++ b/include/slot_machine.h
+@@ -2,5 +2,8 @@
+ #define GUARD_SLOT_MACHINE_H
+ 
+ void PlaySlotMachine(u8 machineId, MainCallback exitCallback);
++#ifdef PLATFORM_3DS
++bool8 CtrRaSlotMachineState(u8 *state, u16 *payout);
++#endif
+ 
+ #endif // GUARD_SLOT_MACHINE_H
+diff --git a/include/berry_blender.h b/include/berry_blender.h
+--- a/include/berry_blender.h
++++ b/include/berry_blender.h
+@@ -16,5 +16,8 @@
+ void DoBerryBlending(void);
+ u16 GetBlenderArrowPosition(void);
+ void ShowBerryBlenderRecordWindow(void);
++#ifdef PLATFORM_3DS
++bool8 CtrRaBerryBlenderState(u8 *endState, u16 *players);
++#endif
+ 
+ #endif // GUARD_BERRY_BLENDER_H

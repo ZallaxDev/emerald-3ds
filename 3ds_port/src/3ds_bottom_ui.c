@@ -91,6 +91,10 @@
 #include <string.h>
 
 #include "global.h"
+#ifdef CTR_RA_PREVIEW
+#include "3ds_ra_device.h"
+static size_t sRaPage;
+#endif
 #include "3ds_locale.h"
 #include "3ds_daynight.h"
 #include "3ds_encounters.h"
@@ -784,7 +788,7 @@ static u8 sOptPage;
 static u8 sOptSub;
 /* A window over the options (3ds_bottom_options.inc): an option's help, a
  * Pokédex cheat's confirmation, or the hidden CHEATS tab found or hidden. */
-enum { OPT_POPUP_NONE, OPT_POPUP_HELP, OPT_POPUP_CONFIRM, OPT_POPUP_CHEATS_ON, OPT_POPUP_CHEATS_OFF };
+enum { OPT_POPUP_NONE, OPT_POPUP_HELP, OPT_POPUP_CONFIRM, OPT_POPUP_CHEATS_ON, OPT_POPUP_CHEATS_OFF, OPT_POPUP_RA };
 static u8 sOptPopup, sOptPopupRow, sOptPopupSel;
 /* The trainer card's back is up. */
 static bool8 sCardBack;
@@ -1382,6 +1386,20 @@ void CtrBottom_Frame(void)
         sForceRedraw = TRUE;
     }
     ++frames;
+#ifdef CTR_RA_PREVIEW
+    {
+        static char lastNotice[120], lastStatus[80];
+        const char *notice = CtrRaDevice_Notice();
+        const char *status = CtrRaDevice_Status();
+        if (strcmp(lastNotice, notice ? notice : "") || strcmp(lastStatus, status)
+            || (sOptPopup == OPT_POPUP_RA && frames % 60 == 0)) {
+            snprintf(lastNotice, sizeof(lastNotice), "%s", notice ? notice : "");
+            snprintf(lastStatus, sizeof(lastStatus), "%s", status);
+            sMapCache.valid = FALSE;
+            sForceRedraw = TRUE;
+        }
+    }
+#endif
     /* Last frame's press is over, also on the frames the battle's entrance
      * skips RunPlan and RunNav: a press left in would stay held through it. */
     sInjected = 0;
@@ -1509,6 +1527,10 @@ void CtrBottom_Frame(void)
     TitleTopFrame();
 
     ticks[2] = CtrPlatform_Ticks();
+#ifdef CTR_RA_PREVIEW
+    if (CtrRaDevice_Notice() && memcmp(&sState, &sShown, sizeof(sState)) != 0)
+        sForceRedraw = TRUE;
+#endif
     if (sAreaRedraw)
     {
         bool8 same = memcmp(&sState, &sShown, sizeof(sState)) == 0;

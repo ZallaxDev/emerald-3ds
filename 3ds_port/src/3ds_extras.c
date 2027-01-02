@@ -9,6 +9,10 @@
 #include "3ds_locale_text.h"
 #include "3ds_locale_chars.h"
 #include "3ds_extras.h"
+#ifdef CTR_RA_PREVIEW
+#include "3ds_ra_device.h"
+#include "3ds_ra_compat.h"
+#endif
 #include "3ds_status_immunity.h"
 #ifdef CTR_STEREO_BATTLE
 #include "3ds_stereo_mon.h"
@@ -282,6 +286,12 @@ static void StereoEnabledChanged(void)
  * without stereo support. */
 bool CtrExtras_Available(const CtrExtra *extra)
 {
+#ifdef CTR_RA_PREVIEW
+    if (extra && extra->key && !strcmp(extra->key, "ra_preview"))
+        return CtrRaDevice_Available();
+    if (extra && extra->key && !strcmp(extra->key, "ra_vault"))
+        return CtrRaDevice_VaultAvailable();
+#endif
 #ifdef CTR_STEREO_BATTLE
     if (extra && extra->key
         && strcmp(extra->key, "battle_mon_3d") == 0)
@@ -294,6 +304,13 @@ bool CtrExtras_Available(const CtrExtra *extra)
 
 const CtrExtra gCtrExtras[] =
 {
+#ifdef CTR_RA_PREVIEW
+    /* This action is handled by the read-only options popup, never saved. */
+    {CTR_EXTRAS_OPTIONS, "RA PREVIEW", "ra_preview", 0, 0, NULL, NULL, NULL, NULL},
+#ifdef CTR_RA_VAULT
+    {CTR_EXTRAS_OPTIONS, "RA TOKEN VAULT", "ra_vault", 0, 0, NULL, NULL, NULL, NULL},
+#endif
+#endif
     /* Features add their lines here. */
     /* The 2D field at twice its size (3ds_field_zoom.h). */
     {CTR_EXTRAS_SCREEN(CTR_EXTRAS_OPTIONS, 1), CTR_TEXT("2D ZOOM", "ZOOM 2D", "ZOOM 2D", "ZOOM 2D", "ZOOM 2D", "2D-ZOOM", "2D ズーム"), "field_zoom", 2, 0, sFieldZooms, NULL, NULL, NULL},
@@ -429,8 +446,12 @@ void CtrExtras_Step(const CtrExtra *extra, int direction)
 {
     if (extra->count == 0)
     {
-        if (extra->act)
+        if (extra->act) {
+#ifdef CTR_RA_PREVIEW
+            CtrRaCompat_Action(extra->key);
+#endif
             extra->act();
+        }
         return;
     }
     CtrSettings_SetInt(extra->key, (CtrExtras_Value(extra) + (direction < 0 ? extra->count - 1 : 1)) % extra->count);
@@ -452,3 +473,4 @@ bool CtrExtras_NeedsVoxel(const CtrExtra *extra)
     return extra->values == sVoxelStereo || extra->values == sVoxelDepths || extra->values == sVoxelShadows
         || strcmp(extra->key, "voxel_sprite_filter") == 0 || strcmp(extra->key, "battle_speed_fx") == 0;
 }
+

@@ -22,7 +22,7 @@ static uint32_t sToggleEveryOther, sToggleBattle, sToggleNow;
 
 static void BattleTogglesRead(void)
 {
-    FILE *file = fopen("sdmc:/3ds/emerald3ds/battletoggles.txt", "r");
+    FILE *file = fopen(CTR_DATA_DIR "battletoggles.txt", "r");
     char line[32];
     unsigned count = 0;
 
@@ -73,7 +73,7 @@ static unsigned CtrDumpOff(void)
 
     if (!read)
     {
-        FILE *file = fopen("sdmc:/3ds/emerald3ds/nocache.txt", "r");
+        FILE *file = fopen(CTR_DATA_DIR "nocache.txt", "r");
 
         read = 1;
         if (file)

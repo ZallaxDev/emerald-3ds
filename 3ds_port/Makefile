@@ -184,8 +184,117 @@ $(error PORT_LANG must be en or pt_br)
 endif
 CPPFLAGS += -DCTR_LANG_PT_BR=$(CTR_LANG_PT_BR)
 GAMEFLAGS += -DCTR_LANG_PT_BR=$(CTR_LANG_PT_BR)
+# Opt-in device-only memory diagnostic. It cannot be used for a release.
+ifneq ($(strip $(CTR_RA_DIAGNOSTIC_MAP)),)
+ifneq ($(filter release,$(MAKECMDGOALS)),)
+$(error RetroAchievements diagnostic map must not be used for release)
+endif
+GAMEFLAGS += -DCTR_RA_DIAGNOSTIC=1
+endif
 CPPFLAGS += -DCTR_DATA_BACKEND=$(DATA_BACKEND)
 # Legacy code has existing warnings; platform code remains -Werror.
+# Developer-only spectator client. Both an original map and explicitly
+# fingerprinted root are required. No build or network overhead by default.
+ifneq ($(strip $(CTR_RA_PREVIEW_DIR)),)
+ifeq ($(strip $(CTR_RA_DIAGNOSTIC_MAP)),)
+$(error RetroAchievements preview requires CTR_RA_DIAGNOSTIC_MAP)
+endif
+ifeq ($(strip $(CTR_RA_ROOT_DER)),)
+$(error RetroAchievements preview requires CTR_RA_ROOT_DER (DER or PEM CA bundle))
+endif
+ifeq ($(strip $(CTR_RA_ROOT_SHA256)),)
+$(error RetroAchievements preview requires CTR_RA_ROOT_SHA256)
+endif
+ifneq ($(PORT_LANG),en)
+$(error RetroAchievements preview is English-only)
+endif
+RA_DIR := $(abspath $(CTR_RA_PREVIEW_DIR))
+ifeq ($(strip $(CTR_RA_TLS_PREFIX)),)
+$(error RetroAchievements preview requires CTR_RA_TLS_PREFIX from tools/build_ra_tls_portlibs.sh)
+endif
+RA_TLS_PORTLIBS := $(abspath $(CTR_RA_TLS_PREFIX))
+ifeq ($(shell grep -x "target=3ds" "$(RA_TLS_PORTLIBS)/ra-tls-versions.txt" 2>/dev/null),)
+$(error Missing pinned ARM11 TLS build manifest)
+endif
+CPPFLAGS := -DCTR_RA_TLS_PINNED=1 -I$(RA_TLS_PORTLIBS)/include $(CPPFLAGS)
+RA_LINK_DEPS := $(addprefix $(RA_TLS_PORTLIBS)/lib/,libcurl.a libmbedtls.a libmbedx509.a libtfpsacrypto.a)
+LIBS := $(RA_LINK_DEPS) $(LIBS)
+CPPFLAGS += -DCTR_RA_PREVIEW=1 -I$(RA_DIR)/include
+GAMEFLAGS += -DCTR_RA_PREVIEW=1
+# Explicit developer-only timing report; no timing overhead in normal preview.
+CTR_RA_PROFILE ?= 0
+ifneq ($(filter-out 0 1,$(CTR_RA_PROFILE)),)
+$(error CTR_RA_PROFILE must be 0 or 1)
+endif
+ifeq ($(CTR_RA_PROFILE),1)
+CPPFLAGS += -DCTR_RA_PROFILE=1
+endif
+RA_FILES := rc_client.c rc_compat.c rc_util.c rc_version.c rhash/md5.c
+RA_FILES += $(patsubst $(RA_DIR)/src/%,%,$(wildcard $(RA_DIR)/src/rcheevos/*.c $(RA_DIR)/src/rapi/*.c))
+# rc_validate is an authoring-only validator; it is not used by rc_client
+# and assumes uint32_t is unsigned int, unlike devkitARM's newlib.
+RA_FILES := $(filter-out rcheevos/rc_validate.c,$(RA_FILES))
+RA_OBJECTS := $(patsubst %.c,build/ra/%.o,$(RA_FILES))
+OBJECTS += build/3ds_ra_async.o build/3ds_ra_http.o build/3ds_ra_entropy.o build/3ds_ra_preview.o build/3ds_ra_session.o build/3ds_ra_device.o build/3ds_ra_compat.o $(RA_OBJECTS)
+build/3ds_ra_device.o: CPPFLAGS += -DCTR_RA_ROOT_HEADER='"$(abspath build/ra-root.h)"'
+build/3ds_ra_device.o: build/ra-root.h
+build/ra-root.h: $(CTR_RA_ROOT_DER) $(ROOT)/tools/gen_ra_root_header.py FORCE
+	@$(PYTHON) $(ROOT)/tools/gen_ra_root_header.py "$(CTR_RA_ROOT_DER)" "$(CTR_RA_ROOT_SHA256)" "$@.new"
+	@cmp -s "$@.new" "$@" || cp "$@.new" "$@"
+	@rm -f "$@.new"
+build/ra/%.o: $(RA_DIR)/src/%.c Makefile
+	@mkdir -p $(dir $@)
+	"$(CC)" $(ARCH) -O2 -std=gnu99 -DRC_NO_THREADS -D__3DS__ -I$(RA_DIR)/include -I$(RA_DIR)/src/rcheevos -MMD -MP -c "$<" -o "$@"
+-include $(RA_OBJECTS:.o=.d)
+# Optional passphrase-encrypted saved token. The pinned Monocypher source
+# is independent of the release, and no weak KDF fallback is provided.
+ifneq ($(strip $(CTR_RA_VAULT_DIR)),)
+RA_MONO := $(abspath $(CTR_RA_VAULT_DIR))
+CPPFLAGS += -DCTR_RA_VAULT=1 -I$(RA_MONO)/src
+GAMEFLAGS += -DCTR_RA_VAULT=1
+OBJECTS += build/3ds_ra_vault.o build/ra/monocypher.o
+build/ra/monocypher.o: $(RA_MONO)/src/monocypher.c Makefile
+	@mkdir -p $(dir $@)
+	"$(CC)" $(ARCH) -O2 -std=gnu99 -MMD -MP -c "$<" -o "$@"
+endif
+endif
+# Isolated developer engine only. Never stage game data into this executable.
+ifneq ($(filter ra-preview-package,$(MAKECMDGOALS)),)
+ifeq ($(strip $(CTR_RA_PREVIEW_DIR)),)
+$(error ra-preview-package requires CTR_RA_PREVIEW_DIR and diagnostic map)
+endif
+ifeq ($(strip $(CTR_RA_VAULT_DIR)),)
+$(error ra-preview-package requires CTR_RA_VAULT_DIR)
+endif
+ifneq ($(EMBED_DATA),0)
+$(error ra-preview-package requires EMBED_DATA=0)
+endif
+ifneq ($(DATA_BACKEND),3)
+$(error ra-preview-package requires DATA_BACKEND=3)
+endif
+endif
+
+# Optional local-only developer rule replay, independent of the network preview.
+ifneq ($(strip $(CTR_RA_OFFLINE_DIR)),)
+ifeq ($(strip $(CTR_RA_DIAGNOSTIC_MAP)),)
+$(error Offline replay requires a diagnostic map)
+endif
+ifneq ($(strip $(CTR_RA_PREVIEW_DIR)),)
+$(error Offline replay must not be built with the network preview)
+endif
+GAMEFLAGS += -DCTR_RA_OFFLINE_REPLAY=1
+RO_DIR := $(abspath $(CTR_RA_OFFLINE_DIR))
+RO_FILES := rc_compat.c rc_util.c rc_version.c rhash/md5.c
+RO_FILES += $(patsubst $(RO_DIR)/src/%,%,$(wildcard $(RO_DIR)/src/rcheevos/*.c))
+RO_FILES := $(filter-out rcheevos/rc_validate.c,$(RO_FILES))
+RO_OBJECTS := $(patsubst %.c,build/ro/%.o,$(RO_FILES))
+OBJECTS += build/3ds_ra_offline.o $(RO_OBJECTS)
+build/3ds_ra_offline.o: CPPFLAGS += -I$(RO_DIR)/include
+build/ro/%.o: $(RO_DIR)/src/%.c Makefile
+	@mkdir -p $(dir $@)
+	"$(CC)" $(ARCH) -O2 -std=gnu99 -DRC_NO_THREADS -D__3DS__ -I$(RO_DIR)/include -I$(RO_DIR)/src/rcheevos -MMD -MP -c "$<" -o "$@"
+-include $(RO_OBJECTS:.o=.d)
+endif
 GAMECFLAGS := $(filter-out -Werror,$(CFLAGS)) -fsigned-char -fno-strict-aliasing
 GAMECFLAGS += -Wno-error=incompatible-pointer-types -Wno-error=int-conversion -Wno-error=implicit-function-declaration
 # Optional per-machine settings (e.g. SAMPLE_OVERLAY_DIR), never committed.
@@ -256,11 +365,11 @@ build/buildinfo.o: build/buildinfo.c
 $(OBJECTS): build/config
 build/config: FORCE
 	@mkdir -p build
-	@printf '%s\n' '$(CPPFLAGS) $(CFLAGS) $(GAMEFLAGS) $(GAMECFLAGS) $(LDFLAGS) $(LIBS)' > build/config.new
+	@printf '%s\n' '$(CPPFLAGS) $(CFLAGS) $(GAMEFLAGS) $(GAMECFLAGS) $(LDFLAGS) $(LIBS) RA_DIAGNOSTIC_MAP=$(CTR_RA_DIAGNOSTIC_MAP) RA_ROOT_SHA256=$(CTR_RA_ROOT_SHA256)' > build/config.new
 	@cmp -s build/config.new $@ || cp build/config.new $@
 	@rm -f build/config.new
 
-.PHONY: all clean verify release pak devdata
+.PHONY: all clean verify release pak devdata ra-preview-package
 all: $(TARGET).3dsx
 
 build/%.o: src/%.c Makefile
@@ -289,12 +398,12 @@ build/linkid.c: $(OBJECTS)
 build/linkid.o: build/linkid.c
 	$(CC) $(CFLAGS) -c $< -o $@
 
-$(TARGET).elf: $(OBJECTS) build/linkid.o build/emerald3ds_release.specs
+$(TARGET).elf: $(OBJECTS) $(RA_LINK_DEPS) build/linkid.o build/emerald3ds_release.specs
 	@mkdir -p build
 	$(file >build/link.rsp,$(OBJECTS) build/linkid.o)
 	$(CC) $(LDFLAGS) -specs=build/emerald3ds_release.specs -Wl,-Map,build/$(TARGET).map @build/link.rsp $(LIBS) -o $@
 
-build/gamedata_image.elf: $(OBJECTS) build/linkid.o build/emerald3ds_image.specs
+build/gamedata_image.elf: $(OBJECTS) $(RA_LINK_DEPS) build/linkid.o build/emerald3ds_image.specs
 	@mkdir -p build
 	$(file >build/link.rsp,$(OBJECTS) build/linkid.o)
 	$(CC) $(LDFLAGS) -specs=build/emerald3ds_image.specs -Wl,-Map,build/gamedata_image.map @build/link.rsp $(LIBS) -o $@
@@ -354,7 +463,7 @@ ifeq ($(STEREO_BATTLE),0)
 .PHONY: stereo-prune
 stereo-prune:
 	@rm -f romfs/stereo/mons.bin romfs/stereo/backs.bin
-$(TARGET).3dsx release: stereo-prune
+$(TARGET).3dsx release ra-preview-package: stereo-prune
 endif
 
 $(TARGET).3dsx: build/$(TARGET)_3dsx.elf $(TARGET).smdh romfs/boot.txt $(ROMFS_DATA_OUTS) romfs/engine/abi.bin romfs/engine/build_id.bin $(EMBED_MARKER) \
@@ -370,6 +479,18 @@ release: build/$(TARGET)_3dsx.elf $(TARGET).smdh romfs/boot.txt $(ROMFS_DATA_OUT
 		--smdh=$(TARGET).smdh --romfs=build/romfs_release
 	cp $(TARGET).smdh dist/$(APP_FILE).smdh
 	"$(PYTHON)" $(SCRIPTS)/staging.py list --romfs romfs > dist/staging-classification.txt
+
+# An explicitly developer-only, separate Homebrew Launcher application.
+# The normal release target above still refuses all diagnostic maps.
+build/ra-preview.smdh: Makefile assets/artwork/icon.png
+	$(DEVKITPRO)/tools/bin/smdhtool --create "Emerald 3DS RA Preview" "Read-only developer test" "$(APP_AUTHOR)" assets/artwork/icon.png $@
+
+ra-preview-package: build/$(TARGET)_3dsx.elf build/ra-preview.smdh romfs/boot.txt $(ROMFS_DATA_OUTS) romfs/engine/abi.bin romfs/engine/build_id.bin
+	"$(PYTHON)" $(SCRIPTS)/staging.py engine --romfs romfs --out build/romfs_ra_preview
+	@mkdir -p dist/ra-preview
+	$(DEVKITPRO)/tools/bin/3dsxtool build/$(TARGET)_3dsx.elf dist/ra-preview/emerald3ds-ra-preview.3dsx \
+		--smdh=build/ra-preview.smdh --romfs=build/romfs_ra_preview
+	"$(PYTHON)" $(SCRIPTS)/staging.py list --romfs build/romfs_ra_preview > dist/ra-preview/staging-classification.txt
 
 # The data pack, built from this tree's own staging: the release path, tested
 # without the builder.
@@ -690,3 +811,4 @@ clean:
 	rm -rf build dist $(TARGET).elf $(TARGET).3dsx $(TARGET).smdh
 
 -include $(OBJECTS:.o=.d)
+

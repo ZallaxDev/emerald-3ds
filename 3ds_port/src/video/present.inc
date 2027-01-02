@@ -397,7 +397,7 @@ VIDEO_PIECE void FrameDump(void)
     {
         static FILE *dump;
 
-        if (!dump) dump = fopen("sdmc:/3ds/emerald3ds/frames.raw", "wb");
+        if (!dump) dump = fopen(CTR_DATA_DIR "frames.raw", "wb");
         if (dump)
         {
             uint32_t frame = sStats.frames;

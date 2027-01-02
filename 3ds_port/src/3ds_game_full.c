@@ -9,6 +9,7 @@
  */
 
 /* Before the game's headers, whose global.h defines abs and friends. */
+#include "3ds_data_paths.h"
 #include <setjmp.h>
 #include <stdlib.h>
 
@@ -87,6 +88,12 @@
 
 #include "3ds_battle_hud.h"
 #include "3ds_platform.h"
+#ifdef CTR_RA_DIAGNOSTIC
+#include "3ds_ra_game.h"
+#endif
+#ifdef CTR_RA_PREVIEW
+#include "3ds_ra_device.h"
+#endif
 #include "3ds_input.h"
 #include "3ds_video.h"
 #include "3ds_fly_sky.h"
@@ -214,6 +221,9 @@ void CtrGame_SoftReset(void)
     /* Port state that belongs to the running game lives outside the restored
      * sections: the bottom screen's would keep acting as if in the field. */
     CtrBottom_SoftReset();
+#ifdef CTR_RA_PREVIEW
+    CtrRaDevice_GameReset();
+#endif
     /* A Fly under way is dropped with the game it belonged to: its cover,
      * its sky scene and the landing's weather. */
     CtrVideo_FlyCancel();
@@ -927,6 +937,9 @@ u16 Port_RngSeed(u16 fallback)
  * stream untouched. */
 void Port_ReseedForNewGame(void)
 {
+#ifdef CTR_RA_PREVIEW
+    CtrRaDevice_GameReset();
+#endif
     if (!CtrScenario_Active())
         SeedRng(TimingSeed());
 }
@@ -1192,7 +1205,7 @@ static void TestExtSpriteDestroy(void)
  * first mon), "fade" (the fade cycle now) and "auto 0/1" (the fade cycle every
  * ten seconds off/on). True when the command takes the player's controls.
  */
-#define TEST_EXT_COMMANDS "sdmc:/3ds/emerald3ds/ext_test.txt"
+#define TEST_EXT_COMMANDS CTR_DATA_DIR "ext_test.txt"
 static bool8 sTestExtAuto = TRUE;
 
 static bool TestExtCommand(void)
@@ -1375,7 +1388,7 @@ static void MeasureAid(void)
             }
         }
         if (file == NULL)
-            file = fopen("sdmc:/3ds/emerald3ds/measure.txt", "r");
+            file = fopen(CTR_DATA_DIR "measure.txt", "r");
         while (file != NULL && sCount < ARRAY_COUNT(sSteps) && fgets(line, sizeof(line), file))
         {
             if (sscanf(line, "%u warp %u %u %u %u", &f, &g, &n, &x, &y) == 5)
@@ -1760,6 +1773,19 @@ void CtrGame_WaitFrame(void)
         CtrLog_Write(CTR_LOG_GAME, "frame %lu: game reached VBlank wait", (unsigned long)sFrames);
     Port_ProfScene((const void *)gMain.callback2);
     ProfBattleFrame();
+#ifdef CTR_RA_DIAGNOSTIC
+    if ((gMain.callback2 == CB2_Overworld || gMain.inBattle || CtrRaGame_IsMinigameActive()) && !CtrScenario_Active()) {
+#ifdef CTR_RA_OFFLINE_REPLAY
+        extern void CtrRaOffline_Frame(void);
+        CtrRaOffline_Frame();
+#endif
+        if (sFrames % 120 == 0)
+            CtrRaGame_Diagnostic();
+    }
+#endif
+#ifdef CTR_RA_PREVIEW
+    CtrRaDevice_Frame((gMain.callback2 == CB2_Overworld || gMain.inBattle || CtrRaGame_IsMinigameActive()) && !CtrScenario_Active());
+#endif
     /* The battle scene itself, not the bag, party or summary it opens: it has
      * its own speed and keys (3ds_platform.c). */
     CtrPlatform_SetBattleScene(gMain.inBattle && gMain.callback2 == BattleMainCB2);
@@ -1926,3 +1952,4 @@ void CtrGame_WaitFrame(void)
                      (unsigned long)stats->failures);
     }
 }
+

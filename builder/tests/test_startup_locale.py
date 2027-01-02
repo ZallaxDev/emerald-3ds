@@ -400,8 +400,54 @@ class StartupLocaleTests(unittest.TestCase):
                         else:
                             self.assertIn("4294967295", detail)
                         self.assertNotIn("%", detail)
+                    elif case in ("missing", "bad_magic", "short_header"):
+                        count = 1 if case == "missing" else 2
+                        self.assertEqual(fmt.count("%"), count)
+                        self.assertEqual(re.findall(r"%s", fmt), ["%s"] * count)
+                        self.assertIn("/3ds/emerald3ds/emerald3ds.pak", detail)
+                        self.assertNotIn("%s", detail)
                     else:
                         self.assertEqual(fmt, "")
+
+    def test_preview_uses_separate_pack_and_startup_hints(self):
+        exe = self.root / "preview"
+        compile_c(self.root / "startup.c", exe, self.root, "en", 3,
+                  [ROOT / "3ds_port/src/3ds_pak.c", "-DCTR_RA_PREVIEW=1"])
+        cwd = self.root / "preview-isolation"
+        normal = cwd / "sdmc:/3ds/emerald3ds"
+        preview = cwd / "sdmc:/3ds/emerald3ds-ra-preview"
+        normal.mkdir(parents=True)
+        preview.mkdir(parents=True)
+        (cwd / "engine-abi.bin").write_bytes(struct.pack("<I", ENGINE_ABI))
+        original = synthetic_pack("en", "valid")
+        (normal / "emerald3ds.pak").write_bytes(original)
+        display = "/3ds/emerald3ds-ra-preview/emerald3ds.pak"
+        def startup():
+            result = subprocess.run([str(exe)], cwd=cwd, check=True, capture_output=True)
+            fields = result.stdout.decode("ascii").split("\0")
+            self.assertEqual(len(fields), 6)
+            self.assertEqual(fields[-1], "")
+            return fields[:-1]
+        # A valid normal pack must not be opened as a preview fallback.
+        for case in ("missing", "bad_magic", "short_header"):
+            with self.subTest(case=case):
+                if case != "missing":
+                    (preview / "emerald3ds.pak").write_bytes(synthetic_pack("en", case))
+                status, backend, title, detail, fmt = startup()
+                self.assertEqual((status, backend), ("error", "none"))
+                expected_title, expected_detail = GOLDEN[CASES[case]]["en"]
+                self.assertEqual(title, expected_title)
+                expected_detail = expected_detail.replace("/3ds/emerald3ds/emerald3ds.pak", display)
+                if case != "missing":
+                    expected_detail = expected_detail.replace(display + " ", display + "\n")
+                self.assertEqual(detail, expected_detail)
+                count = 1 if case == "missing" else 2
+                self.assertEqual(fmt.count("%"), count)
+                self.assertEqual(re.findall(r"%s", fmt), ["%s"] * count)
+                self.assertLess(max(map(len, (title + "\n" + detail).splitlines())), 50)
+        (preview / "emerald3ds.pak").write_bytes(original)
+        self.assertEqual(startup(), ["ok", "pak", "", "", ""])
+        self.assertEqual((normal / "emerald3ds.pak").read_bytes(), original)
 
     def test_production_start_printf(self):
         platform = (ROOT / "3ds_port/src/3ds_platform.c").read_text(encoding="utf-8")

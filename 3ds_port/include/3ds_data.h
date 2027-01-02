@@ -26,7 +26,7 @@
 #include <stdint.h>
 #include <stdio.h>
 
-#define CTR_DATA_DIR "sdmc:/3ds/emerald3ds/"
+#include "3ds_data_paths.h"
 #define CTR_DATA_PAK_PATH CTR_DATA_DIR "emerald3ds.pak"
 #define CTR_DATA_LOOSE_DIR CTR_DATA_DIR "devdata/"
 #define CTR_DATA_LOOSE_MARKER CTR_DATA_LOOSE_DIR ".emerald3ds-dev"
