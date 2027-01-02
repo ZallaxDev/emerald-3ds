@@ -3115,7 +3115,8 @@ def piece(name, shape, height, base=0, fill=None, leave=(), side=None, solid=Non
           claim=(), through=False, round=None, legs=None, run=(), plan=None, skip=(),
           when=None, at=(), tiles=None, anim=None, ribbon=None, found=False, flat=False,
           variants=False, posts=None, squash=None, turn=None, stand=False, flank=False,
-          lean=False, domes=(), behind=False, shaft=(), flats=()):
+          lean=False, domes=(), behind=False, shaft=(), flats=(), under=None,
+          ground=None):
     """`back`: the Z its top runs back to, where the cartridge's collision
     says it ends (or the wall it stands against); `against`: that wall's Z,
     where a top drawn deeper than the room in front of it stops, flat, the
@@ -3138,7 +3139,8 @@ def piece(name, shape, height, base=0, fill=None, leave=(), side=None, solid=Non
     on its pedestal, a table's top on its feet (its legs its own blocks:
     no leg_split);
     `fill`: "column", what the pieces before it hide of its top is its own
-    up or down its column, not along its row; `legs`: the rows
+    up or down its column, not along its row, or [(rectangle, stretch), ...],
+    that stretch of the drawing repeated in step; `legs`: the rows
     of its front that are its top, the rest its legs, where the drawing's
     own are too short to be found (gen_voxel_buildings.leg_split); `run`:
     built from the side, [(part, [(x, y), ...], z0, z1)] - each section, x
@@ -3174,7 +3176,9 @@ def piece(name, shape, height, base=0, fill=None, leave=(), side=None, solid=Non
     drum (the console's chunks hold so many triangles); `stand`: its top is
     stood on - whoever stands in its cells (a leader on a sofa, cells the
     collision keeps the player off) stands on it, `base + height` up: deck
-    rows (gen_voxel_buildings: the deck table) wherever it stands; `flank`:
+    rows (gen_voxel_buildings: the deck table) wherever it stands; or {cell:
+    (height at its north edge, at its south one)}, a floor of several levels
+    and the stairs between them; `flank`:
     a railing running down a column, drawn as its top line alone: its sides
     are one plane of bars down its middle, its `side` tile (vb.Relief
     flank_tile, as a town's railings), not its drawn edge carried along
@@ -3188,7 +3192,14 @@ def piece(name, shape, height, base=0, fill=None, leave=(), side=None, solid=Non
     nearest pixel along its row (a `plan` always is); `shaft`: its `cells`
     have no floor - the hole a stair goes down by - but these rectangles of
     them (x0, y0, x1, y1), one to a cell, laid as the room draws them;
-    `flats`: plain faces, four (x, y, z) corners each, of `side`'s colour."""
+    `flats`: plain faces, four (x, y, z) corners each, of `side`'s colour, or
+    (corners, (x0, y0, x1, y1)) laid with that stretch of its own drawing (a
+    stair's treads and risers), the corners from its north-west one round by
+    its north-east; `plan=[]` with them: nothing but them;
+    `under`: the floor it stands on where that is not the room's `ground`
+    (its first), a stretch (x0, y0, x1, y1) of the drawing repeated in step
+    under all it hides: a room of two floors, a pit's, a quay's; `ground`:
+    that floor's metatile, where it has one, laid under its cells."""
     return {"name": name, "shape": shape, "height": height, "base": base,
             "fill": fill, "leave": leave, "side": side, "solid": solid,
             "back": back, "card": card, "top": top, "foot": foot, "walls": walls,
@@ -3197,7 +3208,13 @@ def piece(name, shape, height, base=0, fill=None, leave=(), side=None, solid=Non
             "when": when, "at": at, "tiles": tiles, "anim": anim, "ribbon": ribbon,
             "found": found, "flat": flat, "variants": variants, "posts": posts,
             "squash": squash, "turn": turn, "stand": stand, "flank": flank, "lean": lean, "domes": domes,
-            "behind": behind, "shaft": shaft, "flats": flats}
+            "behind": behind, "shaft": shaft, "flats": flats, "under": under,
+            "ground": ground}
+
+
+def plan_block(part, x0, x1, z0, z1, y0, y1, strip):
+    """A square block of a `plan`."""
+    return (part, [(x0, z0), (x1, z0), (x1, z1), (x0, z1)], y0, y1, strip)
 
 
 def own_shell(pieces):
@@ -3241,21 +3258,26 @@ CENTER_WALL_SIDE = (147, 0, 160, 32)
 CENTER_2F_WALL_SIDE = (115, 0, 128, 32)
 
 
-def center_walls(front, side=CENTER_WALL_SIDE, down=False):
+def center_walls(front, side=CENTER_WALL_SIDE, down=False, healer=False):
     """The Center's walls, 32 px: the back one, standing at row 32 - in two,
     west and east of x 128, so each half counts against the chunk it stands in
     - and its corners, chamfered at 45 degrees, from which the side walls run
     on to where the floor ends at `front`. The drawing has no side walls: they
     are edge on to its camera; from the console's they close the room, but
-    where the escalator goes through the west one (center_stairwell, `down`)."""
+    where the escalator goes through the west one (center_stairwell, `down`).
+    `healer`: the healing machine stands before the back wall, which goes on
+    up each column behind it (along its row the screen beside it came back)."""
+    back = [piece("wall", [(16, 0, 128, 32)], 32, fill=16, side=side)]
+    if healer:
+        back = [piece("wall_healer", [(80, 0, 112, 32)], 32, fill="column", side=side),
+                piece("wall", [(16, 0, 80, 32), (112, 0, 128, 32)], 32, fill=16, side=side)]
     return own_shell(center_stairwell(side, down)) + [
         facet("corner_w", (0, 48), (16, 32), 32, 33, walls=center_side_w(front, 48),
               side=side, cells=[(0, front // 16 - 1)]),
         facet("corner_e", (208, 32), (224, 48), 32, 33, walls=[((224, 48), (224, front))],
               side=side, cells=[(13, front // 16 - 1)]),
         piece("wall_e", [(128, 0, 208, 32)], 32, fill=16, side=side),
-        piece("wall", [(16, 0, 128, 32)], 32, fill=16, side=side),
-    ]
+    ] + back
 
 
 def center_escalator(way):
@@ -3344,13 +3366,13 @@ def center_stairwell(side, down=False, south=0):
         return [((x, za), (0, za), top, base), ((0, zb), (x, zb), top, base),
                 ((x, zb), (x, za), top, base if end is None else end)]
     lid = piece("stairwell_lid", [], 32, side=(0, 0, 7, 7), cells=row,
-                # (a hair under the wall's top where it meets it: level with
+                # (a hair under the wall's top and off its face: level with
                 # it, or over, its black came through the rim in dots)
-                flats=[[(-1, 32.2, zb + 2), (0, 31.8, zb + 2), (0, 31.8, za - 2), (-1, 32.2, za - 2)],
+                flats=[[(-1, 32.2, zb + 2), (-0.2, 31.8, zb + 2), (-0.2, 31.8, za - 2), (-1, 32.2, za - 2)],
                        [(x - 8, 32.2, zb + 2), (-1, 32.2, zb + 2), (-1, 32.2, za - 2),
                         (x - 8, 32.2, za - 2)],
-                       [(x - 8, -40 if down else 0, zb + 2), (0, -40 if down else 0, zb + 2),
-                        (0, 31.8, zb + 2), (-1, 32.2, zb + 2), (x - 8, 32.2, zb + 2)]])
+                       [(x - 8, -40 if down else 0, zb + 2), (-0.2, -40 if down else 0, zb + 2),
+                        (-0.2, 31.8, zb + 2), (-1, 32.2, zb + 2), (x - 8, 32.2, zb + 2)]])
     if down:
         return [piece("stairwell", [], 32, side=(u0, v0, u1, v0 + 23), cells=row,
                       walls=walls(31.7, 9)),
@@ -3441,7 +3463,7 @@ POKEMON_CENTER_1F = [
     # the dark behind the arm closes the outline round it
     piece("counter", [(65, 24, 79, 64), (79, 25, 80, 64), (144, 24, 159, 64), (65, 45, 159, 64)],
           10, fill="column", leave=("de7b31", "cdc58b", "eedea4"), side=(108, 54, 116, 64),
-          plan=center_counter_plan(65, 159, 15, 34, 55, 64)),
+          plan=center_counter_plan(65, 159, 14.9, 34, 55, 64)),
     # behind it, on the floor where the nurse stands: the healing machine
     # lies flat - its tray is its top, its front the band over the counter,
     # which hides its foot
@@ -3485,7 +3507,7 @@ POKEMON_CENTER_1F = [
           run=center_escalator(1)),
     # the walls: the back one, its chamfered corners, the two side walls
     # whose tops are the lines down the room's edges, the front corners
-] + center_walls(144)
+] + center_walls(144, healer=True)
 
 
 
@@ -3508,13 +3530,14 @@ def center_tube(name, x0, top, foot, height):
     corners rounded as the drawing cuts them. Its outline and the wall's
     orange in its glass are its own: left to the wall, as they were, they
     stayed on the wall and the floor behind it in patches. Its sides the
-    white of its glass."""
+    white of its glass down to its foot's ring, its front's every row: cut
+    shorter they ended under its top."""
     back, x1 = top + height, x0 + 14
     return piece(name, [(x0 + 2, top, x1 - 2, foot), (x0 + 1, top + 1, x1 - 1, foot),
                         (x0, top + 2, x1, foot)], height, fill="column",
-                 side=(x0 + 2, foot - height + 2, x1 - 2, foot - 4),
-                 plan=[(x0, foot), (x1, foot), (x1, back + 2), (x1 - 2, back), (x0 + 2, back),
-                       (x0, back + 2)][::-1])
+                 side=(x0 + 3, foot - height, x1 - 3, foot),
+                 plan=[(x0, foot), (x1, foot), (x1, back + 2.2), (x1 - 2.2, back),
+                       (x0 + 2.2, back), (x0, back + 2.2)][::-1])
 
 
 POKEMON_CENTER_2F = [
@@ -3619,7 +3642,7 @@ def _replace(pieces, names, new):
 # and escalator are the other Centers', tile for tile, and stand here as they
 # are (gen_voxel_buildings.reuse_pieces), and so are the corners and the back
 # wall east of the door; the rest of the walls are its own.
-LAVARIDGE_CENTER_1F = [pc for pc in center_walls(144, [(147, 0, 160, 24), (115, 24, 128, 32)])
+LAVARIDGE_CENTER_1F = [pc for pc in center_walls(144, [(147, 0, 160, 24), (115, 24, 128, 32)], healer=True)
                        if pc["name"] not in ("wall_e", "corner_w", "corner_e")]
 
 
@@ -3648,11 +3671,11 @@ BLUE_RUG = ("6a94c5", "8bbdf6", "838394")               # and the chairs' shadow
 PINK_RUG = ("d57bac", "838394")
 
 
-def house_chair(name, back, seat, leave):
+def house_chair(name, back, seat, leave, **kw):
     """A kitchen chair seen from the side: its back, a narrow slab, and its
     seat, as deep as one another."""
-    return [piece(name + "_back", [back], 9, leave=leave, solid=True),
-            piece(name + "_seat", [seat], 5, leave=leave, solid=True)]
+    return [piece(name + "_back", [back], 9, leave=leave, solid=True, **kw),
+            piece(name + "_seat", [seat], 5, leave=leave, solid=True, **kw)]
 
 
 def side_seat(name, x0, top, foot, leave, east=False, width=14, back=9, seat=5, under=1,
@@ -3722,6 +3745,17 @@ def side_seats(seats, leave, **kw):
     """side_seat() for each (x0, top, foot, east)."""
     return [side_seat("seat_%d_%d" % (x0, top), x0, top, foot, leave, east, **kw)
             for (x0, top, foot, east) in seats]
+
+
+def dressed(seat, parts):
+    """side_seat()'s piece with the blocks of its plan named in `parts`
+    ({block: (columns, polygon or None)}) dressed by those columns of its
+    front, and standing on that polygon: a seat whose drawing cuts its foot's
+    corners reads the whole columns beside them, or the cuts hung as threads
+    down its sides."""
+    seat["plan"] = [(n, parts[n][1] or poly, y0, y1, parts[n][0] + (strip[2],)) if n in parts
+                    else (n, poly, y0, y1, strip) for (n, poly, y0, y1, strip) in seat["plan"]]
+    return seat
 
 
 # the rooftop's purple chair, and the Safari Zone's entrance's
@@ -3895,14 +3929,61 @@ def potted_plant(x, y):
             (x + 4, y + 30, x + 12, y + 31)]
 
 
+def low_table(name, x, y, cloth=False, **kw):
+    # Both tables have 23 px of top. Read the rear legs and the back
+    # edge from the front at the same height, clear of the top's pattern.
+    w, h = (30, 7) if cloth else (28, 9)
+    rear, foot = y + h, y + h + 23
+
+    def section(part, profile, z0, z1, colour):
+        rows = foot - z1 if part.startswith("leg") else 0
+        return (part, [(x + a, b) for a, b in profile], z0, z1,
+                (0, 0), rows, foot - z0 - rows, (x + 2, foot - colour))
+
+    def pair(half):
+        return half + [(w - a, b) for a, b in reversed(half)]
+
+    if cloth:
+        rows = [(1, 29, 0, 1), (0, 30, 1, 25), (1, 29, 25, 27),
+                (1, 6, 27, 30), (24, 29, 27, 30)]
+        edge = [(0, h), (0, 5), (1, 5), (1, 3)]
+        leg = [(1, 3), (1, 0), (6, 0), (6, 3)]
+    else:
+        rows = [(1, 27, 0, 1), (0, 28, 1, 27), (0, 6, 27, 28), (22, 28, 27, 28),
+                (0, 5, 28, 29), (23, 28, 28, 29), (0, 4, 29, 31), (24, 28, 29, 31),
+                (1, 3, 31, 32), (25, 27, 31, 32)]
+        edge = [(0, h), (0, 5)]
+        leg = [(0, 5), (0, 1.25), (1.25, 0), (3.25, 0), (4, 2.75), (6.25, 5)]
+    return piece(name, [(x + a, y + r, x + b, y + s) for a, b, r, s in rows], h,
+                 fill="column", run=[
+        section("top", pair(edge), rear + 1, foot, h),
+        section("lip", pair([(1, h), (1, edge[-1][1])]), rear, rear + 1, h)] + [
+        section("leg_%d_%d" % (z, i), profile, z, z + 4, 2)
+        for z in (rear + 1, foot - 4)
+        for i, profile in enumerate((leg, [(w - a, b) for a, b in leg]))], **kw)
+
+
+def table_cup(x, y, **kw):
+    # Include the two grey pixels of the handle's upper edge. Left on
+    # the table they made a dark nick beside the cup from behind.
+    return piece("teapot", [(x + a, y + r, x + b, y + s) for a, b, r, s in (
+        (2, 6, 0, 1), (1, 7, 1, 2), (0, 9, 2, 3), (0, 10, 3, 6), (1, 9, 6, 7), (2, 6, 7, 8))],
+        3, base=9, fill="column", plan=[
+            ("cup", [(x + a, y + z) for a, z in ((2, 12), (6, 12), (7.5, 13.75), (7.5, 15.5),
+                                                 (6, 17), (2, 17), (0, 15.5), (0, 14.25))],
+             9, 12, (x + 2, x + 6, y + 7)),
+            plan_block("handle", x + 7, x + 9, y + 14, y + 16, 9, 12, (x + 7, x + 9, y + 6)),
+            plan_block("loop", x + 9, x + 10, y + 14, y + 15, 9, 11, (x + 9, x + 10, y + 6))],
+        **kw)
+
+
 def house1():
     rug = GENERIC_RUG
-    return (house_chair("chair_n", (74, 64, 78, 80), (65, 68, 74, 80), rug)
-            + house_chair("chair_s", (74, 80, 78, 96), (65, 84, 74, 96), rug) + [
-        # the teapot on the table
-        piece("teapot", [(49, 72, 59, 80)], 5, base=11, leave=GENERIC_TABLE),
-        # what the teapot hides of the table top is the table's own pixels
-        piece("table", [(34, 64, 62, 97)], 11, leave=rug, solid=True, fill=1, foot=97),
+    on = {"under": (80, 64, 96, 80), "ground": 0x23e}       # all of it on the rug
+    return (house_chair("chair_n", (74, 64, 78, 80), (65, 68, 74, 80), rug, **on)
+            + house_chair("chair_s", (74, 80, 78, 96), (65, 84, 74, 96), rug, **on) + [
+        table_cup(49, 72, **on),
+        low_table("table", 34, 64, **on),
         piece("plant_se", potted_plant(144, 113), 31, leave=GENERIC_FLOOR, card=True),
         piece("plant_1", potted_plant(128, 17), 31, leave=GENERIC_WALL + GENERIC_FLOOR, card=True),
         piece("plant_2", potted_plant(144, 17), 31, leave=GENERIC_WALL + GENERIC_FLOOR, card=True),
@@ -3955,7 +4036,7 @@ def house_with_bed():
     return [
         # on its legs; its cloth's stripes run front to back, so its sides
         # are the cloth's edge, not its front's stripes again
-        piece("table", [(128, 64, 158, 95)], 9, leave=fl, solid=True, side="plain"),
+        low_table("table", 129, 65, cloth=True, under=(80, 80, 96, 96)),
         # the bed: the pillow lying on the mattress, and behind it the head,
         # an open iron frame the floor is seen through
         piece("pillow", [(10, 53, 22, 58)], 3, base=7, leave=fl),
@@ -4225,22 +4306,33 @@ def flower_shop_room():
         # a low stand of green slats on four legs, the floor seen between
         # them, three potted plants in a row along it, each pot's rim
         # twelve rows before the one in front:
-        # each plant its crown, the leaf tips either side of the pot behind
-        # it, its rim and its pot. Where a crown is drawn over the pot behind
-        # it, that pot's; under each pot's foot, the stand's top
+        # each plant its crown, drawn up over the pot behind it, its rim and
+        # its pot; under each pot's foot, the stand's top
         def plant(part, r, crown, foot):
             return piece("%s_%s" % (name, part),
-                         crown + [(x + 2, r - 3, x + 14, r), (x + 3, r, x + 13, r + 3),
+                         crown + [(x + 2, r - 3, x + 4, r - 2), (x + 5, r - 3, x + 11, r - 2),
+                                  (x + 12, r - 3, x + 14, r - 2), (x + 3, r - 2, x + 13, r - 1),
+                                  (x + 4, r - 1, x + 12, r), (x + 3, r, x + 13, r + 3),
                                   (x + 4, r + 3, x + 12, r + 8)] + foot,
-                         16, base=8, leave=fl, card=True)
+                         16, base=8, leave=fl, card=True, fill="column",
+                         foot=foot[0][3] if foot else r + 8)
 
-        def tips(r):
-            return [(x + 3, r - 7, x + 4, r - 3), (x + 12, r - 7, x + 13, r - 3)]
+        def leaves(r):
+            # the crown's tips, row by row
+            return [(x + 3, r - 7, x + 4, r - 4), (x + 12, r - 7, x + 13, r - 4),
+                    (x + 7, r - 6, x + 8, r - 5), (x + 4, r - 5, x + 5, r - 3),
+                    (x + 5, r - 4, x + 6, r - 3), (x + 7, r - 5, x + 9, r - 3),
+                    (x + 11, r - 5, x + 12, r - 3), (x + 10, r - 4, x + 11, r - 3)]
         return [
-            plant("plant_s", 111, tips(111), [(x + 6, 119, x + 10, 120)]),
-            plant("plant_c", 99, tips(99), []),
+            plant("plant_s", 111, leaves(111), [(x + 6, 119, x + 10, 120)]),
+            plant("plant_c", 99, leaves(99), []),
             plant("plant_n", 87, [(x + 2, 80, x + 14, 84)], []),
-            piece(name, [(x, 87, x + 16, 128)], 8, leave=fl, side="plain", through=True),
+            # its two dark rims, then the slats between them: apart, or the
+            # gaps hidden by the pots were filled with the rims' dark
+            dict(piece(name + "_rims", [(x, 87, x + 1, 122), (x + 15, 87, x + 16, 122)], 8,
+                       leave=fl, side="plain", foot=128), alone=True),
+            piece(name, [(x + 1, 87, x + 15, 122), (x, 122, x + 16, 128)], 8, leave=fl,
+                  side="plain", through=True),
         ]
 
     def back_table(name, x):
@@ -4286,7 +4378,8 @@ def flower_shop_room():
         planter("planter_e1", 192, 80, 128), planter("planter_e2", 208, 80, 128),
     ] + rack("rack_1", 96) + rack("rack_2", 112) + rack("rack_e", 224) + [
         planter("planter_n1", 176, 48, 64), planter("planter_n2", 192, 48, 64),
-        piece("shelf", [(112, 24, 152, 56)], 18, leave=SHOP_WALL + fl, back=42),
+        piece("shelf", [(112, 20, 144, 48), (113, 19, 114, 20), (142, 19, 143, 20)], 18,
+              leave=SHOP_WALL + fl),
     ] + back_table("table_w", 160) + back_table("table_e", 192) + [
         piece("wall", [(0, 0, 240, 32)], 32, fill=16, foot=32, side=side),
         piece("side_w", [], 32, side=side, walls=[((0, 144), (0, 32))]),
@@ -4384,6 +4477,124 @@ def lab_machine():
     return left + right + [(184.5, 128), (167.5, 128)]
 
 
+def front_runs(foot):
+    """Sections (piece `run`) of a desk whose front stands at `foot`: every
+    part, its back and its legs further back read that front at their own
+    height; `end`, the (x, y) of it their ends are."""
+    def run(part, section, z0, z1, end):
+        rows = foot - z1 if part.startswith("leg") else 0
+        return (part, section, z0, z1, (0, 0), rows, foot - z0 - rows, (end[0], foot - 1 - end[1]))
+    return run
+
+
+def desk_leg(x, flip=None):
+    """A lab desk's leg from x, 4 px wide, its bracket inside it at its head;
+    `flip`: mirrored, x its far side."""
+    leg = [(1, 4), (1, 1.25), (2.25, 0), (3.75, 0), (5, 1.25), (5, 2.75), (6.5, 4)]
+    return [(x - a, b) for a, b in leg] if flip else [(x + a, b) for a, b in leg]
+
+
+def run_box(part, x0, x1, z0, z1, y0, y1, end):
+    """A square block as a section: its front and top as drawn, its back its
+    front again, its two sides plain, the colour of `end`, a pixel."""
+    return (part, [(x0, y0), (x1, y0), (x1, y1), (x0, y1)], z0, z1, (0, 0), 0, z1 - z0, end)
+
+
+def computer_desk(name, x, y, east=False, deep=35):
+    """A desk a column wide, its front standing on row y + 12 + `deep`, and
+    the computer on it: [computer, desk]. Seen from its side, the computer's
+    monitor, its screen's half a pixel taller than the tube's, stands on a
+    flat case; the desk's top is `deep` px deep, on four legs. `east`: its
+    screen turned east."""
+    foot = 12 + deep
+    run = front_runs(y + foot)
+
+    def at(a, b):
+        return (x + 16 - b, x + 16 - a) if east else (x + a, x + b)
+
+    def box(part, a, b, z0, z1, y0, y1):
+        return run_box(part, *at(a, b), y + z0, y + z1, y0, y1, (at(4, 5)[0], y + 10))
+
+    def rows(rects):
+        return [(*at(a, b)[:1], y + c, at(a, b)[1], y + d) for a, b, c, d in rects]
+    return [
+        piece("computer_" + name, rows([(2, 8, 1, 2), (2, 13, 2, 3), (2, 14, 3, 20)]), 10, base=8,
+              claim=rows([(2, 8, 1, 2), (2, 13, 2, 3)]), run=[
+            box("case", 2, 14, 19, 28, 8.25, 11), box("screen", 2, 8, 19, 26, 11, 18),
+            box("tube", 8, 14, 20, 26, 11, 17), box("neck", 8, 13, 19, 20, 11, 17)]),
+        piece("desk_" + name, rows([(1, 15, 4, 5), (0, 16, 5, foot - 6),
+                                    (1, 15, foot - 6, foot - 4)] + [
+                                    (a, b, foot - c, foot - d) for a, b, c, d in (
+                                        (1, 6, 4, 3), (10, 15, 4, 3), (1, 5, 3, 1), (11, 15, 3, 1),
+                                        (2, 4, 1, 0), (12, 14, 1, 0))]), 8, fill="column", run=[
+            run("top", [(x, 8), (x, 6), (x + 1, 6), (x + 1, 4), (x + 15, 4), (x + 15, 6),
+                        (x + 16, 6), (x + 16, 8)], y + 13, y + foot, (x + 3, 7)),
+            run("lip", [(x + 1, 8), (x + 1, 4), (x + 15, 4), (x + 15, 8)], y + 12, y + 13,
+                (x + 3, 7))] + [
+            run("leg_%d_%d" % (z, i), leg, y + z, y + z + 4, (x + 2, 3))
+            for z in (13, foot - 4) for i, leg in enumerate((desk_leg(x), desk_leg(x + 16, True)))])]
+
+
+def lab_chair(name, x0, top, east=False):
+    """The green chair seen from its side; its back's leg a pixel in from
+    the back itself."""
+    seat = side_seat(name, x0, top, top + 16, LAB_SHADOW + LAB_FLOOR + ("838383",), east, under=2,
+                     feet=((1, 4), (10, 13)), cuts=(2, 1))
+    (_, poly, y0, y1, strip), *rest = seat["plan"]
+    far = max(x for x, _ in poly) if east else min(x for x, _ in poly)
+    leg = [(x + (-1 if east else 1) * (x == far), z) for x, z in poly]
+    seat["plan"] = [("back", poly, 5, y1, strip[:2] + (top + 11,)), ("stem", leg, y0, 5, strip)] + rest
+    return seat
+
+
+def lab_computer(x=48, **kw):
+    """The computer seen from its front, and the desk it stands on, from
+    column x against the wall at z 32: [computer, desk]. The tower, and
+    beside it the monitor on its foot, both 5 px deep, the vents' hump on
+    the monitor's back, their sides its frame's beige; the desk's leg at the
+    west end and its drawers at the east one. The bare pieces' tops had a
+    hole behind the computer, so a room with another floor has its own."""
+    run = front_runs(39)
+    beige = (x + 10, 20)
+
+    def rows(rects):
+        return [(x + a, c, x + b, d) for a, b, c, d in rects]
+
+    def across(pts):
+        return [(x + a, b) for a, b in pts]
+    return [
+        piece("computer", rows([(3, 8, 11, 12), (2, 9, 12, 29), (13, 20, 10, 11), (10, 23, 11, 12),
+                                (9, 24, 12, 25), (12, 21, 25, 28)]), 14, base=8, run=[
+            run_box("tower", x + 2, x + 9, 33, 37, 8.25, 21, beige),
+            run_box("tower_back", x + 3, x + 8, 32.2, 33, 8.25, 21, beige),
+            run_box("monitor", x + 9, x + 24, 33, 37, 12, 21, beige),
+            run_box("monitor_back", x + 10, x + 23, 32.2, 33, 12, 21, beige),
+            run_box("vents", x + 13, x + 20, 32.2, 35, 21, 22, beige),
+            run_box("foot", x + 12, x + 21, 33, 36, 8.25, 12, (x + 12, 26))], **kw),
+        piece("desk_pc", rows([(1, 31, 20, 21), (0, 32, 21, 33), (1, 31, 33, 35), (1, 6, 35, 36),
+                               (19, 31, 35, 36), (1, 5, 36, 38), (20, 31, 36, 38), (2, 4, 38, 39),
+                               (21, 30, 38, 39)]), 8, against=32, fill="column", run=[
+            run("top", across([(0, 8), (0, 6), (1, 6), (1, 4), (31, 4), (31, 6), (32, 6), (32, 8)]),
+                32.2, 39, (x + 2, 7)),
+            run("leg_s", desk_leg(x), 36, 39, (x + 2, 3)),
+            run("leg_n", desk_leg(x), 32.2, 35, (x + 2, 3)),
+            run("drawers", across([(31, 4), (31, 1.25), (29.75, 0), (21.25, 0), (20, 1.25),
+                                   (20, 2.75), (18.5, 4)]), 32.2, 39, (x + 22, 2))], **kw)]
+
+
+def lab_canisters():
+    """The machine's two canisters, 11 tall, a hair apart, their feet drawn
+    in, and the pipe from the first to the machine."""
+    parts = [plan_block("pipe", 192, 193.5, 122, 124, 9, 11, (194, 198, 121))]
+    for k, x in enumerate((193, 200)):
+        parts += [("can_%d" % k, [(x + (1.1 if k else 0.3), 121), (x + 5.9, 121), (x + 6.9, 122),
+                                    (x + 6.9, 128), (x + 0.1, 128), (x + 0.1, 122)], 1, 11,
+                   (x + 1, x + 6, 126)),
+                  plan_block("foot_%d" % k, x + 1, x + 6, 122, 128, 0, 1, (x + 1, x + 6, 128))]
+    return piece("canisters", [(193, 110, 207, 127), (194, 127, 199, 128), (201, 127, 206, 128),
+                               (192, 111, 193, 115)], 11, leave=LAB_SHADOW + LAB_FLOOR, plan=parts)
+
+
 def lab():
     sh = LAB_SHADOW
     return [
@@ -4395,19 +4606,12 @@ def lab():
         piece("chair_sw_seat", [(34, 167, 47, 176)], 4, leave=sh, solid=True),
         piece("books_sw1", [(1, 160, 16, 176)], 9, leave=sh + LAB_FLOOR, back=160),
         piece("books_sw2", [(1, 176, 16, 192)], 9, leave=sh + LAB_FLOOR, back=176),
-        # the computer at its north end, inside its own outline: the desk's
-        # rails run on beside it, its top back to row 148 under it
-        piece("pc_sw", [(18, 145, 30, 160)], 8, base=8, solid=True),
-        piece("desk_sw", [(16, 160, 32, 192), (16, 148, 18, 160), (30, 148, 32, 160)], 8,
-              leave=sh, back=156),
+        *computer_desk("sw", 16, 144, True),
         # and its twin down the east side
         piece("plant_se", [(192, 141, 208, 161)], 18, card=True),
         piece("boxes_se", [(192, 164, 208, 192)], 20, leave=sh, back=176),
-        piece("chair_se_back", [(161, 160, 165, 176)], 9, leave=sh, solid=True),
-        piece("chair_se_seat", [(165, 164, 176, 176)], 5, leave=sh, solid=True),
-        piece("pc_se", [(178, 145, 190, 160)], 8, base=8, solid=True),
-        piece("desk_se", [(176, 160, 192, 192), (176, 148, 178, 160), (190, 148, 192, 160)], 8,
-              leave=sh, back=156),
+        lab_chair("chair_se", 161, 160),
+        *computer_desk("se", 176, 144),
         # the machine, its dome, the two canisters beside it: a round glass
         # dome on a machine whose sides are its casing, its shadow the floor's
         piece("dome", [("ellipse", 176, 103.5, 8.5, 7.5)], 5, base=10, round="dome"),
@@ -4416,7 +4620,7 @@ def lab():
         # beside it
         piece("machine", [(160, 95, 192, 128)], 10, leave=sh, side=(172, 118, 180, 128),
               plan=lab_machine()),
-        piece("canisters", [(192, 109, 208, 128)], 16, leave=sh, back=112),
+        lab_canisters(),
         # the two bookcases in the room, a box on each
         piece("box_w1", [(8, 82, 23, 96)], 6, base=21, solid=True),
         piece("box_w2", [(40, 82, 55, 96)], 6, base=21, solid=True),
@@ -4430,15 +4634,13 @@ def lab():
         # its shape round the floor its top leaves beside it, under the next stack
         piece("books_ne3", [(193, 48, 205, 53), (193, 53, 208, 64)], 8, leave=sh + LAB_FLOOR,
               back=48),
-        piece("chair_n_back", [(75, 48, 79, 64)], 9, leave=sh, solid=True),
-        piece("chair_n_seat", [(64, 52, 75, 64)], 5, leave=sh, solid=True),
+        lab_chair("chair_n", 65, 48, True),
         piece("boxes_w", [(0, 41, 16, 64)], 7, leave=sh),
         # along the back wall
         piece("plant_nw", [(32, 29, 48, 48)], 18, card=True),
         # the computer: a tower and a monitor whose white tops are drawn
         # above their fronts (the drive bays, the screen from its bezel down)
-        piece("computer", [(49, 10, 72, 30)], 14, base=8, back=32),
-        piece("desk_pc", [(48, 20, 80, 39)], 8, leave=sh, against=32),
+        *lab_computer(),
         # books lying on the desks: a cover on top and the pages' edges
         # below it - a big red one, a stack of two blue ones, one askew.
         # Each inside its own outline: the line down the desks' join and
@@ -4480,16 +4682,25 @@ def gym_statue(x):
     return [(x, 272, x + 16, 302), (x + 1, 302, x + 15, 303), (x + 2, 303, x + 14, 304)]
 
 
+def statue_pair(name, x):
+    """A gym statue, its cell's left edge at x: a ball turned whole, resting
+    on a pedestal 16 up, its rear corners cut as drawn and its foot drawn in
+    a pixel."""
+    plan = [(7, 288), (9, 288), (14, 290.3), (16, 292.3), (16, 304), (0, 304), (0, 292.3), (2, 290.3)]
+    return [
+        piece(name + "_ball", [("ellipse", x + 8, 279, 7, 7)], 8, base=16, found=True, round="ball"),
+        piece(name, gym_statue(x), 16, plan=[
+            ("block", [(x + u, z) for u, z in plan], 2, 16, (x + 11, x + 13, 302)),
+            plan_block("foot", x + 1, x + 15, 292, 304, 0, 2, (x + 3, x + 13, 304))])]
+
+
 def rustboro_gym():
     return [
         # the statues by the door: a ball on a pedestal. Every gym has them,
         # on its own floor: they stand in each as they are (reuse_pieces),
         # so they must not take the floor showing at their feet
         # (the ball found by its own few pixels, standing on the pedestal)
-        piece("statue_w_ball", [("ellipse", 40, 279, 7, 7)], 8, base=16, found=True),
-        piece("statue_w", gym_statue(32), 16, back=288),
-        piece("statue_e_ball", [("ellipse", 136, 279, 7, 7)], 8, base=16, found=True),
-        piece("statue_e", gym_statue(128), 16, back=288),
+        *statue_pair("statue_w", 32), *statue_pair("statue_e", 128),
         # the maze, front first
         gym_block("block_sw", [(2, 13, 4, 15), (2, 15, 5, 16)]),
         gym_block("block_s", [(6, 15, 8, 16)]),
@@ -4568,9 +4779,14 @@ def contest_lobby():
                                      (bx + u, by + 16)], 0, 1, (bx + u, bx + u + 3, by + 16))
                     for u in (1, 12)], leave=LOBBY_FLOOR)
                 for (bx, by) in ((368, 144), (432, 144), (368, 80), (432, 80))]
-    blenders += side_seats([(0, 97, 128, False), (0, 145, 176, False), (481, 97, 128, True),
-                            (481, 145, 176, True)], LOBBY_FLOOR, width=15, back=12, seat=7,
+    for x0, top, east in ((0, 97, False), (0, 145, False), (481, 97, True), (481, 145, True)):
+        sofa, = side_seats([(x0, top, top + 31, east)], LOBBY_FLOOR, width=15, back=12, seat=7,
                            under=2, feet=((2, 5), (10, 13)), cuts=(2, 1), thick=7, tip=2, lip=2)
+        # (its front's bottom corners are cut: its sides its whole columns)
+        cols = lambda a, b: (x0 + 15 - b, x0 + 15 - a) if east else (x0 + a, x0 + b)  # noqa: E731
+        blenders.append(dressed(sofa, {"back": (cols(3, 6), None), "seat": (cols(8, 10), None),
+                                       "foot_0": (cols(3, 4), None),
+                                       "foot_1": (cols(11, 12), None)}))
     return blenders + [
         # the counter, a U in plan: a bar across the front as deep as its
         # drawn top (z 54 to 63), an arm back towards the wall at each end
@@ -4655,12 +4871,15 @@ def dept_store_1f():
         piece("planter_s", [(0, 105, 31, 127)], 9),
         piece("planter_n", [(0, 73, 31, 95)], 9),
         # the computers on the counter's arms
-        piece("pc_w", [(98, 37, 112, 52)], 8, base=10, solid=True, leave=("cdffd5",)),
-        piece("pc_e", [(178, 25, 191, 39)], 8, base=10, solid=True),
+        # (the floor's marks behind the counter left to it: the floors above,
+        # which have these computers too, have another floor)
+        piece("pc_w", [(98, 37, 112, 52)], 8, base=10, solid=True, leave=("cdffd5",),
+              skip=[(6, 2)]),
+        piece("pc_e", [(178, 25, 191, 39)], 8, base=10, solid=True, skip=[(11, 2)]),
         # the counter, a U in plan as the contest lobby's: the bar across the
         # front as deep as its drawn top, the arms back towards the wall (their
         # back corners square: drawn in the counter's own grey)
-        piece("counter", [(96, 24, 112, 63), (176, 24, 192, 63), (96, 44, 192, 63)], 10,
+        piece("counter", [(96, 24, 112, 64), (176, 24, 192, 64), (96, 44, 192, 64)], 10, fill="column",
               leave=DEPT_1F_FLOOR + DEPT_WALL,
               plan=[(96, 34), (112, 34), (112, 54), (176, 54), (176, 34), (192, 34), (192, 64),
                     (96, 64)]),
@@ -4678,13 +4897,23 @@ def dept_store_1f():
 DEPT_GREEN_FLOOR = ("a4eebd", "ffffff", "cdffd5", "b4b4a4", "9cd57b", "d5ded5", "b4de8b")
 
 
+def dept_glass_counter(west, east, bar):
+    """The glass counters' blocks: an arm (x0, x1, foot) at either end, its
+    sides the grey of its own front, 2F's and 4F's 42 deep, 3F's and 5F's 30,
+    and the bar (x0, x1, back, foot) between them, its back its own glass."""
+    def block(name, x0, x1, back, foot, strip):
+        return (name, [(x0, back), (x1, back), (x1, foot), (x0, foot)], 0, 10, strip + (foot,))
+    return [block(n, a[0], a[1], a[2] - (42 if a[2] == 128 else 30), a[2], (a[0] + 4, a[0] + 12))
+            for n, a in (("arm_w", west), ("arm_e", east)) if a] + [
+        block("bar", *bar, (bar[0], bar[0] + 16))]
+
+
 def dept_store_2f():
     return [
-        piece("counter", [(96, 76, 112, 127), (176, 76, 192, 127), (112, 77, 176, 95)], 10,
+        piece("counter", [(96, 76, 112, 128), (176, 76, 192, 128), (112, 77, 176, 96)], 10, fill="column",
               leave=DEPT_GREEN_FLOOR,
               # (the glass bar's top drawn a row below the arms': its back at z 87)
-              plan=[(96, 86), (112, 86), (112, 87), (176, 87), (176, 86), (192, 86), (192, 128),
-                    (176, 128), (176, 96), (112, 96), (112, 128), (96, 128)]),
+              plan=dept_glass_counter((96, 112, 128), (176, 192, 128), (112, 176, 87, 96))),
         piece("wall", [(0, 0, 288, 32)], 32, fill=16, foot=32, side=DEPT_WALL_SIDE),
         piece("side_w", [], 32, side=DEPT_WALL_SIDE, walls=[((0, 128), (0, 32))]),
         piece("side_e", [], 32, side=DEPT_WALL_SIDE, walls=[((288, 32), (288, 128))]),
@@ -4697,10 +4926,9 @@ def dept_store_2f():
 
 def dept_store_3f():
     return [
-        piece("counter", [(96, 24, 112, 63), (176, 24, 192, 63), (112, 45, 176, 63)], 10,
+        piece("counter", [(96, 24, 112, 64), (176, 24, 192, 64), (112, 45, 176, 64)], 10, fill="column",
               leave=DEPT_GREEN_FLOOR,
-              plan=[(96, 34), (112, 34), (112, 55), (176, 55), (176, 34), (192, 34), (192, 64),
-                    (96, 64)]),
+              plan=dept_glass_counter((96, 112, 64), (176, 192, 64), (112, 176, 55, 64))),
         piece("wall", [(0, 0, 288, 32)], 32, fill=16, foot=32, side=DEPT_WALL_SIDE),
         piece("side_w", [], 32, side=DEPT_WALL_SIDE, walls=[((0, 128), (0, 32))]),
         piece("side_e", [], 32, side=DEPT_WALL_SIDE, walls=[((288, 32), (288, 128))]),
@@ -4717,10 +4945,9 @@ DEPT_4F_SHELVES = (16, 32, 208, 224, 240, 256)
 def dept_store_4f():
     return [piece("shelf_%d" % x, [(x, 80, x + 16, 111)], 17, back=80, leave=DEPT_GREEN_FLOOR)
             for x in DEPT_4F_SHELVES] + [
-        piece("counter", [(96, 76, 112, 127), (160, 76, 176, 127), (112, 77, 160, 95)], 10,
+        piece("counter", [(96, 76, 112, 128), (160, 76, 176, 128), (112, 77, 160, 96)], 10, fill="column",
               leave=DEPT_GREEN_FLOOR,
-              plan=[(96, 86), (112, 86), (112, 87), (160, 87), (160, 86), (176, 86), (176, 128),
-                    (160, 128), (160, 96), (112, 96), (112, 128), (96, 128)]),
+              plan=dept_glass_counter((96, 112, 128), (160, 176, 128), (112, 160, 87, 96))),
         piece("wall", [(0, 0, 288, 32)], 32, fill=16, foot=32, side=DEPT_WALL_SIDE),
         piece("side_w", [], 32, side=DEPT_WALL_SIDE, walls=[((0, 128), (0, 32))]),
         piece("side_e", [], 32, side=DEPT_WALL_SIDE, walls=[((288, 32), (288, 128))]),
@@ -4736,13 +4963,12 @@ DEPT_5F_FLOOR = ("ffffcd", "dedea4", "ffc5ac", "cdffcd", "acdeb4", "e6a483", "bd
 
 def dept_store_5f():
     return [
-        piece("counter_e", [(224, 76, 240, 127), (240, 77, 288, 95)], 10, leave=DEPT_5F_FLOOR,
-              plan=[(224, 86), (240, 86), (240, 87), (288, 87), (288, 96), (240, 96), (240, 128),
-                    (224, 128)]),
-        piece("counter", [(80, 24, 96, 63), (176, 24, 192, 63), (96, 45, 176, 63)], 10,
+        piece("counter_e", [(224, 76, 240, 128), (240, 77, 288, 96)], 10, fill="column",
               leave=DEPT_5F_FLOOR,
-              plan=[(80, 34), (96, 34), (96, 55), (176, 55), (176, 34), (192, 34), (192, 64),
-                    (80, 64)]),
+              plan=dept_glass_counter((224, 240, 128), None, (240, 288, 87, 96))),
+        piece("counter", [(80, 24, 96, 64), (176, 24, 192, 64), (96, 45, 176, 64)], 10, fill="column",
+              leave=DEPT_5F_FLOOR,
+              plan=dept_glass_counter((80, 96, 64), (176, 192, 64), (96, 176, 55, 64))),
         piece("wall", [(0, 0, 288, 32)], 32, fill=16, foot=32, side=DEPT_WALL_SIDE),
         piece("side_w", [], 32, side=DEPT_WALL_SIDE, walls=[((0, 128), (0, 32))]),
         piece("side_e", [], 32, side=DEPT_WALL_SIDE, walls=[((288, 32), (288, 128))]),
@@ -4767,40 +4993,65 @@ def dept_store_elevator():
 # The rooftop: a railing all round its edge, the floor seen between its bars
 # (`through`); the vending machines against its back, the elevator's
 # housing with its door, two planters, two benches and two chairs. The
-# roof's ledge outside the railing, and the store's front below it, stay
-# drawn on the floor.
+# roof's ledge outside the railing stays drawn on the floor; the store's
+# front goes down from its edge.
 
 ROOF_FLOOR = ("b4b4a4", "d5ded5", "b4de8b", "9cd57b", "8b8b8b")
 ROOF_LEDGE = ("cdeef6", "dee6ee", "bdcde6", "83838b", "62627b", "ffffff", "9cb4de")
-ROOF_BARS = (48, 8, 64, 19)             # a stretch of the back railing: its top rail and bars
+ROOF_BARS = (50, 11, 66, 20)            # a stretch of the back railing: its posts and lower bar
 
 
 def dept_store_rooftop():
-    rail = ROOF_FLOOR + ROOF_LEDGE
+    def rail(name, x0, y, x1, posts, ends=0):
+        # a railing along a row: its rail 3 deep, 9 px over its foot, its
+        # posts 4 wide every 8 px and the low bar between them; the ledge
+        # before it is the floor's. `ends`: its bar stops that short of the
+        # corners, where its back showed through it
+        return piece(name, [(x0, y, x1, y + 4), (x0 + ends, y + 9, x1 - ends, y + 10)]
+                     + [(p, y + 4, p + 4, y + 11) for p in posts]
+                     + [(p + 1, y + 11, p + 3, y + 12) for p in posts], 9, through=True)
+
+    def side_rail(name, x, y0, y1):
+        # one down a side, drawn as its top line, 4 wide, and the post at its
+        # south end
+        return piece(name, [(x, y0, x + 4, y1 - 1), (x + 1, y1 - 1, x + 3, y1)], 9, through=True,
+                     side=ROOF_BARS, flank=True, foot=y1)
     return [
-        piece("rail_s", [(16, 104, 272, 119)], 11, through=True, leave=rail),
+        side_rail("rail_w", 10, 8, 116),
+        side_rail("rail_e", 274, 40, 116),
+        rail("rail_s", 14, 104, 274, range(18, 274, 8)),
         piece("bench_w", [(80, 83, 112, 95)], 6, leave=ROOF_FLOOR),
         piece("bench_e", [(144, 83, 176, 95)], 6, leave=ROOF_FLOOR),
         side_seat("chair_s", 257, 80, 95, ROOF_FLOOR, True, **PURPLE_CHAIR),
         side_seat("chair_n", 257, 64, 79, ROOF_FLOOR, True, **PURPLE_CHAIR),
         piece("planter_s", [(16, 73, 48, 95)], 11, leave=ROOF_FLOOR),
         piece("planter_n", [(16, 41, 48, 63)], 11, leave=ROOF_FLOOR),
-        # the railings down the sides are drawn as their top line: their long
-        # sides carry the back railing's bars (ROOF_BARS), as Rustboro's
-        # railings' flanks carry the row's
-        piece("rail_e", [(270, 40, 280, 119)], 10, through=True, leave=rail, side=ROOF_BARS),
-        piece("rail_w", [(8, 8, 17, 119)], 10, through=True, leave=rail, side=ROOF_BARS),
         # the housing: its roof drawn from row 17 over its 35-px front, so it
         # stands back to z 52 only - the back railing is drawn over it, seen
         # behind it; laid back to its cells' z 16 it covered the railing and
-        # carried its bars on its roof
-        piece("housing", [(192, 17, 240, 63)], 35, back=52),
+        # carried its bars on its roof. Its doorway goes in 3 px under the
+        # lintel, over a sill drawn in three rows; the door's top rows, which
+        # the lintel hides, are flush with it, or the lintel's lines were
+        # read again on the door
+        piece("housing", [(192, 17, 240, 63)], 35, under=(112, 64, 128, 80), plan=[
+            ("jamb_w", [(192, 52), (200, 52), (200, 63), (192, 63)], 0, 23, (193, 199, 63)),
+            ("jamb_e", [(232, 52), (240, 52), (240, 63), (232, 63)], 0, 23, (193, 199, 63)),
+            ("lintel", [(192, 52), (240, 52), (240, 63), (192, 63)], 23, 35, (193, 199, 40)),
+            ("door", [(200, 52), (232, 52), (232, 60), (200, 60)], 0, 20, (202, 230, 60)),
+            ("door_top", [(200, 52), (232, 52), (232, 63), (200, 63)], 20, 23, (202, 230, 43)),
+            ("sill", [(200, 60), (232, 60), (232, 63), (200, 63)], 0, 0.4, (202, 230, 63))]),
+        # the store's front goes down from its cornice's edge, no floor
+        # before it: the sky far below, wider than the hole, where the
+        # drawing stops (a level one, so that it is lit as the sky round it)
+        piece("front", [(0, 129, 288, 192)], 1, cells=[(x, y) for y in range(8, 12) for x in range(18)],
+              shaft=[(x * 16, 128, x * 16 + 16, 129) for x in range(18)], side=(276, 20, 284, 28),
+              plan=[("front", [(0, 129), (288, 129), (288, 129.1), (0, 129.1)], -63, 0, (4, 12, 192))],
+              flats=[[(-96, -64, 40), (384, -64, 40), (384, -64, 192), (-96, -64, 192)]]),
         piece("vending", [(144, 0, 176, 31)], 24, leave=ROOF_FLOOR + ROOF_LEDGE),
         # round the housing's corner: the back railing turns south, then east
-        piece("rail_ne_e", [(244, 40, 276, 51)], 10, through=True, leave=rail),
-        piece("rail_ne_s", [(240, 11, 248, 39)], 10, through=True, leave=rail, side=ROOF_BARS,
-              foot=49),
-        piece("rail_n", [(16, 8, 244, 19)], 10, through=True, leave=rail),
+        side_rail("rail_ne_s", 242, 8, 52),
+        rail("rail_ne_e", 246, 40, 274, range(250, 274, 8)),
+        rail("rail_n", 14, 8, 242, range(18, 242, 8), ends=4),
     ]
 
 
@@ -4919,7 +5170,9 @@ def trainer_fan_club():
             return (part, [(x0 + a, y0 + za), (x0 + b, y0 + za), (x0 + b, y0 + zb),
                            (x0 + a, y0 + zb)], ya, yb, (x0 + strip[0], x0 + strip[1], y0 + strip[2]))
         return piece(name, [(x0 + 3, y0, x0 + 29, y0 + 1), (x0 + 2, y0 + 1, x0 + 30, y0 + 2),
-                            (x0 + 1, y0 + 2, x0 + 31, y0 + 3), (x0, y0 + 3, x0 + 32, y0 + 23)], 12, leave=("9c9410",), plan=[
+                            (x0 + 1, y0 + 2, x0 + 31, y0 + 3), (x0, y0 + 3, x0 + 32, y0 + 22),
+                            (x0, y0 + 22, x0 + 7, y0 + 23), (x0 + 25, y0 + 22, x0 + 32, y0 + 23)],
+                     12, leave=("9c9410",), plan=[
             ("back", stepped(x0, y0 + 12, [(3, 29), (2, 30), (1, 31), (0, 32)],
                              [(32, y0 + 16), (0, y0 + 16)]), 1, 12, (x0 + 1, x0 + 4, y0 + 22)),
             box("arm_w", 0, 4, 16, 23, 1, 10, (1, 3, 22)),
@@ -4927,11 +5180,40 @@ def trainer_fan_club():
             box("seat", 4, 28, 16, 23, 1, 7, (8, 12, 22)),
             box("foot_w", 2, 7, 14, 23, 0, 1, (3, 5, 23)),
             box("foot_e", 25, 30, 14, 23, 0, 1, (26, 28, 23))])
+    def table(name, x, rows, y0, edge, foot, slab, legs, strips, **kw):
+        # its top with its front edge, rows down to `edge` the top's, `slab`
+        # (height from, to, x0, x1) and `legs` (x0, x1, height from, to,
+        # depth, strip) down to `foot`, and at the back two posts as wide as
+        # its dark outline: their front takes what is drawn there, the top's
+        h, back = foot - edge, y0 + foot - edge
+        return dict(piece(name, [(x + a, r, x + b, s) for a, b, r, s in rows], h, plan=[
+            # (its far corners cut, as drawn)
+            ("slab_%d" % n, [(x + a + 1, back), (x + b - 1, back), (x + b - 1, back + 1),
+                             (x + b, back + 1), (x + b, foot), (x + a, foot), (x + a, back + 1),
+                             (x + a + 1, back + 1)], ya, yb,
+             (x + strips[0], x + strips[1], foot - ya)) for n, (ya, yb, a, b) in enumerate(slab)]
+            + [("leg_%d" % n, [(x + a, foot - d), (x + b, foot - d), (x + b, foot), (x + a, foot)],
+                ya, yb, (x + u, x + v, foot - ya)) for n, (a, b, ya, yb, d, u, v) in enumerate(legs)]
+            + [("post_%d" % a, [(x + a, back + 1), (x + a + 1, back + 1), (x + a + 1, back + 5),
+                                (x + a, back + 5)], 0, slab[-1][0], (x + legs[0][5], x + legs[0][6], foot))
+               for a in (slab[0][2], slab[0][3] - 1)], **kw), alone=True)
+
+    def dining(name, x):
+        # its cloth over its edge, on four legs; the floor's lines in its
+        # shadow run on under it
+        return table(name, x, [(1, 29, 49, 50), (0, 30, 50, 74), (1, 29, 74, 76),
+                               (1, 6, 76, 79), (24, 29, 76, 79)], 49, 72, 79,
+                     [(5, 7, 0, 30), (3, 5, 1, 29)],
+                     [(1, 6, 0, 3, 5, 2, 5), (24, 29, 0, 3, 5, 25, 28)], (1, 5),
+                     under=(48, 80, 64, 96))
+
+    def coffee(name, x):
+        return dict(low_table(name, x, 144, under=(68, 176, 84, 180), ground=0x23e), alone=True)
     return [
         sofa("sofa_ne", 160, 24), sofa("sofa_sw", 0, 136),
-        # the west table: House1's (found east of it, with its teapot), bare
-        piece("table_w", [(66, 144, 94, 177)], 11, leave=GENERIC_RUG, solid=True, fill=1,
-              foot=177),
+        dining("table_nw", 65), dining("table_ne", 97),
+        dict(table_cup(113, 152, under=(68, 176, 84, 180), ground=0x23e), alone=True),
+        coffee("table_w", 66), coffee("table_e", 98),
         # (with the grey line past their dark one: theirs, not the floor's)
         piece("partition_w", [(0, 107, 47, 144), (47, 111, 48, 143)], 26, fill=16, foot=144,
               side=FAN_CLUB_WALL_SIDE, walls=[((48, 144), (48, 133))], solid=True),
@@ -4946,8 +5228,8 @@ def trainer_fan_club():
 
 # Lanette's house on Route 114: the lab's tileset, and the lab's bookcases,
 # desks, computers, books and boxes stand in it as they are (reuse_pieces);
-# what is its own is its shell, two yellow boxes and the desks of two of
-# the lab's computers.
+# what is its own is its shell, two yellow boxes and four of the lab's
+# computers, on shorter desks.
 
 LANETTE_WALL_SIDE = (64, 0, 80, 32)
 
@@ -4957,10 +5239,10 @@ def lanettes_house():
         # two boxes of the lab's yellow
         piece("box_e", [(112, 82, 127, 96)], 6, leave=LAB_SHADOW + LAB_FLOOR),
         piece("box_sw", [(16, 114, 31, 128)], 6, leave=LAB_SHADOW + LAB_FLOOR),
-        # the two computers east of the middle are the lab's; their desks
-        # are a single row, the lab's rails beside each computer
-        piece("desks_e", [(96, 64, 128, 78), (96, 52, 98, 64), (110, 52, 114, 64),
-                          (126, 52, 128, 64)], 8, leave=LAB_SHADOW, back=60),
+        # four of the lab's computers, two east of the middle and two at the
+        # west wall, each on a desk as the lab's, but 19 px deep
+        *[pc for x, y in ((96, 48), (112, 48), (0, 64), (0, 96))
+          for pc in computer_desk("%d_%d" % (x, y), x, y, (x, y) in ((112, 48), (0, 64)), 19)],
         piece("wall", [(0, 0, 176, 32)], 32, fill=16, foot=32, side=LANETTE_WALL_SIDE),
         piece("side_w", [], 32, side=LANETTE_WALL_SIDE, walls=[((0, 128), (0, 32))]),
         piece("side_e", [], 32, side=LANETTE_WALL_SIDE, walls=[((176, 32), (176, 128))]),
@@ -4987,23 +5269,27 @@ def day_care():
         return front_seat(name, x0, x0 + 12, top, top + 14, leave, 6, 2, ((0, 4), (8, 12)))
     grass = DAY_CARE_GRASS + ("838383",)    # and the stools' shadow
     return [
-        stool("stool_w", 34, 65, DAY_CARE_FLOOR), stool("stool_n", 178, 65, grass),
-        stool("stool_s", 146, 97, grass),
+        stool("stool_w", 34, 65, DAY_CARE_FLOOR),
+        dict(stool("stool_n", 178, 65, grass), ground=0x204),
+        dict(stool("stool_s", 146, 97, grass), ground=0x204),
         piece("plant_n", [(0, 82, 16, 111)], 28, leave=DAY_CARE_FLOOR, card=True),
         piece("plant_s", [(0, 114, 16, 143)], 28, leave=DAY_CARE_FLOOR, card=True),
         # the table: its top on four legs, its apron between them, the grass
         # in view under it (its foot the front legs', row 111)
-        piece("table", [(160, 82, 192, 105), (161, 105, 191, 112)], 10, leave=DAY_CARE_GRASS, plan=[
+        piece("table", [(160, 82, 192, 105), (161, 105, 191, 112)], 10, leave=DAY_CARE_GRASS,
+              ground=0x204, under=(112, 80, 128, 96), plan=[
             ("top", [(160, 92), (192, 92), (192, 112), (160, 112)], 7, 10, (165, 169, 105)),
             ("apron", [(166, 110), (186, 110), (186, 112), (166, 112)], 4, 7, (167, 171, 108))]
-            + [("leg_%d" % n, [(x, z), (x + 5, z), (x + 5, z + 5), (x, z + 5)], 0, 7,
-                (161, 166, 112)) for n, (x, z) in enumerate(
-                    [(161, 107), (186, 107), (161, 93), (186, 93)])]),
+            + [("leg_%d" % n, [(x, z), (x + w, z), (x + w, z + 5), (x, z + 5)], 0, 7,
+                (161, 166, 112)) for n, (x, w, z) in enumerate(
+                    # (the back ones as wide as its outline: their front
+                    # takes what is drawn there, the top's planks)
+                    [(161, 5, 107), (186, 5, 107), (160, 1, 93), (191, 1, 93)])]),
         # the post at its west end stands on its row, taller than the
         # pickets (its whole drawing, rows 112-143): on its own row above, it
         # stood a cell behind the fence, apart from it
         piece("fence", [(105, 128, 192, 144)], 15, through=True,
-              leave=DAY_CARE_FLOOR + DAY_CARE_GRASS),
+              leave=DAY_CARE_FLOOR + DAY_CARE_GRASS, under=(64, 96, 80, 112)),
         piece("gatepost", [(96, 112, 105, 144)], 28, leave=DAY_CARE_FLOOR + DAY_CARE_GRASS),
         piece("pc", [(160, 8, 176, 40)], 24, leave=DAY_CARE_WALL, back=32),
         # the crates' rims are the wall's wood: only its paint is left
@@ -5014,7 +5300,9 @@ def day_care():
               plan=[(0, 50), (64, 50), (64, 32), (80, 32), (80, 56), (73, 63), (0, 63)]),
         piece("wall", [(0, 0, 192, 32)], 32, fill=16, foot=32, side=DAY_CARE_WALL_SIDE),
         piece("side_w", [], 32, side=DAY_CARE_WALL_SIDE, walls=[((0, 144), (0, 32))]),
-        piece("side_e", [], 32, side=DAY_CARE_WALL_SIDE, walls=[((192, 32), (192, 144))]),
+        # (the grass south of the table stays the map's own)
+        dict(piece("side_e", [], 32, side=DAY_CARE_WALL_SIDE, walls=[((192, 32), (192, 144))]),
+             skip={(11, 7)}),
     ]
 
 
@@ -5146,7 +5434,15 @@ def tent_lobby():
     side = TENT_WALL_SIDE
     return [
         notice_board("board", 57, 81, TENT_FLOOR),
-        piece("machine", [(176, 56, 192, 88)], 24, leave=TENT_FLOOR),
+        # its screen stands back over the desk its keys are on, 4 px deep
+        # each, the desk on a plinth (as one box its keys stood upright)
+        piece("machine", [(179, 56, 189, 57), (178, 57, 190, 58), (177, 58, 191, 59),
+                          (176, 59, 192, 86), (177, 86, 191, 87), (178, 87, 190, 88)], 24, plan=[
+            ("screen", [(179.5, 80), (188.5, 80), (192, 83.5), (192, 84), (176, 84), (176, 83.5)],
+             9, 24, (177, 178, 75)),
+            plan_block("desk", 176, 192, 80, 88, 2, 9, (179, 189, 86)),
+            plan_block("plinth", 177, 191, 81, 88, 1, 2, (179, 189, 87)),
+            plan_block("foot", 178, 190, 82, 88, 0, 1, (179, 189, 88))]),
         piece("counter_w", [(32, 29, 64, 48), (32, 48, 48, 96), (48, 76, 96, 96)], 6,
               leave=TENT_FLOOR,
               plan=[(32, 35), (64, 35), (64, 48), (48, 48)] + TENT_COUNTER_INNER
@@ -5263,11 +5559,35 @@ def slateport_fan_club():
 
 HARBOR_SEE = ("8bb4ac", "a4cdbd", "9c8b94", "628b83", "739c8b", "62627b", "526ad5", "6a83d5",
               "29418b", "39529c", "acb494", "839473", "6a7b41", "dedec5")
-HARBOR_BARS = (180, 67, 212, 74)
+HARBOR_FACE = (180, 65, 212, 80)     # a stretch of the back railing's front
 HARBOR_WALL_SIDE = (64, 0, 80, 64)
 
 
 HARBOR_STOOL_FLOOR = ("739c8b", "628b83", "a4cdbd", "8bb4ac", "6a7b7b", "9c8b94")
+
+
+HARBOR_QUAY = (56, 144, 62, 160)        # its stone, between a railing and the water
+
+
+def side_rail(name, strip, see, face, tall=15, kerb=4, foot=None):
+    """A railing `tall` px tall that runs north and south, in the 8 px strip
+    its top is drawn in: the long ones' own make turned round. Its rail, the
+    strip's middle four columns, stands on one plane of their front (`face`,
+    a stretch of it, all its rows), its gaps seen through; its kerb, the
+    strip's whole width, is that front's last `kerb` rows. Both run from the
+    front of the long one north of it to the one south, which hides their
+    last rows: listed after them; where none is, `foot` is their end, and
+    the rail's last rows are a skin of their own a hair before the kerb."""
+    a, b, c, d = strip
+    end, hem = (foot, foot) if foot else (d + tall - 1.25, d + tall - 1)
+    skin = [piece("edge_hem_" + name, [(a + 2, foot - kerb, a + 6, foot)], kerb, leave=see,
+                  solid=True, back=foot, foot=foot + 0.25)] if foot else []
+    return [piece("edge_rail_" + name, [(a + 2, b, a + 6, foot - kerb if foot else d)], tall,
+                  through=True, leave=see, side=face, flank=True, back=b + 0.25, foot=end),
+            *skin,
+            piece("edge_kerb_" + name, [(a, b, c, hem)], kerb, leave=see, top=strip, back=b,
+                  side=(face[0], face[3] - kerb, face[2], face[3]), solid=True,
+                  fill="column", behind=True, foot=hem)]
 
 
 def harbor():
@@ -5284,21 +5604,35 @@ def harbor():
                              [(14, 188), (11, 191), (5, 191), (2, 188)]), 4, 6,
              (x0 + 6, x0 + 11, 187)),
             ("post", ring(3, 13, 184, 190, 2), 0, 4, (x0 + 6, x0 + 9, 190))])
+
+    def crate(name, x0, x1, top, foot, dashes=()):
+        # `dashes`: its far edge drawn as those columns alone, what is behind
+        # it between them (in the Aqua Hideout another crate's boards)
+        far = top + 14 + bool(dashes)
+        return piece(name, [(x0, top, x1, foot)], 14, leave=see, ground=0x228, under=(288, 224, 304, 240), plan=[
+            ("box", [(x0, far), (x1, far), (x1, foot), (x0, foot)], 0, 14,
+             (x0 + 4, x0 + 8, foot))] + [
+            ("edge_%d" % a, [(x0 + a, top + 14), (x0 + a + 2, top + 14), (x0 + a + 2, far),
+                             (x0 + a, far)], 13, 14, (x0 + a, x0 + a + 2, top + 1)) for a in dashes])
     return [stool("stool_%d" % x0, x0) for x0 in (144, 192, 240)] + [
         # the crates inside the dark line between them (their sides would be
-        # that line), the line drawn on the floor beside them
-        piece("crate_c", [(352, 192, 383, 239)], 14, leave=see),
-        piece("crate_b", [(320, 176, 351, 207)], 14, leave=see),
-        piece("crate_a", [(289, 160, 319, 207)], 14, leave=see),
-        piece("rail_v", [(272, 176, 280, 240)], 15, through=True, leave=see, side=HARBOR_BARS),
+        # that line), the line drawn on the floor beside them; whole boxes,
+        # their sides the boards of their fronts
+        crate("crate_c", 352, 383, 192, 239, range(1, 31, 4)),
+        crate("crate_b", 320, 351, 176, 207),
+        crate("crate_a", 289, 319, 160, 207),
+        *side_rail("v", (272, 176, 280, 240), see, HARBOR_FACE, foot=240),
         piece("rail_s", [(48, 160, 112, 176), (144, 160, 288, 176), (320, 160, 384, 176)], 15,
-              through=True, leave=see),
-        # from the back railing to the front one: each run down a side is the
-        # drawn line from corner to corner, its foot hidden by the railing it
-        # meets
-        piece("rail_w", [(48, 64, 56, 160)], 15, through=True, leave=see, side=HARBOR_BARS,
-              foot=174),
-        piece("rail_n", [(56, 64, 384, 80)], 15, through=True, leave=see),
+              # (the grid drawn between its first bars, Stern's Shipyard's
+              # tile, is no floor of the quay's: its own)
+              through=True, leave=tuple(c for c in see if c not in ("acb494", "839473", "6a7b41")),
+              under=HARBOR_QUAY),
+        # from the back railing to the front one, the corners theirs
+        # (on the water's shade: the floor laid under their cells is seen in a
+        # hair along the quay's edge, and the room's teal was a line there)
+        *(dict(pc, ground=0x171) for pc in side_rail("w", (48, 80, 56, 160), see, HARBOR_FACE)),
+        piece("rail_n", [(48, 64, 384, 80)], 15, through=True, leave=see, under=(16, 64, 32, 80),
+              ground=0x171),
         piece("wall", [(0, 0, 384, 64)], 56, fill=16, foot=64, side=HARBOR_WALL_SIDE),
         piece("side_w", [], 56, side=HARBOR_WALL_SIDE, walls=[((0, 240), (0, 64))]),
         piece("side_e", [], 56, side=HARBOR_WALL_SIDE, walls=[((384, 64), (384, 240))]),
@@ -5316,16 +5650,194 @@ SHIPYARD_WALL = ("dedede", "ffffff", "8b94a4", "6a7b7b")
 SHIPYARD_WALL_SIDE = (64, 0, 80, 32)
 
 
+# a square of the offices' floor, in both floors' drawings (1F's own ground is
+# the workshop's grid)
+SHIPYARD_OFFICE = (64, 48, 80, 64)
+
+
+def shipyard_desk(name, x, y):
+    """A lavender desk, bare or with its computer. Its back edge is drawn in
+    the colour of the floor's darkest line: not left, or it lay behind the
+    desk as a dark slab - so its shape is its own down to its legs, the
+    floor between them outside it."""
+    return piece(name, [(x, y + 8, x + 32, y + 28), (x + 1, y + 28, x + 5, y + 32),
+                        (x + 27, y + 28, x + 31, y + 32)], 10, ground=0x202, under=SHIPYARD_OFFICE,
+                 leave=tuple(c for c in SHIPYARD_FLOOR if c != "62627b"), solid=True,
+                 side=(x + 18, y + 14, x + 30, y + 24))
+
+
+def plant_machine(name, x, y):
+    """The plant's machine, its drawing's 32 x 47 px from (x, y): a cabinet
+    13 px tall along its whole foot, and on it the tank with its round head,
+    a short cylinder and the thick pipe from it west of it, two drums lying
+    east of it; before them the console, 16 tall. The drawing shows round
+    its outline what it stands before (the workshop's wall, the Aqua
+    Hideout's floor): its shape is its outline."""
+    def at(*pts):
+        return [(x + a, y + b - 1) for a, b in pts]
+
+    def ring(cx, cz, rx, rz, n=12):
+        return at(*[(round(cx + rx * math.cos(math.pi * 2 * k / n), 3),
+                     round(cz + rz * math.sin(math.pi * 2 * k / n), 3)) for k in range(n)])
+    # (x0, x1, first row, last): its outline, row by row, over the cabinet's
+    rows = [(13, 19, 1), (11, 21, 2), (10, 22, 3), (9, 23, 4), (9, 23, 5)] + [
+        (8, 24, r) for r in range(6, 13)] + [
+        (4, 7, 9), (3, 8, 10), (2, 8, 11), (2, 8, 12), (26, 31, 12), (1, 32, 13)]
+    return piece(name, [(x + a, y + r - 1, x + b, y + r) for a, b, r in rows]
+                 + [(x, y + 13, x + 32, y + 47)], 35, plan=[
+        ("cabinet", at((1, 26), (32, 26), (32, 48), (0, 48), (0, 27), (1, 27)), 0, 13,
+         (x + 1, x + 2, y + 47)),
+        ("console", at((15, 42), (32, 42), (32, 48), (15, 48)), 13, 16, (x + 17, x + 18, y + 31)),
+        ("tank", ring(16, 36.5, 8, 5.5, 16), 13, 29, (x + 13, x + 15, y + 29)),
+        ("cylinder", ring(5.25, 29.9, 3, 2.1), 13, 18, (x + 4, x + 7, y + 17)),
+        ("pipe", at((2, 44), (4, 41), (8, 38), (12, 38), (12, 41), (10, 44), (10, 46), (8, 47),
+                    (5, 47), (2, 46)), 13, 20, (x + 13, x + 14, y + 29)),
+        ("drum_n", at((26, 28), (31, 28), (31, 31), (25, 31), (25, 29), (26, 29)), 13, 16, (x + 26, x + 27, y + 17)),
+        ("drum_s", at((25, 34), (31, 34), (31, 37), (25, 37)), 13, 16, (x + 26, x + 27, y + 23))],
+        domes=[(x + 16, y + 35.5, 29, 8, 5.5, 5.5, 16), (x + 5.25, y + 28.9, 18, 3, 2.1, 1.9, 12)])
+
+
+def plank_pile(name, x0, x1, top, ends, foot, base=0, **kw):
+    """Planks laid north and south, their ends 4 px each: the pile's top
+    drawn from row `top`, the ends of its layers from `ends` to `foot` - as
+    many pixels tall as their rows, on a pile `base` tall. Each room has its
+    own: the piles are cut of the same tiles at other lengths."""
+    h = foot - ends
+    return dict(piece(name, [(x0, top, x1, foot)], h, base=base, fill="column", plan=[
+        ("pile", [(x0, top + base + h + 0.25), (x1, top + base + h + 0.25), (x1, foot + base), (x0, foot + base)],
+         base, base + h, (x0 + 2, x0 + 6, foot))], **kw), alone=True)
+
+
+def engine(x, y):
+    """The shipyard engine, from the NW corner of its six rows of tiles.
+    The vault's crown is 28 up: its back at 36 draws on row 8. Its rim
+    meets the bed at row 65. The smaller drum ends at 94, its crown on
+    row 72 and the fan two pixels proud of its face."""
+    def box(a, r, b, s):
+        return (x + a, y + r, x + b, y + s)
+
+    def block(name, a, b, za, zb, lo, hi, u, v, foot):
+        return plan_block(name, x + a, x + b, y + za, y + zb, lo, hi,
+                          (x + u, x + v, y + foot))
+
+    def octagon(name, a, b, za, zb, cut, lo, hi, u, v, foot):
+        # Keep the rear bevels clear of the pixel centres along the outline.
+        plan = [(a + cut, za), (b - cut, za), (b, za + cut + 0.25), (b, zb - cut),
+                (b - cut, zb), (a + cut, zb), (a, zb - cut), (a, za + cut + 0.25)]
+        return (name, [(x + i, y + z) for i, z in plan], lo, hi, (x + u, x + v, y + foot))
+
+    def run(name, profile, za, zb, end, back=0):
+        # Flat ends take one casing colour. Read the back inside the outline.
+        section = [(x + i, h) for i, h in profile]
+        return (name, section, y + za, y + zb, (0, 0), 0, back, (x + end[0], y + end[1]))
+
+    def drum(name, half, za, zb, end, back=0):
+        return run(name, half + [(64 - i, h) for i, h in reversed(half)], za, zb, end, back)
+
+    # The sloping inner faces of the rails cradle the bottom of the motor.
+    mounts = []
+    for side, sign in (("w", -1), ("e", 1)):
+        rail = [(16, 5), (16, 15), (12, 15), (12, 12), (6, 5)]
+        shoulder = [(16, 15), (16, 21), (7, 21), (7, 15)]
+        mounts.append(run("rail_" + side, [(32 + sign * i, h) for i, h in rail], 72, 94, (17, 78)))
+        mounts.append(run("shoulder_" + side, [(32 + sign * i, h) for i, h in shoulder], 74, 82, (17, 59)))
+
+    # Above the white bed the back wall shows past the curve on either side.
+    arch = [box(a, r, 64 - a, s) for a, r, s in (
+        (25, 8, 9), (22, 9, 11), (17, 11, 12), (16, 12, 13), (15, 13, 14),
+        (14, 14, 15), (13, 15, 16), (12, 16, 17), (11, 17, 19), (10, 19, 21),
+        (9, 21, 65), (8, 50, 65))]
+    return [
+        piece("engine_hatch", [box(29, 22, 35, 37), box(28, 23, 36, 37), box(27, 24, 37, 36)],
+              5, base=28, fill="column", plan=[octagon("lid", 27, 37, 55, 65.25, 2, 28, 33, 28, 36, 36)]),
+        piece("engine_head", [box(25, 51, 39, 59)] + [
+            rect for a in (19, 39) for rect in
+            (box(a + 1, 47, a + 5, 61), box(a, 48, a + 6, 60))], 10, base=21, fill="column", plan=[
+                octagon("piston_w", 19, 25, 78, 82, 1, 21, 31, 21, 23, 61),
+                octagon("piston_e", 39, 45, 78, 82, 1, 21, 31, 41, 43, 61),
+                block("lamps", 25, 39, 77, 81, 22, 26, 30, 34, 59)]),
+        piece("engine_motor", [box(16, 53, 48, 89), box(23, 52, 41, 53),
+                               box(24, 51, 40, 52), box(26, 50, 38, 51)],
+              17, base=5, fill="column", run=[
+                  drum("motor", [(26, 5), (20, 12), (20, 15), (23, 20), (27, 22)],
+                       72, 94, (22, 70), 4),
+                  drum("fan", [(30, 10), (27, 12.5), (27, 15.5), (30, 18)], 94, 96, (30, 80)),
+                  *mounts]),
+        piece("engine_vault", arch, 22, base=7, fill="column", run=[
+            drum("shell", [(9, 7), (9, 14), (11.5, 18.75), (17.5, 24.75), (21.5, 25.25),
+                           (22.5, 26.625), (25.75, 28)],
+                 36, 69, (10, 35), 3),
+            drum("rim", [(8, 7), (8, 18), (12, 23), (17, 27), (25, 29)],
+                 69, 72, (9, 50))]),
+        piece("engine_bed", [box(0, 24, 64, 72)], 8, fill="column", behind=True, plan=[
+            block("base", 0, 64, 32, 72, 0, 7, 1, 16, 72),
+            block("step", 0, 64, 32, 48, 7, 8, 1, 63, 41)]),
+        piece("engine_foot", [box(16, 67, 48, 95), box(17, 95, 47, 96)], 5, fill="column", plan=[
+            block("base", 16, 48, 72, 96, 0, 5, 17, 47, 96)]),
+    ]
+
+
+def shipyard_girder(name, x, top, foot):
+    # Four corner irons, with the grid (or the enclosure) visible through
+    # the crosses between them. The orange rim is thirteen pixels deep.
+    h = foot - top - 13
+
+    def bar(part, a, b, near, far, lo, hi, u, v):
+        return plan_block(part, x + a, x + b, foot - far, foot - near, lo, hi,
+                          (x + u, x + v, foot - lo))
+
+    see = SHIPYARD_FLOOR + SHIPYARD_WALL
+    # Read the sides from the west tower, clear of the enclosure wall.
+    frame = piece(name, [(x + a, top, x + a + 4, foot) for a in (0, 12)], h,
+                  through=True, leave=see, flank=True, side=(164, 208 - h, 172, 208),
+                  plan=[bar("post_%d_%d" % (a, d), a, a + 4, d, d + 3, 0, h, 0, 4)
+                        for a in (0, 12) for d in (0, 10)] + [
+        plan_block("side_%d" % a, x + a, x + a + 2, foot - 10.25, foot - 2.75, 0, h - 3, None)
+        for a in (1, 13)] + [
+        bar("rim_%d" % a, a, a + 4, 3, 10, h - 3, h, 0, 4) for a in (0, 12)])
+
+    # Project both faces of the open web. Its backs line up with the
+    # gaps in its front in the cartridge view.
+    def web(part, lo, hi, far, near):
+        return (part, [(x + 4, lo), (x + 12, lo), (x + 12, hi), (x + 4, hi)],
+                foot - far, foot - near)
+
+    return [frame, piece(name + "_web", [(x + 4, top, x + 12, foot)], h,
+                         through=True, leave=see, run=[
+        web("front", 0, h, 3, 0), web("rear", 0, h, 13, 10),
+        web("cap", h - 3, h, 10, 3)])]
+
+
+def shipyard_hook(name, x):
+    # The hoist projects six pixels from the wall. Its bent hook hangs
+    # below the collar, clear of the wall behind it.
+    def run(part, section, za, zb):
+        return (part, [(x + a, h) for a, h in section], za, zb, (0, 0), 0, 0, (x + 7, 8))
+
+    return piece(name, [(x + 6, 0, x + 10, 1), (x + 5, 1, x + 11, 2),
+                        (x + 4, 2, x + 12, 3), (x + 3, 3, x + 13, 12),
+                        (x + 4, 12, x + 12, 13), (x + 5, 13, x + 11, 14),
+                        (x + 6, 14, x + 11, 16), (x + 7, 16, x + 11, 17), (x + 7, 17, x + 12, 18),
+                        (x + 8, 18, x + 12, 21), (x + 3, 17, x + 4, 18),
+                        (x + 2, 18, x + 5, 21), (x + 3, 20, x + 11, 22),
+                        (x + 4, 22, x + 10, 23), (x + 5, 23, x + 9, 24)],
+                 18, base=14, run=[
+        run("drum", [(3, 26), (3, 29), (6, 32), (10, 32), (13, 29), (13, 26),
+                     (10, 23), (6, 23)], 32, 38),
+        run("hook", [(6, 24), (11, 24), (11, 22), (12, 21), (12, 17),
+                     (9, 14), (5, 14), (2, 17), (2, 19), (3.5, 21), (5, 19),
+                     (5, 18), (8, 18), (8, 19), (7, 20), (6, 22)], 36, 38)])
+
+
 def shipyard_1f():
     fl = SHIPYARD_FLOOR
     side = SHIPYARD_WALL_SIDE
     return [
-        # the submarine in its glass capsule, its nose out in front
-        piece("sub_nose", [(192, 136, 224, 157)], 12, leave=fl),
-        piece("capsule", [(176, 72, 240, 136)], 40, leave=fl),
+        *engine(176, 64),
+        shipyard_hook("hook_w", 272), shipyard_hook("hook_e", 320),
         # the robot arm and its console, before the enclosure's wall
-        piece("robot", [(144, 72, 176, 120)], 24, leave=fl),
-        piece("girder_n", [(112, 64, 128, 112)], 44, leave=fl),
+        plant_machine("robot", 144, 73),
+        *shipyard_girder("girder_n", 112, 64, 112),
         # the enclosure's wall and the pillar at its east end
         piece("pillar_e", [(240, 56, 256, 99)], 29, leave=fl),
         piece("wall_enc", [(112, 60, 240, 96)], 27, fill=16, foot=96, side=side),
@@ -5333,22 +5845,22 @@ def shipyard_1f():
         piece("consoles", [(128, 16, 176, 40)], 17, back=32, leave=fl, side=(129, 17, 143, 21)),
         piece("pilaster", [(192, 0, 208, 35)], 35, back=32, leave=fl),
         # the workshop's girder towers and board stacks
-        piece("girder_w", [(160, 144, 176, 207)], 59, leave=fl),
-        piece("girder_e", [(224, 160, 240, 207)], 43, leave=fl),
-        piece("boards_sw", [(112, 176, 160, 240)], 32, leave=fl),
-        piece("boards_se", [(288, 176, 336, 225)], 32, leave=fl),
-        piece("boards_ne", [(304, 48, 336, 113)], 40, leave=fl),
+        *shipyard_girder("girder_w", 160, 144, 208),
+        *shipyard_girder("girder_e", 224, 160, 208),
+        *(plank_pile("boards_%d_%d" % (b[0], b[4]), *b) for b in (
+            (112, 128, 176, 216, 240), (128, 144, 192, 224, 240), (144, 160, 208, 232, 240),
+            (288, 320, 176, 216, 224), (320, 336, 160, 208, 224),
+            (304, 320, 64, 104, 112), (320, 336, 48, 96, 112))),
         # the office
-        piece("table", [(64, 96, 96, 128)], 6, leave=fl, solid=True),
+        piece("table", [(64, 96, 96, 128)], 6, leave=fl, solid=True, ground=0x202, under=SHIPYARD_OFFICE),
         # the desks with their computers, their sides their tops' lavender
-        piece("desk_n", [(0, 66, 32, 97)], 10, leave=fl, solid=True, side=(18, 78, 30, 88)),
-        piece("desk_m", [(0, 114, 32, 145)], 10, leave=fl, solid=True, side=(18, 126, 30, 136)),
-        piece("desk_s", [(0, 162, 32, 193)], 10, leave=fl, solid=True, side=(18, 174, 30, 184)),
+        shipyard_desk("desk_n", 0, 64), shipyard_desk("desk_m", 0, 112),
+        shipyard_desk("desk_s", 0, 160),
         # the model ship on the desk, with the grey strip of the desk's top
         # it stands on (outside the desk's outline, which closes its front)
-        piece("model_ship", [(3, 24, 30, 38)], 10, base=8, leave=SHIPYARD_WALL[2:]),
+        piece("model_ship", [(3, 24, 30, 38)], 10, base=8, leave=SHIPYARD_WALL[2:], ground=0x202),
         # the desk the model ship is on, back to the wall under the ship
-        piece("desk_ship", [(0, 37, 32, 48)], 8, back=32),
+        piece("desk_ship", [(0, 37, 32, 48)], 8, back=32, ground=0x202, under=SHIPYARD_OFFICE),
         # the partition between office and workshop, its door between its
         # two runs; the south one runs on past the map's edge
         piece("partition_n", [(96, 0, 112, 146)], 28, fill=16, foot=146, side=side, against=32,
@@ -5356,7 +5868,7 @@ def shipyard_1f():
         piece("partition_s", [(96, 169, 112, 240)], 28, fill=16, foot=268, side=side,
               walls=[((96, 197), (96, 268)), ((112, 268), (112, 197))]),
         piece("wall", [(0, 0, 336, 32)], 32, fill=16, foot=32, side=side),
-        piece("side_w", [], 32, side=side, walls=[((0, 240), (0, 32))]),
+        piece("side_w", [], 32, side=side, walls=[((0, 240), (0, 32))], ground=0x202),
         piece("side_e", [], 32, side=side, walls=[((336, 32), (336, 240))]),
     ]
 
@@ -5374,31 +5886,23 @@ SHIPYARD_PIT = [(136, 96, 248, 192)]
 
 
 # its back railing's bars, as the Harbor's
-SHIPYARD_BARS = (180, 83, 212, 90)
+SHIPYARD_FACE = (180, 81, 212, 96)
 
 
 def shipyard_2f():
     side = SHIPYARD_WALL_SIDE
     fl = SHIPYARD_FLOOR
-    desk = lambda name, x, y: piece(name, [(x, y + 10, x + 32, y + 33)], 10, leave=fl,  # noqa: E731
-                                    solid=True, side=(x + 18, y + 14, x + 30, y + 24))
     return [
         piece("bin", [(113, 176, 127, 192)], 15, round="lathe", leave=fl),
-        desk("desk_nw", 0, 64), desk("desk_m", 32, 112), desk("desk_s", 32, 160),
-        piece("rail_s", [(128, 192, 256, 208)], 15, through=True, leave=fl),
-        # down each side, its bars its flanks, on to the front railing that
-        # hides its near end; its corner with the back one the room's own
-        # (the run stands in other rooms too)
-        piece("rail_e", [(248, 96, 256, 192)], 15, through=True, leave=fl, side=SHIPYARD_BARS,
-              foot=206),
-        piece("rail_w", [(128, 96, 136, 192)], 15, through=True, leave=fl, side=SHIPYARD_BARS,
-              foot=206),
-        *own_shell([
-            piece("rail_ne", [(250, 80, 256, 96)], 15, through=True, leave=fl, side=SHIPYARD_BARS,
-                  foot=111),
-            piece("rail_nw", [(128, 80, 134, 96)], 15, through=True, leave=fl, side=SHIPYARD_BARS,
-                  foot=111)]),
-        piece("rail_n", [(134, 80, 250, 96)], 15, through=True, leave=fl),
+        shipyard_desk("desk_nw", 0, 64), shipyard_desk("desk_m", 32, 112),
+        shipyard_desk("desk_s", 32, 160),
+        # (on the floor of the workshop below, as drawn inside it)
+        piece("rail_s", [(128, 192, 256, 208)], 15, through=True, leave=fl,
+              ground=0x228, under=(144, 160, 160, 176)),
+        # down each side, from the back railing to the front one
+        *side_rail("e", (248, 96, 256, 192), fl, SHIPYARD_FACE),
+        *side_rail("w", (128, 96, 136, 192), fl, SHIPYARD_FACE),
+        piece("rail_n", [(128, 80, 256, 96)], 15, through=True, leave=fl, under=SHIPYARD_OFFICE),
         piece("wall", [(0, 0, 272, 32)], 32, fill=16, foot=32, side=side),
         piece("side_w", [], 32, side=side, walls=[((0, 240), (0, 32))]),
         piece("side_e", [], 32, side=side, walls=[((272, 32), (272, 240))]),
@@ -5429,8 +5933,9 @@ MINT_SHOP_FLOOR = ("e69c39", "f6c539", "f6e673", "cd8320", "ac5a20")
 def herb_shop():
     return [
         dict(piece("register", [(82, 25, 95, 39)], 8, base=7, solid=True), alone=True),
-        piece("counter", [(0, 44, 96, 63), (80, 28, 96, 44)], 7, leave=MINT_SHOP_FLOOR,
-              plan=[(0, 52), (80, 52), (80, 35), (96, 35), (96, 63), (0, 63)]),
+        # its outline's two rows at the foot, 62 and 63, both the counter's
+        piece("counter", [(0, 44, 96, 64), (80, 28, 96, 44)], 7, leave=MINT_SHOP_FLOOR,
+              under=(96, 32, 112, 40), plan=[(0, 52), (80, 52), (80, 35), (96, 35), (96, 64), (0, 64)]),
     ] + room_shell(176, 128)
 
 
@@ -5455,34 +5960,32 @@ def safari_rest_house():
 
 # The Weather Institute on Route 119: the lab's furniture stands in it as it
 # is (reuse_pieces) - desks, computers, chairs, plants; its own are its
-# partitions, white-topped walls 29 px tall: on 1F two running down from the
-# back wall, and one across the room, its doorway between two posts.
+# desks with their computers, and its partitions, white-topped walls 29 px
+# tall: on 1F two running down from the back wall, and one across the room,
+# its doorway between two posts.
 
 INSTITUTE_SIDE = (176, 133, 192, 160)
 INSTITUTE_FLOOR = ("d5d5d5", "acacb4", "9c9ca4", "7b7b83")
 
 
-def institute_desk(name, x, y):
-    """A desk a column wide under one of the lab's computers (found again at
-    cell (x, y) // 16): the lab's desk, drawn shorter - its rails beside the
-    computer, its top back to 12 px into the computer's cell."""
-    return piece(name, [(x, y + 20, x + 16, y + 49), (x, y + 4, x + 2, y + 20),
-                        (x + 14, y + 4, x + 16, y + 20)], 8, leave=INSTITUTE_FLOOR, back=y + 12)
-
-
 def institute_1f():
     side = INSTITUTE_SIDE
-    return side_seats([(161, 80, 96, False), (209, 80, 96, True), (241, 80, 96, False),
-                       (289, 80, 96, True)], INSTITUTE_FLOOR + ("94949c",), under=2,
-                      feet=((1, 4), (10, 13)), cuts=(2, 1)) + [
+    return [
         # the bed: its mattress 6 px (the footboard and legs its front), its
         # top back to the headboard, which stands at its head, the wall seen
         # between its rails (as a 17 px box, its blanket stood up)
         piece("bed", [(4, 42, 28, 64)], 6, leave=INSTITUTE_FLOOR, back=42, solid=True,
-              side=(10, 48, 16, 54)),
-        piece("bed_head", [(5, 32, 27, 42)], 10, card=True, leave=INSTITUTE_FLOOR),
+              side=(10, 48, 16, 54), top=(0, 44, 32, 45)),
+        # the two plants at the partition's back, as far down as it shows them
+        # (named edges, as the headboard: its colours are the room's other
+        # plants' too, and were left as the room's)
+        piece("edge_plant_w", [(16, 109, 32, 124)], 15, card=True, leave=INSTITUTE_FLOOR),
+        piece("edge_plant_e", [(304, 109, 320, 124)], 15, card=True, leave=INSTITUTE_FLOOR),
+        piece("edge_bed_head", [(5, 32, 27, 42)], 10, card=True, leave=INSTITUTE_FLOOR),
         piece("bookcases", [(128, 16, 192, 48)], 20, leave=INSTITUTE_FLOOR, against=32),
-    ] + [institute_desk("desk_%d" % x, x, 64) for x in (176, 192, 256, 272)] + [
+    ] + [
+        pc for x in (176, 192, 256, 272) for pc in computer_desk("%d" % x, x, 64, x % 80 == 32)] + [
+        *lab_computer(208, under=(64, 32, 80, 48)),
         piece("partition_ww", [(48, 0, 64, 99)], 29, fill=16, foot=99, side=side, against=32,
               walls=[((48, 32), (48, 99)), ((64, 99), (64, 32))]),
         piece("partition_we", [(112, 0, 128, 99)], 29, fill=16, foot=99, side=side, against=32,
@@ -5497,20 +6000,23 @@ def institute_1f():
 
 
 
-# 2F: the partition down its west side in two runs (the south one on past
-# the map's edge), desks under the two computers at its west end (the eight
-# in the middle stand on 1F's, found again), and the last of the bookcases
+# 2F: the partition down its west side in two runs (the south one to the
+# map's edge), the desks 1F's are not found again as (two at its west end,
+# four along the shelves' shade), and the last of the bookcases
 # (the four before it are 1F's pairs, found again).
 
 def institute_2f():
     side = INSTITUTE_SIDE
-    return [institute_desk("desk_16_%d" % y, 16, y) for y in (48, 128)] + [
+    return [pc for x, y in ((16, 48), (128, 48), (144, 48), (208, 48), (224, 48), (16, 128))
+            for pc in computer_desk("%d_%d" % (x, y), x, y, x in (144, 224))] + [
+        *lab_computer(16, under=(48, 32, 64, 48)),
         # the last bookcase, single (the pairs before it are 1F's)
         piece("bookcase_e", [(208, 16, 240, 48)], 20, leave=INSTITUTE_FLOOR, against=32),
         piece("partition_n", [(64, 0, 80, 99)], 29, fill=16, foot=99, side=side, against=32,
               walls=[((64, 32), (64, 99)), ((80, 99), (80, 32))], solid=True),
-        piece("partition_s", [(64, 112, 80, 176)], 29, fill=16, foot=205, side=side,
-              walls=[((64, 141), (64, 205)), ((80, 205), (80, 141))], solid=True),
+        # (cut at the map's edge, its white top its cut end)
+        piece("partition_s", [(64, 112, 80, 176)], 29, fill=16, foot=176, side=side,
+              walls=[((64, 141), (64, 176)), ((80, 176), (80, 141))], solid=True),
     ] + room_shell(320, 176)
 
 
@@ -5554,24 +6060,34 @@ CABLE_SEE = ("d5d539", "62627b")
 
 
 # the near railing's own bars, the dark of the track between them
-CABLE_BARS = (20, 107, 52, 114)
+CABLE_PIT = (16, 92, 24, 100)        # the dark of the pits
+CABLE_FACE = (20, 105, 52, 120)
 CABLE_FLOOR = ("acb4bd", "8b94a4", "dedede", "d5d539")
 
 
 def cable_car_station():
     see = CABLE_SEE
 
-    def rail(name, shape, side=None):
-        return piece(name, shape, 15, through=True, leave=see, side=side)
+    def rail(name, shape, **kw):
+        return piece(name, shape, 15, through=True, leave=see, **kw)
 
+    # the runs down the gap as the Aqua Hideout's side railings: one plane of
+    # bars on a kerb, from the far railing's front to the near one's, the
+    # corner posts the long ones'
+    gaps = [pc for name, x in (("w", 88), ("e", 112))
+            for pc in side_rail(name, (x, 88, x + 8, 104), see, CABLE_FACE)]
     return [
         piece("machine", [(192, 112, 208, 144)], 16, leave=("d5d539",)),
-        rail("rail_gap_w", [(88, 72, 95, 88), (88, 88, 96, 120)], CABLE_BARS),
-        rail("rail_gap_e", [(112, 72, 120, 120)], CABLE_BARS),
-        rail("rail_near_w", [(0, 104, 88, 120)]),
-        rail("rail_near_e", [(120, 104, 208, 120)]),
-        rail("rail_far_w", [(0, 72, 88, 88)]),
-        rail("rail_far_e", [(120, 72, 208, 88)]),
+        # the control panel, hung on the far railing over the track
+        piece("panel", [(32, 66, 64, 80)], 11, base=8, leave=see,
+              plan=[("box", [(33, 85), (63, 85), (63, 86), (64, 86), (64, 88), (32, 88), (32, 86), (33, 86)],
+                     8, 19,
+                     (33, 35, 80))]),
+        rail("rail_near_w", [(0, 104, 96, 120)], under=CABLE_PIT),
+        rail("rail_near_e", [(112, 104, 208, 120)], under=CABLE_PIT),
+    ] + own_shell(gaps) + [
+        rail("rail_far_w", [(0, 72, 94, 88), (94, 81, 96, 88)]),
+        rail("rail_far_e", [(114, 72, 208, 88), (112, 81, 114, 88)]),
     ] + side_seats([(0, 120, 151, False), (0, 152, 183, False)], CABLE_FLOOR, width=16, back=11,
                    seat=6, under=3, feet=((1, 5), (11, 15)), cuts=(2, 1)) + room_shell(208, 192)
 
@@ -5623,6 +6139,357 @@ def bike_shop():
 
 
 
+# New Mauville. The entrance is a cave: its rock climbs two levels round the
+# floor, a step with a lit edge between them, and the door stands in its
+# back wall in a metal frame.
+
+# the door, the two drawings its script swaps (NewMauville_Entrance_OnLoad)
+NEW_MAUVILLE_DOOR_OPEN, NEW_MAUVILLE_DOOR_SHUT = 0x2C3, 0x314
+NEW_MAUVILLE_ENTRANCE_SHUT = {(3, 0): 0x314, (4, 0): 0x315, (5, 0): 0x316,
+                              (3, 1): 0x31C, (4, 1): 0x31D, (5, 1): 0x31E}
+
+
+def new_mauville_door(name, state, sill=0):
+    """The door in its frame, standing while its first cell is `state`: two
+    posts and a lintel as tall as the wall, 2 px out of the rock, and the
+    shutter (or the dark of the passage) between them. `sill`: the rows of
+    rock drawn under the shutter."""
+    z0, z1, post, foot = 31, 34, (50, 55, 32), 32 - sill
+    return piece(name, [(48, 0, 96, foot), (48, foot, 56, 32), (88, foot, 96, 32), (49, 32, 56, 33),
+                        (50, 33, 56, 34), (88, 32, 95, 33), (88, 33, 94, 34)], 32,
+                 when=(3, 0, state), plan=[
+        ("post_w", [(48, z0), (56, z0), (56, z1), (48, z1)], 0, 22, post),
+        ("post_e", [(88, z0), (96, z0), (96, z1), (88, z1)], 0, 22, post),
+        ("lintel", [(48, z0), (96, z0), (96, z1), (48, z1)], 22, 32, (60, 84, 11)),
+        ("leaf", [(56, 31), (88, 31), (88, 32.4), (56, 32.4)], 1.4 * sill, 22, (60, 84, 30))])
+
+
+def new_mauville_entrance():
+    """The back wall 32 px, the sides the two slopes the cave draws, each a
+    level up with its lit step, and the rock south of the floor a level
+    tall, cut back round the light of the way out."""
+    def slope(name, m):
+        # m: x across the room, mirrored for the east side
+        inner, outer = (23, 60), (7, 60)
+        shape = [[(m(0), 0), (m(4), 0), (m(16), 16), (m(20), 16), (m(32), 32), (m(32), 113),
+                  (m(16), 113), (m(16), 128), (m(0), 128)]]
+        return piece(name, shape, 32, run=[
+            ("low", [(m(32), 0), (m(20), 16), (m(16), 16), (m(16), 0)], 32, 129, (0, 0), 0, 0,
+             (m(inner[0]), inner[1])),
+            ("high", [(m(16), 0), (m(16), 16), (m(4), 32), (m(0), 32), (m(0), 0)], 32, 144, (0, 0), 0, 0,
+             (m(outer[0]), outer[1]))])
+    return [
+        new_mauville_door("door", NEW_MAUVILLE_DOOR_OPEN),
+        slope("block_w", lambda x: x),
+        slope("block_e", lambda x: 144 - x),
+        piece("block_s", [[(0, 113), (56.6, 113), (63.6, 120), (81.4, 120), (88.4, 113), (144, 113),
+                           (144, 144), (0, 144)]], 16, fill=16, side=(0, 128, 16, 144), plan=[
+            ("west", [(0, 129), (56.6, 129), (63.6, 136), (63.6, 144), (0, 144)], 0, 16, None),
+            ("way_out", [(63.6, 136), (81.4, 136), (81.4, 144), (63.6, 144)], 0, 16, None),
+            ("east", [(88.4, 129), (144, 129), (144, 144), (81.4, 144), (81.4, 136)], 0, 16, None)]),
+        piece("wall", [(0, 0, 144, 32)], 32, fill=16, foot=32, side=(32, 0, 48, 32)),
+    ]
+
+
+# Inside, rooms and passages walled off from each other in the black: every
+# wall 23 px, white-topped. Those across the room, 5 px thick, are given as
+# (x0, x1, the row they stand on, which ends the passages open beside: the
+# brown post there, "w", "e"); those down it, 8 px (16 where two rooms'
+# walls touch), as (x0, x1, z0, z1).
+NEW_MAUVILLE_TALL = 23
+NEW_MAUVILLE_ACROSS = [
+    (56, 248, 32, ""), (392, 648, 32, ""), (240, 400, 64, "we"), (88, 216, 80, ""), (8, 64, 112, "e"),
+    (80, 136, 112, "w"), (248, 392, 112, ""), (184, 224, 144, "e"), (240, 312, 144, "w"),
+    (8, 64, 160, "e"), (80, 136, 160, "w"), (392, 648, 160, "we"), (184, 312, 208, "we"),
+    (8, 64, 224, "e"), (80, 136, 224, "w"), (184, 424, 240, ""), (128, 192, 288, "we"),
+    (136, 184, 336, ""), (224, 424, 336, "w"), (8, 136, 368, ""), (472, 584, 368, ""),
+    (416, 480, 384, "we"), (576, 648, 384, "w"), (128, 192, 416, "we"), (192, 240, 416, "we"),
+    (256, 352, 416, "we"), (424, 472, 432, ""), (584, 616, 432, ""), (136, 184, 464, ""),
+    (472, 584, 464, "we"), (8, 40, 496, "w"), (88, 136, 496, "e"), (184, 424, 496, "we"),
+    (216, 344, 544, ""), (424, 512, 544, "e"), (528, 584, 544, "w"), (576, 624, 560, "we"),
+    (80, 224, 576, "we"), (336, 432, 576, "we"), (496, 576, 608, "w"), (584, 648, 608, "e"),
+    (40, 216, 624, "w"), (344, 424, 624, ""), (216, 344, 656, "we"), (424, 584, 656, "we"),
+]
+# the ends of the walls between two rooms, brown all round
+NEW_MAUVILLE_ENDS = [(320, 336, 288), (304, 320, 448), (256, 272, 592)]
+NEW_MAUVILLE_DOWN = [
+    (56, 64, 32, 107), (240, 248, 32, 59), (392, 400, 32, 59), (640, 648, 32, 155), (80, 88, 72, 107),
+    (216, 224, 72, 139), (240, 248, 104, 139), (392, 400, 104, 155), (8, 16, 112, 155),
+    (128, 136, 112, 155), (184, 192, 144, 203), (304, 312, 144, 203), (8, 16, 160, 219),
+    (128, 136, 160, 219), (8, 16, 224, 363), (128, 136, 224, 283), (184, 192, 240, 283),
+    (320, 336, 240, 283), (416, 424, 240, 331), (128, 136, 328, 363), (184, 192, 328, 411),
+    (304, 320, 336, 411), (416, 424, 336, 379), (8, 16, 368, 491), (128, 136, 368, 411),
+    (472, 480, 368, 379), (576, 584, 368, 379), (640, 648, 384, 603), (304, 320, 416, 443),
+    (416, 424, 424, 491), (472, 480, 424, 459), (576, 584, 424, 459), (616, 624, 424, 555),
+    (128, 136, 456, 491), (184, 192, 456, 491), (40, 48, 488, 619), (80, 88, 488, 571),
+    (216, 224, 544, 571), (256, 272, 544, 587), (336, 344, 544, 571), (424, 432, 544, 571),
+    (576, 584, 544, 555), (576, 584, 600, 651), (216, 224, 616, 651), (336, 344, 616, 651),
+    (424, 432, 616, 651),
+]
+NEW_MAUVILLE_STRETCH = 32               # how long a piece of wall is
+NEW_MAUVILLE_SIDE = (264, 41, 280, 64)      # a stretch of wall with nothing by it
+NEW_MAUVILLE_FLOOR = ("acbdac", "83948b", "d5ded5", "cdcdcd")
+NEW_MAUVILLE_SEE = NEW_MAUVILLE_FLOOR + ("eeeede", "cdcdb4", "acac8b", "947b6a", "000000")
+# the barriers' two colours, the cells of their tops, and what those hold;
+# down, the wall and the floor they stood across (NewMauville_Inside's
+# SetBarrierState scripts)
+NEW_MAUVILLE_BARRIERS = {"blue": (0x2B7, ((10, 0), (10, 16), (23, 34))),
+                         "green": (0x2B6, ((21, 2), (28, 22), (10, 24), (37, 33)))}
+NEW_MAUVILLE_DOWN_CELLS = (0x269, 0x271, 0x26D, 0x281)
+NEW_MAUVILLE_OPEN = {(x, y + k): m for (_, at) in NEW_MAUVILLE_BARRIERS.values() for (x, y) in at
+                     for k, m in enumerate(NEW_MAUVILLE_DOWN_CELLS)}
+NEW_MAUVILLE_BUTTONS = {"blue": (0x236, ((6, 11), (13, 10), (16, 22), (4, 26), (30, 38))),
+                        "green": (0x22E, ((2, 11), (17, 10), (25, 18), (18, 36))),
+                        "red": (0x23E, ((33, 6),))}
+NEW_MAUVILLE_BUTTON = ((1, 10.5), (4.15, 5.42), (8, 3.6), (11.85, 5.42), (15, 10.5), (11.7, 13.7), (8, 15.5),
+                       (4.3, 13.7))       # its plan, round its drawing's outline
+# the generator, in plan: its drum's west half and two of the feet at its
+# corners, each (x west of its middle, z)
+NEW_MAUVILLE_DRUM = ((5.5, 33.25), (10.2, 34.8), (22.7, 48.4), (23.75, 51.5), (23.75, 61.5), (20, 67),
+                     (12, 73.5), (9.5, 75), (6, 76))
+NEW_MAUVILLE_FOOT_N = ((22, 41.7), (16.5, 36.2), (15, 35.3), (12.1, 35.3), (11.8, 36.2), (11, 36.2), (11, 50), (22, 50))
+NEW_MAUVILLE_FOOT_S = ((21, 60), (21, 71.3), (18, 73.7), (15, 75.2), (9, 75.2), (9, 60))
+# the generator's rows 2 and 3, its lamps out
+NEW_MAUVILLE_GENERATOR_OFF = {(32 + n % 4, 2 + n // 4): 0x2F0 + n for n in range(8)}
+
+
+def run_box(part, x0, x1, z0, z1, y0, y1, end):
+    """A `run` part (piece) that is a plain box: its sides the one colour of
+    the drawing's texel `end`, its back its front again."""
+    return (part, [(x0, y0), (x1, y0), (x1, y1), (x0, y1)], z0, z1, (0, 0), 0, z1 - z0, end)
+
+
+def ring_plan(cx, cz, rx, rz, sides=16):
+    """A polygon round an ellipse (none of it outside)."""
+    k = 1 / math.cos(math.pi / sides)
+    return [(cx + rx * k * math.cos(2 * math.pi * (n + 0.5) / sides),
+             cz + rz * k * math.sin(2 * math.pi * (n + 0.5) / sides)) for n in range(sides)]
+
+
+def nm_crate(name, x, y, opened=False, see=NEW_MAUVILLE_SEE, **kw):
+    """A cardboard box 6 px tall, its drawing's rows from y; open, a flap
+    stands up out of it."""
+    side = (x + 3, y + 12)
+    shape = [(x, y + 2, x + 13, y + 15)]
+    run = [run_box("box", x, x + 13, y + 8, y + 15, 0, 6, side)]
+    if opened:
+        shape = [(x, y, x + 7, y + 15), (x + 7, y + 2, x + 13, y + 15)]
+        run += [("flap", [(x, 6), (x + 7, 6), (x + 7, 10), (x + 4, 9.6), (x, 7.6)], y + 10, y + 12,
+                 (0, 0), 0, 2, (x + 2, y + 4))]
+    return piece(name, shape, 6, leave=see, run=run, **kw)
+
+
+def nm_desk(name, x, y, w):
+    """A metal desk against the wall, 12 px: its drawers' front from the
+    wall's foot 7 px into the room."""
+    return piece(name, [(x, y + 4, x + w, y + 23)], 12, leave=NEW_MAUVILLE_SEE,
+                 run=[run_box("desk", x, x + w, y + 16, y + 23, 0, 12, (x + 1, y + 13))])
+
+
+def nm_pump(name, x, y):
+    """A pump: the cream cabinet with the pipe lying across its top, the
+    console beside it, and behind them the green tank and two rolls by the
+    wall."""
+    at = lambda points: [(x + a, y + b) for (a, b) in points]
+    tank = at([(8.02, 34), (8.02, 30.9), (8.7, 29.3), (11.4, 26.4), (13.5, 25.35), (18.5, 25.35),
+               (21.9, 27), (23.7, 30.6), (23.7, 33), (21.5, 36.5), (18.5, 37.5), (13.5, 37), (9, 35.3)])
+    strip = (x + 14, x + 17, y + 24)
+    return piece("pump_" + name, [(x, y + 1, x + 32, y + 48)], 24, leave=NEW_MAUVILLE_SEE, plan=[
+        ("cabinet", at([(0, 28.2), (1, 27.2), (15, 27.2), (15, 48), (0, 48)]), 0, 14,
+         (x + 3, x + 12, y + 48)),
+        ("console", at([(15, 42), (32, 42), (32, 48), (15, 48)]), 0, 16, (x + 29, x + 31, y + 48)),
+        ("stub", at([(1.98, 33.3), (4.3, 31.05), (6.7, 31.05), (8.4, 32.8), (8.4, 35), (1.98, 35)]), 14, 22,
+         (x + 4, x + 7, y + 18)),
+        ("pipe", at([(3, 41), (8, 35.6), (12, 35.6), (13, 38), (13, 42), (9, 47.5), (4, 47.5), (3, 46)]),
+         14, 18, (x + 5, x + 8, y + 30)),
+        ("low", tank, 0, 8, strip), ("mid", tank, 8, 16, strip), ("top", tank, 16, 24, strip),
+        ("rolls", at([(24, 25.3), (26.4, 24.15), (30.6, 24.15), (32, 25.5), (32, 32), (24, 32)]), 0, 12,
+         (x + 25, x + 26, y + 24))])
+
+
+def nm_generator(name, state):
+    """The generator on its plate, its lamps lit or out (`state`, the
+    metatile of its cell (32,2)): a drum with a foot at each corner, a collar
+    on it and the mouth on that, each a prism round its ring as drawn."""
+    at = lambda half, m=1: [(544 - m * u, z) for (u, z) in half]
+
+    def foot(part, m, plan):
+        return (part, at(plan, m), 5, 16, (537, 551, 70))
+
+    def ring(rx, back, front):
+        # (the back's ellipse and the front's, joined at its widest)
+        return ring_plan(544, (back + front) / 2, rx, (front - back) / 2)
+    return piece(name, [(523, 17, 565, 25), (520, 25, 568, 70)], 26,
+                 leave=NEW_MAUVILLE_SEE + ("dedec5", "ffffe6", "b4b4a4", "7b7b6a"),
+                 when=(32, 2, state), skip=[(x, y) for x in range(32, 36) for y in range(1, 5)], plan=[
+        ("drum", at(NEW_MAUVILLE_DRUM) + at(NEW_MAUVILLE_DRUM, -1)[::-1], 5, 16, (537, 551, 70)),
+        foot("foot_nw", 1, NEW_MAUVILLE_FOOT_N), foot("foot_ne", -1, NEW_MAUVILLE_FOOT_N),
+        foot("foot_sw", 1, NEW_MAUVILLE_FOOT_S), foot("foot_se", -1, NEW_MAUVILLE_FOOT_S),
+        ("collar", ring(17, 41, 68), 16, 21, (538, 550, 50)),
+        ("mouth", ring(9.5, 45, 59), 21, 26, (540, 547, 37))])
+
+
+def new_mauville_furniture():
+    see = NEW_MAUVILLE_SEE
+    at = lambda cells: {"at": cells[1:]}
+
+    def each(cells, make):
+        return [make("%d_%d" % c, c[0] * 16, c[1] * 16) for c in cells]
+
+    out = []
+    for colour, (up, cells) in NEW_MAUVILLE_BUTTONS.items():
+        x, y = cells[0][0] * 16, cells[0][1] * 16
+        # pressed, it is the floor's (its script swaps the metatile)
+        out.append(piece("button_" + colour, [(x + 1, y, x + 15, y + 15)], 3, leave=NEW_MAUVILLE_FLOOR,
+                         when=cells[0] + (up,), plan=[("cap", [(x + a, y + b) for (a, b) in NEW_MAUVILLE_BUTTON], 0, 3,
+                                                       (x + 6, x + 10, y + 15))], **at(cells)))
+    # the boxes on the floor, apart by the shadow on the floor beside them
+    for name, cells, opened in (
+            ("a", ((39, 6), (38, 7), (39, 7), (5, 24), (7, 24), (6, 25), (7, 25), (2, 26), (2, 27),
+                   (13, 27), (2, 28), (6, 28), (7, 28), (13, 28)), False),
+            ("b", ((1, 19), (1, 20), (1, 27), (1, 28)), False),
+            ("c", ((38, 6), (27, 7), (36, 7), (2, 17), (2, 20), (18, 23), (2, 24), (4, 24), (6, 24),
+                   (5, 25), (14, 28)), True),
+            ("d", ((1, 18), (1, 25), (1, 26)), True)):
+        out.append(nm_crate("crate_" + name, cells[0][0] * 16, cells[0][1] * 16, opened,
+                            NEW_MAUVILLE_FLOOR, **at(cells)))
+    # those against a wall
+    out += each(((18, 14), (19, 33), (29, 33), (9, 35)),
+                lambda n, x, y: nm_crate("crate_" + n, x, y + 8))
+    out += each(((2, 6), (5, 22), (17, 25), (18, 33), (20, 33), (7, 35), (8, 35), (10, 35)),
+                lambda n, x, y: nm_crate("crate_" + n, x, y + 8, True))
+    # and on the long desks
+    out += each(((5, 1), (13, 14), (34, 22)), lambda n, x, y: piece(
+        "crate_desk_" + n, [(x + 2, y - 3, x + 15, y + 10)], 7, base=12, leave=see,
+        run=[run_box("box", x + 2, x + 15, y + 16, y + 22, 12, 19, (x + 5, y + 7))]))
+    out += each(((5, 1), (13, 14), (34, 22)), lambda n, x, y: nm_desk("desk_" + n, x, y, 32))
+    out += each(((7, 22), (31, 22), (32, 22), (18, 25), (30, 33), (33, 37), (34, 37)),
+                lambda n, x, y: nm_desk("desk_" + n, x, y, 16))
+    out += each(((14, 1), (36, 1), (12, 8), (24, 14), (17, 14), (24, 20)), lambda n, x, y: piece(
+        "cooler_" + n, [(x, y, x + 16, y + 24)], 16, leave=see,
+        run=[run_box("box", x, x + 16, y + 16, y + 24, 0, 16, (x + 1, y + 12))]))
+    out += each(((12, 1), (13, 1), (25, 1), (37, 1), (25, 14), (25, 20)), lambda n, x, y: piece(
+        "panel_" + n, [(x, y + 1, x + 16, y + 23)], 15, leave=see,
+        run=[run_box("box", x, x + 16, y + 16, y + 23, 0, 15, (x + 10, y + 20))]))
+    out += [piece("shelf_%d_%d" % (x, y), [(x * 16, y * 16 + 11, x * 16 + w, y * 16 + 39)], 21, leave=see,
+                  run=[("box", [(x * 16, 0), (x * 16 + w, 0), (x * 16 + w, 19.8 if w == 32 else 21),
+                                (x * 16 + w - 1, 21),
+                                (x * 16 + 1, 21), (x * 16, 19.8)], y * 16 + 32, y * 16 + 39, (0, 0), 0, 7,
+                        (x * 16 + 1, y * 16 + 24))])
+            for x, y, w in ((27, 0, 32), (6, 5, 32), (17, 7, 32), (34, 32, 32), (14, 32, 32), (27, 32, 32),
+                            (19, 13, 16))]
+    for (x, y) in ((1, 13), (29, 1), (22, 14), (38, 1)):
+        out.append(nm_pump("%d_%d" % (x, y), x * 16, y * 16))
+    for (x, y) in ((5, 20), (37, 3)):
+        x, y = x * 16, y * 16
+        out.append(piece("stool_%d" % x, [(x + 2, y + 1, x + 14, y + 14)], 7,
+                         leave=NEW_MAUVILLE_FLOOR + ("7b7b6a",), plan=[
+            ("seat", [(x + a, y + b) for (a, b) in (
+                (2, 11.4), (5, 8.8), (5.4, 8.4), (10.6, 8.4), (11, 8.8), (14, 11.4), (14, 13.2),
+                (11.5, 15), (4.5, 15), (2, 13.2))], 5, 7, (x + 5, x + 11, y + 10)),
+            ("foot", octagon(x + 4, x + 12, y + 9.5, y + 14, 1.8), 0, 5, (x + 6, x + 10, y + 13))]))
+    # the workbench: a slatted top 4 px thick on a blue frame
+    out.append(piece("workbench", [(64, 294, 96, 307), (65, 307, 95, 319)], 15, leave=NEW_MAUVILLE_FLOOR, run=[
+        ("top", [(64, 11), (96, 11), (96, 13.8), (95, 15), (65, 15), (64, 13.8)], 309, 319, (0, 0), 0, 10, (70, 305)),
+        run_box("frame", 65, 95, 309, 319, 2, 11, (67, 309)),
+        run_box("leg_w", 65, 69, 309, 319, 0, 2, (67, 309)),
+        run_box("leg_e", 91, 95, 309, 319, 0, 2, (67, 309))]))
+    # a red tool case lying askew
+    for (x, y) in ((2, 19), (3, 20)):
+        x, y = x * 16, y * 16
+        out.append(piece("case_%d" % x, [[(x + a, y + b) for (a, b) in (
+            (0, 5.5), (6, 0), (8, 0), (8, 4), (10, 4), (13, 6), (13, 9), (8.4, 14.4), (5.6, 14.4), (0, 8.6))]], 3,
+                         leave=NEW_MAUVILLE_FLOOR,
+                         plan=[("case", [(x + a, y + b) for (a, b) in (
+                             (0, 9.5), (6.4, 3.1), (8, 3), (8, 6.6), (13, 9.3), (8, 14), (6, 14), (2, 11),
+                             (0, 11))], 0, 3,
+                                (x + 4, x + 7, y + 15))]))
+    out.append(nm_generator("generator", 0x2D8))
+    # the plate under it, 5 px, turned up against the wall
+    out.append(piece("plate", [(512, 24, 576, 80)], 5, leave=see[4:], behind=True, run=[
+        run_box("slab", 512, 576, 32, 80, 0, 5, (520, 77)),
+        run_box("lip", 512, 576, 32, 33, 5, 8, (520, 77))]))
+    # the way in: three steps up through the gap in the wall
+    out.append(piece("steps", [(512, 520, 528, 544)], 6, stand=True, leave=("000000",), run=[
+        run_box("step_%d" % n, 512, 528, 532, 544 - 4 * n, 4 * n, 4 * n + 4, (520, 542)) for n in range(3)]))
+    return out
+
+
+# the black between the rooms where a wall's cells would show their floor, in
+# plan (x0, z0, x1, z1)
+NEW_MAUVILLE_VOID = [
+    (0, 27, 56, 107), (56, 0, 248, 27), (248, 0, 392, 59), (392, 0, 648, 27), (648, 0, 656, 160),
+    (88, 80, 216, 107), (136, 107, 216, 139), (136, 139, 184, 283), (248, 112, 392, 139), (312, 139, 392, 208),
+    (184, 208, 424, 235), (424, 208, 656, 363), (0, 107, 8, 504), (136, 336, 184, 411),
+    (424, 363, 472, 379), (584, 363, 656, 379), (648, 379, 656, 656), (8, 496, 40, 656),
+    (88, 496, 216, 571), (136, 464, 184, 496), (216, 496, 424, 539), (344, 539, 424, 571),
+    (424, 432, 472, 539), (472, 464, 576, 539), (576, 432, 616, 555), (40, 624, 216, 656),
+    (344, 624, 424, 656), (584, 608, 648, 656),
+]
+# and a pixel of it west of each room whose floor the drawing hides behind a
+# wall of its own: that floor is floor, not the black either side of it
+NEW_MAUVILLE_FLOOR_ON = [[(x, z0), (x + 1, z0), (x + 1, z1), (x, z1)] for (x, z0, z1) in (
+    (55, 32, 107), (215, 80, 139), (391, 112, 156), (183, 144, 204), (7, 132, 156), (7, 196, 220),
+    (183, 240, 283), (183, 336, 411), (7, 340, 364), (183, 464, 492), (471, 432, 460), (615, 432, 555),
+    (39, 496, 619), (335, 544, 571), (215, 624, 652), (423, 624, 652))]
+
+
+def stretches(a, b, step):
+    """a to b, cut at the multiples of `step`."""
+    cuts = [a] + list(range(a - a % step + step, b, step)) + [b]
+    return list(zip(cuts, cuts[1:]))
+
+
+def new_mauville_inside():
+    """Read off the room with every barrier down: the walls and the floor
+    they stand across whole (new_mauville_barriers: the barriers)."""
+    t, side = NEW_MAUVILLE_TALL, NEW_MAUVILLE_SIDE
+    out = new_mauville_furniture()
+    # (in short stretches: those alike share one texture on the room's page)
+    for (x0, x1, z0, z1) in [(x0, x1, a, b) for (x0, x1, z0, z1) in NEW_MAUVILLE_DOWN
+                             for (a, b) in stretches(z0, z1, NEW_MAUVILLE_STRETCH)]:
+        out.append(piece("wall_down_%d_%d" % (x0 // 8, z0 // 8), [(x0, z0 - t, x1, z1 - t)], t, side=side,
+                         claim=[(x0, z0 - t, x1, z1 - t)],
+                         plan=[(x0, z0), (x1, z0), (x1, z1), (x0, z1)]))
+    for (x0, x1, foot) in NEW_MAUVILLE_ENDS:
+        out.append(piece("wall_end_%d_%d" % (x0 // 8, foot // 8), [(x0, foot - t - 5, x1, foot)], t, fill=16,
+                         plan=[("end", [(x0, foot - 5), (x1, foot - 5), (x1, foot), (x0, foot)], 0, t,
+                                (x0 + 1, x1 - 1, foot))]))
+    for (x0, x1, foot, ends) in sorted(NEW_MAUVILLE_ACROSS, key=lambda w: -w[2]):
+        a, b = x0 + 8 * ("w" in ends), x1 - 8 * ("e" in ends)
+        for (u0, u1) in (*stretches(a, b, NEW_MAUVILLE_STRETCH), (x0, a), (b, x1)):
+            if u0 == u1:
+                continue
+            # (a post is not wall for what stands before the wall to hide)
+            post = u1 - u0 == 8
+            out.append(piece("wall_%d_%d" % (u0 // 8, foot // 8), [(u0, foot - t - 5, u1, foot)], t,
+                             fill=None if post else 16, side=side,
+                             plan=[("wall", [(u0, foot - 5), (u1, foot - 5), (u1, foot), (u0, foot)], 0, t,
+                                    (u0 + 1, u1 - 1, foot) if post else None)]))
+    at = [(0, 0)]
+    out.append(piece("edge_void", [], t, side=(0, 0, 8, 8), cells=at, skip=at,
+                     flats=[[(x0, 0.4, z1), (x1, 0.4, z1), (x1, 0.4, z0), (x0, 0.4, z0)]
+                            for (x0, z0, x1, z1) in NEW_MAUVILLE_VOID]))
+    return out
+
+
+def new_mauville_barriers():
+    """The barriers as they stand: a slab the walls' height across the
+    passage, from the wall north of it to the one south. Its cells stay the
+    map's: what it stands across is the room's (new_mauville_inside)."""
+    return [piece("barrier_%s_%d_%d" % (colour, x, y),
+                  [(x * 16, y * 16 + 9, x * 16 + 8, y * 16 + 52),
+                   (x * 16 + 8, y * 16 + 40, x * 16 + 16, y * 16 + 52)], NEW_MAUVILLE_TALL,
+                  when=(x, y, up), skip=[(x, y + k) for k in range(4)],
+                  run=[run_box("slab", x * 16, x * 16 + 8, y * 16 + 32, y * 16 + 75, 0, NEW_MAUVILLE_TALL,
+                               (x * 16 + 4, y * 16 + 30)),
+                       # its shadow on the floor, which goes with it
+                       run_box("shade", x * 16 + 8, x * 16 + 16, y * 16 + 40, y * 16 + 52, 0, 0.2,
+                               (x * 16 + 10, y * 16 + 42))])
+            for colour, (up, cells) in NEW_MAUVILLE_BARRIERS.items() for (x, y) in cells]
+
+
+
 # Mauville's Game Corner: the two islands of slot machines, the two
 # roulette tables, the prize counter (a U round the clerk's floor, its arms'
 # backs slanting in, its rim behind it painted on the wall), the arcade
@@ -5633,31 +6500,84 @@ GAME_CORNER_FLOOR = ("d55231", "f65252", "a44a41", "ac625a")
 GAME_CORNER_WALL = ("31839c", "62accd", "bdcde6", "eee6f6", "cdcdc5", "7b7b8b", "ffffff")
 
 
+def slot_bank(name, x):
+    """Four slot machines a side, back to back, seen from their end: on a
+    dark foot the cabinets' brown body, its screens leaning in to a flat top
+    15 up with the seam between the backs, and each machine's own tray."""
+    def both(half):
+        return [(x + u, y) for u, y in half] + [(x + 32 - u, y) for u, y in reversed(half)]
+    parts = [("body", both([(0, 4), (0, 6), (4, 7), (7, 15), (15, 15), (15, 14)]), 95, 160,
+              (0, 0), 0, 0, (x + 8, 148))]
+    for s, points in (("w", [(3, 0), (1, 2.5), (1, 4), (15, 4), (15, 2), (12, 0)]),
+                      ("e", [(29, 0), (31, 2.5), (31, 4), (17, 4), (17, 2), (20, 0)])):
+        parts.append(("foot_" + s, [(x + u, y) for u, y in points], 96, 160, (0, 0), 0, 0, (x + 8, 157)))
+        for k in range(4):
+            a = x if s == "w" else x + 27
+            parts.append(("tray_%s%d" % (s, k), [(a, 6), (a, 8), (a + 5, 8), (a + 5, 6)], 96 + 16 * k,
+                          160 if k == 3 else 110 + 16 * k, (0, 0), 0, 0, (x + 3, 92)))
+    return piece(name, [(x, 80, x + 32, 160)], 15, leave=GAME_CORNER_FLOOR, fill="column", run=parts)
+
+
+def roulette_table(name, x):
+    """A roulette table: its top 8 up on four legs, the wheel a disc 2 thick
+    on it with its knob."""
+    wheel = [(6.75, 109), (11.25, 109), (15, 112.5), (15, 115.5), (12, 119), (6, 119), (3, 115.5), (3, 112.5)]
+    return piece(name, [(x, 97, x + 32, 143)], 12, leave=GAME_CORNER_FLOOR, plan=[
+        ("top", [(x + 1, 105), (x + 31, 105), (x + 32, 106.25), (x + 32, 143), (x, 143), (x, 106.25)],
+         2, 8, (x + 2, x + 30, 141)),
+        ("wheel", [(x + u, z) for u, z in wheel], 8, 10, (x + 6, x + 10, 111))] + [
+        plan_block("leg_%d%d" % (u, z), x + u, x + u + 2, z, z + 3, 0, 2, (x + 2, x + 4, 143))
+        for u in (2, 28) for z in (107, 140)] + [
+        plan_block("bracket_%d" % u, x + u, x + u + 4, 139, 143, 1, 2, (x + 1, x + 5, 142)) for u in (1, 27)],
+        domes=[(x + 9, 114, 10, 2, 2, 1.5, 6)])
+
+
+def arcade_cabinet(name, x0, x1, x):
+    """An arcade cabinet: its lower half back to the wall, its controls on
+    it, and its head with the screen set back from them."""
+    return piece(name, [(x, 18, x + 16, 48)], 20, leave=GAME_CORNER_FLOOR + GAME_CORNER_WALL, plan=[
+        plan_block("body", x0, x1, 32, 48, 0, 12, (x + 12, x + 15, 48)),
+        ("head", [(x0 + 1, 38), (x1 - 1, 38), (x1, 39.25), (x1, 45), (x0, 45), (x0, 39.25)], 12, 20,
+         (x + 2, x + 14, 26))])
+
+
 def mauville_game_corner():
     fl = GAME_CORNER_FLOOR
-    side = (200, 0, 216, 32)
+    side = (262, 0, 278, 32)        # (clear of the clerks' shelf)
     plants = [piece("plant_%d" % k, [(x, 20, x + 16, 47)], 27, card=True,
                     leave=fl + GAME_CORNER_WALL) for k, x in enumerate((80, 96, 112))]
     # a swivel chair at each machine, and the two benches against the wall
-    plants += side_seats([(x, y * 16 + 1, y * 16 + 16, east) for y in (6, 7, 8, 9)
-                          for x, east in ((18, False), (66, True), (98, False), (146, True))],
-                         fl, width=12, seat=7, under=4, feet=((2, 11),))
+    # (its foot round, eight-sided in plan)
+    def swivel(x, y, east):
+        px = lambda u: x + 12 - u if east else x + u  # noqa: E731
+        cols = lambda a, b: (min(px(a), px(b)), max(px(a), px(b)))  # noqa: E731
+        seat = side_seats([(x, y + 1, y + 16, east)], fl, width=12, seat=7, under=4,
+                          feet=((2, 11),))[0]
+        foot = [(px(u), y + z) for u, z in ((4, 10), (9, 10), (11, 12), (11, 14), (10, 15), (9, 16),
+                                            (4, 16), (3, 15), (2, 14), (2, 12))]
+        return dressed(seat, {"back": (cols(2, 3), None),
+                              "foot_0": (cols(6, 7), foot[::-1] if east else foot)})
+    plants += [swivel(x, y * 16, east) for y in (6, 7, 8, 9)
+               for x, east in ((18, False), (66, True), (98, False), (146, True))]
     plants += [front_seat("bench_%d" % x0, x0, x0 + 30, 48, 64, fl, 5, 2, ((1, 5), (25, 29)))
                for x0 in (289, 321)]
+    def bin_at(name, x, y):
+        # a round bin, its outline row by row: its mouth 12 across and 8
+        # deep, as drawn, and its body 7 tall
+        rows = [(4, 8), (2, 10), (1, 11), (1, 11)] + [(0, 12)] * 7 + [(1, 11)] * 2 + [(2, 10), (4, 8)]
+        return piece(name, [(x + a, y + k, x + b, y + k + 1) for k, (a, b) in enumerate(rows)],
+                     7, leave=fl, plan=[("bin", [(x + u, y + z) for u, z in (
+                         (4, 7), (8, 7), (10.6, 8.4), (12, 11), (10.6, 13.6), (8, 15), (4, 15),
+                         (1.4, 13.6), (0, 11), (1.4, 8.4))], 0, 7, (x + 4, x + 8, y + 15))])
     return plants + [
-        piece("bin_w", [(37, 33, 41, 34), (36, 34, 42, 35), (35, 35, 43, 37), (34, 37, 44, 39),
-                        (33, 39, 45, 41), (34, 41, 44, 46), (36, 46, 42, 47), (38, 47, 42, 48)],
-              15, round="lathe", leave=fl),
-        piece("bin_e", [(337, 65, 351, 80)], 15, round="lathe", leave=fl),
-        piece("arcade", [(0, 18, 32, 48)], 14, leave=fl + GAME_CORNER_WALL, against=32,
-              side=(2, 19, 14, 26)),
-        # the islands' sides are their side rails' light grey
-        piece("slots_w", [(32, 80, 64, 160)], 10, leave=fl, solid=True,
-              side=(35, 93, 36, 100)),
-        piece("slots_e", [(112, 80, 144, 160)], 10, leave=fl, solid=True,
-              side=(115, 93, 116, 100)),
-        piece("roulette_w", [(224, 96, 256, 141)], 7, leave=fl, solid=True),
-        piece("roulette_e", [(288, 96, 320, 141)], 7, leave=fl, solid=True),
+        bin_at("bin_w", 34, 33),
+        bin_at("bin_e", 338, 65),
+        arcade_cabinet("arcade_w", 0.25, 15.75, 0),
+        arcade_cabinet("arcade_e", 16.25, 32, 16),
+        slot_bank("slots_w", 32),
+        slot_bank("slots_e", 112),
+        roulette_table("roulette_w", 224),
+        roulette_table("roulette_e", 288),
         # the arms 15 px wide, their backs stepping in a pixel a row, the front
         # corners cut on the slant (their lighter blue faces)
         piece("counter", [(144, 27, 150, 28), (144, 28, 151, 29), (144, 29, 152, 30),
@@ -5728,7 +6648,12 @@ def mossdeep_game_corner_1f():
               plan=[(32, 31), (48, 31), (48, 51), (80, 51), (80, 62), (32, 62)]),
         piece("counter_e", [(128, 21, 144, 45), (96, 45, 144, 62)], 6, leave=fl, against=31,
               plan=[(96, 51), (128, 51), (128, 31), (144, 31), (144, 62), (96, 62)]),
-    ] + room_shell(192, 160, foot=31)
+        # the back wall in two: what the west arm hides of it is the plain
+        # stretch past the east one (its neighbour's has the notices on it),
+        # the rest its pattern's next repeat, clear of the posts
+        piece("wall_w", [(0, 0, 48, 31)], 31, fill=112, foot=31, side=(64, 0, 80, 31)),
+        piece("wall", [(48, 0, 192, 31)], 31, fill=8, foot=31, side=(64, 0, 80, 31)),
+    ] + room_shell(192, 160, foot=31)[1:]
 
 
 def mystery_events_house_1f():
@@ -5830,19 +6755,25 @@ def league_1f():
     side = LEAGUE_WALL_SIDE
     return own_shell(center_stairwell(side, south=16)) + [
         # each a bar from the map's edge and an arm back to the wall, its inner
-        # front corner cut on the slant
-        piece("counter_w", [(0, 45, 95, 63), (80, 25, 95, 45)], 7, leave=LEAGUE_COUNTER_LEAVE,
-              plan=[(0, 52), (80, 52), (80, 32), (95, 32), (95, 61), (93, 63), (0, 63)]),
-        piece("counter_e", [(225, 45, 304, 63), (225, 25, 240, 45)], 7,
-              leave=LEAGUE_COUNTER_LEAVE,
-              plan=[(225, 32), (240, 32), (240, 52), (304, 52), (304, 63), (227, 63),
-                    (225, 61)]),
+        # front corner cut on the slant; as tall as the Center's, whose balls
+        # stand on it, the line under its front its own
+        piece("counter_w", [(0, 45, 95, 64), (80, 24, 95, 45)], 10, fill="column",
+              leave=LEAGUE_COUNTER_LEAVE, side=(20, 54, 28, 64),
+              plan=[(0, 55), (80, 55), (80, 35.2), (81.2, 34), (93.8, 34), (95, 35.2), (95, 61),
+                    (92, 64), (0, 64)]),
+        piece("counter_e", [(225, 45, 304, 64), (225, 24, 240, 45)], 10, fill="column",
+              leave=LEAGUE_COUNTER_LEAVE, side=(244, 54, 252, 64),
+              plan=[(225, 35.2), (226.2, 34), (238.8, 34), (240, 35.2), (240, 55), (304, 55),
+                    (304, 64), (228, 64), (225, 61)]),
         facet("corner_w", (0, 48), (16, 32), 32, 33, walls=center_side_w(174, 48, 16),
               side=side, cells=[(0, 10)]),
         facet("corner_e", (288, 32), (304, 48), 32, 33, walls=[((304, 48), (304, 174))],
               side=side, cells=[(18, 10)]),
         piece("wall_e", [(160, 0, 288, 32)], 32, fill=16, side=side),
-        piece("wall", [(16, 0, 160, 32)], 32, fill=16, side=side),
+        # (behind the healer the wall goes on up each column: along its row
+        # the screen beside it came back)
+        piece("wall_healer", [(16, 0, 48, 32)], 32, fill="column", side=side),
+        piece("wall", [(48, 0, 160, 32)], 32, fill=16, side=side),
     ]
 
 
@@ -5880,10 +6811,33 @@ HOF_FLOOR = ("524ab4", "524a62", "31394a")
 HOF_WALL_SIDE = (54, 0, 60, 29)
 
 
+def record_machine():
+    """The Hall of Fame's machine: a console on its plinth, its hood sloping
+    from the keys at the front, 8 up, to the crown of the screen, 16 up at
+    its back (a pixel up every two back), its rear corners cut, and two
+    ports a side."""
+    def hood(back, za, half, zb, front):
+        return [(120 - back, za), (120 + back, za), (120 + half, zb), (120 + half, front),
+                (120 - half, front), (120 - half, zb)]
+    parts = [("plinth", [(108, 72), (132, 72), (136, 77), (136, 87), (135, 88), (105, 88), (104, 87), (104, 77)],
+              0, 8, (108, 132, 88))]
+    parts += [("hood_%d" % k, hood(12, 72, 16, 77, 88 - 2 * k), 8 + k, 9 + k, (107, 133, 73))
+              for k in range(5)]
+    parts += [("hood_5", hood(12, 72, 16, 77, 78), 13, 14, (107, 133, 73)),
+              ("hood_6", [(108, 72), (132, 72), (135, 76.25), (105, 76.25)], 14, 15, (107, 133, 73)),
+              ("hood_7", [(110, 72), (130, 72), (132, 74.25), (108, 74.25)], 15, 16, (107, 133, 73))]
+    for n, z in enumerate((73, 81)):
+        for s, x, sign in (("w", 98, 1), ("e", 142, -1)):
+            parts.append(("port_%s%d" % (s, n), [(x + sign * u, z + v) for u, v in (
+                (7, 0), (2, 0), (0, 2.25), (1, 3), (7, 3))], 4, 8, (min(x + sign, x + 5 * sign),
+                                                                     max(x + sign, x + 5 * sign), 69)))
+    return piece("machine", [(98, 56, 142, 88)], 16, leave=HOF_FLOOR, plan=parts)
+
+
 def hall_of_fame():
     side = HOF_WALL_SIDE
     return [
-        piece("machine", [(98, 56, 142, 88)], 29, leave=HOF_FLOOR),
+        record_machine(),
         piece("wall_c", [(88, 0, 152, 51)], 51, fill=16, foot=51, side=side),
         piece("wall_w", [(16, 0, 88, 29)], 29, fill=16, foot=29, side=side),
         piece("wall_e", [(152, 0, 224, 29)], 29, fill=16, foot=29, side=side),
@@ -6206,26 +7160,34 @@ FRONTIER_LOBBIES = {
 
 def frontier_lobby(name):
     _, w, h, foot, _ = FRONTIER_LOBBIES[name]
-    return FRONTIER_LOBBY_PIECES.get(name, list)() + room_shell(
+    room = FRONTIER_LOBBY_PIECES.get(name, list)() + room_shell(
         w, h, foot, side=FRONTIER_LOBBY_SIDES.get(name))
+    return seats_east(room, *FRONTIER_LOBBY_SEATS[name]) if name in FRONTIER_LOBBY_SEATS else room
 
 
 # the Battle Tower's: five counters along the back, a glass terminal on
 # four of them; a low yellow divider runs from the wall to each terminal,
 # and to the fifth counter's east end, as tall as the counters.
 def frontier_tower_lobby():
+    def counter(name, x0):
+        # its sides its front's grey
+        return piece(name, [(x0, 76, x0 + 16, 96)], 10, solid=True, side=(x0 + 4, 90, x0 + 12, 93))
+
+    def divider(name, x, side, end=None):
+        # (its far end is hidden by the terminal: it runs to its back)
+        if end is None:
+            return piece(name, [(x, 22, x + 16, 96)], 10, solid=True, side=side)
+        return piece(name, [(x, 22, x + 16, 76)], 10, solid=True, side=side, fill="column",
+                     plan=[(x, 32), (x + 16, 32), (x + 16, end), (x, end)])
     pieces = []
     for c in (4, 8, 12, 16):
         x = c * 16
-        pieces += [# its far end is hidden by the terminal: it runs to its back
-                   piece("divider_%d" % c, [(x, 22, x + 16, 68)], 10,
-                         plan=[(x, 32), (x + 16, 32), (x + 16, 86), (x, 86)]),
-                   piece("terminal_%d" % c, [(x, 68, x + 16, 96)], 18),
-                   piece("counter_%d_e" % c, [(x + 16, 76, x + 32, 96)], 10)]
+        pieces += [piece("terminal_%d" % c, [(x, 68, x + 16, 96)], 18),
+                   counter("counter_%d_e" % c, x + 16),
+                   divider("divider_%d" % c, x, (x + 20, 86, x + 28, 96), 86)]
         if c > 4:
-            pieces.append(piece("counter_%d_w" % c, [(x - 16, 76, x, 96)], 10))
-    return pieces + [piece("divider_20", [(320, 22, 336, 96)], 10),
-                     piece("counter_20_w", [(304, 76, 320, 96)], 10)]
+            pieces.append(counter("counter_%d_w" % c, x - 16))
+    return pieces + [divider("divider_20", 320, (308, 90, 316, 93)), counter("counter_20_w", 304)]
 
 
 # the Battle Dome's: an L of counter each side, its arm running back, and
@@ -6257,7 +7219,17 @@ def frontier_dome_lobby():
         return [("top", counter, 0, 6, side), ("shelf", shelf, 0, 3, side)]
 
     def ropes(name, x0, y0, y1):
-        return piece(name, [(x0, y0, x0 + 32, y1)], y1 - y0, card=True, leave=DOME_FLOOR)
+        return piece(name, [(x0, y0, x0 + 32, y1)], y1 - y0, card=True, leave=DOME_FLOOR,
+                     fill="column", foot=y1, through=True)
+
+    def counter_mid(name, x0):
+        # its ends curl back, horns either side of what stands on it
+        half = [(0, 176), (0, 162), (1, 162), (1, 161), (6, 161), (6, 162), (7, 162),
+                (7, 164), (8, 164), (8, 165.6), (9, 165.6), (9, 166)]
+        return piece(name, [(x0, 155, x0 + 9, 160), (x0 + 39, 155, x0 + 48, 160),
+                            (x0, 160, x0 + 48, 176)], 6, leave=DOME_FLOOR,
+                     plan=[(x0 + u, z) for u, z in half]
+                     + [(x0 + 48 - u, z) for u, z in reversed(half)])
     return [
         piece("terminal_w", [(64, 148, 80, 176)], 22),
         piece("terminal_red", [(112, 148, 128, 176)], 22),
@@ -6268,10 +7240,11 @@ def frontier_dome_lobby():
               # (its arm's back corner nicked where the west one's is square)
               plan=dome_blocks(mirrored(dome_counter_arm(nicked=True)), mirrored(dome_shelf()),
                                (304, 312, 176))),
-        piece("counter_mid_w1", [(96, 148, 112, 176)], 6, leave=DOME_FLOOR),
-        piece("counter_mid_w2", [(128, 148, 144, 176)], 6, leave=DOME_FLOOR),
-        piece("counter_mid_e1", [(224, 148, 232, 176)], 6, leave=DOME_FLOOR),
-        piece("counter_mid_e2", [(264, 148, 272, 176)], 6, leave=DOME_FLOOR),
+        # (the notice board stands on it, its own: the Tent's, found again,
+        # stands on the floor)
+        dict(notice_board("board", 233, 145, DOME_FLOOR + ("ffde83", "52526a"), base=6), alone=True),
+        counter_mid("counter_mid_w", 96),
+        counter_mid("counter_mid_e", 224),
         ropes("ropes_w", 0, 158, 176),
         ropes("ropes_mw1", 144, 126, 144),
         ropes("ropes_mw2", 144, 158, 176),
@@ -6292,26 +7265,38 @@ def frontier_factory_lobby():
         # between its orange stripes; on to the back of the terminal that
         # hides its far end (`end`)
         x0, y0, x1, _ = rect
-        return piece(name, [rect], 10, solid=True, side=(x0 + 5, 80, x0 + 11, 96),
-                     plan=None if end is None else [(x0, y0 + 10), (x1, y0 + 10), (x1, end),
-                                                    (x0, end)])
+        if end is None:
+            return piece(name, [rect], 10, solid=True, side=(x0 + 5, 80, x0 + 11, 96))
+        return piece(name, [rect], 10, fill="column", plan=[
+            plan_block("top", x0, x1, y0 + 10, end, 0, 10, (x0 + 5, x0 + 11, 96))])
 
     def counter(name, rect):
         # its front's grey
         return piece(name, [rect], 10, solid=True, side=(rect[0] + 6, 121, rect[0] + 14, 126))
+
+    def bin_(name, x0):
+        # a round drum, its mouth and its swing lid on its top
+        # (its outline row by row: it has the floor's own colours)
+        half = [(8, -10), (5.6, -10), (0, -7), (0, -3), (5.6, 0), (8, 0)]
+        rows = [(5, 166), (3, 167), (1, 168), (0, 169), (1, 189), (3, 190), (5, 191), (8, 192)]
+        return piece(name, [(x0 + u, y, x0 + 16 - u, y1)
+                            for (u, y), (_, y1) in zip(rows, rows[1:])], 16, plan=[
+            ("drum", [(x0 + u, 192 + v) for u, v in half]
+             + [(x0 + 16 - u, 192 + v) for u, v in reversed(half[1:-1])], 0, 16,
+             (x0 + 11, x0 + 12, 191))])
     return [
-        divider("divider_2", (32, 72, 48, 100), 118),
         piece("terminal_2", [(32, 100, 48, 128)], 18),
+        divider("divider_2", (32, 72, 48, 108), 118),
         counter("counter_3", (48, 108, 64, 128)),
         counter("counter_5", (80, 108, 112, 128)),
         divider("divider_7", (112, 72, 128, 128)),
-        divider("divider_11", (176, 72, 192, 128)),
+        piece("terminal_11", [(176, 100, 192, 128)], 18),
+        divider("divider_11", (176, 72, 192, 108), 118),
         counter("counter_12", (192, 108, 224, 128)),
         counter("counter_15", (240, 108, 256, 128)),
-        divider("divider_16", (256, 72, 272, 100), 118),
-        piece("terminal_16", [(256, 100, 272, 128)], 18),
-        piece("bin_15", [(240, 166, 256, 192)], 16),
-        piece("bin_17", [(272, 166, 288, 192)], 16),
+        divider("divider_16", (256, 72, 272, 128)),
+        bin_("bin_15", 240),
+        bin_("bin_17", 272),
     ]
 
 
@@ -6340,16 +7325,16 @@ def glass_terminal(name, x0, top, leave):
 # the lounges' and Scott's red armchairs and sofas, on cells walked to sit
 # on them: (x, the back's first row, the foot's, its back to the east)
 LOUNGE_FLOOR = ("00b4ff", "0052de", "0073ff", "0039b4", "73deff")
-LOUNGE1_SEATS = ([(1, 48, 95, False), (193, 48, 95, True)]
-                 + [(x * 16 + 1, y * 16, y * 16 + 15, east) for x, y, east in (
-                     (2, 3, False), (2, 4, False), (4, 3, True), (4, 4, True), (8, 4, False),
-                     (8, 5, False), (8, 6, False), (10, 3, True), (10, 4, True), (10, 5, True),
-                     (10, 6, True))])
-LOUNGE2_SEATS = ([(1, 48, 79, False), (1, 80, 127, False), (129, 48, 95, True),
-                  (129, 96, 127, True)]
-                 + [(x * 16 + 1, y * 16, y * 16 + 15, east) for x, y, east in (
-                     (2, 4, False), (2, 5, False), (2, 6, True), (2, 7, True), (6, 4, True),
-                     (6, 5, True), (6, 6, False), (6, 7, False))])
+# the lounges' seats: (the cell each is drawn from, its cells' rows, its back to
+# the east, the others drawn on the same tile)
+LOUNGE1_SEATS = ((0, 3, 3, False, ()), (12, 3, 3, True, ()),
+                 (2, 3, 1, False, ((8, 5),)), (2, 4, 1, False, ((8, 4), (8, 6))),
+                 (4, 3, 1, True, ((10, 3), (10, 5))),
+                 (4, 4, 1, True, ((10, 4), (10, 6))))
+LOUNGE2_SEATS = ((0, 3, 2, False, ()), (0, 5, 3, False, ()),
+                 (8, 3, 3, True, ()), (8, 6, 2, True, ()),
+                 (2, 4, 1, False, ((6, 6),)), (2, 5, 1, False, ((6, 7),)),
+                 (2, 6, 1, True, ((6, 4),)), (2, 7, 1, True, ((6, 5),)))
 
 
 # the Battle Palace's: two low white tables each side of the receptionist,
@@ -6358,18 +7343,46 @@ PALACE_FLOOR = ("a46283", "bd8ba4", "944162")
 
 
 def frontier_palace_lobby():
+    # a table's white top on its gilt feet, the floor seen under it: `west`
+    # and `east` its front feet, those at its back hidden by it, plain
+    gilt = []
+
+    def table(name, x0, x1, back, west=True, east=True, **kw):
+        leave = PALACE_FLOOR + (() if kw else ("414a6a", "ac5a31", "cd6239", "f68b62", "ffcd8b"))
+        z = back + 8
+        top = [(x0, z + 2), (x0 + 1, z + 2), (x0 + 1, z + 1), (x0 + 2, z + 1), (x0 + 2, z),
+               (x1 - 2, z), (x1 - 2, z + 1), (x1 - 1, z + 1), (x1 - 1, z + 2), (x1, z + 2),
+               (x1, 120), (x0, 120)]
+        shape, plan = [(x0, back, x1, 116)], [("top", top, 4, 8, (x0 + 10, x0 + 18, 116))]
+        for a, toe, there in ((x0, 1, west), (x1 - 5, -1, east)):
+            if there:
+                shape += [(a, 116, a + 5, 119), (a + toe, 119, a + toe + 5, 120)]
+                plan += [plan_block("leg_%d" % a, a, a + 5, 116, 120, 1, 4, (a + 2, a + 3, 119)),
+                         plan_block("toe_%d" % a, a + toe, a + toe + 5, 116, 120, 0, 1,
+                                    (a + toe + 2, a + toe + 3, 120))]
+            b, za, zb = a + 5, z + 3, z + 7
+            gilt.extend([[(a, 0, zb), (b, 0, zb), (b, 4, zb), (a, 4, zb)],
+                         [(b, 0, zb), (b, 0, za), (b, 4, za), (b, 4, zb)],
+                         [(a, 0, za), (a, 0, zb), (a, 4, zb), (a, 4, za)],
+                         [(b, 0, za), (a, 0, za), (a, 4, za), (b, 4, za)]])
+        return piece(name, shape, 8, leave=leave, plan=plan, **kw)
     out = []
     for side, dx in (("w", 0), ("e", 224)):
         out += [
             glass_terminal("terminal_" + side, 32 + dx, 108, PALACE_FLOOR),
             # (whole behind the terminal's head, which hides its corner)
-            piece("table_%s1" % side, [(32 + dx, 80, 56 + dx, 118)], 6, leave=PALACE_FLOOR,
-                  behind=True),
-            piece("table_%s2" % side, [(56 + dx, 96, 80 + dx, 118)], 6, leave=PALACE_FLOOR),
-            piece("table_%s3" % side, [(96 + dx, 96, 120 + dx, 118)], 6, leave=PALACE_FLOOR),
-            piece("table_%s4" % side, [(120 + dx, 80, 144 + dx, 118)], 6, leave=PALACE_FLOOR),
+            table("table_%s1" % side, 32 + dx, 56 + dx, 80, west=False, behind=True),
+            table("table_%s2" % side, 56 + dx, 80 + dx, 96),
+            table("table_%s3" % side, 96 + dx, 120 + dx, 96),
+            table("table_%s4" % side, 120 + dx, 144 + dx, 80),
         ]
-    return out
+    return out + [piece("feet_back", [], 4, side=(64, 115, 65, 116), cells=[(4, 6)],
+                        flats=gilt),
+                  # the white under the terminals' heads, whole: the table's
+                  # rim came in from its side along their rows
+                  piece("top_white", [], 8, side=(64, 105, 65, 106), cells=[(2, 6)],
+                        flats=[[(x + 33, 8.05, 119.9), (x + 48, 8.05, 119.9), (x + 48, 8.05, 115),
+                                (x + 33, 8.05, 115)] for x in (0, 224)])]
 
 
 # the Battle Pike's: fourteen copper pillars, a gold ball on each, 21 px
@@ -6410,25 +7423,208 @@ def frontier_pike_lobby():
              (1, 10), (9, 10), (3, 12), (7, 12)]
     return [glass_terminal("terminal", 128, 44, PIKE_CURTAIN + PIKE_FLOOR)] + [
         pike_pillar(x, y)
-        for (x, y) in cells]
+        for (x, y) in cells] + [
+        # the doorway between the curtains, its own: it filled the curtain
+        # the pillar beside it hides
+        # (`alone`: the other Pike rooms' openings, which hide nothing, stay painted)
+        dict(piece("doorway", [(68, 40, 108, 64)], 24, fill="column",
+                   plan=[plan_block("panel", 68, 108, 63, 64.2, 0, 24, (68, 69, 64))]), alone=True)]
 
 
 # the Battle Arena's: its tatami, the staff's floor, raised by no more
 # than its edge, stays drawn; the results television in its cabinet, the
 # plants on stands, the terminal and the shelf down the east side stand
+LOUNGE_WALL = ("ffd573", "e6ac5a", "e69441", "b46218")
+
+
+# a potted plant's outline against the wall: its columns from that row on
+LOUNGE_PLANT = ((2, 0, 16), (8, 2, 14), (9, 3, 13), (10, 2, 14), (11, 1, 15), (13, 0, 16),
+                (16, 2, 14), (17, 3, 13), (18, 4, 12), (20, 2, 14), (31, 0, 0))
+
+
+def lounge_plant(name, at, skip=(2,), leave=LOUNGE_WALL + LOUNGE_FLOOR, **kw):
+    """The lounges' potted plants, their crowns in the cells `at`: their own, on
+    the floor drawn under each (the Center's, found again, brought its own
+    light tile), and nothing of the wall between their leaves."""
+    x, y = at[0][0] * 16, at[0][1] * 16
+    rows = [(x + a, y + r, x + b, y + LOUNGE_PLANT[k + 1][0])
+            for k, (r, a, b) in enumerate(LOUNGE_PLANT[:-1])]
+    return piece(name, rows, 29, card=True, fill="column", foot=y + 31, through=True,
+                 leave=leave, at=at[1:], skip=[(at[0][0], j) for j in skip], **kw)
+
+
+def lounge_tv(cx, cy):
+    """A lounge's television, its corner in that cell: its own, a house's,
+    found again, brought that house's rug under its foot."""
+    x, y = cx * 16, cy * 16
+    return dict(piece("tv", [(x, y + 13, x + 16, y + 40)], 19, leave=LOUNGE_WALL + LOUNGE_FLOOR,
+                      back=y + 32, top=(x + 4, y + 14, x + 14, y + 15),
+                      side=[(x, y + 20, x + 2, y + 31), (x + 7, y + 31, x + 9, y + 39)],
+                      skip=[(cx, cy + 2)], when=(cx, cy + 2, 0x3a5)), alone=True)
+
+
+def lounge_seats(seats, leave=LOUNGE_FLOOR):
+    """LOUNGE1_SEATS or LOUNGE2_SEATS: side_seat() on the floor drawn under it."""
+    return [dict(side_seat("seat_%d_%d" % (x, y), x * 16 + 1, y * 16, (y + rows) * 16 - 1,
+                           leave, east),
+                 at=list(at), skip=[(x, y + k) for k in range(rows)])
+            for (x, y, rows, east, at) in seats]
+
+
+def lounge_shell(w, h, west, east):
+    """A lounge's shell: the floor in the cells of those rows (first, end) of
+    its first and last columns is its furniture's to lay, not its side walls'."""
+    skip = {"side_w": [(0, y) for y in range(*west)],
+            "side_e": [(w // 16 - 1, y) for y in range(*east)]}
+    return [dict(p, skip=skip.get(p["name"], ())) for p in room_shell(w, h)]
+
+
+def seats_east(room, x, rows, leave):
+    """`room`'s pieces with a lounge's seat down its east wall, in column `x`
+    from each of those `rows`: its own, on the floor drawn under it."""
+    (seat,) = lounge_seats(((x, rows[0], 3, True, [(x, y) for y in rows[1:]]),), leave)
+    under = [(x, y + k) for y in rows for k in range(3)]
+    return [seat] + [dict(p, skip=under) if p["name"] == "side_e" else p for p in room]
+
+
+def lounge_plants(tiles):
+    """The plants against a lounge's wall, one in each of those columns
+    ({x: the tile its pot is drawn on}): each its own piece, as the wall
+    would take a copy's leaves for its own drawing."""
+    return [lounge_plant("plant_%d" % x, [(x, 1)], when=(x, 2, tile)) for x, tile in tiles.items()]
+
+
+def lounge1():
+    return ([lounge_tv(6, 0), lounge_plant("plant_s", [(6, 3), (6, 5)], (3,))]
+            + lounge_plants({x: 0x3ce if x % 2 else 0x3cf for x in range(1, 12) if x != 6})
+            + lounge_seats(LOUNGE1_SEATS))
+
+
+def lounge2():
+    return ([lounge_tv(4, 1)]
+            + lounge_plants({0: 0x3d7, **{x: 0x3ce if x % 2 else 0x3cf
+                                         for x in range(1, 9) if x != 4}})
+            + lounge_seats(LOUNGE2_SEATS)
+            # the skirting's last rows, which no column of the drawing shows
+            # whole behind the plants: a hair behind the wall's face
+            + [piece("wall_" + name, [], 3, side=(48, row, 49, row + 1), cells=[(0, 1)],
+                     flats=[[(0, y0, z), (144, y0, z), (144, y1, z), (0, y1, z)]])
+               for name, row, y0, y1, z in (("skirting", 28, 0, 3, 31.8), ("line", 25, 1, 2, 31.9))])
+
+
+# two rooms whose walls and counters nobody has modelled: only what stands
+# alone in them, the lounges' seats among it, each on the floor drawn there
+EXCHANGE_FLOOR = ("73deff", "00b4ff", "0073ff", "0052de", "0039b4")
+GATE_FLOOR = ("dee6ee", "bdcde6")
+
+
+def reception_gate():
+    seats = lounge_seats(((0, 6, 1, False, ((0, 7), (0, 8))), (8, 8, 1, True, ())), GATE_FLOOR)
+    return ([lounge_plant("plants", [(6, 6), (7, 6), (8, 6), (1, 7), (2, 7)], (6, 7), GATE_FLOOR),
+             # the Battle Tower's lamps, seen whole
+             piece("lamps", [(36, 40, 44, 41), (35, 41, 45, 42), (34, 42, 46, 48), (32, 48, 48, 64)],
+                   16, leave=GATE_FLOOR, round="lathe", squash=1.0, turn=(12, 4),
+                   skip=[(2, 2), (2, 3)],
+                   at=[(x, y) for y in (2, 4, 9, 11) for x in (2, 6) if (x, y) != (2, 2)])]
+            # (the seats' floor is the room's own)
+            + [dict(p, skip=()) for p in seats])
+
+
+def exchange_corner():
+    return ([dict(piece("machine", [(224, 8, 240, 40)], 24, leave=EXCHANGE_FLOOR,
+                        skip=[(14, 2)], when=(14, 2, 0x3b7)), alone=True)]
+            + lounge_seats(((0, 3, 3, False, ()), (0, 7, 2, False, ())), EXCHANGE_FLOOR))
+
+
+ARENA_WOOD = ("ffb473", "d58352", "ac5231")
+ARENA_FLOOR = ("decd83", "eee6a4", "ac5231", "d5b46a", "cdbdc5", "9494a4")
+
+
+def arena_tray(name, x0, y0, base=0, bush=None, leave=ARENA_WOOD[:2], stray=()):
+    """A bonsai tray in the cell at (x0, y0) of the drawing, on a table `base`
+    tall: a flat box on its stand's two feet, and the bush in it (`bush`:
+    "small", its tray narrower and no back rim drawn; "floor") a card,
+    `stray` its leaves outside the cell's middle."""
+    small = bush == "small"
+    w, rim, top = (1, 7, 6) if small else (0, 5, 5)
+    under = top - 2
+    z = y0 + 16 + base
+
+    def block(part, a, b, za, zb, ya, yb, strip):
+        return plan_block(part, x0 + a, x0 + b, za, zb, base + ya, base + yb,
+                           (x0 + strip[0], x0 + strip[1], y0 + strip[2]))
+    out = []
+    if bush:
+        y1 = y0 + 8
+        out.append(dict(piece(name + "_bush",
+                              [(x0 + 1, y0 + (y0 == 96), x0 + 15, y0 + 7),
+                               (x0 + 2, y0 + 7, x0 + 14, y1)] + list(stray)
+                              if small else [(x0 + 1, y0, x0 + 15, y1)],
+                              y1 - y0, base=base + top, card=True, fill="column", foot=y1,
+                              through=True,
+                              leave=leave + ("cdbdc5", "9494a4") + (() if small else ("52526a",))),
+                        alone=True))
+    out.append(dict(piece(name, [(x0 + w, y0 + rim, x0 + 16 - w, y0 + 16 - under),
+                                 (x0 + w + 1, y0 + 16 - under, x0 + 15 - w, y0 + 15),
+                                 (x0 + w + 2, y0 + 15, x0 + 7, y0 + 16),
+                                 (x0 + 9, y0 + 15, x0 + 14 - w, y0 + 16)], top,
+                          leave=leave, plan=[
+        block("tray", w, 16 - w, z - (11 - rim if not small else 3), z, under, top,
+              (w + 1, w + 2, 16 - under)),
+        block("stand", w + 1, 15 - w, z - 3, z, 1, under, (w + 2, w + 3, 15)),
+        block("foot_w", w + 2, 7, z - 3, z, 0, 1, (w + 3, w + 4, 16)),
+        block("foot_e", 9, 14 - w, z - 3, z, 0, 1, (w + 3, w + 4, 16))]), alone=True))
+    return out
+
+
 def frontier_arena_lobby():
-    return [
-        piece("terminal", [(80, 128, 96, 160)], 24),
-        # the notice board on the long table, its own: the Tent's, found
-        # again, stands on the floor
-        dict(notice_board("board", 9, 97, (), base=8), alone=True),
-        piece("table_nw", [(0, 95, 48, 128)], 8,
-              plan=[(0, 103), (48, 103), (48, 128), (0, 128)]),
-        piece("plant_12", [(192, 96, 208, 128)], 24),
-        piece("plant_14", [(224, 96, 240, 128)], 24),
-        piece("plant_sw", [(0, 160, 16, 192)], 24),
-        piece("shelf_e", [(240, 96, 256, 208)], 16),
-    ]
+    def table(name, x0, y0, x1, y1, fill="column"):
+        # (its planks go on under what stands on it)
+        return piece(name, [(x0, y0, x1, y1)], 8, fill=fill, plan=[(x0, y0 + 8), (x1, y0 + 8), (x1, y1),
+                                                        (x0, y1)])
+    return (
+        arena_tray("bonsai", 112, 48, bush="floor", leave=ARENA_FLOOR[:2])
+        + arena_tray("bonsai_12", 192, 96, base=8, bush="small")
+        + arena_tray("bonsai_14", 224, 96, base=8, bush="small",
+                     stray=[(228, 96, 229, 97), (239, 99, 240, 100), (239, 104, 240, 105)])
+        + arena_tray("bonsai_sw", 0, 160, base=8, bush="small")
+        + arena_tray("bonsai_e1", 240, 160, base=8, bush="small",
+                     stray=[(255, 163, 256, 164), (255, 168, 256, 169)])
+        + arena_tray("bonsai_e2", 240, 176, base=8, bush="small")
+        + arena_tray("tray_e1", 240, 112, base=8) + arena_tray("tray_e2", 240, 144, base=8) + [
+            # the terminal on its little table
+            dict(piece("terminal", [(82, 132, 94, 133), (81, 133, 95, 135), (80, 135, 96, 151),
+                                    (82, 151, 94, 152)], 24, plan=[
+                ("screen", [
+                    (82, 156), (94, 156), (94, 157), (95, 157), (95, 159), (96, 159), (96, 160),
+                    (80, 160), (80, 159), (81, 159), (81, 157), (82, 157)], 8, 24,
+                    (80, 81, 150))]), alone=True),
+            table("table_terminal", 80, 128, 96, 160),
+            # the vending machine, the Tent's: its own, or the floor of the
+            # stones showed behind it through the mat
+            dict(piece("machine", [(208, 88, 224, 120)], 24, leave=ARENA_FLOOR), alone=True),
+            # the notice board on the long table, its own: the Tent's, found
+            # again, stands on the floor
+            dict(notice_board("board", 9, 97, (), base=8), alone=True),
+            table("table_nw", 0, 95, 48, 128, fill=8),
+            # (their back edge a board of its own: under the bushes it would run
+            # on down the planks)
+            *(dict(piece("rim_%d" % (x // 16), [(x, 96, x + 16, 97)], 8, fill="column", plan=[
+                plan_block("rim", x, x + 16, 104, 105, 0, 8, (184, 185, 125))]), alone=True)
+              for x in (192, 224)),
+            table("table_12", 192, 97, 208, 128),
+            table("table_14", 224, 97, 240, 128),
+            table("table_sw", 0, 160, 16, 192),
+            table("shelf_e", 240, 96, 256, 208),
+            # the edge of the mat's floor and its shade go on behind the two
+            # tables and the machine, whose drawing hides them
+        ] + [piece("edge_" + name, [], 1, side=(x, y, x + 1, y + 1), cells=[(12, 6)],
+                   flats=[[(x0, 0.3, z1), (x1, 0.3, z1), (x1, 0.3, z0), (x0, 0.3, z0)]])
+             for name, x, y, x0, x1, z0, z1 in (("rim_w", 184, 96, 0, 48, 96, 99),
+                                                ("dark_w", 184, 101, 0, 48, 99, 104),
+                                                ("rim", 184, 96, 192, 256, 96, 99),
+                                                ("dark", 184, 101, 192, 256, 99, 104),
+                                                ("shade", 184, 105, 208, 224, 104, 113))])
 
 
 # the Battle Pyramid's: the columns either side and the braziers stand
@@ -6438,17 +7634,47 @@ def frontier_arena_lobby():
 # level below the room's floor the console's floor does not have: they
 # stay drawn
 def frontier_pyramid_lobby():
+    def pillar(name, x):
+        # a round shaft, its rings all the way round it, on its square base
+        shaft = [(x, 90), (x + 3, 88), (x + 13, 88), (x + 16, 90), (x + 16, 102), (x + 13, 104),
+                 (x + 3, 104), (x, 102)]
+        return piece(name, [(x + 2, 8, x + 14, 9), (x + 1, 9, x + 15, 10), (x, 10, x + 16, 104)], 80, solid=True, plan=[
+            plan_block("base", x, x + 16, 88, 104, 0, 9, (x + 4, x + 12, 104)),
+            ("shaft", shaft, 9, 80, (x + 4, x + 12, 95))])
+
+    def brazier(name, x):
+        # an open basket of bars, its bed of embers inside, and the flame
+        # standing in the middle of it
+        flame = [(70, 6, 7), (71, 7, 8), (73, 7, 9), (76, 6, 9), (78, 6, 10), (79, 5, 10), (80, 5, 11),
+                 (83, 4, 12), (89, 5, 11), (90, 6, 10), (91, 0, 0)]
+        bars = (x, x + 15, 96)
+        return [
+            dict(piece(name + "_flame", [(x + a, y, x + b, flame[k + 1][0])
+                                         for k, (y, a, b) in enumerate(flame[:-1])], 21, base=1,
+                       card=True, foot=91, fill="column"), alone=True),
+            dict(piece(name, [(x, 80, x + 16, 96)], 4, fill="column", plan=[
+                plan_block("back", x, x + 16, 84, 85, 0, 4, bars),
+                plan_block("west", x, x + 3, 85, 95, 0, 4, bars),
+                plan_block("east", x + 13, x + 16, 85, 95, 0, 4, bars),
+                plan_block("front", x, x + 16, 95, 96, 0, 4, bars),
+                plan_block("bed", x + 3, x + 13, 85, 95, 0, 1, (x, x + 15, 96))]), alone=True)]
     return [
         # the terminal by the stairs, its own: its head before the terrace's
         # dark face, which the Pike's terminal, found again, did not match -
         # its head stayed drawn on the floor
         dict(glass_terminal("terminal", 80, 188, ("313183", "5a527b", "8b7b7b", "b49c7b")),
              alone=True),
-        piece("pillar_w", [(32, 0, 48, 104)], 80),
-        piece("pillar_e", [(192, 0, 208, 104)], 80),
-        piece("brazier_w", [(64, 72, 80, 96)], 20),
-        piece("brazier_e", [(160, 72, 176, 96)], 20),
-    ]
+        # the board and the machine, their own: the Tent's stood on its floor
+        # as they found it, grey over the yellow stones behind them
+        *on_drawn_floor([dict(notice_board("board", 9, 193, ()), alone=True),
+                         dict(piece("machine", [(208, 184, 224, 216)], 24), alone=True)],
+                        FRONTIER_LOBBIES["pyramid"][0], 0x20b, ("e6c57b", "b49c7b", "8b7b7b", "5a527b"), 11),
+        pillar("pillar_w", 32), pillar("pillar_e", 192),
+        # the wall's niches behind the flames, plain
+        piece("wall_niches", [], 1, side=(66, 66, 67, 67), cells=[(4, 4)],
+              flats=[[(x + 2, 1, 80.1), (x + 14, 1, 80.1), (x + 14, 14, 80.1), (x + 2, 14, 80.1)]
+                     for x in (64, 160)]),
+    ] + brazier("brazier_w", 64) + brazier("brazier_e", 160)
 
 
 FRONTIER_LOBBY_PIECES = {
@@ -6462,8 +7688,14 @@ FRONTIER_LOBBY_PIECES = {
 }
 # the stretch of each back wall that dresses its side walls: one with
 # nothing standing before it, as tall as the wall
+FRONTIER_LOBBY_SEATS = {       # a seat down the east wall: column, rows, its floor's colours
+    "tower": (24, (4,), ("73deff", "00b4ff", "0073ff", "0052de")),
+    "factory": (18, (9,), ("ffffff", "d5d5c5", "acac8b")),
+}
 FRONTIER_LOBBY_SIDES = {
-    "factory": (96, 0, 112, 80),
+    "pike": (144, 0, 160, 64),
+    "pyramid": (0, 0, 16, 80),
+    "factory": [(23, 0, 31, 67), (129, 67, 137, 80)],
     "palace": (128, 0, 144, 80),
     "tower": (112, 0, 128, 32),
 }
@@ -6542,20 +7774,82 @@ def pike_wild_mons_room():
 # shelves of one to three rows, and the two white tables. The cartridge
 # blocks none of it (the attendant walks the player up the middle), and the
 # bins are found again.
+def on_drawn_floor(pieces, layout_id, ground, leave=(), top=0, but=()):
+    """Stands `pieces` on the floor the room draws under them: each cell of
+    theirs from row `top` down whose lower layer is floor alone, and not the
+    `ground`'s, is laid with it (generator, floor_under), not guessed from
+    the pixels round the piece (none is under what stands on another),
+    `but` those cells, whose upper layer draws a shade on that floor."""
+    import voxel_building as vb
+    art = vb.LayoutArt(layout_id)
+    plain = art.cell_image(ground, layers=(0,)).convert("RGBA")
+    floor = set(leave) | {"%02x%02x%02x" % c[:3] for _, c in plain.getcolors(256)}
+    for pc in pieces:
+        if pc["base"]:
+            continue
+        rects = pc["shape"]
+        cells = []
+        for cy in range(max(top, min(r[1] for r in rects) // 16), (max(r[3] for r in rects) + 15) // 16):
+            for cx in range(min(r[0] for r in rects) // 16, (max(r[2] for r in rects) + 15) // 16):
+                lower = art.cell_image(art.metatile(cx, cy), layers=(0,)).convert("RGBA")
+                if ((cx, cy) not in but and lower.tobytes() != plain.tobytes()
+                        and {"%02x%02x%02x" % c[:3] for _, c in lower.getcolors(256)} <= floor):
+                    cells.append((cx, cy))
+        if cells:
+            pc["skip"] = cells
+            pc["leave"] = tuple(pc["leave"]) + tuple(leave)
+            pc["when"] = cells[0] + (art.metatile(*cells[0]),)
+    return pieces
+
+
+# its side walls are its back wall's between two pillars, clear of pipes,
+# windows and doors
+FACTORY_FLOOR = ("d5d5c5", "acac8b", "ffffff")
+FACTORY_PRE_SIDE = [(24, 0, 30, 48), (114, 40, 120, 64), (249, 72, 255, 96)]
+
+
+FACTORY_PRE_SHADED = (
+    (2, 6), (13, 6), (14, 6), (15, 6), (0, 7), (2, 7), (1, 8), (2, 8), (3, 8), (4, 8), (10, 8),
+    (14, 8), (15, 8), (16, 8), (10, 9), (12, 9), (0, 10), (1, 10), (4, 10), (6, 10), (10, 10),
+    (12, 10), (15, 10), (16, 10), (0, 11), (1, 11), (4, 11), (5, 11), (10, 11), (12, 11), (15, 11),
+    (16, 11), (4, 12), (12, 12))
+
+
 def factory_pre_battle_room():
     racks = [((48, 160, 80, 200), "w1"), ((80, 160, 112, 184), "w2"),
              ((144, 128, 176, 184), "e1"), ((176, 144, 208, 200), "e2")]
-    return [piece("rack_" + n, [r], r[3] - r[1] - 1) for r, n in racks] + [
+    return on_drawn_floor([piece("rack_" + n, [r], r[3] - r[1] - 1) for r, n in racks] + [
         piece("table_w", [(1, 161, 31, 192)], 9),
         piece("table_e", [(241, 161, 271, 192)], 9),
+        # the desks' screen, pen pot, box and files stand on them
         piece("files_w", [(23, 112, 38, 127)], 14, base=9),
-        piece("desk_w", [(0, 112, 39, 144)], 9),
-        piece("consoles_w", [(39, 112, 72, 143)], 25),
+        piece("desk_screen_w", [(3, 115, 11, 121)], 5, base=9, plan=[
+            plan_block("screen", 3, 11, 129, 130, 9, 14, (3, 4, 121))]),
+        piece("desk_pot_w", [(14, 116, 15, 117), (12, 117, 15, 118), (12, 118, 16, 124)], 8,
+              base=9, card=True, foot=124),
+        piece("desk_w", [(0, 120, 39, 143), (0, 143, 5, 144), (34, 143, 39, 144)], 9),
+        piece("consoles_w", [(39, 112, 72, 143)], 25, solid=True, side=(43, 138, 52, 139)),
         piece("consoles_e", [(224, 112, 256, 144)], 26, solid=True, side=(228, 127, 252, 128)),
-        piece("console_e", [(256, 112, 272, 143)], 25),
+        piece("console_e", [(256, 112, 272, 143)], 25, solid=True, side=(258, 138, 267, 139)),
         piece("consoles_alcove_w", [(16, 72, 64, 104)], 26, solid=True, side=(18, 78, 30, 79)),
-        piece("desk_alcove_e", [(208, 72, 248, 104)], 9, against=96),
-    ] + room_shell(272, 224, 96)
+        # the other is drawn deeper than its alcove: what the wall cuts off
+        # its back, and the same things on it, stand against the wall
+        piece("files_alcove_e", [(231, 72, 246, 87)], 14, base=10.5),
+        piece("desk_back_e", [(208, 80, 248, 88)], 7, base=9, plan=[
+            plan_block("back", 208, 248, 96, 97, 9, 16, (236, 237, 88))]),
+        piece("desk_screen_e", [(211, 75, 219, 80)], 4, base=17, fill="column", plan=[
+            plan_block("screen", 211, 219, 96, 97, 17, 21, (211, 212, 80))]),
+        piece("desk_pot_e", [(222, 76, 223, 77), (220, 77, 223, 78), (220, 78, 224, 80)], 4,
+              base=17, card=True, foot=80),
+        piece("desk_alcove_e", [(208, 88, 248, 103), (208, 103, 213, 104), (242, 103, 247, 104)], 9,
+              against=96, solid=True, side=(216, 99, 240, 102)),
+    ], "LAYOUT_BATTLE_FRONTIER_BATTLE_FACTORY_PRE_BATTLE_ROOM", 0x202, FACTORY_FLOOR[1:2], 6, FACTORY_PRE_SHADED) + [
+        # (the floor down its sides is drawn, or its furniture's to lay)
+        dict(p, skip=[((0, 16)[p["name"] == "side_e"], y) for y in range(7, 14)])
+        if p["name"] != "wall" else p for p in room_shell(272, 224, 96, side=FACTORY_PRE_SIDE)] + [
+        # the plain wall behind what stands on the alcove's desk, which it hides
+        piece("wall_alcove_e", [], 1, side=(250, 74, 251, 75), cells=[(13, 5)],
+              flats=[[(208, 16, 96.1), (248, 16, 96.1), (248, 23, 96.1), (208, 23, 96.1)]])]
 
 
 def factory_battle_room():
@@ -6564,8 +7858,8 @@ def factory_battle_room():
     its trim along it - each a prism on that corner (`plan`), its slanted
     face the drawing, the floor below it in its cells left. (As a room_shell
     on row 64, the back wall stood a stretch of floor forward of its foot.)"""
-    side = (64, 0, 80, 40)
-    floor = ("d5d5c5", "acac8b", "ffffff")
+    side = (0, 16, 1, 56)       # the corner's own column, down to its foot: no pillar, no window
+    floor = FACTORY_FLOOR
     return [
         piece("wall", [(16, 0, 192, 40)], 40, fill=16, foot=40, side=side),
         piece("wall_corner_w", [(0, 0, 16, 57)], 40, plan=[(0, 40), (16, 40), (16, 41), (0, 57)],
@@ -6615,7 +7909,8 @@ FRONTIER_ROOMS = [
     # the Tower's elevator, Trainer Hill's too
     ("battle_elevator", "LAYOUT_BATTLE_ELEVATOR", 0x265, lambda: room_shell(80, 112, 48)),
     ("frontier_tower_multi_partner_room", "LAYOUT_BATTLE_FRONTIER_BATTLE_TOWER_MULTI_PARTNER_ROOM",
-     0x200, lambda: room_shell(336, 240, 32)),
+     0x200, lambda: seats_east(room_shell(336, 240, 32), 20, (4, 9),
+                               ("73deff", "00b4ff", "0073ff", "0052de"))),
     ("frontier_dome_corridor", "LAYOUT_BATTLE_FRONTIER_BATTLE_DOME_CORRIDOR", 0x341,
      lambda: room_shell(768, 112, 64)),
     ("frontier_dome_pre_battle_room", "LAYOUT_BATTLE_FRONTIER_BATTLE_DOME_PRE_BATTLE_ROOM", 0x346,
@@ -9183,12 +10478,15 @@ SPECS = [
         # Lilycove's Pokemon Trainer Fan Club
         "name": "trainer_fan_club",
         "interior": {"layout": "LAYOUT_LILYCOVE_CITY_POKEMON_TRAINER_FAN_CLUB", "ground": [0x223],
+                     # its tables its own: two houses' are drawn alike
+                     "modelled": [(65, 49, 127, 79), (98, 144, 126, 176)],
                      "pieces": own_shell(trainer_fan_club())},
     },
     {
         # Lanette's house, Route 114
         "name": "lanettes_house",
         "interior": {"layout": "LAYOUT_ROUTE114_LANETTES_HOUSE", "ground": [0x202],
+                     "modelled": [(96, 49, 128, 79), (0, 65, 16, 95), (0, 97, 16, 127)],
                      "pieces": own_shell(lanettes_house())},
     },
     {
@@ -9280,11 +10578,16 @@ SPECS = [
     {
         "name": "institute_1f",
         "interior": {"layout": "LAYOUT_ROUTE119_WEATHER_INSTITUTE_1F", "ground": [0x252],
+                     "modelled": [(208, 10, 240, 39)],
                      "pieces": own_shell(institute_1f())},
     },
     {
         "name": "institute_2f",
         "interior": {"layout": "LAYOUT_ROUTE119_WEATHER_INSTITUTE_2F", "ground": [0x252],
+                     # its desks along the shelves' shade, and the west ones: whole,
+                     # with their computers (the lab's were found again there)
+                     "modelled": [(16, 10, 48, 39), (16, 49, 32, 95), (16, 129, 32, 175),
+                                  (128, 49, 160, 95), (208, 49, 240, 95)],
                      "pieces": own_shell(institute_2f())},
     },
     {
@@ -9302,6 +10605,40 @@ SPECS = [
         "name": "bike_shop",
         "interior": {"layout": "LAYOUT_MAUVILLE_CITY_BIKE_SHOP", "ground": [0x23f],
                      "pieces": own_shell(bike_shop())},
+    },
+    {
+        "name": "new_mauville_entrance",
+        "interior": {"layout": "LAYOUT_NEW_MAUVILLE_ENTRANCE", "ground": [0x3d0],
+                     "pieces": own_shell(new_mauville_entrance())},
+    },
+    {
+        # its door shut, until the Basement Key opens it
+        "name": "new_mauville_entrance_shut",
+        "interior": {"layout": "LAYOUT_NEW_MAUVILLE_ENTRANCE", "ground": [0x3d0],
+                     "draw": NEW_MAUVILLE_ENTRANCE_SHUT,
+                     "pieces": own_shell([
+                         new_mauville_door("door", NEW_MAUVILLE_DOOR_SHUT, 1),
+                         piece("edge_sill", [(56, 31, 88, 32)], 1, fill=16, when=(3, 1, NEW_MAUVILLE_ENTRANCE_SHUT[3, 1]),
+                               plan=[("sill", [(56, 31), (88, 31), (88, 32.4), (56, 32.4)], 0, 1.4,
+                                      (56, 88, 32))])])},
+    },
+    {
+        "name": "new_mauville",
+        "interior": {"layout": "LAYOUT_NEW_MAUVILLE_INSIDE", "ground": [0x210],
+                     "draw": NEW_MAUVILLE_OPEN, "open": NEW_MAUVILLE_FLOOR_ON,
+                     "pieces": own_shell(new_mauville_inside())},
+    },
+    {
+        # its barriers, standing where the buttons have them
+        "name": "new_mauville_barriers",
+        "interior": {"layout": "LAYOUT_NEW_MAUVILLE_INSIDE", "ground": [0x210],
+                     "pieces": new_mauville_barriers()},
+    },
+    {
+        # the generator stopped, its lamps out
+        "name": "new_mauville_off",
+        "interior": {"layout": "LAYOUT_NEW_MAUVILLE_INSIDE", "ground": [0x210],
+                     "draw": NEW_MAUVILLE_GENERATOR_OFF, "pieces": [nm_generator("generator", 0x2F0)]},
     },
     {
         "name": "game_corner_room",
@@ -9475,27 +10812,39 @@ SPECS = [
         # the lounges: two and seven of them
         "name": "frontier_lounge1",
         "interior": {"layout": "LAYOUT_BATTLE_FRONTIER_LOUNGE1", "ground": [0x3c8],
-                     "pieces": own_shell(side_seats(LOUNGE1_SEATS, LOUNGE_FLOOR)
-                                         + room_shell(208, 128)),
-                     "open": front_corners(208, 128)},
+                     "pieces": own_shell(lounge1() + lounge_shell(208, 128, (3, 6), (3, 6))),
+                     "modelled": [(0, 16, 208, 112)], "open": front_corners(208, 128)},
     },
     {
         "name": "frontier_lounge2",
         "interior": {"layout": "LAYOUT_BATTLE_FRONTIER_LOUNGE2", "ground": [0x3c8],
-                     "pieces": own_shell(side_seats(LOUNGE2_SEATS, LOUNGE_FLOOR)
-                                         + room_shell(144, 160)),
-                     "open": front_corners(144, 160)},
+                     "pieces": own_shell(lounge2() + lounge_shell(144, 160, (2, 8), (3, 8))),
+                     "modelled": [(0, 16, 144, 128)], "open": front_corners(144, 160)},
+    },
+    {
+        "name": "frontier_reception_gate",
+        "interior": {"layout": "LAYOUT_BATTLE_FRONTIER_RECEPTION_GATE", "ground": [0x05e],
+                     "pieces": reception_gate(), "modelled": [(0, 0, 144, 224)]},
+    },
+    {
+        "name": "frontier_exchange_corner",
+        "interior": {"layout": "LAYOUT_BATTLE_FRONTIER_EXCHANGE_SERVICE_CORNER", "ground": [0x3b8],
+                     "pieces": exchange_corner(), "modelled": [(0, 0, 240, 176)]},
     },
     {
         # the Battle Frontier's lobbies
         "name": "frontier_arena_lobby",
         "interior": {"layout": FRONTIER_LOBBIES["arena"][0], "ground": [FRONTIER_LOBBIES["arena"][4]],
-                     "pieces": own_shell(frontier_lobby("arena"))},
+                     "pieces": own_shell(frontier_lobby("arena")),
+                     # its board and its machine: the Tent's would stand in them
+                     "modelled": [(0, 88, 48, 128), (208, 88, 224, 120)]},
     },
     {
         "name": "frontier_dome_lobby",
         "interior": {"layout": FRONTIER_LOBBIES["dome"][0], "ground": [FRONTIER_LOBBIES["dome"][4]],
-                     "pieces": own_shell(frontier_lobby("dome"))},
+                     "pieces": own_shell(frontier_lobby("dome")),
+                     # its board, on its counter: the Tent's would stand in it
+                     "modelled": [(224, 136, 272, 176)]},
     },
     {
         "name": "frontier_factory_lobby",
@@ -9518,6 +10867,7 @@ SPECS = [
         # again there, is not stood over its own)
         "interior": {"layout": FRONTIER_LOBBIES["pyramid"][0], "ground": [FRONTIER_LOBBIES["pyramid"][4]],
                      "pit": [(80, 188, 96, 216)],
+                     "modelled": [(0, 176, 48, 224), (208, 176, 224, 224)],
                      "pieces": own_shell(frontier_lobby("pyramid"))},
     },
     {
@@ -9834,9 +11184,16 @@ def link_room(w, h, foot, x0, x1, z1, top=0):
     return [
         piece("wall", [(x0 - 16, top, x1 + 16, foot)], foot - top, fill=16, foot=foot, side=side),
         piece("side_w", [(x0 - 16, foot, x0, z1)], foot - top, side=side, flat=True,
-              walls=[((x0, z1), (x0, foot))]),
+              fill="column", walls=[((x0, z1), (x0, foot))]),
         piece("side_e", [(x1, foot, x1 + 16, z1)], foot - top, side=side, flat=True,
-              walls=[((x1, foot), (x1, z1))]),
+              fill="column", walls=[((x1, foot), (x1, z1))]),
+        # the dark beyond them, on the floor and before their ends: the rims
+        # lay drawn on it a second time
+        piece("dark", [], foot - top, side=(x0 - 15, foot + 8, x0 - 14, foot + 9),
+              cells=[((x0 - 16) // 16, foot // 16)],
+              flats=[quad for (a, b) in ((x0 - 16, x0 - 0.1), (x1 + 0.1, x1 + 16)) for quad in (
+                  [(a, 0.3, z1), (b, 0.3, z1), (b, 0.3, foot), (a, 0.3, foot)],
+                  [(a, 0, z1), (b, 0, z1), (b, foot - top - 0.1, z1), (a, foot - top - 0.1, z1)])]),
     ]
 
 
@@ -9880,30 +11237,42 @@ def record_corner():
 
 
 def inside_of_truck():
-    # the boxes stacked round it, along its west side, along its back - a
-    # cupboard and a box, before the truck's own back wall and the vent over
-    # its door - and along its front, each row of them a row lower than the
-    # one behind it, as drawn: a box's front as tall as its drawing, its lid
-    # as deep; the door (4,1-3), which opens when the game starts, stays
-    # drawn, in no piece's rectangle
-    def box(part, x0, x1, za, zb, y, strip):
-        return (part, [(x0, za), (x1, za), (x1, zb), (x0, zb)], 0, y, strip)
+    """The moving truck. A box is 16 wide, 11 deep and 5 tall: its lid eleven
+    rows, its front five; what is stacked shows a front for each box. Each
+    stack stands where its drawing puts it, its foot on the front of its
+    lowest box (z - height = the first row of that front), box by box, so a
+    side shows a box's own grey side at each level. The three boxes that jump
+    as the truck drives are map objects, boxes in the engine too
+    (voxel_entities.c). The door (4,1-3), which opens when the game starts,
+    stays drawn, in no piece's rectangle."""
+    def box(name, x0, za, zb, y, foot=72):
+        return (name, [(x0, za), (x0 + 16, za), (x0 + 16, zb), (x0, zb)], y - 5, y,
+                (x0 + 2, x0 + 13, foot))
+
+    def stack(name, x0, za, zb, n):
+        return [box("%s_%d" % (name, k), x0, za, zb, 5 * k) for k in range(1, n + 1)]
     return [
-        piece("boxes_w", [(0, 0, 16, 72)], 24),
-        piece("boxes_n", [(16, 8, 32, 24), (32, 0, 64, 24)], 12, plan=[
-            box("box", 16, 32, 18, 24, 10, (17, 18, 24)),
-            box("cupboard", 32, 64, 12, 24, 12, (33, 34, 24))]),
-        piece("back", [(16, 0, 32, 8)], 14, plan=[
-            box("wall", 16, 32, 14, 16, 14, (17, 18, 8))]),
+        # down the west side: two boxes at the back, two stacks of three and
+        # one of two at the front; between the back and the rest a box low in
+        # the gap the drawing hides
+        piece("boxes_w", [(0, 3, 16, 72)], 15, solid=True,
+              plan=stack("nw", 0, 13, 24, 2) + [box("gap", 0, 29, 39, 5)]
+              + stack("mid_n", 0, 39, 50, 3) + stack("mid_s", 0, 50, 61, 3)
+              + stack("sw", 0, 61, 72, 2)),
+        # along the back a box and a cupboard
+        piece("boxes_n", [(16, 8, 32, 24), (32, 0, 64, 24)], 12, solid=True, plan=[
+            box("box", 16, 13, 24, 5, 24),
+            ("cupboard", [(32, 12), (64, 12), (64, 24), (32, 24)], 0, 12, (33, 34, 24))]),
+        # along the front a box before a cupboard, two stacks of two, a box
+        piece("boxes_s", [(16, 40, 48, 72)], 10, solid=True, plan=[
+            box("box", 16, 61, 72, 5),
+            ("cupboard", [(16, 50), (32, 50), (32, 61), (16, 61)], 0, 10, (17, 18, 56))]
+              + stack("back", 32, 50, 61, 2) + stack("front", 32, 61, 72, 2)),
+        piece("boxes_se", [(48, 56, 64, 72)], 5, solid=True, plan=[box("box", 48, 61, 72, 5)]),
+        piece("back", [(0, 0, 32, 8)], 12, fill=12, plan=[
+            ("wall", [(0, 11), (32, 11), (32, 13), (0, 13)], 0, 12, (17, 18, 8))]),
         piece("vent", [(64, 0, 80, 16)], 14, plan=[
-            box("wall", 64, 80, 14, 16, 14, (65, 66, 16))]),
-        piece("boxes_s", [(16, 40, 48, 72)], 20, plan=[
-            box("front_w", 16, 32, 66, 72, 10, (17, 18, 72)),
-            box("back_w", 16, 32, 55, 66, 15, (17, 18, 66)),
-            box("front_e", 32, 48, 66, 72, 15, (33, 34, 72)),
-            box("back_e", 32, 48, 60, 66, 20, (33, 34, 66))]),
-        piece("boxes_se", [(48, 56, 64, 72)], 10, plan=[
-            box("front", 48, 64, 66, 72, 10, (49, 50, 72))]),
+            ("wall", [(64, 14), (80, 14), (80, 16), (64, 16)], 0, 14, (65, 66, 16))]),
     ]
 
 
@@ -9989,38 +11358,100 @@ SS_TIDAL_CARGO = cell_runs((2, 2, 3), (3, 2, 3), (6, 2, 3), (7, 2, 3), (10, 2, 3
 
 # the cabins, four above (entered through their back walls) and four below
 # (entered from the front), the dark between them beyond the rooms: each
-# its back wall, its side walls and its furniture - the beds, the tables and
-# chairs - a piece to each rectangle of their cells, 12 px
+# its back wall, its side walls and its furniture, the carpet round and
+# under all of it left
 SS_TIDAL_CABIN_X = (1, 10, 19, 28)
-# the beds, their sides (which would be their dark outline, projected)
-# dressed with a plain patch of their blanket instead: 6 px tall, their
-# footboard and legs their front (at a table's 12 their blankets' feet stood
-# up); and the bins on the carpet, the carpet round them left
-SS_TIDAL_BLANKET = {"n0_1_2": (29, 41), "n0_6_2": (102, 41), "n1_10_2": (173, 41),
-                    "n1_15_2": (246, 41), "n2_19_2": (317, 41), "n3_33_2": (534, 41),
-                    "s0_1_11": (29, 185), "s0_6_11": (102, 185), "s1_15_11": (246, 185),
-                    "s2_24_11": (390, 185), "s3_28_11": (461, 185)}
 SS_TIDAL_CARPET = ("de7b52", "bd5a41", "bd7341", "dea462")
-SS_TIDAL_FURNITURE_KW = dict(
-    {"furniture_" + k: {"solid": True, "side": (x, y, x + 6, y + 6), "height": 6}
-     for k, (x, y) in SS_TIDAL_BLANKET.items()},
-    **{"furniture_" + k: {"leave": SS_TIDAL_CARPET}
-       for k in ("n0_7_7", "n1_10_5", "s1_16_13", "n2_23_7", "s3_28_13")})
-SS_TIDAL_FURNITURE = {
-    "n0": "1,2 2,2 6,2 7,2 1,3 2,3 6,3 7,3 5,6 6,6 5,7 6,7 7,7",
-    "s0": "1,11 2,11 6,11 7,11 1,12 2,12 6,12 7,12",
-    "n1": "10,2 11,2 15,2 16,2 10,3 11,3 15,3 16,3 10,5 13,5 14,5 13,6 14,6",
-    "s1": "15,11 16,11 11,12 12,12 15,12 16,12 11,13 12,13",
-    "n2": "19,2 20,2 19,3 20,3 22,5 23,5 22,6 23,6",
-    "s2": "19,11 20,11 24,11 25,11 19,12 20,12 24,12 25,12",
-    "n3": "28,2 29,2 33,2 34,2 28,3 29,3 33,3 34,3 28,4 33,6 34,6 33,7 34,7",
-    "s3": "28,11 29,11 28,12 29,12 31,12 32,12 33,12 34,12 31,13 32,13 33,13 34,13",
-}
-# the bins against a bed or a table: pieces of their own (in the rectangles
-# of their cells, half of the bed stood as tall as the bin). The one under
-# n3's desk stays its west column's: the Hidden Floor's desks are its east
-# column, found again
-SS_TIDAL_BINS = {"s1": "16,13", "n2": "23,7", "s3": "28,13"}
+# the beds (their corner in the room's pixels, mirrored: their shelf to the
+# east), the desks, the tables (x, row, width) and the bins
+SS_TIDAL_BEDS = [(16, 32, False), (96, 32, True), (160, 32, False), (240, 32, True),
+                 (304, 32, False), (528, 32, True), (16, 176, False), (96, 176, True),
+                 (240, 176, True), (384, 176, True), (448, 176, False)]
+SS_TIDAL_DESKS = [(448, 34), (304, 178)]
+SS_TIDAL_TABLES = [(80, 96, 32), (208, 80, 32), (176, 192, 32), (352, 80, 32), (528, 96, 32),
+                   (496, 192, 64)]
+SS_TIDAL_BINS = [(112, 112), (160, 80), (256, 208), (368, 112), (448, 64), (448, 208)]
+
+
+def cabin_bed(x, y, mirror):
+    """A cabin's bed: the shelf along the wall, to the floor, and behind the
+    bed's head; the bed itself on its four feet, a pixel in from its cells."""
+    def block(part, a, b, z0, z1, y0, y1, strip):
+        if mirror:
+            a, b, strip = 32 - b, 32 - a, (32 - strip[1], 32 - strip[0], strip[2])
+        return plan_block(part, x + a, x + b, y + z0, y + z1, y0, y1,
+                           (x + strip[0], x + strip[1], y + strip[2]))
+    zb = 32  # (its top begins where the headboard, drawn on the wall, ends)
+    return piece("bed_%d_%d" % (x // 16, y // 16), [(x, y, x + 32, y + zb)], 7,
+                 leave=SS_TIDAL_CARPET, plan=[
+        block("shelf", 0, 9, 7, zb, 0, 7, (2, 6, zb)),
+        block("head", 9, 32, 7, 16, 0, 7, (2, 6, zb)),
+        block("bed", 8, 31, 13, zb, 2, 6, (14, 24, zb - 2))]
+        + [block("foot_%d" % k, a, a + 4, z - 4, z, 0, 2, (a, a + 4, zb))
+           for k, (a, z) in enumerate(((9, zb), (26, zb), (26, 22)))])
+
+
+def cabin_desk(x, y):
+    """A cabin's desk, `y` its drawing's first row, 22 rows: its top and the
+    drawers under it between its two sides, 10 tall, and the chair pushed under it, seen
+    from behind: its back on the floor, its seat in the knee hole. It stands
+    as far before the wall as the carpet drawn behind it."""
+    z = y + 22
+    chair = y + 30
+    return [
+        piece("chair_%d_%d" % (x // 16, y // 16), [(x + 10, y + 16, x + 23, y + 30)], 14,
+              leave=SS_TIDAL_CARPET, claim=[(x + 11, y + 17, x + 22, y + 26)], plan=[
+            plan_block("back", x + 10, x + 23, chair - 2, chair, 3, 12, (x + 13, x + 14, chair - 3)),
+            plan_block("seat", x + 11, x + 22, chair - 10, chair - 2, 5, 7, (x + 13, x + 14, chair - 3))]
+            + [plan_block("foot_%d" % k, a, a + 4, zz - 3, zz, 0, 5 if zz < chair else 3,
+                           (x + 11, x + 13, chair))
+               for k, (a, zz) in enumerate(((x + 10, chair), (x + 19, chair), (x + 10, chair - 6),
+                                            (x + 19, chair - 6)))]),
+        piece("desk_%d_%d" % (x // 16, y // 16), [(x, y, x + 32, y + 17), (x, y + 17, x + 6, z),
+                                                            (x + 26, y + 17, x + 32, z)], 10,
+              leave=SS_TIDAL_CARPET,
+              # (its rim overhangs the sides by a pixel, a row short of its front)
+              plan=[("rim", [(x, z - 10.5), (x + 1.5, z - 12), (x + 30.5, z - 12), (x + 32, z - 10.5),
+                             (x + 32, z - 1), (x, z - 1)], 9, 10, (x + 7, x + 9, z - 9)),
+                    plan_block("top", x + 1, x + 31, z - 10, z, 8, 10, (x + 7, x + 9, z - 8)),
+                    plan_block("drawers", x + 5, x + 27, z - 11, z, 5, 8, (x + 6, x + 9, z - 5))]
+              # (each side a board: a back leg's face, never drawn, took the top's colours)
+              + [plan_block("leg_%d" % k, a, a + 5, z - 11, z, 0, 8, (a + 1 + k, a + 3 + k, z))
+                 for k, a in enumerate((x + 1, x + 26))])]
+
+
+def cabin_table(x, y, w):
+    """A cabin's table, drawn from row `y` in 32 rows: its cloth's top, the
+    back corners cut as drawn, its edge a pixel in under it; and its legs, a
+    pair at each end, their own: the carpet's dots between them stay drawn."""
+    z = y + 32
+    name = "%d_%d" % (x // 16, y // 16)
+    top = [(x, z - 20.5), (x + 3.5, z - 24), (x + w - 3.5, z - 24), (x + w, z - 20.5), (x + w, z),
+           (x, z)]
+    return [piece("table_" + name, [(x, y, x + w, z - 7), (x + 1, z - 7, x + w - 1, z - 6),
+                                    (x + 7, z - 6, x + w - 7, z - 4)], 8,
+                  leave=SS_TIDAL_CARPET, plan=[
+                ("top", top, 7, 8, (x + 12, x + 20, z - 7)),
+                plan_block("edge", x + 1, x + w - 1, z - 20, z, 6, 7, (x + 12, x + 20, z - 6)),
+                plan_block("apron", x + 7, x + w - 7, z - 20, z, 4, 6, (x + 12, x + 20, z - 4))]),
+            ] + [piece("legs_%s_%s" % (side, name), [(a + (side == "e"), z - 6, a + 7 + (side == "e"), z - 4),
+                                                     (a, z - 4, a + 8, z)], 6,
+                       leave=SS_TIDAL_CARPET, plan=[
+                plan_block("front", a + 1, a + 7, z - 5, z, 0, 6, (a + 2, a + 6, z)),
+                plan_block("back", a + 1, a + 7, z - 20, z - 15, 0, 6, (a + 2, a + 6, z))])
+                 for side, a in (("w", x), ("e", x + w - 8))]
+
+
+def cabin_bin(x, y):
+    """A cabin's bin, in the cell at (x, y): a round drum, 8 tall, its mouth
+    drawn on its top."""
+    z = y + 16
+    half = [(8, -8), (5.5, -8), (2, -4.5), (2, -3.5), (4.6, -1), (6.6, 0), (8, 0)]
+    return piece("bin_%d_%d" % (x // 16, y // 16), [(x + 2, y, x + 14, z)], 8,
+                 leave=SS_TIDAL_CARPET,
+                 plan=[("drum", [(x + u, z + v) for u, v in half]
+                        + [(x + 16 - u, z + v) for u, v in reversed(half[1:-1])], 0, 8,
+                        (x + 6, x + 10, z - 1))])
 
 
 # A cabin wall's white top, drawn outside the cabin beside it, where the
@@ -10069,7 +11500,7 @@ def cabin_reach(i, n):
 # the cabins' slatted chairs (cells), seen from the side; the Abandoned
 # Ship's are these, found again
 SS_TIDAL_CHAIRS_W = ((21, 5), (12, 6), (21, 6), (4, 7), (32, 7), (31, 14))
-SS_TIDAL_CHAIRS_E = ((24, 5), (34, 5), (15, 6), (24, 6), (13, 13))
+SS_TIDAL_CHAIRS_E = ((24, 5), (34, 5), (15, 6), (24, 6), (13, 13), (7, 13), (34, 11))
 
 
 def ss_tidal_rooms():
@@ -10077,14 +11508,18 @@ def ss_tidal_rooms():
                       for cells, east in ((SS_TIDAL_CHAIRS_W, False), (SS_TIDAL_CHAIRS_E, True))
                       for cx, cy in cells], SS_TIDAL_CARPET, width=12, back=10,
                      seat=6, under=3, feet=((0, 4), (8, 12)))
+    out += [cabin_bin(*b) for b in SS_TIDAL_BINS]
+    for d in SS_TIDAL_DESKS:
+        out += cabin_desk(*d)
+    out += [cabin_bed(*b) for b in SS_TIDAL_BEDS]
+    for t in SS_TIDAL_TABLES:
+        out += cabin_table(*t)
     for i, cx in enumerate(SS_TIDAL_CABIN_X):
         x0, x1 = cx * 16, (cx + 7) * 16
         for row, top, foot, end in (("n", 0, 32, 128), ("s", 144, 176, 272)):
             name = "%s%d" % (row, i)
-            side = (x0, top, x0 + 16, foot)
-            for group in (SS_TIDAL_FURNITURE[name], SS_TIDAL_BINS.get(name, "")):
-                cells = [tuple(int(v) for v in c.split(",")) for c in group.split()]
-                out += kw_pieces("furniture_" + name, cells, 12, SS_TIDAL_FURNITURE_KW)
+            # the one stretch of panel with no bed, desk or door before it
+            side = (352, 144, 368, 176) if row == "s" else (400, 0, 416, 32)
             out += [
                 piece("wall_" + name, [(x0, top, x1, foot)], 32, fill=16, foot=foot, side=side),
             ] + cabin_sides(name, x0, x1, top, foot, end, side,
@@ -10112,8 +11547,8 @@ TRAINER_HILL_COUNTER_E = [(192, 68), (161, 68), (161, 69), (160, 69), (160, 160)
 
 
 def trainer_hill_entrance():
-    shaft = (128, 0, 144, 32)
-    lobby = (192, 112, 208, 144)
+    shaft, shaft_side = (112, 0, 128, 32), (112, 1, 128, 32)
+    lobby = (208, 112, 224, 144)
     def box(part, x0, x1, za, zb, ya, yb, strip):
         return (part, [(x0, za), (x1, za), (x1, zb), (x0, zb)], ya, yb, strip)
 
@@ -10150,8 +11585,15 @@ def trainer_hill_entrance():
              0, 8, (276, 277, 170))]),
         # (its arm's back edge, drawn over the wall, the wall's)
         piece("counter_w", [(16, 136, 32, 176), (32, 156, 128, 176), (112, 124, 128, 156),
-                            (112, 60, 128, 80), (128, 60, 144, 152)], 8,
+                            (112, 60, 128, 80), (128, 60, 144, 159)], 8,
               plan=[("top", TRAINER_HILL_COUNTER_W, 0, 8, (40, 48, 176))]),
+        # the front of its arm, which the console hides: the other counter's,
+        # a band of each colour
+    ] + [piece("arm_front_%d" % n, [], 8, side=(168, row, 169, row + 1), cells=[(8, 9)],
+               flats=[[(128, a, 160.1), (144, a, 160.1), (144, b, 160.1), (128, b, 160.1)]
+                      for (a, b) in bands])
+         for n, (row, bands) in enumerate([(152, [(7, 8)]), (153, [(6, 7), (1, 2)]),
+                                           (154, [(5, 6), (0, 1)]), (156, [(2, 5)])])] + [
         piece("counter_e", [(160, 60, 176, 160), (176, 60, 192, 80), (176, 124, 192, 176),
                             (192, 156, 272, 176), (240, 140, 256, 156)], 8,
               plan=[("top", TRAINER_HILL_COUNTER_E, 0, 8, (200, 208, 176))]),
@@ -10159,8 +11601,13 @@ def trainer_hill_entrance():
             ("top", [(289, 164), (304, 164), (304, 176), (288, 176), (288, 165), (289, 165)], 0, 8,
              (296, 304, 176))]),
         piece("wall", [(112, 0, 192, 32)], 32, fill=16, foot=32, side=shaft),
-        piece("side_shaft_w", [], 32, side=shaft, walls=[((112, 144), (112, 32))]),
-        piece("side_shaft_e", [], 32, side=shaft, walls=[((192, 32), (192, 144))]),
+        piece("side_shaft_w", [], 31, side=shaft_side, walls=[((112, 144), (112, 32))]),
+        piece("side_shaft_e", [], 31, side=shaft_side, walls=[((192, 32), (192, 144))]),
+        # the white rims down the shaft, the tops of its side walls
+        piece("rim_w", [(104, 0, 112, 112)], 1, base=31, fill="column",
+              plan=[plan_block("top", 104, 112, 32, 144, 31, 32, (106, 110, 112))]),
+        piece("rim_e", [(192, 0, 200, 112)], 1, base=31, fill="column",
+              plan=[plan_block("top", 192, 200, 32, 144, 31, 32, (194, 198, 112))]),
         # the end of the side wall, the terminal before it
         piece("edge_w", [(0, 116, 16, 152)], 28, plan=[
             box("top", 0, 16, 144, 176, 0, 28, (4, 6, 176))]),
@@ -10480,10 +11927,8 @@ def ship_hidden_rooms():
     """Six cabins, wider than the others (12 and 13 cells), the dark between
     them beyond the rooms; a passage broken between the north-middle and
     north-east cabins (row 3). Their writing desks, each with its chair
-    tucked in, are the Tidal's: its east column is the Tidal's piece found
-    again, its west column (taller there in the Tidal's cabin) their own."""
-    out = [piece("desk_%d_%d" % (x, y), [(x * 16, y * 16 + 2, x * 16 + 16, y * 16 + 31)], 10)
-           for (x, y) in ((22, 2), (40, 2), (40, 10))]
+    tucked in, are the Tidal's (cabin_desk), found again."""
+    out = []
     for i, (x0, n) in enumerate(((16, 12), (240, 13), (480, 13))):
         gaps_n = [("e", 48, 64)] if i == 1 else [("w", 48, 64)] if i == 2 else []
         out += ship_cabin("n%d" % i, x0, 0, 32, 112, side_gaps=gaps_n, cells=n, reach=cabin_reach(i, 3))
@@ -10495,28 +11940,177 @@ def ship_hidden_rooms():
 SHIP_DECK_SEE = ("acb494", "839473", "dedec5", "6a7b41")
 
 
+# the deck's railings that run north and south, in the strips they are
+# drawn in: the room's own (its `modelled`)
+DECK_SIDE_RAILS = [(48, 0, 56, 112), (112, 0, 120, 48), (216, 0, 224, 48), (224, 0, 232, 80)]
+
+
+# its levels, pixels over the sea: the deck along the rail, the cabins' roof,
+# the bridge
+SHIP_LEVELS = (48, 80, 112)
+# the stairs, (x0, x1, top row, foot row, top, foot): drawn in the plane of
+# the front they climb, they run back a cell into the deck they climb to,
+# through the gap in its railing (nobody walks past there but on them)
+SHIP_STAIRS = {"cabins": (160, 192, 128, 160, 80, 48), "gangway": (208, 240, 208, 256, 48, 0)}
+
+
+def ship_deck_heights():
+    """What each cell of the deck carries a walker at, at its north edge and
+    its south one: its level, the way in under a door's lintel the level
+    before it, the stairs' slope."""
+    low, mid, high = SHIP_LEVELS
+    out = {}
+    for y in range(16):
+        for x in range(23):
+            level = (high if x >= 14 and y < 10 or 7 <= x < 14 and y < 6 else
+                     mid if x >= 3 and y < 10 else low)
+            out[x, y] = (level, level)
+    out[12, 5] = (mid, mid)
+    out[8, 9] = out[13, 9] = (low, low)
+    for (x0, x1, top, end, a, b) in SHIP_STAIRS.values():
+        n = (end - top) // 16 + 1
+        at = [round(a + (b - a) * k / n) for k in range(n + 1)]
+        for k in range(n):
+            for x in range(x0 // 16, x1 // 16):
+                out[x, top // 16 - 1 + k] = (at[k], at[k + 1])
+    return out
+
+
+def ship_stairs(name, x0, x1, top, end, a, b):
+    """Stairs of 8 px steps as they are drawn (five rows of tread, its white
+    nosing the last, three of riser), a cell deep: each tread and riser its
+    own rows, laid on it whole."""
+    n = (end - top) // 8
+    z0 = top - 16 + a               # their head, and their feet at z0 + 16
+    run = 16.0 / (a - b)
+    flats, back = [], float(z0)
+    for k in range(n):
+        y, v = a - 8 * k, top + 8 * k
+        # (the slope a walker climbs by runs through the steps, no more than
+        # 3 px under a nosing)
+        z = z0 + (8 * k + 3) * run
+        flats += [([(x0, y, back), (x1, y, back), (x1, y, z), (x0, y, z)], (x0, v, x1, v + 5)),
+                  ([(x0, y, z), (x1, y, z), (x1, y - 8, z), (x0, y - 8, z)], (x0, v + 5, x1, v + 8))]
+        back = z
+    if b:
+        # the deck they stand on, to the front they are cut in
+        flats.append(([(x0, b, back), (x1, b, back), (x1, b, z0 + 16), (x0, b, z0 + 16)],
+                      (x0, top - 12, x1, top - 12 + z0 + 16 - back)))
+    return piece("edge_stairs_" + name, [(x0, top - 16, x1, end)], a - b, base=b, claim=[(x0, top - 16, x1, end)],
+                 fill="column", ground=0x19e, flats=flats, plan=[])
+
+
+def ship_door(name, x0, x1, top, level):
+    """A cabin's doorway: its frame, 3 px proud of the front and flush with
+    the deck over it, and the dark way in behind it, a cell deep, on the
+    level of the deck before it."""
+    a, b, sill, foot, head = x0 + 8, x1 - 8, top + 32 + level, top + 35 + level, level + 20
+    dark = (a + 2, top + 14, b - 2, top + 15)
+    frame = (x0 + 3, x0 + 6, top + 35)
+    return piece("edge_door_" + name,
+                 [(x0, top, x1, top + 32), (x0, top + 32, a, top + 35), (b, top + 32, x1, top + 35)],
+                 32, base=level, leave=SHIP_DECK_SEE, fill="column", ground=0x19e, plan=[
+        plan_block("west", x0, a, foot - 3, foot, level, level + 32, frame),
+        plan_block("east", b, x1, foot - 3, foot, level, level + 32, frame),
+        plan_block("lintel", a, b, foot - 3, foot, level + 23, level + 32, (a, b, top + 12))],
+                 flats=[([(a, level, sill - 16), (b, level, sill - 16), (b, level, sill), (a, level, sill)],
+                         (a, top + 16, b, top + 32)),
+                        ([(a, level + 4, sill - 15.9), (b, level + 4, sill - 15.9), (b, level, sill - 15.9),
+                          (a, level, sill - 15.9)], (a, top + 12, b, top + 16)),
+                        ([(a, head + 3, sill - 15.9), (b, head + 3, sill - 15.9), (b, level + 4, sill - 15.9),
+                          (a, level + 4, sill - 15.9)], dark),
+                        ([(a + 0.1, head + 3, sill), (a + 0.1, head + 3, sill - 16), (a + 0.1, level, sill - 16),
+                          (a + 0.1, level, sill)], dark),
+                        ([(b - 0.1, head + 3, sill - 16), (b - 0.1, head + 3, sill), (b - 0.1, level, sill),
+                          (b - 0.1, level, sill - 16)], dark)])
+
+
 def ship_deck():
-    """The deck: its railings (the bars seen through, named as its edges -
-    the harbor's and the shipyard's railings share their tiles, and a deck
-    rail found there would take their pixels), the post at (7,4) - the
-    shipyard's pilaster with another top; the others, and the side rails,
-    are the shipyard's and the harbor's, found again - and the tall orange
-    stacks (the Aqua Hideout's cargo, drawn alike: two tubes to a cell,
-    banded at their feet), boxes 8 px deep with their drawing on them, the
-    two in the north-west running off the map's top edge. Its levels - the
-    hull, the cabins' fronts and the bridge, the stairs between them - stay
-    drawn: what stands on them is terrain."""
-    see = SHIP_DECK_SEE
-    rails = (("low_w", (0, 192, 208, 208)), ("low_e", (240, 192, 368, 208)),
-             ("mid_w", (48, 112, 160, 128)), ("mid_e", (192, 112, 224, 128)),
-             ("isle_n", (0, 48, 32, 64)), ("isle_s", (0, 112, 32, 128)),
-             ("bridge", (112, 48, 224, 64)), ("top", (144, 16, 192, 32)), ("east", (224, 80, 368, 96)))
-    stacks = ((80, 0, 96, 64, 56), (96, 0, 112, 80, 72), (256, 32, 272, 80, 40),
-              (272, 16, 288, 80, 56), (320, 32, 336, 80, 40))
-    return ([piece("edge_rail_" + n, [r], 12, through=True, leave=see) for n, r in rails]
-            + [piece("pilaster_7_4", [(112, 64, 128, 99)], 35, back=96, leave=see)]
-            + [piece("stack_%d" % (x0 // 16), [(x0, y0, x1, y1)], h)
-               for (x0, y0, x1, y1, h) in stacks])
+    """The deck, in its levels (SHIP_LEVELS): the hull and the deck along its
+    rail; the cabins' front with its two doorways and the deck over it; the
+    bridge, its front with the captain's doorway, and the east cabins' tall
+    one with the portholes, one deck over the two. Each is a block stood at
+    its foot, its front and its deck the drawing, whoever walks there carried
+    up to it (`stand`); they stand upright, as the cabins do - raised as
+    terrain, which leans, their fronts and the doors in them were slopes.
+    The stairs have steps, run back into the deck they climb to
+    (SHIP_STAIRS).
+
+    What stands on them stands on its own level: the railings (the bars seen
+    through, named as its edges - the harbor's and the shipyard's railings
+    share their tiles, and a deck rail found there would take their pixels),
+    the posts at the fronts' corners, flush with the deck over them, and the
+    piles of planks, the two in the north-west off the map's top edge."""
+    see, (low, mid, high) = SHIP_DECK_SEE, SHIP_LEVELS
+
+    def on(level, pc):
+        # (`back` is where it stands, `foot` where it is drawn)
+        return dict(pc, base=pc["base"] + level, ground=0x19e,
+                    **({"back": pc["back"] + level} if pc["back"] is not None else {}))
+
+    def post(name, x0, top, tall, level, **kw):
+        foot = top + tall + 3 + level
+        return piece("edge_post_" + name, [(x0, top, x0 + 16, top + tall + 3)], tall, base=level, leave=see,
+                     fill="column", ground=0x19e, plan=[plan_block("post", x0, x0 + 16, foot - 3, foot, level, level + tall,
+                                                    (x0 + 3, x0 + 7, top + tall + 3))], **kw)
+
+    def block(part, poly, y0, y1, strip):
+        return (part, poly, y0, y1, strip)
+    rails = (("low_w", (0, 192, 208, 208), low), ("low_e", (240, 192, 368, 208), low),
+             ("mid_w", (48, 112, 160, 128), mid), ("mid_e", (192, 112, 224, 128), mid),
+             ("isle_n", (0, 48, 32, 64), low), ("isle_s", (0, 112, 32, 128), low),
+             ("bridge", (112, 48, 224, 64), high), ("top", (144, 16, 192, 32), high),
+             ("east", (224, 80, 368, 96), high))
+    # (x0, x1, top, ends, foot, base): the second on the third
+    planks = ((80, 96, 0, 56, 64, mid), (96, 112, 0, 40, 48, mid + 8), (96, 112, 8, 72, 80, mid),
+              (256, 272, 32, 72, 80, high), (272, 288, 16, 72, 80, high), (320, 336, 32, 72, 80, high))
+    # the side ones as the Aqua Hideout's: one plane of bars on a kerb, back
+    # to the map's edge and on to the long one's foot
+    sides = []
+    for (a, b, c, d) in DECK_SIDE_RAILS:
+        sides += [on(mid if a == 48 else high, pc)
+                  for pc in side_rail("side_%d" % a, (a, b, c, d), see, (64, 116, 96, 128), tall=12)]
+    # what the things on a level hide of it: bare deck, its shaded row at a
+    # front's foot, the front bare; and a stretch of each front with nothing
+    # on it for the sides
+    bare, shaded = (16, 16, 32, 32), (144, 96, 160, 112)
+    fills = [((112, 96, 224, 112), shaded), ((48, 160, 368, 176), shaded),
+             ((112, 64, 224, 96), (136, 64, 152, 96)), ((224, 96, 368, 160), (305, 96, 312, 160)),
+             ((48, 128, 224, 160), (80, 128, 96, 160)), ((0, 208, 368, 256), (0, 208, 16, 256)),
+             ((0, 0, 368, 208), bare)]
+    hull, front, tall_front = (0, 176, 256), (68, 108, 160), (305, 312, 137)     # (the plain wall: between two portholes)
+    levels = [
+        ("bridge", [(112, 0, 224, 80), (112, 80, 184, 96), (216, 80, 224, 96)], mid, 32, (), [
+            block("foot", [(112, 112), (224, 112), (224, 176), (216, 176), (216, 160), (184, 160), (184, 176),
+                           (112, 176)], mid, mid + 23, (130, 174, 96)),
+            plan_block("deck", 112, 224, 112, 176, mid + 23, high, (130, 174, 73))]),
+        ("east", [(224, 0, 368, 144), (232, 144, 368, 160)], low, 64, (((368, 208), (368, 112), low, 0),), [
+            block("foot", [(224, 112), (368, 112), (368, 208), (232, 208), (232, 192), (224, 192)], low, low + 23,
+                  (242, 366, 160)),
+            plan_block("deck", 224, 368, 112, 208, low + 23, high, tall_front)]),
+        ("cabins", [(48, 0, 112, 112), (112, 96, 224, 112), (48, 112, 160, 144), (192, 112, 224, 144),
+                    (48, 144, 120, 160), (152, 144, 160, 160), (192, 144, 200, 160)], low, 32, (), [
+            block("foot", [(48, 80), (224, 80), (224, 192), (200, 192), (200, 208), (192, 208), (192, 192),
+                           (160, 192), (160, 208), (152, 208), (152, 192), (120, 192), (120, 208), (48, 208)],
+                  low, low + 23, front),
+            block("deck", [(48, 80), (112, 80), (112, 176), (224, 176), (224, 208), (192, 208), (192, 192),
+                           (160, 192), (160, 208), (48, 208)], low + 23, mid, (68, 108, 137))]),
+        ("hull", [(0, 0, 48, 160), (0, 160, 368, 192), (0, 192, 208, 256), (240, 192, 368, 256)], 0, 48, (), [
+            block("hull", [(0, 48), (48, 48), (48, 208), (368, 208), (368, 256), (240, 256), (240, 240),
+                           (208, 240), (208, 256), (0, 256)], 0, 48, hull)])]
+    return ([on(level, piece("edge_rail_" + n, [r], 12, through=True, leave=see, back=r[1] + 12,
+                             foot=r[3], fill="column")) for n, r, level in rails] + sides
+            + [post("east", 224, 96, 32, mid), post("bridge", 112, 64, 32, mid), post("cabins", 48, 128, 32, low),
+               # (their feet's cells stay the sea's)
+               post("hull_w", 192, 208, 48, 0, skip=[(12, 16)]), post("hull_e", 240, 208, 48, 0, skip=[(15, 16)])]
+            + [dict(plank_pile("planks_%d_%d" % (b[0] // 16, b[4] // 16), *b), ground=0x19e) for b in planks]
+            + [ship_door("west", 112, 160, 128, low), ship_door("east", 192, 240, 128, low),
+               ship_door("captain", 176, 224, 64, mid)]
+            + [ship_stairs(n, *at) for n, at in SHIP_STAIRS.items()]
+            + [piece("edge_level_" + n, shape, height, base=base, fill=fills, claim=shape, ground=0x19e, walls=walls,
+                     side=(0, 208, 176, 256) if walls else None, plan=plan,
+                     stand=ship_deck_heights() if n == "hull" else False)
+               for n, shape, base, height, walls, plan in levels])
 
 
 ABANDONED_SHIP_ROOMS = [
@@ -10569,6 +12163,11 @@ ABANDONED_SHIP_ROOMS = [
 ]
 SPECS += [{"name": n, "interior": {"layout": lid, "ground": [g], "pieces": own_shell(f())}}
           for (n, lid, g, f) in ABANDONED_SHIP_ROOMS]
+# (the harbor's and the shipyard's, drawn alike, are taller)
+next(s for s in SPECS if s["name"] == "abandoned_ship_deck")["interior"].update(
+    modelled=[(0, 0, 368, 272)],
+    redrawn=[((x0, top - 16, x1, end), "the stairs, run back into the deck")
+             for (x0, x1, top, end, _, _) in SHIP_STAIRS.values()])
 # the scripted doors' other state, read off the room drawn so
 SPECS += [
     {"name": "abandoned_ship_hidden_floor_corridors_unlocked",
@@ -10592,7 +12191,7 @@ SPECS += [
 # its pools and channels: the long ones a cell deep, the side ones half a
 # cell, the floor and the water seen between their bars. The water, its
 # rock banks and the steps down into it stay drawn. Each floor's map: `#`
-# partition, `-` a long railing, `[` and `]` the west and east side
+# partition (and the doorways painted on its face), `-` a long railing, `[` and `]` the west and east side
 # railings, `:` beyond the room (the dark round it, a back wall drawn over
 # no collision): no floor.
 #
@@ -10609,17 +12208,31 @@ SPECS += [
 # under it, the bars and the kerb at their foot their front. A side railing
 # is drawn as its top line alone: it is one plane of bars down its middle
 # (`flank`), the bars of a cell in the middle of the floor's first long
-# railing (as HARBOR_BARS), not its corner post. All of them are the
+# railing (as HARBOR_FACE), not its corner post. All of them are the
 # floor's own (`modelled`), not the harbor's found again.
 
 AQUA_TANKS = {"1F": ((2, 16), (24, 19), (2, 23), (24, 24)), "B2F": ((17, 7), (21, 8), (25, 8), (28, 8))}
+# (x0, x1, foot)
+AQUA_CRATES = {"B1F": ((336, 368, 63), (368, 400, 79), (656, 688, 63), (736, 768, 63), (768, 800, 79))}
+AQUA_CONSOLES = {"B2F": ((20, 8), (27, 8))}
+AQUA_PODS = {"B1F": ((16, 16), (24, 15), (24, 16), (24, 19), (25, 19))}
+# the piles of planks (plank_pile: x0, x1, top, ends, foot, base), one with
+# a base on the one after it
+AQUA_PLANKS = {"1F": ((32, 48, 64, 104, 112, 8), (32, 48, 72, 136, 144), (48, 64, 64, 88, 96, 8),
+                      (48, 64, 72, 120, 128), (64, 80, 64, 88, 96, 8), (64, 80, 72, 104, 112),
+                      (400, 416, 16, 48, 64), (400, 416, 128, 168, 176, 8), (400, 416, 136, 200, 208)),
+               "B2F": ((32, 64, 96, 120, 144), (64, 80, 112, 136, 144), (464, 496, 288, 328, 336),
+                       (496, 528, 288, 312, 320), (336, 352, 224, 248, 256), (352, 368, 208, 248, 256),
+                       (368, 384, 192, 232, 240, 8), (368, 384, 200, 248, 256))}
+AQUA_TEAL = (304, 288, 320, 304)        # the floor they stand on
+AQUA_BOARDS = {"B1F": ((26, 2), (32, 2))}
 AQUA_FACE, AQUA_RAIL, AQUA_KERB = 27, 15, 5
 AQUA_FLOOR = ("acb494", "839473", "dedec5", "6a7b41", "8bb4ac", "a4cdbd", "9c8b94", "628b83", "739c8b")
 AQUA_SEE = AQUA_FLOOR + ("526ad5", "29418b", "39529c", "6a83d5", "acc5e6", "8ba4de")
 AQUA_MAPS = {
     "1F": """
 :::::######################:
-:::::#################.####:
+:::::######################:
 :#####....................#:
 :#####....................#:
 :#........................#:
@@ -10651,9 +12264,9 @@ AQUA_MAPS = {
 """,
     "B1F": """
 :::::::###########################::::::###########
-:::::::#####.#####.##########.####::::::###########
+:::::::###########################::::::###########
 ########......#..........#.......#::::::#.........#
-###.####......#..........#.......#::::::#.........#
+########......#..........#.......#::::::#.........#
 #.............#..........#.......#::::::#.........#
 #.............#..........#.......#::::::#.........#
 #.............####################::::::#---------#
@@ -10677,9 +12290,9 @@ AQUA_MAPS = {
 """,
     "B2F": """
 ::::::########################:::#
-::::::######.#####.###############
+::::::############################
 #######.......#..................#
-###.###.......#..................#
+#######.......#..................#
 #.....#.......#..................#
 #.....#.......#..................#
 #.....#.......#..................#
@@ -10704,6 +12317,10 @@ AQUA_MAPS = {
 }
 
 
+# a stretch of each floor's walls with nothing before it, for their sides
+AQUA_SIDES = {"1F": (256, 5, 272, 32), "B1F": (32, 197, 48, 224), "B2F": (32, 165, 48, 192)}
+
+
 def aqua_hideout(floor):
     rows = AQUA_MAPS[floor].strip("\n").split("\n")
     at = lambda ch: [(x, y) for y, r in enumerate(rows) for x, c in enumerate(r) if c == ch]
@@ -10714,17 +12331,33 @@ def aqua_hideout(floor):
 
     # a wall as wide as the texture page left no column free for the ones
     # that run down the whole floor: one over 16 cells stands in stretches
-    out = [piece("partition_%d_%d" % (x // 16, y0 // 16),
-                 [(x, y0 - lip(x0, y0, x1), min(x + 256, x1), y1)],
-                 min(AQUA_FACE, y1 - y0 - 4), back=y0, leave=AQUA_FLOOR)
-           for (x0, y0, x1, y1) in run_rects(runs_of(at("#"))) for x in range(x0, x1, 256)]
+    # the crates against the back wall (16 px tall, their lids' far edge at it;
+    # the harbor's, found again, stood 2 px into it, the wall open behind),
+    # in one dark line, their sides the boards of their fronts
+    # (the one against a side wall ends a hair short of the wall's plane)
+    crates = [piece("block_crate_%d" % (x0 // 16), [(x0, 16, x1, foot)], 16, leave=AQUA_FLOOR,
+                    **(dict(plan=[(part, [(x0, 33.25), (x0 + 1.25, 32), (x1 - 0.25, 32),
+                                          (x1 - 0.25, foot), (x0, foot)], y0, y1,
+                                   (a, b, foot - 1))
+                                  for part, y0, y1, a, b in (("box", 0, 15, x0 + 5, x0 + 9),
+                                                             ("lid", 15, 16, x0, x0 + 1))])
+                       if foot > 63 else
+                       dict(solid=True, back=32, side=(x0 + 5, foot - 15, x0 + 9, foot))))
+              for (x0, x1, foot) in AQUA_CRATES.get(floor, ())]
+    # the planks in piles, before the walls they stand against
+    crates += [plank_pile("block_planks_%d_%d" % (b[0] // 16, b[4] // 16), *b)
+               for b in AQUA_PLANKS.get(floor, ())]
+    # (in stretches of two cells: alike, they share one texture on the page)
+    out = crates + [piece("partition_%d_%d" % (x // 16, y0 // 16),
+                 [(x, y0 - lip(x0, y0, x1), min(x + 32, x1), y1)],
+                 min(AQUA_FACE, y1 - y0 - 4), back=y0, leave=AQUA_FLOOR, side=AQUA_SIDES[floor],
+                 behind=bool(crates))
+           for (x0, y0, x1, y1) in run_rects(runs_of(at("#"))) for x in range(x0, x1, 32)]
     longs = run_rects(runs_of(at("-")))
-    # a side railing's side: the bars of the floor's first long railing, a
+    # a side railing's side: the front of the floor's first long railing, a
     # cell in from its corner post
     x0, y0 = longs[0][0], longs[0][1]
-    bars = (x0 + 16, y0 + 3, x0 + 32, y0 + 10)
-    # and its kerb, the rows under the bars
-    kerb = (x0 + 16, y0 + 11, x0 + 32, y0 + 16)
+    face = (x0 + 16, y0 + 16 - AQUA_RAIL, x0 + 32, y0 + 16)
     out += [piece("edge_rail_%d_%d" % (a // 16, b // 16), [(a, b, c, d)], AQUA_RAIL, through=True,
                   leave=AQUA_SEE)
             for (a, b, c, d) in longs]
@@ -10744,18 +12377,30 @@ def aqua_hideout(floor):
     for ch, dx in (("[", 0), ("]", 8)):
         for (a, b, c, d) in run_rects(runs_of(at(ch))):
             name = "%s_%d_%d" % ("w" if ch == "[" else "e", a // 16, b // 16)
-            out += [piece("edge_rail_" + name, [(a + dx + 2, b, a + dx + 6, d)], AQUA_RAIL,
-                          through=True, leave=AQUA_SEE, side=bars, flank=True, back=b,
-                          foot=d + AQUA_RAIL),
-                    piece("edge_kerb_" + name, [(a + dx, b, a + dx + 8, d)], AQUA_KERB,
-                          leave=AQUA_SEE, side=kerb, back=b, foot=d + AQUA_RAIL)]
-    # the tanks with pipes and a control panel along the walls, each floor's
-    # own (named as blocks: drawn alike, found from one floor in the other
-    # they would stand twice)
-    out += [piece("block_tank_%d_%d" % (x, y), [(x * 16, y * 16, x * 16 + 32, y * 16 + 32)], 20,
-                  leave=AQUA_FLOOR)
+            out += side_rail(name, (a + dx, b, a + dx + 8, d), AQUA_SEE, face, AQUA_RAIL,
+                             AQUA_KERB)
+    # the machines, the Shipyard's (half a cell off its grid: not found again),
+    # and the cabinets between them
+    out += [plant_machine("block_tank_%d_%d" % (x, y), x * 16, y * 16 - 15)
             for (x, y) in AQUA_TANKS.get(floor, ())]
-    return out
+    out += [piece("block_console_%d_%d" % (x, y), [(x * 16, y * 16, x * 16 + 16, y * 16 + 24)], 17,
+                  leave=AQUA_FLOOR, side=(x * 16 + 1, y * 16 + 1, x * 16 + 15, y * 16 + 5))
+            for (x, y) in AQUA_CONSOLES.get(floor, ())]
+    # the pods: an egg of glass turned on its box, the front ones first
+    for (x, y) in sorted(AQUA_PODS.get(floor, ()), key=lambda c: -c[1]):
+        x, y = x * 16, y * 16
+        out += [dict(piece("pod_%d_%d" % (x // 16, y // 16), [
+            (x + 6, y - 8, x + 10, y - 7), (x + 5, y - 7, x + 10, y - 6), (x + 4, y - 6, x + 12, y - 4),
+            (x + 3, y - 4, x + 13, y + 5), (x + 4, y + 5, x + 12, y + 6), (x + 5, y + 6, x + 11, y + 8)],
+                      12, base=8,
+                      leave=AQUA_FLOOR, round="lathe", ground=0x202, under=AQUA_TEAL), alone=True),
+                dict(piece("podbox_%d_%d" % (x // 16, y // 16), [(x, y, x + 16, y + 16)], 8,
+                      leave=AQUA_FLOOR, back=y + 8, behind=True, ground=0x202, under=AQUA_TEAL,
+                           side=(x + 1, y + 8, x + 2, y + 16)), alone=True)]
+    # and the boards laid along the walls, two deep, their ends south
+    return out + [piece("block_boards_%d_%d" % (x, y), [(x * 16, y * 16, x * 16 + 16, y * 16 + 32)], 8,
+                        leave=AQUA_FLOOR, side=(x * 16 + 2, y * 16 + 24, x * 16 + 3, y * 16 + 32))
+                  for (x, y) in AQUA_BOARDS.get(floor, ())]
 
 
 def aqua_side_rails(floor):
@@ -10766,38 +12411,155 @@ def aqua_side_rails(floor):
                                            for x, c in enumerate(r) if c == ch]))]
 
 
+def aqua_pillars(floor):
+    """Where a partition's end is a pillar, its foot: the partition's own, not
+    the shipyard's pillar found again, which brings its own room's floor."""
+    return [(x0 + 7, y1 - 12, x0 + 9, y1)
+            for (x0, y0, x1, y1) in run_rects(runs_of(
+                [(x, y) for y, r in enumerate(AQUA_MAPS[floor].strip("\n").split("\n"))
+                 for x, c in enumerate(r) if c == "#"])) if x1 - x0 == 16]
+
+
 SPECS += [{"name": "aqua_hideout_%s" % f.lower(),
            "interior": {"layout": "LAYOUT_AQUA_HIDEOUT_%s" % f, "ground": [0x228],
-                        "pieces": own_shell(aqua_hideout(f)), "modelled": aqua_side_rails(f)}}
+                        "pieces": own_shell(aqua_hideout(f)),
+                        "modelled": aqua_side_rails(f) + aqua_pillars(f)
+                        + [(a, 16, b, foot) for (a, b, foot) in AQUA_CRATES.get(f, ())]
+                        + [(b[0], b[2], b[1], b[4]) for b in AQUA_PLANKS.get(f, ())]}}
           for f in ("1F", "B1F", "B2F")]
 
 
-# The Magma Hideout (#179): a cave, its rock walls and lava the cave's own
-# (#179 asks whether they're the mountains' work), and the machines in it -
-# seven kinds, each modelled in the room that has fewest of it and found
-# again in the others (reuse_pieces): on 3F 2R the consoles with a dish on
-# top, the cream tank and the drills boring into the rock, on 3F 3R the
-# domed robot, on 2F 1R the tall capsule and the console under a dish (4F's
-# small dish boxes are the same, found again), and on 4F, the only floor
-# with them, the drills standing on the floor. The cave floor round them
-# cut away (`leave`).
+# The Abandoned Ship's engine rooms: the engine is the Shipyard's, found
+# again; beside it the three cabinets (found again upstairs), the Shipyard's
+# tank on its cabinet and, upstairs, the railings. The walls stay drawn.
 
-MAGMA_FLOOR = ("d59c8b", "bd8373", "9c6252")
+def engine_cabinets(x, y):
+    """Three steel cabinets in a row, 17 tall, a hair apart."""
+    return [piece("cabinet_%d" % k, [(x + 16 * k, y, x + 16 * k + 16, y + 24)], 17, plan=[
+        plan_block("body", x + 16 * k + 0.25, x + 16 * k + 15.75, y + 17, y + 24, 0, 17,
+                   (x + 16 * k + 1, x + 16 * k + 3, y + 24))]) for k in range(3)]
+
+
+def engine_railing(x, y, cells, at=()):
+    """A railing `cells` long: its bar on posts every 8 px, in a kerb."""
+    w = cells * 16
+    parts = [plan_block("kerb", x, x + w, y + 11, y + 16, 0, 3, (x + 2, x + w - 2, y + 16)),
+             ("bar", [(x + 3, y + 13), (x + w - 3, y + 13), (x + w - 2, y + 14.25), (x + w - 2, y + 15),
+                      (x + 2, y + 15), (x + 2, y + 14.25)], 11, 13, (x + 8, x + w - 8, y + 4))]
+    parts += [plan_block("post_%d" % u, x + u, x + u + 4, y + 13, y + 15, 3, 11, (x + u + 1, x + u + 3, y + 12))
+              for u in range(2, w, 8)]
+    return piece("railing_%d_%d" % (x // 16, y // 16),
+                 [(x + 2, y, x + w - 2, y + 8), (x, y + 8, x + w, y + 16)], 13,
+                 leave=("acb494", "839473", "dedec5", "6a7b41"), through=True, plan=parts, at=at)
+
+
+SPECS += [
+    {"name": "abandoned_ship_engine_room",
+     "interior": {"layout": "LAYOUT_ABANDONED_SHIP_ENGINE_ROOM", "ground": [0x2fc],
+                  # (its own engine: the Shipyard's brings its floor, whose
+                  # number is this room's wall)
+                  "modelled": [(16, 0, 80, 96)],
+                  "pieces": engine(16, 0) + engine_cabinets(96, 32) + [plant_machine("generator", 80, 65)]}},
+    {"name": "abandoned_ship_engine_room_upper",
+     "interior": {"layout": "LAYOUT_ABANDONED_SHIP_ENGINE_ROOM_UPPER", "ground": [0x2fc],
+                  "pieces": [
+                      engine_railing(144, 64, 4, at=[(2, 6), (6, 10)]),
+                      engine_railing(16, 128, 5), engine_railing(144, 128, 3)]}},
+]
+
+
+# Magma's machines. The two dark reds behind the top row are rock,
+# including the small triangles between a turret and its tracks.
+MAGMA_FLOOR = ("d59c8b", "bd8373", "9c6252", "833120", "621000")
+
+
+def magma_machine(kind, cx, cy):
+    x, y = cx * 16, cy * 16
+    name = "%s_%d_%d" % (kind, cx, cy)
+    parts = []
+    domes = []
+
+    def block(part, outline, lo, hi, a, b, foot):
+        parts.append((part, [(x + u, y + z) for u, z in outline], lo, hi, (x + a, x + b, y + foot)))
+
+    def box(part, l, r, back, front, lo, hi, a, b, foot):
+        block(part, [(l, back), (r, back), (r, front), (l, front)], lo, hi, a, b, foot)
+
+    def both(part, half, lo, hi, a, b, foot, width=32):
+        block(part, half + [(width - u, z) for u, z in reversed(half)], lo, hi, a, b, foot)
+
+    if kind in ("drill", "robot"):
+        # The treads stand apart, each under its fender. The bridge between
+        # them carries the round bearing, and that the vented head or the bit.
+        for side, flip in (("w", False), ("e", True)):
+            def track(part, points, lo, hi, l, foot):
+                block(part + side, [(32 - u if flip else u, z) for u, z in points],
+                      lo, hi, l, 9, foot)
+            track("tread_", [(1.5, 18), (9.5, 18), (10, 31), (9, 32), (2, 32), (1, 31)], 0, 6, 1, 32)
+            track("guard_", [(2, 14), (10, 14), (10, 32), (0, 32), (0, 16.25)], 6, 9, 0, 26)
+        box("bridge", 9, 23, 22, 29, 3, 9, 1, 9, 26)
+        both("bearing", [(3, 17), (3, 26), (5, 29)], 9, 11, 1, 9, 26)
+        if kind == "robot":
+            both("drum", [(9, 17), (8, 21), (8, 25), (10, 28)], 11, 14, 10, 22, 14)
+            domes.append((x + 16, y + 22, 14, 8, 6.5, 5.75, 8))
+            both("grille", [(11, 26), (11, 31), (13, 32)], 5, 13, 13, 19, 21)
+        else:
+            both("head", [(13, 16.3), (8, 20.05), (8, 25.5), (10, 28.5)], 11, 16, 13, 19, 10)
+            # The bit, in two flights stepping down and out to its point.
+            both("flight", [(10, 24), (10, 28), (13, 30.5)], 3, 13, 13, 19, 19)
+            both("point", [(13, 26), (13, 29), (14, 32)], 1, 7, 14, 18, 28)
+        w, h = 32, 32
+    elif kind == "console":
+        # The control panel is recessed two rows between the striped cheeks.
+        both("body", [(2, 20), (0, 22.25), (0, 40)], 0, 20, 1, 7, 46)
+        for side, u in (("w", 0), ("e", 24)):
+            block("cheek_" + side, [(u, 40), (u + 8, 40), (u + 8, 47), (u + 7, 48),
+                                    (u + 1, 48), (u, 47)], 0, 20, 1, 7, 47)
+        box("panel", 8, 24, 40, 46, 0, 20, 9, 23, 46)
+        both("dish", [(7, 24), (4, 25.25), (1, 28.25), (0, 31.25), (0, 35), (3, 39), (7, 40)],
+             20, 23, 6, 16, 20, 22)
+        box("socket", 24, 31, 22, 28, 20, 21, 25, 30, 7)
+        w, h = 32, 48
+    else:
+        # The rear and front vent bands bound a lower, plain centre panel.
+        # The wide unit has separate cells and a regulator under its handwheel.
+        w, h = (112 if kind == "bank" else 32), 48
+        l = 48 if kind == "bank" else 7         # clear of the handwheel
+        both("housing", [(5, 17), (0, 22.25), (0, 40)], 0, 17, l, w - 7, 23, w)
+        both("rear_rim", [(5, 19), (0, 24.25), (0, 27)], 17, 19, l, w - 7, 23, w)
+        both("front_rim", [(0, 40), (0, 43), (5, 48)], 16, 18, l, w - 7, 27, w)
+        if kind == "bank":
+            for side, flip in (("w", False), ("e", True)):
+                block("end_" + side, [(112 - u if flip else u, z) for u, z in
+                      [(0, 40), (16, 40), (16, 48), (5, 48), (0, 43)]], 0, 16, 7, 15, 48)
+            box("panel", 16, 32, 40, 45, 0, 16, 17, 31, 45)
+            for u in (19, 25):
+                box("foot_%d" % u, u, u + 4, 45, 47, 0, 8, 19, 23, 47)
+            box("rack", 32, 96, 40, 47, 0, 16, 32, 96, 47)
+            for u in range(32, 96, 8):
+                box("cell_%d" % u, u + 1, u + 7, 47, 48, 0, 16, 33, 39, 48)
+            box("shaft", 21, 27, 34, 44, 17, 21, 11, 15, 19)
+            box("arms", 10, 38, 31, 35, 17, 21, 11, 15, 19)
+            both("wheel", [(21, 29), (17, 32.25), (16, 35.25), (17, 39), (21, 41)],
+                 21, 23, 21, 27, 18, 48)
+        else:
+            both("base", [(0, 40), (0, 43), (5, 48)], 0, 16, 7, 25, 23)
+    return piece(name, [(x, y, x + w, y + h)], 20 if domes else max(p[3] for p in parts),
+                 leave=MAGMA_FLOOR, through=True, plan=parts, domes=domes)
+
+
+# Each machine once, in the first room that has it: the rooms after it find
+# it again on their own floor, 2F 3R's drills too.
 MAGMA_MACHINES = {
-    "3F_2R": [("console", 3, 6, 2, 3, 24), ("console", 5, 6, 2, 3, 24), ("tank", 20, 3, 2, 3, 30),
-              ("drill", 7, 1, 2, 2, 16), ("drill", 9, 1, 2, 2, 16), ("drill", 11, 1, 2, 2, 16)],
-    "3F_3R": [("robot", 18, 20, 2, 2, 16)],
-    "2F_1R": [("capsule", 16, 16, 2, 3, 32), ("dish_console", 14, 16, 2, 3, 24)],
-    "4F": [("drill_floor", 12, 2, 2, 2, 16), ("drill_floor", 14, 2, 2, 2, 16), ("drill_floor", 9, 3, 2, 2, 16),
-           ("drill_floor", 47, 14, 2, 2, 16)],
+    "3F_3R": [("robot", 18, 20)],
+    "2F_1R": [("console", 14, 16), ("capsule", 16, 16)],
+    "4F": [("drill", 12, 2), ("drill", 14, 2), ("drill", 9, 3), ("drill", 47, 14)],
+    "3F_2R": [("bank", 10, 6)],
 }
 SPECS += [{"name": "magma_hideout_%s" % f.lower(),
            "interior": {"layout": "LAYOUT_MAGMA_HIDEOUT_%s" % f, "ground": [0x3a2],
-                        "pieces": [piece("%s_%d_%d" % (k, x, y), [(x * 16, y * 16, (x + w) * 16, (y + h) * 16)],
-                                         ht, leave=MAGMA_FLOOR)
-                                   for (k, x, y, w, h, ht) in machines]}}
+                        "pieces": [magma_machine(*m) for m in machines]}}
           for f, machines in MAGMA_MACHINES.items()]
-
 
 
 # Team Aqua's stolen submarine, moored in the Seafloor Cavern's entrance

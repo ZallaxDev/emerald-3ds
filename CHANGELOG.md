@@ -102,6 +102,35 @@
   boards, the Trade Center's machine, the boxes in the moving truck, Trainer
   Hill's console and healing machine and the partitions of several rooms are
   whole from every side.
+- Voxel: the moving truck at the start of the game is stacked with separate
+  boxes, whole from every side. The three that jump as it drives are boxes too
+  and stay on top of their stacks; they were flat pictures in front of them.
+- Voxel: the great engines of the Aqua Hideout, Stern's Shipyard and the
+  Abandoned Ship are engines: a barrel on its bed, with its motor, pistons and
+  lamps. They were a white box with the drawing on its front. The piles of
+  planks there are piles, where they lay flat on the floor or stood as towers.
+- Voxel: the Magma Hideout's drills, robots and consoles, the slot machines,
+  roulette tables and arcade cabinets of Mauville's Game Corner, the Hall of
+  Fame's machine, the gyms' statues, and the desks and computers of Birch's
+  laboratory, Lanette's house and the Weather Institute are modelled whole.
+  The shipyard's girders are open lattices and its hooks hang.
+- Voxel: the Abandoned Ship's deck stands on its levels: the hull over the
+  sea, the cabins with their doorways, the bridge and the steps between them,
+  climbed on foot. All of it was painted on one floor.
+- Voxel: the floor no longer has black gaps under the furniture and along the
+  walls of the Weather Institute's 2F, Lilycove's fan club and two floors of
+  the Magma Hideout.
+- Voxel: New Mauville, which was flat, is modelled: the cave at its door, the
+  power plant's walls and machines, its generator, and the coloured barriers
+  that rise and sink with the buttons on the floor.
+- Voxel: the side walls of thirty-six rooms no longer repeat a clock, a door, a
+  poster or a plant of the back wall all along them.
+- Voxel: in Mauville's Game Corner the shelf behind the clerks stands out of
+  its wall, the bins are open and the chairs stand on a round foot. The Bike
+  Shop's bicycles, the flower shop's plants, the Battle Arena's bonsai, the
+  cabins' beds, desks and tables on the S.S. Tidal and the Abandoned Ship, the
+  harbour's crates and the Aqua Hideout's capsules are whole, and the railings
+  of the department store's roof are open between their posts.
 - Voxel: the escalators of the Pokémon Centers and the League are stairs, with
   their steps and their glass sides, and go on through the wall up to the
   floor above or down through the floor; they ended against a bare wall.

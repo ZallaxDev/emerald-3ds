@@ -1961,6 +1961,69 @@ static void EmitBillboard(VoxelBuilder *builder, const VoxelSpriteSlot *slot, un
 }
 
 /*
+ * A moving box is a solid, not a card: its picture is its lid and its front
+ * seen from 45 degrees, as the boxes of the furniture it is stacked on
+ * (voxel_building_specs.py inside_of_truck). On a cell of theirs it stands on
+ * two of them, elsewhere on the floor. Where the
+ * GBA draws it lower than its tile it stays on its tile: that low it hung
+ * over the front of its stack. What its offset changes by from one frame to
+ * the next is a hop, and up.
+ */
+#define VOXEL_BOX_LID 11          /* rows of its picture that are its lid, */
+#define VOXEL_BOX_TALL 5          /* and its front: how tall it is, pixels */
+#define VOXEL_BOX_STACK 10        /* the top of two */
+#define VOXEL_BOX_OVER 0.01f      /* over a lid it is level with, tiles */
+#define VOXEL_BOX_SIDE 0.72f      /* the light on its sides */
+
+static void EmitMovingBox(VoxelBuilder *builder, const VoxelSpriteSlot *slot, unsigned index,
+                          const struct Sprite *sprite, float worldX, float worldZ, float shade)
+{
+    static s8 sRest[OBJECT_EVENTS_COUNT], sLast[OBJECT_EVENTS_COUNT];
+    const float px = 1.0f / VOXEL_PIXELS_PER_TILE;
+    SlotEdges edge = SlotEdgesOf(slot, slot->height);
+    unsigned scale = SlotTexelScale(slot);
+    float u0 = (SlotX(slot, index) + edge.left) / (float)VOXEL_SPRITE_ATLAS_W;
+    float u1 = (SlotX(slot, index) + slot->atlasWidth * scale - edge.right) / (float)VOXEL_SPRITE_ATLAS_W;
+    float vTop = 1.0f - (SlotY(slot, index) + edge.top) / (float)VOXEL_SPRITE_ATLAS_H;
+    float vEdge = 1.0f - (SlotY(slot, index) + VOXEL_BOX_LID * scale) / (float)VOXEL_SPRITE_ATLAS_H;
+    float vFoot = 1.0f - (SlotY(slot, index) + slot->height * scale - edge.bottom) / (float)VOXEL_SPRITE_ATLAS_H;
+    const VoxelMapInstance *inst = VoxelWorld_GetInstanceAt((int)floorf(worldX + 0.5f), (int)floorf(worldZ + 0.5f));
+    int stack = inst != NULL && VoxelBuildings_CellAt(inst, (int)floorf(worldX + 0.5f), (int)floorf(worldZ + 0.5f),
+                                                      NULL, NULL) ? VOXEL_BOX_STACK : 0;
+    int y2 = sprite->y2, hop, rest;
+    float ground, shift, x0, x1, z0, z1, y0, y1, side = shade * VOXEL_BOX_SIDE;
+
+    if (y2 == sLast[index])
+        sRest[index] = (s8)y2;
+    sLast[index] = (s8)y2;
+    rest = sRest[index];
+    hop = rest > y2 ? rest - y2 : 0;
+    PointAt(index, worldX + 0.5f, worldZ + 0.5f, &ground, &shift);
+    x0 = worldX + sprite->x2 * px;
+    x1 = x0 + slot->width * px;
+    z1 = worldZ + 1.0f + shift + (stack + (rest < 0 ? rest : 0)) * px;
+    z0 = z1 - VOXEL_BOX_LID * px;
+    y0 = ground + (stack + hop) * px;
+    y1 = y0 + VOXEL_BOX_TALL * px + VOXEL_BOX_OVER;
+
+    VoxelBuilder_Quad(builder,                                       /* lid */
+        &(VoxelVertex){x0, y1, z1, u0, vEdge, shade}, &(VoxelVertex){x1, y1, z1, u1, vEdge, shade},
+        &(VoxelVertex){x1, y1, z0, u1, vTop, shade},  &(VoxelVertex){x0, y1, z0, u0, vTop, shade});
+    VoxelBuilder_Quad(builder,                                       /* front */
+        &(VoxelVertex){x0, y0, z1, u0, vFoot, shade}, &(VoxelVertex){x1, y0, z1, u1, vFoot, shade},
+        &(VoxelVertex){x1, y1, z1, u1, vEdge, shade}, &(VoxelVertex){x0, y1, z1, u0, vEdge, shade});
+    VoxelBuilder_Quad(builder,                                       /* east, the front's drawing */
+        &(VoxelVertex){x1, y0, z1, u0, vFoot, side}, &(VoxelVertex){x1, y0, z0, u1, vFoot, side},
+        &(VoxelVertex){x1, y1, z0, u1, vEdge, side}, &(VoxelVertex){x1, y1, z1, u0, vEdge, side});
+    VoxelBuilder_Quad(builder,                                       /* west */
+        &(VoxelVertex){x0, y0, z0, u0, vFoot, side}, &(VoxelVertex){x0, y0, z1, u1, vFoot, side},
+        &(VoxelVertex){x0, y1, z1, u1, vEdge, side}, &(VoxelVertex){x0, y1, z0, u0, vEdge, side});
+    VoxelBuilder_Quad(builder,                                       /* back */
+        &(VoxelVertex){x1, y0, z0, u0, vFoot, side}, &(VoxelVertex){x0, y0, z0, u1, vFoot, side},
+        &(VoxelVertex){x0, y1, z0, u1, vEdge, side}, &(VoxelVertex){x1, y1, z0, u0, vEdge, side});
+}
+
+/*
  * A mark on the ground (a ripple, footprints, tyre tracks) lies on it: a
  * card standing up would be a wall of footprints. The top of the picture is
  * north, as on the GBA screen. `deck`: the bridge's deck at the point, or how
@@ -3468,6 +3531,12 @@ void VoxelEntities_Emit(VoxelBuilder *builder, const VoxelCamera *camera,
                            rightX, rightZ, stretch);
         if (underBridge)
             continue;
+        if (gObjectEvents[i].graphicsId == OBJ_EVENT_GFX_MOVING_BOX)
+        {
+            EmitMovingBox(builder, &sSlots[i], i, card->sprite, card->worldX, card->worldZ,
+                          card->shade * dusk);
+            continue;
+        }
         unsigned first = builder->count;
         EmitBillboard(builder, &sSlots[i], i, card->worldX + 0.5f, card->worldZ + 0.5f,
                       0.0f, 0.0f, rise, card->deck, rightX, rightZ, stretch, card->shade * dusk, 1.0f,

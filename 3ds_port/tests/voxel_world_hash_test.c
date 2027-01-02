@@ -88,6 +88,14 @@ int VoxelRelief_SeamStep(const VoxelMapInstance *a, const VoxelMapInstance *b)
         return 16;
     return a->mapNum == 4 && b->mapNum == 3 ? -16 : 0;
 }
+void VoxelBuildings_ForEachGround(const VoxelMapInstance *inst,
+                                  void (*visit)(int x, int y, int ground, int wall, void *ctx), void *ctx)
+{
+    (void)inst;
+    (void)visit;
+    (void)ctx;
+}
+
 void VoxelRelief_ForEachCut(const VoxelMapInstance *inst, VoxelReliefCutVisit visit, void *ctx)
 { (void)inst; (void)visit; (void)ctx; }
 const struct MapLayout *Port_GetMapLayoutById(u16 mapLayoutId) { (void)mapLayoutId; return NULL; }

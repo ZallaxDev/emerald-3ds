@@ -700,12 +700,15 @@ def _inside(shape, x, y):
 def fill_hidden(pc, k, owner, fpx, walls, *, inside=None):
     """What the pieces listed before piece k (`fill` given) hide of it, as
     {(x, y): colour}: `owner` the room's pixels' pieces, `walls` the pieces
-    with a `fill`. A period (a wall's panels): the pixel that many columns
-    along its row, from any wall's own. "column" (a top that runs back
+    with a period of their own, or a wall's "column" (not a counter's). A
+    period (a wall's panels): the pixel that many columns along its row, from
+    any wall's own. "column" (a top that runs back
     under what stands on it - a counter's arm under its Poke Ball): its
     own nearest pixel up or down its column, so that its rim stays a rim
     and its plain top plain, not a row's outline brought in from its
-    side."""
+    side. [(rectangle, stretch), ...] (a ship's deck, railings all along
+    it): what they hide in each rectangle is that stretch of the drawing,
+    repeated in step."""
     period = pc["fill"]
     H, W = len(owner), len(owner[0])
     fill = {}
@@ -714,6 +717,12 @@ def fill_hidden(pc, k, owner, fpx, walls, *, inside=None):
     for x, y in _grid_points(inside):
         o = owner[y][x]
         if o is None or o >= k:
+            continue
+        if isinstance(period, list):
+            src = next((s_ for (r, s_) in period if r[0] <= x < r[2] and r[1] <= y < r[3]), None)
+            if src:
+                fill[(x, y)] = fpx[src[0] + (x - src[0]) % (src[2] - src[0]),
+                                   src[1] + (y - src[1]) % (src[3] - src[1])]
             continue
         if period == "column":
             src = next(((x, yy) for d in range(1, H) for yy in (y - d, y + d)
@@ -1876,6 +1885,14 @@ def side_image(pc, mine, filled, fpx, shell, foot):
                     foreign.add((x - r[0], y - r[1] + top))
         img.paste(crop, (0, top))
         top += r[3] - r[1]
+    if pc.get("flank") and pc.get("through"):
+        # a railing's bars are seen through from its side as from its front:
+        # what its `leave` names between them is a gap there too
+        ipx, see = img.load(), set(pc.get("leave", ()))
+        for x, y in ((x, y) for y in range(img.height) for x in range(width)):
+            if "%02x%02x%02x" % ipx[x, y][:3] in see:
+                ipx[x, y] = (0, 0, 0, 0)
+                foreign.discard((x, y))
     return img, frozenset(foreign)
 
 
@@ -2437,7 +2454,10 @@ def interior_specs(spec, prepared=None):
                             if shapes_at[y][x] == 1}
                 under = {(x, y) for (x, y) in cand
                          if grids[s_][y][x] and hexes[y][x] in stuff_of}
-            cand = outline_trim(cand, hexes, under, taken)
+            # (`claim`: an edge in its support's own grey, a monitor's top
+            # past the end of its desk, stays its own)
+            cand = outline_trim(cand, hexes, under, taken) | {
+                (x, y) for (x, y) in cand if _inside(pc.get("claim", ()), x, y)}
         else:
             cand -= taken
         for (x, y) in cand:
@@ -2511,7 +2531,8 @@ def interior_specs(spec, prepared=None):
             for (x, y) in released:
                 owner[y][x] = None
                 mine.discard((x, y))
-    walls = {k for k, pc in enumerate(pieces) if pc.get("fill")}
+    walls = {k for k, pc in enumerate(pieces)
+             if pc.get("fill") and (pc["fill"] != "column" or pc["name"].startswith("wall"))}
     standing = collections.defaultdict(set)
     for k, sup in supports.items():
         standing[sup].add(k)
@@ -2535,7 +2556,8 @@ def interior_specs(spec, prepared=None):
         if period:
             fill.update(fill_hidden(pc, k, owner, fpx, walls,
                                     inside=None if pc.get("tiles") else grids[k]))
-        elif pc.get("plan") or pc.get("behind"):
+        columns = dict(fill) if period else {}
+        if pc.get("behind") if period else pc.get("plan") or pc.get("behind"):
             # a counter behind a board stood before it is whole: modelled by
             # its plan, what the board hides of it was a hole in its top
             # and front, seen past the board's edge
@@ -2544,9 +2566,9 @@ def interior_specs(spec, prepared=None):
                 if o is None or not 0 <= o < k or (x, y) in fill:
                     continue
                 src = next(((xx, y) for d in range(1, W) for xx in (x - d, x + d)
-                            if 0 <= xx < W and owner[y][xx] == k), None)
+                            if 0 <= xx < W and (owner[y][xx] == k or (xx, y) in columns)), None)
                 if src:
-                    fill[(x, y)] = fpx[src]
+                    fill[(x, y)] = columns.get(src) or fpx[src]
         if not mine and not any(pc.get(f) for f in ("walls", "flats", "shaft")):
             # all of it drawn by a piece another room modelled, standing here
             # as it is (reuse_pieces): May's book is Brendan's, once both
@@ -2564,7 +2586,9 @@ def interior_specs(spec, prepared=None):
             corner_hidden(pieces[k], mine, fill, fpx)
     filled = full.copy()
     lpx = filled.load()
-    for mine, fill in drawn:
+    for k, (mine, fill) in enumerate(drawn):
+        if isinstance(pieces[k].get("fill"), list):
+            continue    # (a deck under its railings, whose sides read them)
         for (x, y), c in fill.items():
             lpx[x, y] = c
     rects = []
@@ -2597,7 +2621,17 @@ def interior_specs(spec, prepared=None):
             under_rows[y] = _row_under_colours(
                 owner[y], ground[y], opened[y], fpx, y)
         if under_rows[y][x] is not None:
-            return under_rows[y][x]
+            # (under a railing, only what it lets be seen: not the foot of
+            # the pillar past its end, nor, before the bare floor, the shade
+            # of a wall beside one end alone)
+            pc, c = pieces[owner[y][x]], under_rows[y][x]
+            if not (pc.get("through") and pc.get("leave")):
+                return c
+            if "%02x%02x%02x" % c[:3] in pc["leave"]:
+                ends = [next((fpx[v, y] for v in run if owner[y][v] is None), None)
+                        for run in (range(x, -1, -1), range(x, W))]
+                if ends[0] == ends[1] or not (y >= 16 and ground[y - 16][x]):
+                    return c
         ends = []
         for step in (-1, 1):
             v = y
@@ -2800,7 +2834,11 @@ def interior_specs(spec, prepared=None):
                         # (nor on the last row of a round thing, whose foot
                         # curves back from it, or of a wall: it stands to it)
                         under = None
-                        if owner[y][x] in furniture and not pieces[owner[y][x]].get("round") or (
+                        if pieces[owner[y][x]].get("under"):
+                            # the floor it names, its own squares' phase
+                            ua, ub, uc, ud = pieces[owner[y][x]]["under"]
+                            under = fpx[ua + (x - ua) % (uc - ua), ub + (y - ub) % (ud - ub)]
+                        elif owner[y][x] in furniture and not pieces[owner[y][x]].get("round") or (
                                 y + 1 < H and owner[y + 1][x] == owner[y][x]):
                             under = (mark_under(x, y) or shadow_under(x, y)
                                      or floor_behind(x, y) or rug_beside(x, y))
@@ -2905,6 +2943,8 @@ def interior_specs(spec, prepared=None):
                                     za - oz, zb - oz, *rest[:3],
                                     end=(rest[3][0] - ox, rest[3][1] - oz) if rest[3:] else None)
                          for (part, sec, za, zb, *rest) in pc["run"]]
+            elif pc.get("plan") == []:
+                parts = []  # all of it its `flats`
             elif pc.get("plan"):
                 # modelled whole (a counter): an upright prism on its plan,
                 # its faces flat whichever way they turn - a corner cut on
@@ -2998,7 +3038,12 @@ def interior_specs(spec, prepared=None):
                                        against=pc.get("against") is not None,
                                        see_through=bool(pc.get("through")),
                                        flank_tile=side if pc.get("flank") else None,
-                                       flank_min=1)
+                                       flank_min=1,
+                                       # (on the front it is the edge of, a
+                                       # railing's faces below its foot lay
+                                       # in the front's own plane)
+                                       skirt=0.0 if shell and pc.get("through") and pc.get("base")
+                                       else 1.0)
                     # (a wall faces left of its a->b: run north, east)
                     relief.dressed = [
                         (wl[0][0] - x0 * 16, min(wl[0][1], wl[1][1]) - y0 * 16,
@@ -3024,8 +3069,18 @@ def interior_specs(spec, prepared=None):
                                       (wa[0] - ox, wa[1] - oz),
                                       (wb[0] - ox, wb[1] - oz), low, tall, side))
         for n, corners in enumerate(pc.get("flats", ())):
-            parts.append(vb.Flat("%s_flat%d~behind~proj" % (pc["name"], n),
-                                 [(x - x0 * 16, y, z - y0 * 16) for x, y, z in corners],
+            # (with a stretch of the piece's own drawing to lay on it, or
+            # plain: judged like its other faces where that is where the
+            # drawing has it)
+            corners, lay = corners if len(corners) == 2 else (corners, None)
+            at = [(x - x0 * 16, y, z - y0 * 16) for x, y, z in corners]
+            if lay:
+                uv = (lay[0], lay[1]), (lay[2], lay[1]), (lay[2], lay[3]), (lay[0], lay[3])
+                there = all(abs(x - u) + abs(z - y - v) < 0.2 for (x, y, z), (u, v) in zip(corners, uv))
+                parts.append(vb.Laid("%s_flat%d%s~proj" % (pc["name"], n, "" if there else "~behind"), at,
+                                     [c - (x0, y0)[i % 2] * 16 for i, c in enumerate(lay)]))
+                continue
+            parts.append(vb.Flat("%s_flat%d~behind~proj" % (pc["name"], n), at,
                                  (side.rect[0] + 0.5, side.rect[1] + 0.5)))
         # a top drawn deeper than the room in front of the wall it stands
         # against lies flat to the wall's face (vb.Relief `against`): the
@@ -3070,8 +3125,11 @@ def interior_specs(spec, prepared=None):
         if hidden and not pc.get("shaft"):
             # "~behind": at 45 degrees the piece stands over it; the room's
             # check, with every piece in place, judges it
+            # (the floor a piece names stops at its cells: what is round them
+            # may be another's)
             parts.append(vb.Decal(pc["name"] + "_under~behind", hidden, uo, lift=0.25,
-                                  boxes=hidden_box, sunk=True, loose=loose))
+                                  boxes=hidden_box, sunk=True,
+                                  loose={c: "" for c in loose} if pc.get("under") else loose))
         # `skip`: cells of its rectangle that stay the map's own, drawn as
         # the game has them (a switch a script presses beside a wall)
         owned = ({(i, j) for j in range(h) for i in range(w)
@@ -3097,11 +3155,16 @@ def interior_specs(spec, prepared=None):
             extra["when"] = (pc["when"][0] - x0, pc["when"][1] - y0, pc["when"][2])
         if pc.get("stand"):
             # its cells, in its rectangle, and its top: the deck table's rows
-            # wherever it stands (export)
-            extra["stand"] = ([(cx - x0, cy - y0) for cy in range(y0, y0 + h)
+            # wherever it stands (export); or each cell's own two heights, at
+            # its north edge and its south one
+            top = int(pc["base"] + pc["height"])
+            extra["stand"] = ([(cx - x0, cy - y0, lo, hi) for (cx, cy), (lo, hi) in sorted(pc["stand"].items())]
+                              if isinstance(pc["stand"], dict) else
+                              [(cx - x0, cy - y0, top, top) for cy in range(y0, y0 + h)
                                for cx in range(x0, x0 + w)
-                               if _inside(pc["shape"], cx * 16 + 8, cy * 16 + 8)],
-                              int(pc["base"] + pc["height"]))
+                               if _inside(pc["shape"], cx * 16 + 8, cy * 16 + 8)])
+        if isinstance(pc.get("fill"), list) or pc.get("plan") == []:
+            extra["level"] = True       # (a floor of several: level_tops)
         if pc.get("anim"):
             extra["live_map"] = live_map
         if pc.get("found"):
@@ -3113,10 +3176,14 @@ def interior_specs(spec, prepared=None):
         if room.get("draw"):
             extra["layout_art"] = layout
         out.append({"name": "%s_%s" % (spec["name"], pc["name"]), "layout": room["layout"],
-                    "rect": (x0, y0, w, h), "ground": room["ground"], "art": art,
+                    "rect": (x0, y0, w, h), "art": art,
+                    "ground": ([pc["ground"]] if pc.get("ground") else []) + list(room["ground"]),
                     **({"owned": owned} if owned is not None else {}), **extra,
                     "parts": (lambda ps: (lambda: ps))(parts),
-                    "exact": [] if pc.get("flat") else exact_rows(pc, x0, y0, w, h),
+                    # (nor does one the room waives whole: its `redrawn`)
+                    "exact": ([] if pc.get("flat") or any(tuple(pc["shape"]) == (r,)
+                                                          for r, _ in room.get("redrawn", ()))
+                              else exact_rows(pc, x0, y0, w, h)),
                     "interior": spec["name"],
                     "behind_wall": behind_wall,
                     "drawing": (_without(drawing, behind_wall | hidden_fill)
@@ -3700,6 +3767,32 @@ def bare_quarters(model):
         if q:
             out[(i, j)] = q
     return out
+
+
+def level_tops(models):
+    """A room of several levels (a ship's deck): each stands as far south of
+    the cells it is drawn in as it is high, over other pieces' cells, and the
+    sun asks the piece a cell is. So every cell of such a room has the height
+    of the level or the stairs that stand over it in the world, whichever
+    piece it is; the railings and posts on them are no box of a cell."""
+    rooms = collections.defaultdict(list)
+    for m in models:
+        if m.spec.get("level"):
+            rooms[m.spec["layout"]].append(m)
+    for lid, levels in rooms.items():
+        room = collections.defaultdict(int)
+        for m in levels:
+            x, y = m.spec["rect"][:2]
+            w, h = m.cells[0], m.layout.h - y
+            tops = _cell_heights(types.SimpleNamespace(cells=(w, h), mesh=m.mesh))
+            for k, t in enumerate(tops):
+                at = (x + k % w, y + k // w)
+                room[at] = max(room[at], t)
+        for m in models:
+            if m.spec.get("layout") == lid and "interior" in m.spec:
+                x, y = m.spec["rect"][:2]
+                m.spec["tops"] = tuple(room[x + i, y + j]
+                                       for j in range(m.cells[1]) for i in range(m.cells[0]))
 
 
 def _cell_heights(model):
@@ -5035,12 +5128,21 @@ def export(models, path, *, placement_cache=None):
     layouts = {}
     found = []
     per_map = {i: {} for i in range(len(models))}   # placements of each model in each map
+    laid, twice = set(), 0
     for index, m in enumerate(models):
         placements = placement_cache.get(index) if placement_cache is not None else None
         if placements is None:
             placements = find_placements(m, layouts_json)
         for lid, px, py, ground, name, odd in placements:
             cells = placement_patches(m, name, layouts, px, py, odd)
+            if cells and "when" not in m.spec:
+                # two models over one cell (an engine's vault and its bed)
+                # each bring what the map paints there: laid once
+                fresh = [(i, j, img) for (i, j, img) in cells
+                         if (lid, px + i, py + j, img.size, img.tobytes()) not in laid]
+                laid.update((lid, px + i, py + j, img.size, img.tobytes()) for (i, j, img) in fresh)
+                twice += len(cells) - len(fresh)
+                cells = fresh
             found.append((lid, index, px, py, ground, cells, name))
             per_map.setdefault(index, {})
             per_map[index][lid] = per_map[index].get(lid, 0) + 1
@@ -5048,6 +5150,7 @@ def export(models, path, *, placement_cache=None):
                 print("  %s: %s at %d,%d differs in %d cell(s), %d patched from the map"
                       % (m.name, name, px, py, len(odd), len(cells)))
     report_grounds(models, found)
+    print("voxel buildings: %d ground patch(es) two models share laid once" % twice)
     if GROUND_REPORT:
         # what to fix, and with which spec key: README, the ground chosen
         # and what the generator reports
@@ -5103,6 +5206,7 @@ def export(models, path, *, placement_cache=None):
 
     # models: geometry once, uv in the model's own art pixels
     records, verts, heights, quarters = [], [], bytearray(), bytearray()
+    level_tops(models)
     # a footprint per model cell (0xFFFF: a box), the masks shared
     footprint_of, masks, mask_index = [], [], {}
     for index, m in enumerate(models):
@@ -5232,8 +5336,8 @@ def export(models, path, *, placement_cache=None):
     # (a room piece that is stood on, `stand`: its top under its cells,
     # wherever it was found)
     for (lid, index, px, py, *_) in found:
-        cells, top = models[index].spec.get("stand") or ((), 0)
-        decks += [(lid, py + j, px + i, top, top, 0) for (i, j) in cells]
+        decks += [(lid, py + j, px + i, top, bottom, 0)
+                  for (i, j, top, bottom) in models[index].spec.get("stand") or ()]
     decks.sort()
     head = MAGIC + struct.pack("<HHHHHHIHHHH", len(pages), len(models), len(page_models),
                                len(placements), len(heights), len(masks), nverts,

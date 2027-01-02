@@ -1590,6 +1590,24 @@ static long ModelCell(const VoxelMapInstance *inst, int x, int y, unsigned *plac
     return -1;
 }
 
+void VoxelBuildings_ForEachGround(const VoxelMapInstance *inst,
+                                  void (*visit)(int x, int y, int ground, int wall, void *ctx), void *ctx)
+{
+    unsigned count;
+    const BuildingPlacement *p = LayoutPlacements(inst, &count);
+
+    for (unsigned i = 0; p != NULL && i < count; ++i)
+    {
+        const BuildingModel *m = &sModels[sPageModels[p[i].pageModel].model];
+
+        if (p[i].ground == OWN_GROUND)
+            continue;
+        for (unsigned k = 0; k < (unsigned)m->w * m->h; ++k)
+            if (sHeights[m->heights + k] != 0xFF)
+                visit(p[i].x + (int)(k % m->w), p[i].y + (int)(k / m->w), p[i].ground, -1, ctx);
+    }
+}
+
 bool VoxelBuildings_CellAt(const VoxelMapInstance *inst, int x, int y,
                            int *groundMetatile, float *top)
 {

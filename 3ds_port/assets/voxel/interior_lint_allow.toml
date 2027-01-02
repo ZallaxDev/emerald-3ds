@@ -31,25 +31,73 @@ under = "its box's rim and foot are drawn in the roof's greys, inside its outlin
 under = "its box's rim and foot are drawn in the roof's greys, inside its outline: it is the planter, not the floor under it"
 
 [allow.dept_store_rooftop_rail_n]
-stripes = "its sides are its bars, grey between the roof's light grey: a railing's make, not a barcode"
-foreign = "its ends show the bars and the roof between them as its front does (through): the roof seen through a railing, not a fin"
+foreign = "its ends show the bars and the roof between them as its front does: the roof seen through a railing, not a fin"
+
+[allow.dept_store_rooftop_rail_s]
+stripes = "its ends are a post's own columns, dark, orange and grey: a railing's make, not a barcode"
+
+[allow.dept_store_rooftop_rail_ne_e]
+stripes = "its ends are a post's own columns, dark, orange and grey: a railing's make, not a barcode"
 
 [allow.dept_store_rooftop_rail_w]
+stripes = "its sides are the railing's posts and the gaps between them: a railing's make, not a barcode"
 foreign = "a railing running down the roof's side is drawn as its top line alone: its long sides carry the back railing's bars (ROOF_BARS), as Rustboro's railings' flanks carry the row's"
 
 [allow.dept_store_rooftop_rail_e]
+stripes = "its sides are the railing's posts and the gaps between them: a railing's make, not a barcode"
 foreign = "a railing running down the roof's side is drawn as its top line alone: its long sides carry the back railing's bars (ROOF_BARS), as Rustboro's railings' flanks carry the row's"
 
 [allow.dept_store_rooftop_rail_ne_s]
-stripes = "its sides are its bars, grey between the roof's light grey: a railing's make, not a barcode"
+stripes = "its sides are the railing's posts and the gaps between them: a railing's make, not a barcode"
 foreign = "a railing running down the roof's side is drawn as its top line alone: its long sides carry the back railing's bars (ROOF_BARS), as Rustboro's railings' flanks carry the row's"
 
-[allow.dept_store_rooftop_rail_ne_e]
-stripes = "its sides are its bars, grey between the roof's light grey: a railing's make, not a barcode"
-foreign = "its ends show the bars and the roof between them as its front does (through): the roof seen through a railing, not a fin"
+[allow.dept_store_rooftop_front]
+flat = "the store's front below its roof: a wall with the roof behind it, no side of it in view"
 
-[allow.dept_store_3f_counter]
-backdrop = "the two computers' shadows on its top are drawn in the green the floor shades with: its top, not the room round it"
+[allow.lanettes_house_desk_96_48]
+backdrop = "its computer's shadow on its top, in the grey of the lab's shadows, and the white dashes of its top's edge: the desk's own, not the room's wall or floor"
+
+[allow.lanettes_house_desk_112_48]
+backdrop = "its computer's shadow on its top, in the grey of the lab's shadows, and the white dashes of its top's edge: the desk's own, not the room's wall or floor"
+
+[allow.lanettes_house_desk_0_64]
+backdrop = "its computer's shadow on its top, in the grey of the lab's shadows, and the white dashes of its top's edge: the desk's own, not the room's wall or floor"
+
+[allow.lanettes_house_desk_0_96]
+backdrop = "its computer's shadow on its top, in the grey of the lab's shadows, and the white dashes of its top's edge: the desk's own, not the room's wall or floor"
+
+[allow.flower_shop_room_rack_1]
+cut = "its top is slats with the floor seen between them: the gaps between the slats go on under the pots, the slats do too"
+
+[allow.flower_shop_room_rack_2]
+cut = "its top is slats with the floor seen between them: the gaps between the slats go on under the pots, the slats do too"
+
+[allow.flower_shop_room_rack_e]
+cut = "its top is slats with the floor seen between them: the gaps between the slats go on under the pots, the slats do too"
+
+[allow.flower_shop_room_rack_1_plant_s]
+bleed = "its leaves are drawn in the green the stand's slats are shaded with, inside their outline: they are the plant's"
+
+[allow.flower_shop_room_rack_1_plant_c]
+bleed = "its leaves are drawn in the green the stand's slats are shaded with, inside their outline: they are the plant's"
+
+[allow.flower_shop_room_rack_2_plant_s]
+bleed = "its leaves are drawn in the green the stand's slats are shaded with, inside their outline: they are the plant's"
+
+[allow.flower_shop_room_rack_2_plant_c]
+bleed = "its leaves are drawn in the green the stand's slats are shaded with, inside their outline: they are the plant's"
+
+[allow.flower_shop_room_rack_e_plant_s]
+bleed = "its leaves are drawn in the green the stand's slats are shaded with, inside their outline: they are the plant's"
+
+[allow.flower_shop_room_rack_e_plant_c]
+bleed = "its leaves are drawn in the green the stand's slats are shaded with, inside their outline: they are the plant's"
+
+[allow.house1_teapot]
+backdrop = "the two grey pixels at 56-57,74 form the top of the cup handle, above its white highlight. They share the floor's 8b8b8b"
+
+[allow.trainer_fan_club_teapot]
+backdrop = "the two grey pixels at 120-121,154 form the top of the cup handle, above its white highlight. They share the floor's 8b8b8b"
 
 [allow.house_with_bed_bed_head]
 bleed = "its iron frame is drawn in the greys and white of the bed's foot board, the same frame at the other end: the head's own, not the bed's drawing on it (the pillow, which was, is its own piece)"
@@ -85,9 +133,6 @@ bleed = "the figure and its pedestal are one stone, drawn in the same greens: th
 [allow.museum_2f_statue_e]
 bleed = "the figure and its pedestal are one stone, drawn in the same greens: the figure's own, not the pedestal's top"
 
-[allow.lanettes_house_desks_e]
-stripes = "a desk a single row deep: its only rows to dress its sides with are its top's edge, the keyboards' white and grey over a checker of two yellows (its front's edge carries its legs' lines, and is all but black)"
-
 [allow.day_care_pc]
 stripes = "the Centers' computer, drawn alike: its only columns to dress its sides with are its casing's edge, the screen's white over grey down it"
 
@@ -98,15 +143,17 @@ foreign = "its ends show the bars and the floor or water between them as its fro
 stripes = "its sides are its bars, grey between the floor and the water: a railing's make, not a barcode"
 copied = "its sides are the back railing's bars, upright lines as its own front's: the same railing"
 
-[allow.harbor_rail_w]
-stripes = "its sides are its bars, grey between the floor and the water: a railing's make, not a barcode"
-copied = "its sides are the back railing's bars, upright lines as its own front's: the same railing"
-foreign = "a railing running down the dock is drawn as its top line alone: its long sides carry the back railing's bars (HARBOR_BARS), as Rustboro's railings' flanks carry the row's"
+[allow.shipyard_1f_engine_head]
+bleed = "the pistons and lamp housing share the motor's lavender, white and dark trim (a4acde, d5def6, ffffff, 62627b). The mask follows their outlines down to the red-banded pistons' feet"
 
-[allow.harbor_rail_v]
-stripes = "its sides are its bars, grey between the floor and the water: a railing's make, not a barcode"
-copied = "its sides are the back railing's bars, upright lines as its own front's: the same railing"
-foreign = "a railing running down the dock is drawn as its top line alone: its long sides carry the back railing's bars (HARBOR_BARS), as Rustboro's railings' flanks carry the row's"
+[allow.shipyard_1f_hook_w]
+floating = "the hoist hangs from the back wall at z 32, with the hook below its drum and no support under the tip"
+
+[allow.shipyard_1f_hook_e]
+floating = "the hoist hangs from the back wall at z 32, with the hook below its drum and no support under the tip"
+
+[allow.abandoned_ship_engine_room_engine_head]
+bleed = "the Shipyard's engine, drawn alike: the pistons and lamp housing share the motor's lavender, white and dark trim"
 
 [allow.shipyard_1f_model_ship]
 floating = "it stands on the desk, which runs back to the wall under it; the grey strip of the desk's top under its keel is outside both outlines, so no piece owns the row below its foot"
@@ -116,25 +163,6 @@ foreign = "its ends show the bars and the workshop below between them as its fro
 
 [allow.shipyard_2f_rail_s]
 foreign = "its ends show the bars and the workshop below between them as its front does (through): the balcony seen through a railing, not a fin"
-
-[allow.shipyard_2f_rail_e]
-copied = "its sides are the back railing's bars, upright lines as its own front's: the same railing"
-foreign = "a railing running down the balcony is drawn as its top line alone: its long sides carry the back railing's bars (SHIPYARD_BARS), as the Harbor's and Rustboro's railings' flanks do"
-stripes = "its sides are its bars, grey between the floor and the pit: a railing's make, not a barcode"
-
-[allow.shipyard_2f_rail_ne]
-foreign = "a railing running down the balcony is drawn as its top line alone: its long sides carry the back railing's bars (SHIPYARD_BARS), as the Harbor's and Rustboro's railings' flanks do"
-stripes = "its sides are its bars, grey between the floor and the pit: a railing's make, not a barcode"
-
-[allow.shipyard_2f_rail_w]
-copied = "its sides are the back railing's bars, upright lines as its own front's: the same railing"
-foreign = "a railing running down the balcony is drawn as its top line alone: its long sides carry the back railing's bars (SHIPYARD_BARS), as the Harbor's and Rustboro's railings' flanks do"
-stripes = "its sides are its bars, grey between the floor and the pit: a railing's make, not a barcode"
-
-[allow.shipyard_2f_rail_nw]
-copied = "its sides are the back railing's bars, upright lines as its own front's: the same railing"
-foreign = "a railing running down the balcony is drawn as its top line alone: its long sides carry the back railing's bars (SHIPYARD_BARS), as the Harbor's and Rustboro's railings' flanks do"
-stripes = "its sides are its bars, grey between the floor and the pit: a railing's make, not a barcode"
 
 [allow.cable_car_room_machine]
 under = "the machine is drawn in the station floor's own metal greys (8b94a4, acb4bd): its foot is the machine's, inside its outline"
@@ -151,18 +179,6 @@ under = "a railing in the station floor's own metal greys (8b94a4, dedede): its 
 [allow.cable_car_room_rail_far_e]
 under = "a railing in the station floor's own metal greys (8b94a4, dedede): its base rail is the railing's, inside its outline, not the floor"
 foreign = "its ends show the bars and the track between them as its front does (through): a railing seen through, not a fin"
-
-[allow.cable_car_room_rail_gap_w]
-under = "a railing in the station floor's own metal greys (8b94a4, dedede): its base rail is the railing's, inside its outline, not the floor"
-dark = "its long sides carry the station's railing's own bars, and between them the dark of the track, as its front has them"
-copied = "its sides are the station's railing's bars, as its own front's: the same railing"
-foreign = "a railing running down the boarding gap is drawn as its top line alone: its long sides carry the bars of the railing beside it (CABLE_BARS)"
-
-[allow.cable_car_room_rail_gap_e]
-under = "a railing in the station floor's own metal greys (8b94a4, dedede): its base rail is the railing's, inside its outline, not the floor"
-dark = "its long sides carry the station's railing's own bars, and between them the dark of the track, as its front has them"
-copied = "its sides are the station's railing's bars, as its own front's: the same railing"
-foreign = "a railing running down the boarding gap is drawn as its top line alone: its long sides carry the bars of the railing beside it (CABLE_BARS)"
 
 [allow.bike_shop_shelf]
 under = "its bottom shelf is drawn in the floor's own greys (acbdac, 83948b): the shelf's, inside its outline"
@@ -250,3 +266,147 @@ under = "the healing machine's foot is hidden by the counter before it: its lowe
 
 [allow.game_corner_room_uprights]
 backdrop = "they are drawn in the wall's own blues: the clerks' shelf's uprights, not the wall behind them"
+
+[allow.cable_car_room_panel]
+floating = "the control panel hangs on the far railing over the track: the railing's top runs through it, its bars show under it"
+
+[allow.aqua_hideout_b1f_pod_16_16]
+bleed = "the glass shows the lamps inside it, in the yellow and the grey its box is drawn in: its own pixels"
+
+[allow.aqua_hideout_b1f_pod_24_15]
+bleed = "the glass shows the lamps inside it, in the yellow and the grey its box is drawn in: its own pixels"
+
+[allow.aqua_hideout_b1f_pod_24_16]
+bleed = "the glass shows the lamps inside it, in the yellow and the grey its box is drawn in: its own pixels"
+
+[allow.aqua_hideout_b1f_pod_24_19]
+bleed = "the glass shows the lamps inside it, in the yellow and the grey its box is drawn in: its own pixels"
+
+[allow.aqua_hideout_b1f_pod_25_19]
+bleed = "the glass shows the lamps inside it, in the yellow and the grey its box is drawn in: its own pixels"
+[allow.frontier_arena_lobby_bonsai]
+under = "its stand is drawn in the floor stones' own greys, inside its outline: it is the stand, not the floor under it"
+backdrop = "its tray is drawn in the lilac and grey of the room's stones, inside its outline: the tray, not the room round it"
+
+[allow.frontier_arena_lobby_bonsai_12_bush]
+floating = "it grows from its tray, its own piece under it, on a table"
+
+[allow.frontier_pyramid_lobby_brazier_w_flame]
+floating = "it burns on the embers of its basket, its own piece under it"
+
+[allow.frontier_pyramid_lobby_brazier_e_flame]
+floating = "it burns on the embers of its basket, its own piece under it"
+
+[allow.frontier_pike_lobby_doorway]
+flat = "the doorway between the curtains, the next room seen through it: painted on the wall"
+
+[allow.trainer_hill_entrance_room_rim_e]
+bleed = "the white top of the side wall, white as the back walls it meets"
+
+[allow.frontier_arena_lobby_rim_12]
+flat = "the back edge of its table, a board one pixel deep behind the planks"
+backdrop = "the wood's brown is the mat's rim's too: the table's own edge, not the floor"
+
+[allow.frontier_arena_lobby_rim_14]
+flat = "the back edge of its table, a board one pixel deep behind the planks"
+backdrop = "the wood's brown is the mat's rim's too: the table's own edge, not the floor"
+
+[allow.frontier_factory_pre_battle_room_desk_screen_w]
+flat = "a thin screen, one pixel deep, on its desk"
+
+[allow.frontier_factory_pre_battle_room_desk_screen_e]
+flat = "a thin screen, one pixel deep, on its desk"
+bleed = "its frame's dark, its desk's own too"
+backdrop = "the white and grey of its glass, a glint inside its outline"
+
+[allow.frontier_factory_pre_battle_room_desk_back_e]
+flat = "the back of the desk, a raised edge one pixel deep against the wall"
+bleed = "the desk's own colours: it is the same desk, its back"
+
+[allow.frontier_factory_pre_battle_room_files_alcove_e]
+floating = "the files stand on the desk, its own piece under them"
+
+[allow.frontier_arena_lobby_bonsai_12]
+under = "its stand is drawn in the floor stones' own greys, inside its outline: it is the stand, not the floor under it"
+backdrop = "its tray's rim is drawn in the room's own lilac, inside its outline: the tray, not the room round it"
+
+[allow.frontier_arena_lobby_bonsai_14_bush]
+floating = "it grows from its tray, its own piece under it, on a table"
+
+[allow.frontier_arena_lobby_bonsai_14]
+under = "its stand is drawn in the floor stones' own greys, inside its outline: it is the stand, not the floor under it"
+backdrop = "its tray's rim is drawn in the room's own lilac, inside its outline: the tray, not the room round it"
+
+[allow.frontier_arena_lobby_bonsai_sw_bush]
+floating = "it grows from its tray, its own piece under it, on a table"
+
+[allow.frontier_arena_lobby_bonsai_sw]
+under = "its stand is drawn in the floor stones' own greys, inside its outline: it is the stand, not the floor under it"
+backdrop = "its tray's rim is drawn in the room's own lilac, inside its outline: the tray, not the room round it"
+
+[allow.frontier_arena_lobby_bonsai_e1_bush]
+floating = "it grows from its tray, its own piece under it, on a table"
+
+[allow.frontier_arena_lobby_bonsai_e1]
+under = "its stand is drawn in the floor stones' own greys, inside its outline: it is the stand, not the floor under it"
+backdrop = "its tray's rim is drawn in the room's own lilac, inside its outline: the tray, not the room round it"
+
+[allow.frontier_arena_lobby_bonsai_e2_bush]
+floating = "it grows from its tray, its own piece under it, on a table"
+
+[allow.frontier_arena_lobby_bonsai_e2]
+under = "its stand is drawn in the floor stones' own greys, inside its outline: it is the stand, not the floor under it"
+backdrop = "its tray's rim is drawn in the room's own lilac, inside its outline: the tray, not the room round it"
+
+[allow.frontier_arena_lobby_tray_e1]
+under = "its stand is drawn in the floor stones' own greys, inside its outline: it is the stand, not the floor under it"
+
+[allow.frontier_arena_lobby_tray_e2]
+under = "its stand is drawn in the floor stones' own greys, inside its outline: it is the stand, not the floor under it"
+
+[allow.frontier_arena_lobby_table_terminal]
+backdrop = "its planks are drawn in the browns of the room's woodwork: the table, not the wall behind it"
+
+[allow.dept_store_3f_counter]
+backdrop = "the two computers' shadows on its top are drawn in the green the floor shades with: its top, not the room round it"
+[allow.new_mauville_shelf_27_0]
+under = "its boards and posts are drawn in the floor's own grey-greens (83948b, acbdac), inside its outline: its front's foot is the shelf's"
+
+[allow.new_mauville_shelf_6_5]
+under = "its boards and posts are drawn in the floor's own grey-greens (83948b, acbdac), inside its outline: its front's foot is the shelf's"
+
+[allow.new_mauville_shelf_17_7]
+under = "its boards and posts are drawn in the floor's own grey-greens (83948b, acbdac), inside its outline: its front's foot is the shelf's"
+
+[allow.new_mauville_shelf_34_32]
+under = "its boards and posts are drawn in the floor's own grey-greens (83948b, acbdac), inside its outline: its front's foot is the shelf's"
+
+[allow.new_mauville_shelf_14_32]
+under = "its boards and posts are drawn in the floor's own grey-greens (83948b, acbdac), inside its outline: its front's foot is the shelf's"
+
+[allow.new_mauville_shelf_27_32]
+under = "its boards and posts are drawn in the floor's own grey-greens (83948b, acbdac), inside its outline: its front's foot is the shelf's"
+
+[allow.new_mauville_shelf_19_13]
+under = "its boards and posts are drawn in the floor's own grey-greens (83948b, acbdac), inside its outline: its front's foot is the shelf's"
+
+[allow.new_mauville_barriers_barrier_blue_10_0]
+under = "the floor at its foot is the shadow it casts, which goes when a button sinks it: the barrier's own"
+
+[allow.new_mauville_barriers_barrier_blue_10_16]
+under = "the floor at its foot is the shadow it casts, which goes when a button sinks it: the barrier's own"
+
+[allow.new_mauville_barriers_barrier_blue_23_34]
+under = "the floor at its foot is the shadow it casts, which goes when a button sinks it: the barrier's own"
+
+[allow.new_mauville_barriers_barrier_green_21_2]
+under = "the floor at its foot is the shadow it casts, which goes when a button sinks it: the barrier's own"
+
+[allow.new_mauville_barriers_barrier_green_28_22]
+under = "the floor at its foot is the shadow it casts, which goes when a button sinks it: the barrier's own"
+
+[allow.new_mauville_barriers_barrier_green_10_24]
+under = "the floor at its foot is the shadow it casts, which goes when a button sinks it: the barrier's own"
+
+[allow.new_mauville_barriers_barrier_green_37_33]
+under = "the floor at its foot is the shadow it casts, which goes when a button sinks it: the barrier's own"

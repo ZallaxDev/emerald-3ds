@@ -123,6 +123,14 @@ bool VoxelBuildings_DeckAt(const VoxelMapInstance *inst, float worldX, float wor
 const uint16_t *VoxelBuildings_Footprint(const VoxelMapInstance *inst, int x, int y);
 
 /*
+ * Every cell of `inst`'s models with the ground metatile laid flat in it
+ * (`wall` is -1), for the atlas to hold them (VoxelWorld_MarkUsedMetatiles);
+ * cells left with their own drawing are not told.
+ */
+void VoxelBuildings_ForEachGround(const VoxelMapInstance *inst,
+                                  void (*visit)(int x, int y, int ground, int wall, void *ctx), void *ctx);
+
+/*
  * Ground variant `i`: a layout, a metatile of the tileset that layout draws
  * it from, and the quarters of its upper layer (bit 2 * row + column) left
  * out. False past the last.

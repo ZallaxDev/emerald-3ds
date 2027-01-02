@@ -3283,6 +3283,22 @@ class Flat:
         mesh.poly([tuple(map(float, c)) + self.texel for c in self.corners], SHADE_ART, self.name)
 
 
+class Laid:
+    """A plain face laid with a stretch of the art, whatever way it turns (a
+    stair's tread or riser): `corners` (x, y, z) from that stretch's north-west
+    corner round by its north-east one, `rect` (u0, v0, u1, v1)."""
+
+    def __init__(self, name, corners, rect):
+        self.name, self.corners, self.rect = name, corners, rect
+
+    def emit(self, mesh):
+        u0, v0, u1, v1 = map(float, self.rect)
+        q = [tuple(map(float, c)) + uv
+             for c, uv in zip(self.corners, ((u0, v0), (u1, v0), (u1, v1), (u0, v1)))]
+        # (wound right-handed about the side it is seen from)
+        mesh.poly(q[::-1], SHADE_ART, self.name)
+
+
 class Decal:
     """What a room paints on its floor in the cells a model covers: a flat
     quad per cell, drawn from the floor-only copy of the drawing that the

@@ -1596,6 +1596,11 @@ void VoxelWorld_MarkUsedMetatiles(const void *primaryTileset, const void *second
             CutMark mark = {inst, x0, y0, x1, y1, used};
 
             VoxelRelief_ForEachCut(inst, MarkCut, &mark);
+            /* and the ground its models stand on, for the same reason: a
+             * piece found in another room brings its first room's floor,
+             * which this one may draw nowhere (the Weather Institute's
+             * 2F, its 1F's) */
+            VoxelBuildings_ForEachGround(inst, MarkCut, &mark);
         }
     }
     /* The belt is drawn with the current map's atlas, and from a neighbour's
